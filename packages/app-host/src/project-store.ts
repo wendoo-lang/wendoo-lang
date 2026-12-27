@@ -10,7 +10,7 @@ export interface ProjectCollectionTabSession {
   readonly activeProjectId?: string;
 }
 
-/** Where {@link ProjectStore.moveProjectToCollection} left a project. */
+/** Where {@link ProjectStore.moveProjectLeavingCopy} put a project. */
 export interface MovedProject {
   readonly manifest: ProjectManifest;
   readonly projectCollection: ProjectCollection;
@@ -36,27 +36,19 @@ export interface ProjectStore {
   listProjects(projectCollectionId: string): Promise<ProjectManifest[]>;
   /** Look up a single non-deleted manifest by id. */
   getProject(id: string): Promise<ProjectManifest | undefined>;
-  /** Create a new, empty project in the given project collection, with the `automatic` mark when `marks` carries it. */
-  createProject(
-    projectCollectionId: string,
-    name: string,
-    marks?: Pick<ProjectManifest, "automatic">
-  ): Promise<ProjectManifest>;
+  /** Create a new, empty project in the given project collection. */
+  createProject(projectCollectionId: string, name: string): Promise<ProjectManifest>;
   /** Tombstone the project manifest while preserving project files and app data. */
   deleteProject(id: string): Promise<void>;
   /**
    * Patch the mutable fields of a project's manifest. `version` is the
    * project's own content semver. Fields absent from `updates` keep the values
-   * concurrent calls give them. An `automatic` of `undefined` takes the mark
-   * off.
+   * concurrent calls give them.
    */
   updateProject(
     id: string,
     updates: Partial<
-      Pick<
-        ProjectManifest,
-        "name" | "version" | "description" | "thumbnailUrl" | "extensions" | "targets" | "automatic"
-      >
+      Pick<ProjectManifest, "name" | "version" | "description" | "thumbnailUrl" | "extensions" | "targets">
     >
   ): Promise<void>;
   /** Create a copy of `id` (project files and app data) under `newName`. */
@@ -68,11 +60,13 @@ export interface ProjectStore {
     newName: string
   ): Promise<ProjectManifest>;
   /**
-   * Put a project, with its id, files and app data, in another project
-   * collection, which is created if absent, in one transaction. Rejects with
-   * `PROJECT_NOT_FOUND` when the project is missing or tombstoned.
+   * Put a project, with its id, in another project collection, which is created
+   * if absent, and leave a copy where it was: one with a new id and the same
+   * manifest otherwise, timestamps included, the same files and app data. All in
+   * one transaction. Rejects with `PROJECT_NOT_FOUND` when the project is
+   * missing or tombstoned.
    */
-  moveProjectToCollection(id: string, targetProjectCollectionId: string): Promise<MovedProject>;
+  moveProjectLeavingCopy(id: string, targetProjectCollectionId: string): Promise<MovedProject>;
 
   /** Load the persisted project file snapshot for `id`, or `undefined` if none. */
   loadProjectFiles(id: string): Promise<ProjectFileSnapshot | undefined>;
@@ -108,6 +102,6 @@ export interface ProjectStore {
    * and may name a project that has since been deleted.
    */
   getLastOpenedProject(projectCollectionId: string): string | undefined;
-  /** Record `projectId` as the project most recently opened in a project collection, or clear the record. */
-  setLastOpenedProject(projectCollectionId: string, projectId: string | undefined): void;
+  /** Record `projectId` as the project most recently opened in a project collection. */
+  setLastOpenedProject(projectCollectionId: string, projectId: string): void;
 }

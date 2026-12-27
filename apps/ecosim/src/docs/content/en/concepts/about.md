@@ -70,7 +70,9 @@ The **Dashboard** panel beside the world holds the controls.
 - Below the sections are the time the simulation has run, in minutes and seconds of simulation time, and the number of actors that have died.
 - **Debug Draw** draws extra markings over the world: the outline of every body, a grid shaded by how many actors are in each of its squares, an arrow on each actor whose length shows how hard it pushes forward, and a moving dashed line from each actor to the actor that its `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump` found on that frame.
 
-The buttons at the top of the panel open this page (**About**), the docs (**Documentation**), the **Libraries** of tiles the project uses, and the **Settings**. The Settings button is not shown when the app runs inside VS Code.
+The buttons at the top of the panel open this page (**About**) and the docs (**Documentation**).
+
+At the top left of the world are the **Home** button, which closes the project and shows all your projects, the project menu, and the project's name, which you can change. The project menu opens the **Libraries** of tiles the project uses, exports the project to a file (**Export Project**), and opens the **Settings**. When the app runs inside VS Code there is no Home button, and the menu holds only Libraries.
 
 ## Editing a Brain
 

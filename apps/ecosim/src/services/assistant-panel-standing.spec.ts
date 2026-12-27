@@ -9,6 +9,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
+  brainKeyOf,
   initialPanelStanding,
   isPanelOpen,
   panelAtBrainChange,
@@ -39,6 +40,13 @@ describe("the assistant panel's standing", () => {
     const reopened = panelAtEditorOpening(opened, false);
     assert.equal(isPanelOpen(reopened, "a"), true);
     assert.equal(isPanelOpen(reopened, "b"), false);
+  });
+
+  test("a project and its copy, whose brains share their ids, have standings of their own", () => {
+    const original = brainKeyOf("original", "a");
+    const closed = panelToggledByPerson(panelAtEditorOpening(initialPanelStanding, true), original);
+    assert.equal(isPanelOpen(closed, brainKeyOf("copy", "a")), true);
+    assert.equal(isPanelOpen(panelAtEditorOpening(closed, true), original), false);
   });
 
   // The editor holds no brain while it is closing, so a default that reached

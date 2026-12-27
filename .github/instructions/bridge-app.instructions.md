@@ -151,19 +151,22 @@ names (`env.telemetry`). The catalog is `HostEventProps` in `host-events.ts`, re
 
 `AppEnvironmentHost.initialize` hands `ProjectManager.init` a transition handler, so the host
 saves, unloads and loads around every change of the open project, whether the app asked for it
-or the manager replaced a deleted project. Changes are ordered by the manager's queue (see
+or the manager left a deleted project. Changes are ordered by the manager's queue (see
 "Changes of project" in `app-host.instructions.md`); the host orders nothing itself.
 
-- `onProjectUnloading` and `onProjectLoaded` fire once per loaded project. `onProjectLoaded` hands
-  the `ProjectChangeReason`: `requested`, `signed-out` when the app switched collections because the
-  person signed out, or `deleted` when the project took the place of one deleted in another tab.
-  The load `initialize` runs announces nothing.
-- `ProjectManager.moveToProjectCollection` saves the host's state and announces nothing: the host
+- `onProjectUnloading` and `onProjectLoaded` fire once per loaded project, with the
+  `ProjectChangeReason`: `requested`, or `deleted` when the open project was deleted in another
+  tab. The load `initialize` runs announces nothing, and a close to no project announces the
+  unload alone.
+- `ProjectManager.moveLeavingCopy` saves the host's state and announces nothing: the host
   stays loaded on the same project.
-- `noteChangedByPerson` takes the project's `automatic` mark off (see "The automatic mark" in
-  `app-host.instructions.md`). The host calls it for `updateProjectExtensions` by the person or a
-  sync, and for each file change that arrives from outside the app. The app calls it for the other
-  changes a person makes. Loading, compiling and the host's own `wendoo.json` writes never do.
+- Over a project manager with `allowsNoProject`, no project open is an ordinary state. The host
+  then holds no compiler, served file system, brains, libraries, compile diagnostics or bridge.
+  What reads the project answers as for an empty one, `connectBridge` and `initBridge` do nothing,
+  extension changes are refused with `PROJECT_NOT_OPEN`, and `projectFileSystem`,
+  `servedProjectFileSystem` and `updateProjectMetadata` fail with `NO_ACTIVE_PROJECT`. Read the
+  open project through the private `openProject`, which throws that code, where the code cannot
+  run without one.
 - The host's state belongs to one project from the end of its load until its unload.
   `saveBrainForKey` and `removeBrain` write to that project even when another opens meanwhile, and
   reject with `PROJECT_NOT_OPEN` in between.

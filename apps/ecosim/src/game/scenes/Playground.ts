@@ -226,7 +226,8 @@ export class Playground extends Scene {
       // desired counts) before restarting the scene. Otherwise create() may
       // run with stale cached data from the previous project.
       void store.waitForProjectDataReload().then(() => {
-        this.scene.restart();
+        // The game may have been destroyed meanwhile.
+        if (this.unsubProjectLoaded) this.scene.restart();
       });
     });
     this.unsubExternalProjectData = store.onExternalProjectDataChange((change) => {
@@ -299,17 +300,22 @@ export class Playground extends Scene {
     // Matter) stay in sync with actor movement (which uses scaledDelta).
     this.setTimeSpeed(store.getUiPreferences().timeScale);
 
-    // Set up cleanup for brainDefs when scene shuts down (including restart)
+    // Clean up when the scene restarts, and when the game is destroyed, which
+    // emits no "shutdown".
     this.events.once("shutdown", this.shutdown, this);
+    this.events.once("destroy", this.shutdown, this);
 
     // Pause update loop until async brain loading finishes
     this.scene.pause();
-    this.engine.loadBrains().then(
+    const { engine } = this;
+    engine.loadBrains().then(
       () => {
+        if (engine.isShutdown) return;
         this.scene.resume();
         this.reportBrainState();
       },
       (err) => {
+        if (engine.isShutdown) return;
         console.error("Failed to load brains:", err);
         this.scene.resume();
         this.reportBrainState(toBrainLoadFailure(err));
@@ -330,6 +336,8 @@ export class Playground extends Scene {
   }
 
   private shutdown() {
+    this.events.off("shutdown", this.shutdown, this);
+    this.events.off("destroy", this.shutdown, this);
     this.unsubProjectUnloading?.();
     this.unsubProjectUnloading = undefined;
     this.unsubProjectLoaded?.();

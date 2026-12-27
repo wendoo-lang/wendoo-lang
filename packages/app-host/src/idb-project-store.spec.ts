@@ -253,10 +253,6 @@ describe("createIdbProjectStore project collection membership", () => {
 
     assert.strictEqual(store.getLastOpenedProject("first"), "project-in-first");
     assert.strictEqual(store.getLastOpenedProject("second"), "project-in-second");
-
-    store.setLastOpenedProject("first", undefined);
-    assert.strictEqual(store.getLastOpenedProject("first"), undefined);
-    assert.strictEqual(store.getLastOpenedProject("second"), "project-in-second");
   });
 
   it("rejects guarded project writes after project tombstone", async () => {
@@ -307,31 +303,35 @@ describe("createIdbProjectStore concurrent writes", () => {
     assert.strictEqual(updated.version, "2.0.0");
   });
 
-  it("moves a project beside writes to it, which neither undo the move nor bring its mark back", async () => {
-    const keyPrefix = nextKeyPrefix();
-    const store = await createIdbProjectStore(keyPrefix);
+  it("moves a project beside writes to it, which do not undo the move, and leaves a whole copy", async () => {
+    const store = await createIdbProjectStore(nextKeyPrefix());
     const { projectCollectionId } = await store.getOrCreateProjectCollection(DEFAULT_PROJECT_COLLECTION_ID);
-    const project = await store.createProject(projectCollectionId, "Before", { automatic: true });
+    const created = await store.createProject(projectCollectionId, "Before");
     const files = new Map([["a.ts", { kind: "file", content: "a", etag: "1", isReadonly: false }] as const]);
+    await store.saveProjectFiles(created.id, files);
+    await store.updateProject(created.id, { extensions: { "acme/beam": "gh:acme/beam@v1.0.0" } });
 
-    const [, , moved] = await Promise.all([
-      store.updateProject(project.id, { automatic: undefined }),
-      store.saveAppData(project.id, "brains", "{}"),
-      store.moveProjectToCollection(project.id, "person"),
-      store.updateProject(project.id, { name: "After" }),
-      store.saveProjectFiles(project.id, files),
-      store.saveAppData(project.id, "counts", "{}"),
+    const [, moved] = await Promise.all([
+      store.saveAppData(created.id, "brains", "{}"),
+      store.moveProjectLeavingCopy(created.id, "person"),
+      store.updateProject(created.id, { name: "After" }),
+      store.saveAppData(created.id, "counts", "{}"),
     ]);
 
-    assert.strictEqual(moved.manifest.projectCollectionId, "person");
     assert.deepStrictEqual(moved.projectCollection, await store.getProjectCollection("person"));
-    const stored = await store.getProject(project.id);
-    assert.strictEqual(stored?.projectCollectionId, "person");
-    assert.strictEqual(stored.name, "After");
-    assert.strictEqual(stored.automatic, undefined);
-    assert.deepStrictEqual(await store.listProjects(projectCollectionId), []);
-    assert.deepStrictEqual(await store.loadProjectFiles(project.id), files);
-    assert.strictEqual(await store.loadAppData(project.id, "brains"), "{}");
+    const project = (await store.getProject(created.id))!;
+    assert.deepStrictEqual([project.projectCollectionId, project.name], ["person", "After"]);
+    assert.strictEqual(await store.loadAppData(created.id, "counts"), "{}");
+
+    const [copy, ...others] = await store.listProjects(projectCollectionId);
+    assert.deepStrictEqual(others, []);
+    assert.notStrictEqual(copy.id, created.id);
+    assert.deepStrictEqual(copy, { ...moved.manifest, id: copy.id, projectCollectionId });
+    for (const { id } of [project, copy]) {
+      assert.deepStrictEqual(await store.loadProjectFiles(id), files);
+      assert.strictEqual(await store.loadAppData(id, "brains"), "{}");
+    }
+    assert.strictEqual(await store.loadAppData(copy.id, "counts"), undefined);
   });
 
   it("does not move a deleted project, nor create a project collection for it", async () => {
@@ -341,7 +341,7 @@ describe("createIdbProjectStore concurrent writes", () => {
     await store.deleteProject(project.id);
 
     await assertRejectsWithCode(
-      () => store.moveProjectToCollection(project.id, "person"),
+      () => store.moveProjectLeavingCopy(project.id, "person"),
       AppHostErrorCode.PROJECT_NOT_FOUND
     );
     assert.strictEqual(await store.getProjectCollection("person"), undefined);

@@ -126,7 +126,6 @@ function stubProjectManager(filesystem: ProjectFileSystem, initialExtensions: Re
       return undefined;
     },
     async deleteAppData(): Promise<void> {},
-    async noteChangedByPerson(): Promise<void> {},
     dispose(): void {},
   } as unknown as ProjectManager;
 }

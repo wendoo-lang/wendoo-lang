@@ -39,8 +39,9 @@ src/
   profile-chip/             The app's sign-in control
     ProfileChip.tsx         Button and menu to sign in and out; the host passes the person, choices and actions
     initials.ts             The letters that stand for a person with no picture
-  project-picker/           Dialog of project cards: open, create, delete, and a second group that opens as copies
-    ProjectPickerDialog.tsx The dialog, and ProjectGroups, what stands in it
+  project-groups/           Projects as cards
+    project-cards.tsx       The card and the grid of cards, with creation and a deletion that asks first
+    ProjectGroups.tsx       A home screen's groups: the person's own projects, and those that open as copies
   brain-editor/             Brain editor components
     index.ts                Barrel
     types.ts                TileVisual, TileColorDef
@@ -412,9 +413,8 @@ inset, so a dialog centres itself in the height the keyboard leaves free
 instead of sitting behind it. Every dialog that replaces `top` in its own
 `sm:` overrides has to repeat the subtraction, and every one that pins a
 height has to give up the covered height as well, or its lower half stays
-behind the keyboard. Three do: `BrainEditorDialog` (its rules and candidate
-strip), `ProjectPickerDialog` and `ExtensionBrowserDialog` (their search
-fields).
+behind the keyboard. Two do: `BrainEditorDialog` (its rules and candidate
+strip) and `ExtensionBrowserDialog` (its search field).
 
 Rules for this contract:
 
@@ -641,7 +641,7 @@ The brain editor integrates with docs via two optional `BrainEditorConfig` field
   brain editor toolbar, for Escape closing an open panel instead of the editor, and
   for close-on-exit behavior (used by `BrainEditorDialog.tsx`)
 
-These are wired up by the host app (see `apps/ecosim/src/App.tsx` `DocsBrainEditorProvider`).
+These are wired up by the host app (see `apps/ecosim/src/ProjectView.tsx` `DocsBrainEditorProvider`).
 
 ## Consuming This Package
 

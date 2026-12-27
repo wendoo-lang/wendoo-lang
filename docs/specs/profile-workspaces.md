@@ -30,9 +30,10 @@ question.
 
 | Promise | What guarantees it |
 | --- | --- |
-| Signing in never interrupts work. | The open project moves with the person and keeps its id. Files, the tab's lock, app data and UI preferences are all keyed by project id, so nothing is closed or reloaded. |
+| Signing in never interrupts work. | The open project becomes the person's and keeps its id. Files, the tab's lock, app data and UI preferences are all keyed by project id, so nothing is closed or reloaded. |
+| Signing in takes nothing from the shared projects. | A copy of the open project takes its place among them, in the same transaction. |
 | A profile has one workspace per app. | Its id is computed from the profile. Two tabs signing in at once compute the same id. |
-| A signed-out visitor does not land in someone's project. | The workspace opened at startup comes from the signed-in profile alone, and the last-opened record is kept per workspace. |
+| Nobody lands in someone else's project. | The app opens on the home screen (`docs/specs/home-screen.md`), and only a reload of the same tab opens a project by itself. |
 | Signing out saves the project first. | Pending changes are written before the switch. Unsaved changes in a brain editor open in another tab are the exception; see "Signing out". |
 
 Workspaces keep projects out of each other's way. They do not protect them:
@@ -65,77 +66,70 @@ for the assistant while signed in another way does not change the
    manager. It comes from the browser's storage, so it needs no network, and it
    is known even when its token has expired.
 2. The profile gives the workspace; no profile gives the shared one.
-3. Within that workspace the tab's own session record picks the project, then
-   the workspace's last-opened record, then the first project not open in
-   another tab. If there is none, the app creates one.
+3. The tab's own session record names the project that was open before a reload. It opens
+   when it is in that workspace and no other tab has it. Otherwise the home screen shows.
 
-A tab session record naming another workspace is ignored. The last-opened
-record is stored under a key that carries the collection id.
+A tab session record naming another workspace is ignored.
+
+An app that always has a project open goes on instead to the workspace's last-opened
+record, then to the first project not open in another tab, and creates one if there is
+none. The last-opened record is stored under a key that carries the collection id.
 
 ## Signing in
 
-The open project goes along, whether sign-in began at the profile chip or in the
-assistant panel. A notice says that it is now in "Your projects".
+With no project open, the person's workspace becomes the active one and nothing is
+copied.
 
-The move is an operation on the project manager:
+With a project open, the person gets a duplicate and goes on in it, whether sign-in
+began at the profile chip or in the assistant panel. The original stays among the shared
+projects. A notice says so.
+
+The duplicate is an operation on the project manager:
 
 1. Write pending file and app changes.
-2. In one transaction, make sure the profile's collection exists and set the
-   project's `projectCollectionId` to it.
+2. In one transaction, make sure the profile's collection exists, set the project's
+   `projectCollectionId` to it, and add a copy under a new id to the collection it left,
+   with the same name, contents and dates.
 3. Take the new manifest and collection as the current ones, keeping the same
    file system object and lock.
-4. Update the tab session and the last-opened records, and clear the shared
-   workspace's last-opened record if it named this project.
+4. Update the tab session record.
 5. Tell this tab's listeners and the other tabs that both project lists changed.
 
-It does not go through the host's project transition, which clears the brain
+So the project that is open is the person's, and the shared one is the copy. The
+operation does not go through the host's project transition, which clears the brain
 cache, rebuilds the environment, drops the bridge and closes the brain editor.
-So an open editor keeps its working copy, and a request waiting for sign-in
+An open editor keeps its working copy, and a request waiting for sign-in
 goes ahead on the same brain.
 
-### An untouched project stays
-
-The app creates a project by itself when a workspace has none to open. If
-nobody has done anything in it and the person has projects of their own, it stays,
-and the person's own last project opens. A person who has none yet takes it along, so
-that a first sign-in changes nothing they see.
-
-Timestamps and stored data cannot tell this: loading a project writes obstacles
-and brains to it. The manifest therefore carries a mark, `automatic`, set when
-the project manager creates a project on its own. The first change by a person
-clears it: saving a brain from the editor, changing a population count, renaming
-the project, adding or removing a library, or editing its files. The app clears
-it where it handles the person's action, not where data is stored, since loading
-stores data too. A project a person created, imported or copied never has the
-mark. A project without the mark always moves.
-
-The project also moves while a brain editor is open on it, marked or not, so sign-in
-never closes one. A copy never carries the mark.
+If the project cannot be saved, it stays open among the shared ones and the app says so.
+The person's own projects show once it closes, or after a reload.
 
 ## Expired is not signed out
 
 The profile outlives the token. When a token expires, the workspace, the open
 project and the chip stay as they are, and only the assistant asks for a new
 sign-in. If the person who then signs in is someone else, the open project is saved and
-stays with the first person, the second one's workspace opens, and the app says so.
+closed and stays with the first person. The home screen shows the second one's projects,
+and the app says so.
 Nothing moves between them, and nothing of the shared workspace moves either.
 
 ## Signing out
 
 1. Stop a running assistant turn. Landed edits stay.
-2. Write pending changes, close the project, and open the shared workspace.
+2. Write pending changes, close the project, and show the home screen with the shared
+   projects.
 
-The person's projects stay in their workspace, including any that moved in when
-they signed in. They see them again after signing in.
+The person's projects stay in their workspace, including any they brought in
+when they signed in. They see them again after signing in.
 
 Signing out reaches every open tab signed in as that profile, by the broadcast
 the identity provider sends. Signing in affects only the tab it happens in; other open
 tabs keep their project until they reload.
 
 If the project cannot be saved, it stays open and the app says so, as with any change of
-project. A reload then opens the shared workspace.
+project. A reload then shows the shared projects.
 
-The app says that the person is signed out and which project is now open.
+The app says that the person is signed out.
 
 The chip's menu is unavailable while a brain editor is open in the same tab, and so is
 "Sign out" in the assistant's providers dialog, which can stand over the editor and says
@@ -146,15 +140,9 @@ changes not yet saved from it are lost.
 
 In-memory assistant conversations of that profile are dropped.
 
-### What the shared workspace opens
-
-Its last-opened project if it still has one there, otherwise the first project
-not open in another tab, otherwise a new automatic project. When the only shared
-project has left with someone, the next signed-out visitor starts fresh.
-
 ## Working across the two
 
-While signed in, the project picker shows a second group, "On this computer",
+While signed in, the home screen shows a second group, "On this computer",
 with the shared projects. Choosing one copies it into the person's workspace and
 opens the copy; the shared one stays. The group says that a copy is made. It is absent
 when there are no shared projects, and offers no way to delete them.
@@ -166,8 +154,8 @@ Removing a profile's projects from a computer is deferred.
 
 ## The one set of projects
 
-Without sign-in the app has the shared workspace alone. The header holds one project
-menu -- new, browse, export, import -- and the project's name. Nothing in it names a
+Without sign-in the app has the shared workspace alone. In a project, the header holds a
+Home button, a menu, and the project's name. Nothing in it names a
 workspace.
 
 The IndexedDB database is `<keyPrefix>-project-store`, at version 1. Projects of the
@@ -186,23 +174,25 @@ uses the store.
 ## How it is built
 
 - `ProjectManager.init` is told which collection to open at startup.
-- `switchProjectCollection` serves signing out and a change of person. It runs in the
-  project manager's queue, so the app's state follows it as it follows a switch. Signing
-  out has a `ProjectChangeReason` of its own, so the app can say why the project changed.
-- `moveToProjectCollection` is the move. It holds its place in the same queue and is not a
+- `allowsNoProject` says that having no project open is an ordinary state of the app. ecosim
+  sets it; folder mode and microbit-sim do not, and always have one open.
+- `switchProjectCollection` serves signing out, a change of person, and signing in with
+  nothing open. It runs in the project manager's queue, so the app's state follows it as it
+  follows a switch.
+- `moveLeavingCopy` is the duplicate. It holds its place in the same queue and is not a
   change of project: the host saves its state and neither unloads nor loads. The app writes
   a pending population count before it.
-- Other tabs are told of a move, as of a deletion, and refresh the lists of both
-  collections.
-- ecosim's `followIdentity` turns each change of `CurrentIdentity` into one of the two, one
-  at a time and by who is signed in when its turn comes, so quick changes end in the state
-  of the last.
+- Other tabs are told of every change to a project list, and refresh theirs. A deletion also
+  closes the project where it is open.
+- `followProjectCollection` keeps the active collection on the one the app names, one change
+  at a time and by what is wanted when its turn comes, so quick changes end in the state of
+  the last. ecosim names it from `CurrentIdentity`. A change that failed is tried again when
+  the open project closes or another opens.
 
 ## Set by this draft
 
 These follow from the design but have not been ruled on one by one.
 
-- A project the app created and nobody touched stays behind at sign-in.
 - Signing out is unavailable while a brain editor is open in the same tab.
 - Sign-out reaches every tab of that profile; sign-in affects one tab.
 - Signing out from the chip signs out of every provider, not only the identity's.
@@ -213,5 +203,7 @@ These follow from the design but have not been ruled on one by one.
 
 1. **Simplify.** Done: one shared workspace, the new database, and a last-opened record
    for each workspace.
-2. **Link profiles.** Done, with Hugging Face sign-in: profile workspaces, the move,
+2. **Link profiles.** Done, with Hugging Face sign-in: profile workspaces,
    sign-out across tabs, and copying in.
+3. **Home screen.** Done, as `docs/specs/home-screen.md` describes, with the duplicate at
+   sign-in.

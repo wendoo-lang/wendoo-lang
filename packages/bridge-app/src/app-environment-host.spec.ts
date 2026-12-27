@@ -131,7 +131,6 @@ function stubProjectManager(filesystem: ProjectFileSystem): ProjectManager {
     async loadAppData(): Promise<string | undefined> {
       return undefined;
     },
-    async noteChangedByPerson(): Promise<void> {},
     dispose(): void {},
   } as unknown as ProjectManager;
 }
@@ -288,7 +287,7 @@ function stubProjectManagerWithAppData(
     },
     async open(id: string): Promise<ActiveProject> {
       await transitions.save();
-      transitions.unload();
+      transitions.unload("requested");
       activeProject = createActiveProject(id);
       await transitions.load("requested");
       return activeProject;
@@ -303,7 +302,6 @@ function stubProjectManagerWithAppData(
     async deleteAppData(key: string): Promise<void> {
       appData.delete(key);
     },
-    async noteChangedByPerson(): Promise<void> {},
     dispose(): void {},
   } as unknown as ProjectManager;
   return { projectManager, appData, savedKeys };
@@ -796,7 +794,6 @@ function stubProjectManagerWithLiveExtensions(
       return undefined;
     },
     async deleteAppData(): Promise<void> {},
-    async noteChangedByPerson(): Promise<void> {},
     dispose(): void {},
   } as unknown as ProjectManager;
 }
@@ -1152,7 +1149,6 @@ describe("AppEnvironmentHost brain cache reconciliation", () => {
       async deleteAppData(key: string): Promise<void> {
         appData.delete(key);
       },
-      async noteChangedByPerson(): Promise<void> {},
       dispose(): void {},
     } as unknown as ProjectManager;
   }
@@ -1230,7 +1226,6 @@ describe("AppEnvironmentHost unreadable stored records", () => {
       async deleteAppData(key: string): Promise<void> {
         appData.delete(key);
       },
-      async noteChangedByPerson(): Promise<void> {},
       dispose(): void {},
     } as unknown as ProjectManager;
   }

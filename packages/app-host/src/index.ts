@@ -97,6 +97,8 @@ export {
 } from "./jsdelivr-extension-transport.js";
 export type { ProjectCollection } from "./project-collection.js";
 export { DEFAULT_PROJECT_COLLECTION_ID, profileProjectCollectionId } from "./project-collection.js";
+export type { ProjectCollectionChange, ProjectCollectionFollowing } from "./project-collection-following.js";
+export { followProjectCollection } from "./project-collection-following.js";
 export type {
   ExtensionReference,
   ExtensionTarget,

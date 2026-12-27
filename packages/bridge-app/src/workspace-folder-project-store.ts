@@ -268,8 +268,8 @@ export class WorkspaceFolderProjectStore implements ProjectStore {
     throw this.unsupported("copyProjectToCollection");
   }
 
-  async moveProjectToCollection(): Promise<MovedProject> {
-    throw this.unsupported("moveProjectToCollection");
+  async moveProjectLeavingCopy(): Promise<MovedProject> {
+    throw this.unsupported("moveProjectLeavingCopy");
   }
 
   // -- Project files --

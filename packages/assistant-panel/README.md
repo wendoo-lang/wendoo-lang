@@ -112,7 +112,10 @@ const assistant = createAssistant({
   and drops what waits behind them. A request held for a sign-in goes back in the box.
 - Call `assistant.forgetConversations()` when the person signed in to the app signs
   out, or somebody else signs in.
-- Conversations live in memory, one per brain, for as long as the page does.
+- Conversations live in memory, one per brain, for as long as the page does. An app in
+  which two brains can share an id, as those of a document and of its copy do, gives
+  `createAssistant` a `scope`: the name of what the open brain belongs to. Brains of
+  different scopes have conversations of their own.
 
 What a turn did is read from the harness's `TurnEvent`s, and the panel shows
 neither the tool calls nor a proposal the editor refused. The copy control in the

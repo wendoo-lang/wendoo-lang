@@ -199,6 +199,11 @@ export class Engine {
     this.world.clear();
   }
 
+  /** Whether {@link shutdown} has run. */
+  get isShutdown(): boolean {
+    return this._isShutdown;
+  }
+
   private async loadBrainDef(archetype: Archetype): Promise<BrainDef> {
     const fromProject = await this.store.loadBrainFromProject(archetype);
     if (fromProject) return fromProject;

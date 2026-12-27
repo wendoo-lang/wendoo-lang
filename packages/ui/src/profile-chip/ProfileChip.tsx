@@ -1,5 +1,6 @@
 import { LoaderCircle, LogIn, LogOut, UserRound, X } from "lucide-react";
 import { useId, useState } from "react";
+import { cn } from "../lib/utils";
 import { Button } from "../ui/button";
 import {
   DropdownMenu,
@@ -39,6 +40,8 @@ export interface ProfileChipProps {
   staySignedIn?: boolean;
   /** Makes the menu unavailable. */
   disabled?: boolean;
+  /** The end of its container's width the chip stands at, and its menu lines up with. Defaults to `start`. */
+  align?: "start" | "end";
   /** Runs inside the click, so it may open a window. Also called to start over while a sign-in waits. */
   onSignIn: (choiceId: string) => void;
   /** Ends the wait for a sign-in. */
@@ -87,6 +90,7 @@ export function ProfileChip({
   attempt,
   staySignedIn,
   disabled = false,
+  align = "start",
   onSignIn,
   onCancel,
   onSignOut,
@@ -109,7 +113,7 @@ export function ProfileChip({
       : undefined;
 
   return (
-    <div className="@container flex min-w-0 flex-1">
+    <div className={cn("@container flex min-w-0 flex-1", align === "end" && "justify-end")}>
       <DropdownMenu
         open={isOpen && !disabled}
         onOpenChange={(open) => {
@@ -137,7 +141,7 @@ export function ProfileChip({
             <span className="hidden truncate @min-[5rem]:block">{isWaiting ? "Waiting..." : label}</span>
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-64" aria-describedby={note ? noteId : undefined}>
+        <DropdownMenuContent align={align} className="w-64" aria-describedby={note ? noteId : undefined}>
           {person && <DropdownMenuLabel className="truncate">{person.name}</DropdownMenuLabel>}
           {person && personNote && <p className="px-2 pb-1.5 text-sm text-muted-foreground">{personNote}</p>}
           {note && (

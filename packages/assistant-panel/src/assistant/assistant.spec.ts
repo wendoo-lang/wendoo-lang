@@ -5,7 +5,7 @@
  */
 
 import assert from "node:assert/strict";
-import { describe, test } from "node:test";
+import { beforeEach, describe, test } from "node:test";
 import type { ModelTransport } from "@wendoo/assistant-harness";
 import { ProviderError, ProviderErrorCode } from "@wendoo/assistant-harness";
 import type { ScriptedCall } from "@wendoo/assistant-harness/testing";
@@ -134,6 +134,48 @@ describe("two brains", () => {
 
     stand.assistant.stopAll();
     await stand.rests();
+  });
+});
+
+// A copy of a document holds brains with the ids of the original's.
+describe("brains of two scopes that share an id", () => {
+  let scope: string;
+  let stand: AssistantStand;
+
+  beforeEach(async () => {
+    scope = "original";
+    const provider = writtenProvider();
+    provider.scripts.push([done], [silent]);
+    stand = assistantStand(provider, undefined, () => scope);
+    await stand.ask("asked in the original");
+    scope = "copy";
+  });
+
+  test("hold separate conversations, each found again on coming back", () => {
+    assert.deepEqual(asked(stand), []);
+    stand.conversation().setDraft("for the copy");
+
+    scope = "original";
+    assert.deepEqual([asked(stand), boxOf(stand)], [["asked in the original"], ""]);
+    scope = "copy";
+    assert.equal(boxOf(stand), "for the copy");
+  });
+
+  test("begin a new conversation apart, and are stopped and forgotten together", async () => {
+    stand.assistant.startOver(stand.brainId);
+    scope = "original";
+    assert.deepEqual(asked(stand), ["asked in the original"]);
+
+    scope = "copy";
+    stand.say("keep going");
+    scope = "original";
+    stand.assistant.stopAll();
+    scope = "copy";
+    await stand.rests();
+    assert.deepEqual(kinds(stand), ["stopped"]);
+
+    stand.assistant.forgetConversations();
+    for (scope of ["original", "copy"]) assert.deepEqual(asked(stand), []);
   });
 });
 

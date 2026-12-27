@@ -160,7 +160,7 @@ function createManager(
     },
     async open(id: string): Promise<ActiveProject> {
       await transitions.save();
-      transitions.unload();
+      transitions.unload("requested");
       activeWorld = worlds.get(id)!;
       activeProject = activate(id);
       await transitions.load("requested");
@@ -187,7 +187,6 @@ function createManager(
     async deleteAppData(key: string): Promise<void> {
       activeWorld.appData.delete(key);
     },
-    async noteChangedByPerson(): Promise<void> {},
     dispose(): void {},
   } as unknown as ProjectManager;
 }

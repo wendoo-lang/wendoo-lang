@@ -14,8 +14,8 @@ export * from "./markdown";
 export * from "./print/standalone-print-document";
 // Profile chip
 export * from "./profile-chip";
-// Project picker
-export * from "./project-picker";
+// Projects as cards
+export * from "./project-groups";
 // Package-level runtime settings
 export * from "./settings";
 export * from "./ui";

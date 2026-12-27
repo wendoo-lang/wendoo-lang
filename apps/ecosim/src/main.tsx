@@ -44,16 +44,15 @@ if (import.meta.env.DEV) {
   });
   import.meta.hot?.dispose(disposeSimStore);
 
-  await ecosimStore.initialize();
+  const isDocsPage = window.location.pathname.startsWith("/docs");
+  if (!isDocsPage) await ecosimStore.initialize();
 
   const root = document.getElementById("root");
   if (!root) throw new Error("Failed to find the root element");
 
   ReactDOM.createRoot(root).render(
     <React.StrictMode>
-      <EcosimEnvironmentProvider value={ecosimStore}>
-        {window.location.pathname.startsWith("/docs") ? <DocsPage /> : <App />}
-      </EcosimEnvironmentProvider>
+      <EcosimEnvironmentProvider value={ecosimStore}>{isDocsPage ? <DocsPage /> : <App />}</EcosimEnvironmentProvider>
     </React.StrictMode>
   );
 })();

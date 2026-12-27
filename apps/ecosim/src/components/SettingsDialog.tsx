@@ -20,16 +20,17 @@ import { clearBindingToken } from "@/services/binding-token-persistence";
 interface SettingsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Take the keyboard as the dialog goes away. */
+  onReturnKeyboard: () => void;
   /** The app's assistant, whose providers are managed from here. */
   assistant: Assistant;
-  onBridgeDisabled?: () => void;
 }
 
 /**
  * The app's settings. Save and Cancel govern the app's own; what is done in the
  * providers dialog, which the Assistant row opens over them, takes effect at once.
  */
-export function SettingsDialog({ open, onOpenChange, assistant, onBridgeDisabled }: SettingsDialogProps) {
+export function SettingsDialog({ open, onOpenChange, onReturnKeyboard, assistant }: SettingsDialogProps) {
   const store = useEcosimEnvironment();
   const [draft, setDraft] = useState<AppSettings>(() => store.getAppSettings());
 
@@ -45,14 +46,19 @@ export function SettingsDialog({ open, onOpenChange, assistant, onBridgeDisabled
       store.track("vscode-bridge.disabled");
       store.endBridge();
       clearBindingToken();
-      onBridgeDisabled?.();
     }
     onOpenChange(false);
   };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[calc(100dvh-var(--keyboard-inset,0px)-1rem)] flex-col sm:max-w-md rounded-2xl">
+      <DialogContent
+        className="flex max-h-[calc(100dvh-var(--keyboard-inset,0px)-1rem)] flex-col sm:max-w-md rounded-2xl"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          onReturnKeyboard();
+        }}
+      >
         <DialogHeader className="shrink-0 border-b border-border pb-3">
           <DialogTitle>Settings</DialogTitle>
           <DialogDescription>Configure application settings</DialogDescription>

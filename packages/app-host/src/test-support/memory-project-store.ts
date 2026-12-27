@@ -81,11 +81,7 @@ export class MemoryProjectStore implements ProjectStore {
     return this.data.projects.find((entry) => entry.id === id && entry.deleted !== true);
   }
 
-  async createProject(
-    projectCollectionId: string,
-    name: string,
-    marks?: Pick<ProjectManifest, "automatic">
-  ): Promise<ProjectManifest> {
+  async createProject(projectCollectionId: string, name: string): Promise<ProjectManifest> {
     await this.requireProjectCollection(projectCollectionId);
     const manifest: ProjectManifest = {
       id: `id-${this.data.projects.length + 1}`,
@@ -93,7 +89,6 @@ export class MemoryProjectStore implements ProjectStore {
       name,
       version: INITIAL_CONTENT_VERSION,
       description: "",
-      ...(marks?.automatic ? { automatic: true } : {}),
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
@@ -114,10 +109,7 @@ export class MemoryProjectStore implements ProjectStore {
   async updateProject(
     id: string,
     updates: Partial<
-      Pick<
-        ProjectManifest,
-        "name" | "version" | "description" | "thumbnailUrl" | "extensions" | "targets" | "automatic"
-      >
+      Pick<ProjectManifest, "name" | "version" | "description" | "thumbnailUrl" | "extensions" | "targets">
     >
   ): Promise<void> {
     await this.requireLiveProject(id);
@@ -147,12 +139,14 @@ export class MemoryProjectStore implements ProjectStore {
     return copy;
   }
 
-  async moveProjectToCollection(id: string, targetProjectCollectionId: string): Promise<MovedProject> {
-    await this.requireLiveProject(id);
+  async moveProjectLeavingCopy(id: string, targetProjectCollectionId: string): Promise<MovedProject> {
+    const project = await this.requireLiveProject(id);
     const projectCollection = await this.getOrCreateProjectCollection(targetProjectCollectionId);
-    const idx = this.data.projects.findIndex((project) => project.id === id);
-    const manifest: ProjectManifest = { ...this.data.projects[idx], projectCollectionId: targetProjectCollectionId };
-    this.data.projects[idx] = manifest;
+    const manifest: ProjectManifest = { ...project, projectCollectionId: targetProjectCollectionId };
+    this.data.projects[this.data.projects.indexOf(project)] = manifest;
+    const copyId = `id-${this.data.projects.length + 1}`;
+    this.data.projects.push({ ...project, id: copyId });
+    this.copyProjectContent(id, copyId);
     return { manifest, projectCollection };
   }
 
@@ -231,11 +225,7 @@ export class MemoryProjectStore implements ProjectStore {
     return this.data.lastOpenedProjects.get(projectCollectionId);
   }
 
-  setLastOpenedProject(projectCollectionId: string, projectId: string | undefined): void {
-    if (projectId === undefined) {
-      this.data.lastOpenedProjects.delete(projectCollectionId);
-      return;
-    }
+  setLastOpenedProject(projectCollectionId: string, projectId: string): void {
     this.data.lastOpenedProjects.set(projectCollectionId, projectId);
   }
 

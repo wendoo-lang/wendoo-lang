@@ -1,40 +1,19 @@
-import { parseExtensionReference } from "@wendoo/app-host";
-import type { Assistant } from "@wendoo/assistant-panel";
-import type { ExtensionTransactionToasts, LibraryUninstallImpact } from "@wendoo/bridge-app";
-import { presentExtensionTransaction, runGuardedLibraryUninstall } from "@wendoo/bridge-app";
 import { useDocsSidebar } from "@wendoo/docs";
-import type { ExtensionUpdateOffer } from "@wendoo/ui";
-import { Button, ExtensionBrowserDialog, Slider, Switch } from "@wendoo/ui";
-import { Blocks, BookOpen, ChevronDown, ChevronRight, CircleHelp, FileText, Info, Settings } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { toast } from "sonner";
+import { Button, Slider, Switch } from "@wendoo/ui";
+import { ChevronDown, ChevronRight, CircleHelp } from "lucide-react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { Archetype } from "@/brain/actor";
 import { ARCHETYPES } from "@/brain/archetypes";
 import type { BrainLoadFailure } from "@/brain/brain-load-failure";
 import { ICON_BASE } from "@/brain/icon-base";
 import type { ScoreSnapshot } from "@/brain/score";
+import { AppControls } from "@/components/AppControls";
+import { ARCHETYPE_LABELS } from "@/components/archetype-labels";
 import { BrainDiagnosticsList, BrainErrorBadge, toggledBrainKey } from "@/components/BrainDiagnostics";
 import { BridgeConnectionStatus } from "@/components/BridgeConnectionStatus";
 import { CompileDiagnosticsConsole } from "@/components/CompileDiagnosticsConsole";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { ProfileMenu } from "@/components/ProfileMenu";
-import { SettingsDialog } from "@/components/SettingsDialog";
-import { UninstallImpactMessage } from "@/components/UninstallImpactMessage";
 import { useEcosimEnvironment } from "@/contexts/ecosim-environment";
 import { clearBindingToken } from "@/services/binding-token-persistence";
-import { ecosimEmbeddedExtensions } from "@/services/ecosim-embedded-extensions";
-import {
-  buildEcosimCatalogOffers,
-  buildEcosimExtensionEntries,
-  checkSimExtensionUpdates,
-  ecosimCatalogCoordinateOrder,
-  ecosimLibraryDisplayName,
-  installEcosimExtension,
-  installEcosimReference,
-  uninstallEcosimExtension,
-} from "@/services/ecosim-extension-browser";
-import { collectSimLibraryUninstallImpact } from "@/services/library-uninstall-guard";
-import { pageIdentity } from "@/services/page-identity";
 
 const ARCHETYPE_COLORS: Record<string, string> = {
   carnivore: "#e63946",
@@ -42,44 +21,7 @@ const ARCHETYPE_COLORS: Record<string, string> = {
   plant: "#52b788",
 };
 
-const ARCHETYPE_LABELS: Record<string, string> = {
-  carnivore: "Carnivore",
-  herbivore: "Herbivore",
-  plant: "Plant",
-};
-
 const ARCHETYPES_LIST: Archetype[] = ["carnivore", "herbivore", "plant"];
-
-/** An uninstall waiting on the in-use confirmation dialog. */
-interface PendingUninstall {
-  /** The library's display name; titles the dialog. */
-  name: string;
-  /** The computed in-use impact the dialog lists. */
-  impact: LibraryUninstallImpact;
-  /** Resolves the confirmation: true removes anyway, false cancels. */
-  resolve: (confirmed: boolean) => void;
-}
-
-function failedToast(prefix: string): ExtensionTransactionToasts["failed"] {
-  return ({ code, message }) => {
-    toast.error(`${prefix} ${code !== undefined ? `${code}: ` : ""}${message}`);
-  };
-}
-
-const installToasts: ExtensionTransactionToasts = {
-  failed: failedToast("Could not install library."),
-  confirmed: (name) => toast.success(`Installed ${name}`),
-};
-
-const uninstallToasts: ExtensionTransactionToasts = {
-  failed: failedToast("Could not remove library."),
-  confirmed: (name) => toast.success(`Removed ${name}`),
-};
-
-const refreshToasts: ExtensionTransactionToasts = {
-  failed: failedToast("Could not load libraries."),
-  confirmed: () => undefined,
-};
 
 function fmtTime(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -92,8 +34,6 @@ function fmtNum(n: number): string {
 }
 
 export interface SidebarProps {
-  /** The app's assistant, whose key the settings give and remove. */
-  assistant: Assistant;
   snapshot: ScoreSnapshot | null;
   timeSpeed: number;
   onTimeSpeedChange: (speed: number) => void;
@@ -124,7 +64,6 @@ export interface SidebarProps {
 }
 
 export function Sidebar({
-  assistant,
   snapshot,
   timeSpeed,
   onTimeSpeedChange,
@@ -146,9 +85,6 @@ export function Sidebar({
   const [collapsedArchetypes, setCollapsedArchetypes] = useState<Record<string, boolean>>(() =>
     store.getCollapsedArchetypes()
   );
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [extensionsOpen, setExtensionsOpen] = useState(false);
-  const [pendingUninstall, setPendingUninstall] = useState<PendingUninstall | null>(null);
   const [expandedDiagnostics, setExpandedDiagnostics] = useState<ReadonlySet<string>>(new Set());
   const [devPanelCollapsed, setDevPanelCollapsed] = useState(() => store.getDevPanelCollapsed());
   const toggleDevPanelCollapsed = () =>
@@ -158,125 +94,14 @@ export function Sidebar({
       return next;
     });
   useSyncExternalStore(store.subscribeToBrainDiagnostics, store.getBrainDiagnosticsRevision);
-  const subscribeToActiveProject = useCallback(
-    (listener: () => void) => store.projectManager.onActiveProjectChange(listener),
-    [store]
+  const bridgeEnabled = useSyncExternalStore(
+    store.subscribeToUiPreferences,
+    () => store.getUiPreferences().bridgeEnabled
   );
-  const extensions = useSyncExternalStore(subscribeToActiveProject, () => store.activeProjectManifest?.extensions);
-  const catalogOffers = useMemo(() => buildEcosimCatalogOffers(extensions, ecosimEmbeddedExtensions), [extensions]);
-  const extensionEntries = useMemo(
-    () =>
-      buildEcosimExtensionEntries(
-        extensions,
-        ecosimEmbeddedExtensions,
-        store.host.installedExtensionContent,
-        store.host.extensionFetchFailures
-      ),
-    [extensions, store]
+  const showsBridgePanel = useSyncExternalStore(
+    useCallback((listener: () => void) => store.onAppSettingsChange(listener), [store]),
+    () => chrome.showBridgePanel && store.getAppSettings().showBridgePanel
   );
-
-  const handleInstallExtension = async (coordinate: string) => {
-    const result = await installEcosimExtension(
-      store.host,
-      store.activeProjectManifest?.extensions,
-      coordinate,
-      ecosimEmbeddedExtensions
-    );
-    if (!result.action.ok) {
-      toast.error(`Could not install library (${result.action.code})`);
-      return;
-    }
-    presentExtensionTransaction({
-      report: result.report,
-      flavor: "install",
-      libraryName: ecosimLibraryDisplayName(store.host.installedLibraries, coordinate),
-      toasts: installToasts,
-    });
-  };
-
-  const handleInstallExtensionReference = async (input: string) => {
-    const result = await installEcosimReference(
-      store.host,
-      store.activeProjectManifest?.extensions,
-      ecosimEmbeddedExtensions,
-      input
-    );
-    if (!result.ok) {
-      toast.error(`Could not add library. ${result.code}: ${result.message}`);
-      return;
-    }
-    if (!result.action.ok) {
-      toast.error(`Could not add library (${result.action.code})`);
-      return;
-    }
-    const parsed = parseExtensionReference(result.reference);
-    const coordinate =
-      parsed === undefined
-        ? result.reference
-        : parsed.transport === "gh"
-          ? `${parsed.owner}/${parsed.repo}`
-          : parsed.coordinate;
-    presentExtensionTransaction({
-      report: result.report,
-      flavor: "install",
-      libraryName: ecosimLibraryDisplayName(store.host.installedLibraries, coordinate),
-      toasts: installToasts,
-    });
-  };
-
-  const handleUninstallExtension = async (coordinate: string) => {
-    const extensionsMap = store.activeProjectManifest?.extensions;
-    const name = ecosimLibraryDisplayName(store.host.installedLibraries, coordinate);
-    const impact = collectSimLibraryUninstallImpact(
-      store.host,
-      extensionsMap,
-      coordinate,
-      ecosimEmbeddedExtensions,
-      store.host.installedExtensionContent,
-      (key) => ARCHETYPE_LABELS[key] ?? key
-    );
-    await runGuardedLibraryUninstall({
-      impact,
-      confirmRemoval: () =>
-        new Promise<boolean>((resolve) => {
-          setPendingUninstall({ name, impact, resolve });
-        }),
-      uninstall: async () => {
-        const result = await uninstallEcosimExtension(
-          store.host,
-          extensionsMap,
-          coordinate,
-          ecosimEmbeddedExtensions,
-          store.host.installedExtensionContent
-        );
-        if (!result.action.ok) {
-          toast.error(`Could not remove library (${result.action.code})`);
-          return;
-        }
-        presentExtensionTransaction({
-          report: result.report,
-          flavor: "uninstall",
-          libraryName: name,
-          toasts: uninstallToasts,
-        });
-      },
-    });
-  };
-
-  const handleApplyUpdates = async (updates: readonly ExtensionUpdateOffer[]) => {
-    const report = await store.host.applyExtensionUpdates(updates);
-    presentExtensionTransaction({ report, flavor: "refresh", toasts: refreshToasts });
-    return report.committed;
-  };
-
-  const handleRetryExtension = async () => {
-    presentExtensionTransaction({
-      report: await store.host.updateProjectExtensions(store.activeProjectManifest?.extensions ?? {}),
-      flavor: "refresh",
-      toasts: refreshToasts,
-    });
-  };
-  const [bridgeEnabled, setBridgeEnabled] = useState(() => store.getUiPreferences().bridgeEnabled);
   const bridgeStatus = useSyncExternalStore(store.subscribeToBridgeStatus, store.getBridgeStatusSnapshot);
   const joinCode = useSyncExternalStore(store.subscribeToBridgeJoinCode, store.getBridgeJoinCodeSnapshot);
   const bridgePaired = useSyncExternalStore(store.subscribeToBridgePaired, store.getBridgePairedSnapshot);
@@ -285,12 +110,6 @@ export function Sidebar({
     store.subscribeToCompileDiagnostics,
     store.getCompileDiagnosticsSnapshot
   );
-
-  useEffect(() => {
-    return store.onProjectLoaded(() => {
-      setBridgeEnabled(store.getUiPreferences().bridgeEnabled);
-    });
-  }, [store]);
 
   useEffect(() => {
     return store.onDesiredCountsReloaded(() => {
@@ -304,12 +123,7 @@ export function Sidebar({
     }
   }, [bridgeEnabled, store]);
 
-  const { toggle: toggleDocs, isOpen: isDocsOpen, open: openDocs, navigateToEntry } = useDocsSidebar();
-
-  const openAbout = () => {
-    openDocs();
-    navigateToEntry("concepts", "about");
-  };
+  const { open: openDocs, navigateToEntry } = useDocsSidebar();
 
   const updateDesiredCount = (archetype: Archetype, count: number) => {
     setDesiredCounts((prev) => ({ ...prev, [archetype]: count }));
@@ -327,90 +141,8 @@ export function Sidebar({
     >
       {/* Toolbar */}
       <div className="flex items-center justify-end gap-1 px-2 py-1.5 border-b border-border shrink-0">
-        {chrome.showProfile && pageIdentity && <ProfileMenu identity={pageIdentity} disabled={isBrainEditorOpen} />}
-        <Button
-          onClick={openAbout}
-          variant="ghost"
-          size="sm"
-          className="h-7 w-7 p-0"
-          title="About"
-          aria-label="About this app"
-        >
-          <Info className="h-4 w-4" aria-hidden="true" />
-        </Button>
-        <Button
-          onClick={toggleDocs}
-          variant="ghost"
-          size="sm"
-          className="h-7 w-7 p-0"
-          title="Documentation"
-          aria-label="Toggle documentation panel"
-          aria-expanded={isDocsOpen}
-          aria-controls="docs-sidebar"
-        >
-          <BookOpen className="h-4 w-4" aria-hidden="true" />
-        </Button>
-        <Button
-          onClick={() => setExtensionsOpen(true)}
-          variant="ghost"
-          size="sm"
-          className="h-7 w-7 p-0"
-          title="Libraries"
-          aria-label="Open libraries"
-        >
-          <Blocks className="h-4 w-4" aria-hidden="true" />
-        </Button>
-        {chrome.showSettings && (
-          <Button
-            onClick={() => setSettingsOpen(true)}
-            variant="ghost"
-            size="sm"
-            className="h-7 w-7 p-0"
-            title="Settings"
-            aria-label="Open settings"
-          >
-            <Settings className="h-4 w-4" aria-hidden="true" />
-          </Button>
-        )}
+        <AppControls isProfileDisabled={isBrainEditorOpen} />
       </div>
-
-      {chrome.showSettings && (
-        <SettingsDialog
-          open={settingsOpen}
-          onOpenChange={setSettingsOpen}
-          assistant={assistant}
-          onBridgeDisabled={() => setBridgeEnabled(false)}
-        />
-      )}
-
-      {pendingUninstall !== null && (
-        <ConfirmDialog
-          title={pendingUninstall.name}
-          message={<UninstallImpactMessage impact={pendingUninstall.impact} />}
-          confirmLabel="Remove anyway"
-          destructive
-          onConfirm={async () => pendingUninstall.resolve(true)}
-          onClose={() => {
-            pendingUninstall.resolve(false);
-            setPendingUninstall(null);
-          }}
-        />
-      )}
-
-      <ExtensionBrowserDialog
-        open={extensionsOpen}
-        onOpenChange={setExtensionsOpen}
-        entries={extensionEntries}
-        onInstall={handleInstallExtension}
-        onUninstall={handleUninstallExtension}
-        onCheckUpdates={(coordinates) => checkSimExtensionUpdates(store.host, coordinates)}
-        onApplyUpdates={handleApplyUpdates}
-        onRetry={handleRetryExtension}
-        onOpenRepo={(url) => window.open(url, "_blank", "noopener")}
-        onInstallReference={handleInstallExtensionReference}
-        catalogOffers={catalogOffers}
-        catalogCoordinates={ecosimCatalogCoordinateOrder}
-      />
 
       <div className="flex-1 overflow-y-auto p-3 space-y-3">
         {/* Header */}
@@ -609,7 +341,7 @@ export function Sidebar({
         )}
 
         {/* Dev Panel: the VS Code bridge section and the build-output console */}
-        {chrome.showBridgePanel && store.getAppSettings().showBridgePanel && (
+        {showsBridgePanel && (
           // biome-ignore lint/a11y/useSemanticElements: fieldset would break layout; role="group" provides accessible grouping
           <div className="space-y-2 rounded-lg bg-panel p-2.5" role="group" aria-label="Dev Panel">
             <div className="flex items-center gap-1.5">
@@ -649,7 +381,6 @@ export function Sidebar({
                     id="bridge-toggle"
                     checked={bridgeEnabled}
                     onCheckedChange={(checked) => {
-                      setBridgeEnabled(checked);
                       store.updateUiPreferences({ bridgeEnabled: checked });
                       store.track(checked ? "vscode-bridge.enabled" : "vscode-bridge.disabled");
                       if (!checked) {

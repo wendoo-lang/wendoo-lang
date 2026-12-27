@@ -61,7 +61,9 @@ Opens at `http://localhost:8080`.
 ```
 src/
   main.tsx              React entry point
-  App.tsx               Root layout: Phaser canvas + sidebar + brain editor
+  App.tsx               The home screen or the open project, with the documentation panel
+  HomeView.tsx          Home screen: the projects to choose from
+  ProjectView.tsx       Open project: Phaser canvas + sidebar + brain editor
   PhaserGame.tsx        React <-> Phaser bridge
   bootstrap.ts          Startup: logger, services, brain registration
   brain-editor-config.tsx  BrainEditorConfig for @wendoo/ui provider
@@ -101,7 +103,7 @@ src/
 The brain editor UI lives in `@wendoo/ui`. The sim provides app-specific configuration via `BrainEditorProvider`:
 
 - `brain-editor-config.tsx` builds a `BrainEditorConfig` with data type icons, tile visuals, a Vector2 custom literal type, and an archetype-scoped `getDefaultBrain` factory
-- `App.tsx` wraps the `BrainEditorDialog` in a `<BrainEditorProvider>` with this config
+- `ProjectView.tsx` wraps the `BrainEditorDialog` in a `<BrainEditorProvider>` with this config
 
 UI primitives (Button, Slider, etc.) are also imported from `@wendoo/ui` rather than local shadcn/ui copies.
 

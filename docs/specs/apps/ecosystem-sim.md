@@ -157,7 +157,6 @@ apps/ecosim/
 
     components/
       ProjectHeader.tsx          # Project menu, project name and rename
-      NewProjectDialog.tsx       # Project creation dialog
       Sidebar.tsx                # Dashboard: stats, time slider, population, edit buttons
 
     docs/

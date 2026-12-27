@@ -20,8 +20,8 @@ function indexesOf(source: string, pattern: RegExp): number[] {
 const REPORT_DIAGNOSTIC_ACCESSES = [/outcome\.newProblems/, /outcome\.resolvedProblems/, /typecheckResult/i];
 
 describe("the extension toast path consumes no brain-diagnostic state", () => {
-  test("Sidebar.tsx references no diagnostic payload of the install report", () => {
-    const source = componentSource("Sidebar.tsx");
+  test("LibrariesDialog.tsx references no diagnostic payload of the install report", () => {
+    const source = componentSource("LibrariesDialog.tsx");
     for (const identifier of REPORT_DIAGNOSTIC_ACCESSES) {
       assert.doesNotMatch(source, identifier);
     }
@@ -30,43 +30,50 @@ describe("the extension toast path consumes no brain-diagnostic state", () => {
 
 /**
  * `services/assistant-panel-standing.spec.ts` pins what each change does to the
- * panel and to the count of the person's own opens. These pin where App.tsx
+ * panel and to the count of the person's own opens. These pin where ProjectView.tsx
  * makes each change, which decides whose doing it is.
  */
 describe("the assistant region opens and takes the keyboard only when it should", () => {
-  const appSource = readFileSync(fileURLToPath(new URL("../App.tsx", import.meta.url)), "utf8");
+  const viewSource = readFileSync(fileURLToPath(new URL("../ProjectView.tsx", import.meta.url)), "utf8");
 
-  /** Asserts that App.tsx names `change` once outside its imports, between `start` and the next `end`. */
+  /** Asserts that ProjectView.tsx names `change` once outside its imports, between `start` and the next `end`. */
   function assertOnlyWithin(change: string, start: string, end: string): void {
-    const uses = indexesOf(appSource, new RegExp(`\\b${change}\\b(?!,\\n)`));
-    const from = appSource.indexOf(start);
-    const to = appSource.indexOf(end, from);
-    assert.ok(from >= 0 && to >= 0, `App.tsx holds ${start}`);
+    const uses = indexesOf(viewSource, new RegExp(`\\b${change}\\b(?!,\\n)`));
+    const from = viewSource.indexOf(start);
+    const to = viewSource.indexOf(end, from);
+    assert.ok(from >= 0 && to >= 0, `ProjectView.tsx holds ${start}`);
     assert.equal(uses.length, 1, `${change} is used in one place`);
     assert.ok(uses[0] > from && uses[0] < to, `${change} stands in ${start}`);
   }
 
-  test("App.tsx counts an open as the person's nowhere but in the region's toggle", () => {
+  test("ProjectView.tsx counts an open as the person's nowhere but in the region's toggle", () => {
     assertOnlyWithin(
       "panelToggledByPerson",
       "const toggleAssistant = useCallback(",
-      "[brainId, onPanelStandingChange]"
+      "[brainKey, onPanelStandingChange]"
     );
   });
 
-  test("App.tsx starts the count over for the brain the editor stands, so a restored open takes no keyboard", () => {
-    assert.match(appSource, /onPanelStandingChange\(panelAtBrainChange\);\s*\}, \[brainId, onPanelStandingChange\]\);/);
+  test("ProjectView.tsx starts the count over for the brain the editor stands, so a restored open takes no keyboard", () => {
+    assert.match(
+      viewSource,
+      /onPanelStandingChange\(panelAtBrainChange\);\s*\}, \[brainKey, onPanelStandingChange\]\);/
+    );
   });
 
   // A provider that comes or goes under an open editor leaves the region as it
   // stands, so the provider in use is read as the editor opens and is not followed.
-  test("App.tsx reads the provider in use nowhere but where the editor opens", () => {
-    assertOnlyWithin("panelAtEditorOpening", "const handleEditBrain = useCallback(", "[assistant, store]");
-    assertOnlyWithin("inUse", "const handleEditBrain = useCallback(", "[assistant, store]");
+  test("ProjectView.tsx reads the provider in use nowhere but where the editor opens", () => {
+    assertOnlyWithin(
+      "panelAtEditorOpening",
+      "const handleEditBrain = useCallback(",
+      "[assistant, onPanelStandingChange, store]"
+    );
+    assertOnlyWithin("inUse", "const handleEditBrain = useCallback(", "[assistant, onPanelStandingChange, store]");
   });
 
-  test("App.tsx hands the count to the region's tenant", () => {
-    assert.match(appSource, /opensByPerson=\{assistantOpensByPerson\}/);
+  test("ProjectView.tsx hands the count to the region's tenant", () => {
+    assert.match(viewSource, /opensByPerson=\{assistantOpensByPerson\}/);
   });
 
   test("AssistantSidePanel.tsx hands the count on to the conversation surface", () => {

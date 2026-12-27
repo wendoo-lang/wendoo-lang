@@ -14,7 +14,7 @@ The connection described here is made with a join code, and works in VS Code for
 
 ### 2. Turn on the bridge in the app
 
-1. In the Dashboard panel, find the **Dev Panel**. If it is not there, open **Settings** and turn on **Show VS Code Bridge Panel**, which is on by default.
+1. In the Dashboard panel, find the **Dev Panel**. If it is not there, open **Settings** from the project menu at the top left and turn on **Show VS Code Bridge Panel**, which is on by default.
 2. Turn on the **VS Code Bridge** switch. Its status reads **connecting**, then **waiting for VS Code**.
 3. Below the status, the app shows the **join code**: three words joined by hyphens, such as `lumpy-space-unicorn`. Select the copy button beside it to copy it.
 

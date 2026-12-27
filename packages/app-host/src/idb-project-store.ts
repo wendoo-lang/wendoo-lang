@@ -77,6 +77,31 @@ async function getOrAddProjectCollection<Stores extends ProjectDbStoreName[]>(
   return collection;
 }
 
+/** Add `manifest` as a project that holds the files and app data of the project `sourceProjectId`. */
+async function addCopy(
+  tx: IDBPTransaction<ProjectDbSchema, ["projects", "projectCollections", "files", "appData"], "readwrite">,
+  sourceProjectId: string,
+  manifest: ProjectManifest
+): Promise<void> {
+  await tx.objectStore("projects").add(manifest);
+
+  const files = await tx.objectStore("files").get(sourceProjectId);
+  if (files) {
+    await tx.objectStore("files").put(files, manifest.id);
+  }
+
+  const appData = tx.objectStore("appData");
+  const prefix = appDataKey(sourceProjectId, "");
+  for (const key of await appData.getAllKeys()) {
+    if (key.startsWith(prefix)) {
+      const data = await appData.get(key);
+      if (data !== undefined) {
+        await appData.put(data, appDataKey(manifest.id, key.slice(prefix.length)));
+      }
+    }
+  }
+}
+
 function projectCollectionNotFound(projectCollectionId: string): AppHostError {
   return appHostError(
     AppHostErrorCode.PROJECT_COLLECTION_NOT_FOUND,
@@ -134,11 +159,7 @@ class IdbProjectStore implements ProjectStore {
     return project && isLiveProject(project) ? project : undefined;
   }
 
-  async createProject(
-    projectCollectionId: string,
-    name: string,
-    marks?: Pick<ProjectManifest, "automatic">
-  ): Promise<ProjectManifest> {
+  async createProject(projectCollectionId: string, name: string): Promise<ProjectManifest> {
     if (!(await this.getProjectCollection(projectCollectionId))) {
       throw projectCollectionNotFound(projectCollectionId);
     }
@@ -150,7 +171,6 @@ class IdbProjectStore implements ProjectStore {
       name,
       version: INITIAL_CONTENT_VERSION,
       description: "",
-      ...(marks?.automatic ? { automatic: true } : {}),
       createdAt: now,
       updatedAt: now,
     };
@@ -173,10 +193,7 @@ class IdbProjectStore implements ProjectStore {
   async updateProject(
     id: string,
     updates: Partial<
-      Pick<
-        ProjectManifest,
-        "name" | "version" | "description" | "thumbnailUrl" | "extensions" | "targets" | "automatic"
-      >
+      Pick<ProjectManifest, "name" | "version" | "description" | "thumbnailUrl" | "extensions" | "targets">
     >
   ): Promise<void> {
     const tx = this.db.transaction(["projects"], "readwrite");
@@ -197,8 +214,8 @@ class IdbProjectStore implements ProjectStore {
     return this.copyProject(sourceProjectId, targetProjectCollectionId, newName);
   }
 
-  async moveProjectToCollection(id: string, targetProjectCollectionId: string): Promise<MovedProject> {
-    const tx = this.db.transaction(["projects", "projectCollections"], "readwrite");
+  async moveProjectLeavingCopy(id: string, targetProjectCollectionId: string): Promise<MovedProject> {
+    const tx = this.db.transaction(["projects", "projectCollections", "files", "appData"], "readwrite");
     const project = await requireLiveProject(tx, id);
     const projectCollection = await getOrAddProjectCollection(
       tx.objectStore("projectCollections"),
@@ -206,6 +223,7 @@ class IdbProjectStore implements ProjectStore {
     );
     const manifest: ProjectManifest = { ...project, projectCollectionId: targetProjectCollectionId };
     await tx.objectStore("projects").put(manifest);
+    await addCopy(tx, id, { ...project, id: crypto.randomUUID() });
     await tx.done;
     return { manifest, projectCollection };
   }
@@ -236,23 +254,7 @@ class IdbProjectStore implements ProjectStore {
       createdAt: now,
       updatedAt: now,
     };
-    await tx.objectStore("projects").add(manifest);
-
-    const files = await tx.objectStore("files").get(sourceProjectId);
-    if (files) {
-      await tx.objectStore("files").put(files, manifest.id);
-    }
-
-    const appData = tx.objectStore("appData");
-    const prefix = appDataKey(sourceProjectId, "");
-    for (const key of await appData.getAllKeys()) {
-      if (key.startsWith(prefix)) {
-        const data = await appData.get(key);
-        if (data !== undefined) {
-          await appData.put(data, appDataKey(manifest.id, key.slice(prefix.length)));
-        }
-      }
-    }
+    await addCopy(tx, sourceProjectId, manifest);
     await tx.done;
     return manifest;
   }
@@ -355,15 +357,10 @@ class IdbProjectStore implements ProjectStore {
     return localStorage.getItem(lastOpenedProjectKey(this.keyPrefix, projectCollectionId)) ?? undefined;
   }
 
-  setLastOpenedProject(projectCollectionId: string, projectId: string | undefined): void {
+  setLastOpenedProject(projectCollectionId: string, projectId: string): void {
     if (typeof localStorage === "undefined") {
       return;
     }
-    const key = lastOpenedProjectKey(this.keyPrefix, projectCollectionId);
-    if (projectId === undefined) {
-      localStorage.removeItem(key);
-      return;
-    }
-    localStorage.setItem(key, projectId);
+    localStorage.setItem(lastOpenedProjectKey(this.keyPrefix, projectCollectionId), projectId);
   }
 }

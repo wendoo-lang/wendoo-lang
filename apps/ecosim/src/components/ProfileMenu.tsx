@@ -1,9 +1,13 @@
-import { ProfileChip } from "@wendoo/ui";
+import { ProfileChip, type ProfileChipProps } from "@wendoo/ui";
 import { useMemo, useSyncExternalStore } from "react";
 import type { AppIdentity } from "@/services/identity";
 
 /** The profile chip over the app's identity. */
-export function ProfileMenu({ identity, disabled }: { identity: AppIdentity; disabled: boolean }) {
+export function ProfileMenu({
+  identity,
+  disabled,
+  align,
+}: { identity: AppIdentity } & Pick<ProfileChipProps, "disabled" | "align">) {
   const { current, huggingFace, signInControl } = identity;
   const { staySignedIn } = huggingFace;
   const person = useSyncExternalStore(current.subscribe, current.profile);
@@ -21,6 +25,7 @@ export function ProfileMenu({ identity, disabled }: { identity: AppIdentity; dis
       attempt={attempt}
       staySignedIn={isStaying}
       disabled={disabled}
+      align={align}
       onSignIn={signInControl.begin}
       onCancel={signInControl.cancel}
       onSignOut={() => void current.signOut()}

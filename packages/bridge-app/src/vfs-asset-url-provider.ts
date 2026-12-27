@@ -20,8 +20,8 @@ function mimeForPath(path: string): string {
 
 /** Options for {@link createVfsAssetUrlProvider}. */
 export interface VfsAssetUrlProviderOptions {
-  /** Returns the project file system whose snapshot carries the served assets. */
-  getProjectFileSystem: () => ProjectFileSystem;
+  /** Returns the project file system whose snapshot carries the served assets, or `undefined` while there is none. */
+  getProjectFileSystem: () => ProjectFileSystem | undefined;
   /** Returns the current VFS revision. Advancing it invalidates minted URLs. */
   getVfsRevision: () => number;
 }
@@ -33,7 +33,8 @@ export interface VfsAssetUrlProvider {
    * snapshot of the project file system. URLs are cached per (path, revision);
    * the first resolution after the revision advances re-reads the snapshot and
    * revokes the superseded generation's URLs. Returns `url` unchanged when it
-   * does not start with `/vfs/` or names no file in the snapshot.
+   * does not start with `/vfs/` or names no file in the snapshot,
+   * and while there is no file system.
    */
   resolveAssetUrl(url: string): string;
 }
@@ -66,8 +67,8 @@ export function createVfsAssetUrlProvider(options: VfsAssetUrlProviderOptions): 
         return cached;
       }
 
-      snapshot ??= options.getProjectFileSystem().exportSnapshot();
-      const entry = snapshot.get(path);
+      snapshot ??= options.getProjectFileSystem()?.exportSnapshot();
+      const entry = snapshot?.get(path);
       if (!entry || entry.kind !== "file") {
         return url;
       }

@@ -37,7 +37,9 @@ export class Preloader extends Scene {
 
   create() {
     const store = this.game.registry.get(STORE_REGISTRY_KEY) as EcosimEnvironmentStore;
-    const projectNamespace = store.activeProjectManifest!.id;
+    const projectNamespace = store.activeProjectManifest?.id;
+    // Loading can end after the project closed, in the moment before the game is destroyed.
+    if (projectNamespace === undefined) return;
     // Deserialize default brains from loaded binary assets and cache them
     for (const archetype of DEFAULT_BRAIN_ARCHETYPES) {
       const data = this.cache.binary.get(`default-brain-${archetype}`) as ArrayBuffer | undefined;

@@ -111,7 +111,7 @@ const target = getTargetActor(ctx);
   `createWendooEnvironment({ modules: [coreModule(), createEcosimModule()] })` and owns the
   `AppEnvironmentHost` from `@wendoo/bridge-app`
 - Brain editor config: `brain/editor/config.tsx` `buildBrainEditorConfig()` returns the
-  `BrainEditorConfig`, wrapped in `BrainEditorProvider` in `App.tsx`
+  `BrainEditorConfig`, wrapped in `BrainEditorProvider` in `ProjectView.tsx`
 - Brain persistence: brains live in the project document, managed by the `ProjectManager` from
   `@wendoo/app-host` over an IndexedDB store in the browser, or over the folder session's
   workspace-folder store in folder host mode (below); `localStorage` holds only app settings,
@@ -120,16 +120,33 @@ const target = getTargetActor(ctx);
   after a short delay. It saves a pending change to the project it was made in when that project is
   about to close (`onProjectUnloading`), and at `store.flushPendingSaves()`, which `main.tsx` calls
   when the page goes hidden, and at `store.dispose()`
-- Change of project: `App.tsx` closes the brain editor on `onProjectUnloading`, which also ends a
-  running assistant turn, and shows a toast when `onProjectLoaded` gives the reason `deleted` or
-  `signed-out`. The
-  store turns the bridge preference off for every project opened after the page has loaded
+- Two views: `App.tsx` shows `HomeView.tsx` or `ProjectView.tsx` by the store's `getView()`, and holds
+  what serves both, or outlasts a project's view: the assistant and where its panel stands, the
+  documentation, the project actions and the notices. The view is
+  `project` from when a project and its app data have loaded until none is open, so home stands while a
+  project opens, and the project view stays while another takes its place. The simulation, the dashboard
+  and the brain editor are mounted only in the project view, and the Phaser game is created and destroyed
+  with it: whatever a scene subscribes to is let go of on both `shutdown` and `destroy`. The focus goes to
+  the element at `arrivalRef` when the view changes. The design is `docs/specs/home-screen.md`
+- `ProjectHeader.tsx` stands over the simulation: the Home button, the project menu with Libraries,
+  Export and Settings, and the project's name. It holds the Libraries and Settings dialogs; a choice in the
+  menu opens one once the menu has closed, and closing it returns the keyboard to the menu button. A project is created, imported, opened and deleted on the home screen alone
+- What a person does with projects is in `hooks/use-project-actions.ts`, used once in `App.tsx`: one change
+  of project at a time, and a request made meanwhile does nothing. `hooks/use-project-notices.ts` tells of
+  the changes they did not ask for by name
+- Change of project: `ProjectView.tsx` closes the brain editor on `onProjectUnloading`, which also ends a
+  running assistant turn. The store drops what it holds of a project there, and turns the bridge
+  preference off for every project opened after the page has loaded
+- The documentation page (`/docs`) does not call `store.initialize()`: it opens no project and leaves the
+  tab's session as it is
 - Assistant: `App.tsx` builds it with `createAssistant` from `@wendoo/assistant-panel`, which
   runs it in the page on the provider the person chose. `services/assistant-providers.ts` lists the
   providers, Hugging Face first where the build has a sign-in; folder mode lists only those reached with a
   key. Hugging Face is listed with a `session` over the page's one sign-in, read without the provider's
   code through `@wendoo/assistant-providers/hugging-face/access`. `App.tsx` drops every conversation when the
-  person who is the identity leaves (`watchForLeaving`). `AssistantSidePanel` mounts its
+  person who is the identity leaves (`watchForLeaving`). A copied project holds brains with the ids of the
+  original's, so what is kept by brain is kept by project too: the conversations, by the `scope` handed to
+  `createAssistant`, and where the panel stands, by `brainKeyOf`. `AssistantSidePanel` mounts its
   `AssistantPanel`, and `SettingsDialog` its `AssistantSettings`, a row whose button opens the
   providers dialog over Settings; changes made there take effect at once and do not wait for Save.
   The side panel stands only in an open brain editor, so it gives a `signOutHindrance`.
@@ -152,20 +169,16 @@ const target = getTargetActor(ctx);
   `CurrentIdentity` (`@wendoo/identity`); take both from there and create no other.
   `services/hugging-face-app.ts` holds the public client id. Without one the app offers no sign-in
   and shows no profile chip. `components/ProfileMenu.tsx` puts the identity on `ProfileChip` from
-  `@wendoo/ui`, at the left of the sidebar toolbar; its menu is unavailable while a brain editor is
-  open. `sign-in.html`, the second page of the build, is where a sign-in window comes back to; it
+  `@wendoo/ui`, in `components/AppControls.tsx`, which home's header and the sidebar toolbar share; its
+  menu is unavailable while a brain editor is open. `sign-in.html`, the second page of the build, is where a sign-in window comes back to; it
   loads `sign-in-page.ts` alone. The assistant runs on the same sign-in. The sign-in is kept under one storage entry the session reads and
   writes. Tokens go nowhere else: not in `AppSettings`, a log, an export or a usage event
-- Projects of a person: `main.tsx` hands the store the page's `CurrentIdentity`. The store opens the
-  collection of whoever is signed in at startup, and `followIdentity` (`services/identity-projects.ts`)
-  keeps to it from then on: the open project moves along at sign-in, and any other change of person
-  opens a project of the new collection. `App.tsx` tells the store whether a brain editor is open
-  (`setBrainEditorOpen`), and shows a toast for each `onIdentityProjectsOutcome`. The design is
-  `docs/specs/profile-workspaces.md`
-- A person's change to a project calls `host.noteChangedByPerson()`: `saveEditedBrain`,
-  `setDesiredCount` and `updateProjectMetadata` of the store do, and the host does for libraries and
-  bridge edits. A new way for a person to change a project does too. `saveBrainForArchetype` and
-  `setObstacles` store what the app made and do not
+- Projects of a person: `main.tsx` hands the store the page's `CurrentIdentity`. The store starts in the
+  collection of whoever is signed in (`projectCollectionIdOf`, `services/identity-projects.ts`), and
+  app-host's `followProjectCollection` keeps to it from then on: at sign-in the open project goes along and
+  leaves a copy among the shared ones, and any other change of person closes it. The store's
+  `onProjectCollectionChange` reports each. The design is `docs/specs/profile-workspaces.md`, with what
+  `docs/specs/home-screen.md` replaces in it
 - Target facts: `services/ecosim-target-facts.ts` holds what an assistant is told of this app: the
   manifest, the module and the tile docs. The page, the rehearsal adapter and
   `scripts/assistant-runs` all take them from `ecosimTargetFacts(content)`. The page hands it
@@ -213,10 +226,12 @@ session contract is in `bridge-app.instructions.md` and the host end in
   compiler-controlled files are published at startup and on every change.
 - Printing routes to the host (`store.printTransport`), which opens the document in the system
   browser; the webview sandbox blocks `window.print()`.
-- `store.chrome` (`appChromeForMode`) gates the chrome: folder mode hides the project menu,
-  the profile chip, the Settings button and dialog, the Dev Panel (VS Code bridge and
-  build-issues console), and the docs panel's links to standalone docs pages. The Libraries
-  button, the project rename, and the simulation panels stay.
+- There is no home screen: the project manager is created without `allowsNoProject`, so the folder's
+  project is always open.
+- `store.chrome` (`appChromeForMode`) gates the chrome: folder mode hides the Home button, Export and
+  Settings in the project menu, the profile chip, the Dev Panel (VS Code bridge and
+  build-issues console), and the docs panel's links to standalone docs pages. The project
+  menu with Libraries, the project rename, and the simulation panels stay.
 
 ## Analytics Events
 
@@ -268,8 +283,8 @@ a cancel or a failure, except `assistant.turn.fail` and `bridge.fail`, which rep
 | `assistant.open` | ecosim | the person opens the assistant panel in the brain editor | -- |
 | `assistant.send` | assistant-panel | the person sends an ask, once per ask; an empty intent box sends nothing | `via`: `typed` or `again` (asked again) |
 | `assistant.turn.fail` | assistant-panel | a turn of the assistant fails, once per turn | `provider`: the id of the provider it ran on; `code`: the `ProviderErrorCode` it failed with, or `tool-failed` when the brain could not be reached |
-| `project.select` | ecosim | a project picked in the project picker opens | -- |
-| `project.delete` | ecosim | a project is deleted from the project picker | -- |
+| `project.select` | ecosim | a project chosen on the home screen opens, a copy of a shared one included | -- |
+| `project.delete` | ecosim | a project is deleted from the home screen | -- |
 | `project.new` | ecosim | a new project is created | -- |
 | `project.import` | ecosim | an imported project opens | -- |
 | `project.export` | ecosim | a project export downloads | -- |

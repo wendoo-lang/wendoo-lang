@@ -297,10 +297,14 @@ export interface AssistantStand extends BrainStand {
   until(holds: () => boolean): Promise<void>;
 }
 
-/** Stand an assistant over `providers`, one of which is ready to use unless `storage` holds access to none. */
+/**
+ * Stand an assistant over `providers`, one of which is ready to use unless
+ * `storage` holds access to none. `scope` names what the open brains belong to.
+ */
 export function assistantStand(
   providers: ModelProvider | readonly ModelProvider[],
-  storage: ProviderStorage = mapStorage(keyAccess())
+  storage: ProviderStorage = mapStorage(keyAccess()),
+  scope?: () => string
 ): AssistantStand {
   const adapter = createTargetAdapter();
   const workspaces = ["signaller", "other"].map(
@@ -312,6 +316,7 @@ export function assistantStand(
   const assistant = createAssistant({
     providers: [providers].flat().map(listing),
     storage,
+    ...(scope ? { scope } : {}),
     manifest: adapter.manifest(),
     workspace: (brainId) => {
       const held = workspaces.find(({ brainDef }) => brainDef.id() === brainId);

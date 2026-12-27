@@ -301,8 +301,8 @@ things itself.
 
 ### The conversation
 
-The harness keeps one conversation per brain, in memory, for the life of the
-page, and drops a person's conversations when they sign out. It holds requests,
+The app keeps one conversation for each brain of each project, in memory, for the life of
+the page, and drops a person's conversations when they sign out. It holds requests,
 tool calls with their results, final messages, and the text the model wrote
 beside tool calls. That last kind is never drawn; the panel's diagnostic export
 includes it, so an odd turn can be studied. Some models, the current Claude ones
@@ -778,15 +778,15 @@ that.
 
 | What happens | Identity | Assistant | Projects |
 | --- | --- | --- | --- |
-| Signs in with Hugging Face, no provider chosen before | Hugging Face | Hugging Face | theirs; the open project comes along |
-| Signs in with Hugging Face while using a shared key | Hugging Face | unchanged, unless they chose another provider before, or signed in from the panel to use Hugging Face | theirs; the open project comes along |
+| Signs in with Hugging Face, no provider chosen before | Hugging Face | Hugging Face | theirs; an open project is duplicated into them |
+| Signs in with Hugging Face while using a shared key | Hugging Face | unchanged, unless they chose another provider before, or signed in from the panel to use Hugging Face | theirs; an open project is duplicated into them |
 | Hugging Face refuses to renew the sign-in | unchanged | asks for a new sign-in | unchanged |
 | Signs out | none | a running turn stops; landed edits stay; conversations and what is typed go; their own keys go out of use, shared ones stay | the shared ones on this computer |
 | Refuses in the popup, or cancels the wait | unchanged | unchanged; the request stays in the box | unchanged |
 
 With Hugging Face in use, a request sent while signed out, or once the sign-in has
-expired, is held. If the person signs in from the panel, the open project moves to their
-own projects, the brain editor stays open, and the request is sent. Anything else that ends
+expired, is held. If the person signs in from the panel, the open project is duplicated into
+their own projects, the brain editor stays open on theirs, and the request is sent. Anything else that ends
 the wait puts it back in the box: signing in from the chip, which did not ask to spend
 anything, cancelling, or choosing another provider. Signed out, Hugging Face stays the
 provider in use until another is chosen or connected.
@@ -946,7 +946,7 @@ panel, the dialog or Settings first needs it, not with the page.
 | `AssistantSidePanel` | mounts the same region with the new surface |
 | `SettingsDialog` | an Assistant row in place of "Assistant Service URL": the provider in use, and a button that opens the providers dialog |
 | `AppSettings` | drops `assistantServiceUrl`. The provider in use is kept in a storage entry of its own, since these settings are written as a whole and a Save would undo a choice made elsewhere |
-| `Sidebar` toolbar | the profile chip, at the left; the existing buttons stay at the right |
+| `Sidebar` toolbar | the profile chip, at the left; about and documentation at the right. The home screen's header carries the same, with Settings. In a project, Settings is in the project's menu |
 
 The **profile chip** is the app's sign-in control, a component of `packages/ui`.
 It takes the name, picture, sign-in choices and actions as props, so `ui` depends
@@ -995,7 +995,7 @@ view supplies what a `Profile` needs: `principalId` is the permanent user id and
 
 | What happens | Identity | Assistant | Projects |
 | --- | --- | --- | --- |
-| Signs in with a Wendoo account from the chip | Wendoo account | hosted, if the account has credit and no provider was chosen before; otherwise unchanged | theirs; the open project comes along |
+| Signs in with a Wendoo account from the chip | Wendoo account | hosted, if the account has credit and no provider was chosen before; otherwise unchanged | theirs; an open project is duplicated into them |
 | Signed in with a Wendoo account, connects Hugging Face in the panel | unchanged | Hugging Face | unchanged |
 | The account session ends | unchanged | hosted asks for a new sign-in | unchanged |
 
@@ -1069,8 +1069,8 @@ holds.
   app where the app has one.
 - Sign-in is optional, available from the panel and the profile chip, and always
   a popup. Every Hugging Face sign-in asks for `inference-api`.
-- Signing in shows the person's own projects and brings the open project along,
-  without asking. Signing out returns to the shared projects.
+- Signing in shows the person's own projects and duplicates an open project into them,
+  without asking. Signing out returns to the home screen with the shared projects.
 - The app sets behavior rather than asking about small choices.
 - "Stay signed in" is off by default in ecosim, because on a shared computer the
   next person would spend the last one's credit.
@@ -1144,7 +1144,7 @@ holds.
    - the profile's own projects, as `docs/specs/profile-workspaces.md` describes.
 
    Done when one sign-in from the chip leaves the assistant ready with the open project
-   kept.
+   kept, and the original still among the shared ones.
 4. **Hosted for partners.** First the service: the account contract, sign-in,
    accounts, the wallet, invites, then the model proxy. Then the app's side:
    `identity/wendoo-account` and the hosted provider. Done when an invited

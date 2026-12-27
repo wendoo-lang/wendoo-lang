@@ -23,15 +23,13 @@ export interface ProjectManifest {
    * stack. Present only when the project declares a non-empty targets map.
    */
   readonly targets?: Readonly<Record<string, ExtensionTarget>>;
-  /**
-   * Present on a project the project manager created on its own, until a person
-   * first changes it.
-   */
-  readonly automatic?: true;
   /** Present when the project has been tombstoned and hidden from public APIs. */
   readonly deleted?: true;
   /** Creation timestamp, milliseconds since the Unix epoch. */
   readonly createdAt: number;
-  /** Last-modified timestamp, milliseconds since the Unix epoch. */
+  /**
+   * When the project was last written, in milliseconds since the Unix epoch.
+   * Closing it writes its files, so this is also when it was last used.
+   */
   readonly updatedAt: number;
 }

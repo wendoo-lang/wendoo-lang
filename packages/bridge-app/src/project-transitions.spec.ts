@@ -5,6 +5,7 @@ import {
   AppHostError,
   AppHostErrorCode,
   createIdbProjectStore,
+  DEFAULT_PROJECT_COLLECTION_ID,
   type ProjectLock,
   ProjectManager,
   type ProjectStore,
@@ -203,12 +204,12 @@ describe("AppEnvironmentHost follows every change of the open project", () => {
     await assertOnProject(next, { robot: "of Next" });
   });
 
-  it("keeps the project loaded, and saves its brains, when it moves to another project collection", async () => {
+  it("keeps the project loaded, and saves its brains into the copy it leaves, when it moves to another project collection", async () => {
     b.host.getCachedBrain("robot")!.setName("renamed in the cache");
     const cached = b.host.getCachedBrain("robot");
     const files = b.host.servedProjectFileSystem;
 
-    assert.strictEqual(await b.manager.moveToProjectCollection("person", () => false), true);
+    assert.strictEqual(await b.manager.moveLeavingCopy("person"), true);
 
     assert.deepStrictEqual(b.events, []);
     assert.strictEqual(b.host.getCachedBrain("robot"), cached);
@@ -217,6 +218,10 @@ describe("AppEnvironmentHost follows every change of the open project", () => {
     await b.host.saveBrainForKey("other", brain(b, "saved after the move"));
     assert.strictEqual((await a.store.getProject(openInB))?.projectCollectionId, "person");
     await assertOnProject(openInB, { robot: "renamed in the cache", other: "saved after the move" });
+    const left = (await a.store.listProjects(DEFAULT_PROJECT_COLLECTION_ID)).filter(({ name }) => name === "In B");
+    assert.deepStrictEqual(await Promise.all(left.map(({ id }) => storedBrains(id))), [
+      { robot: "renamed in the cache" },
+    ]);
   });
 
   it("starts in the project collection it is given", async () => {
@@ -227,21 +232,6 @@ describe("AppEnvironmentHost follows every change of the open project", () => {
     b = await openTab("Unused", "person");
 
     assert.strictEqual(b.manager.activeProject?.manifest.id, theirs.id);
-  });
-
-  it("notes a person's change of libraries or of files from outside, and nothing the app stores itself", async () => {
-    const isAutomatic = async () =>
-      (await b.store.getProject(b.manager.activeProject!.manifest.id))?.automatic === true;
-    assert.strictEqual(await isAutomatic(), true, "after a load and a stored brain");
-
-    b.host.applyExternalProjectFileChange({ action: "write", path: "main.ts", content: "export {};", newEtag: "1" });
-    await b.manager.flushAutoSave();
-    assert.strictEqual(await isAutomatic(), false, "after a file change from outside");
-
-    await b.manager.switchProjectCollection("empty");
-    assert.strictEqual(await isAutomatic(), true, "in a new project the app made");
-    await b.host.updateProjectExtensions({});
-    assert.strictEqual(await isAutomatic(), false, "after a change of libraries");
   });
 
   it("announces nothing for a switch to the open project or to one open in another tab", async () => {
@@ -469,5 +459,89 @@ describe("AppEnvironmentHost follows every change of the open project", () => {
     assert.strictEqual(manager.activeProject!.manifest.id, replacement);
     assert.strictEqual((await store.getProject(replacement))?.extensions, undefined);
     assert.strictEqual(await store.loadAppData(replacement, "installed-extensions"), undefined);
+  });
+
+  describe("with no project open", () => {
+    let home: AppEnvironmentHost;
+    let unloads: string[];
+
+    beforeEach(async () => {
+      const manager = new ProjectManager(await createIdbProjectStore(keyPrefix), { lock, allowsNoProject: true });
+      home = new AppEnvironmentHost({
+        projectManager: manager,
+        modules: [coreModule()],
+        mounts: [],
+        bridgeUrl: "localhost:1",
+      });
+      unloads = [];
+      home.onProjectUnloading((reason) => unloads.push(reason));
+      await home.initialize("Unused");
+    });
+
+    afterEach(() => home.dispose());
+
+    /** Assert that the host holds nothing of a project and that what an app calls then answers. */
+    async function assertHoldsNothing(): Promise<void> {
+      assert.strictEqual(home.activeProjectManifest, undefined);
+      assert.strictEqual(home.getCompilerControlledFiles(), undefined);
+      assert.deepStrictEqual(home.getCachedBrainKeys(), []);
+      assert.deepStrictEqual(home.installedLibraries, []);
+      assert.strictEqual(home.lastUserTileMetadata, undefined);
+      assert.deepStrictEqual(home.getCompileDiagnosticsSnapshot(), []);
+      assert.strictEqual(await home.loadBrainFromProject("robot"), undefined);
+      assert.deepStrictEqual(await home.collectUnstableProjectDependencies(), []);
+      assert.strictEqual((await home.checkExtensionUpdate("acme/beam")).ok, false);
+
+      home.connectBridge();
+      assert.strictEqual(home.getBridgeStatusSnapshot(), "disconnected");
+
+      const report = await home.applyExtensionUpdates([]);
+      assert.ok(!report.committed && report.refusal.kind === "store");
+      assert.strictEqual(report.refusal.code, AppHostErrorCode.PROJECT_NOT_OPEN);
+      const hasCode = (code: string) => (error: unknown) => error instanceof AppHostError && error.code === code;
+      await assert.rejects(home.updateProjectMetadata({ name: "x" }), hasCode(AppHostErrorCode.NO_ACTIVE_PROJECT));
+      await assert.rejects(home.removeBrain("robot"), hasCode(AppHostErrorCode.PROJECT_NOT_OPEN));
+      assert.throws(() => home.servedProjectFileSystem, hasCode(AppHostErrorCode.NO_ACTIVE_PROJECT));
+    }
+
+    it("holds nothing at the start, nor after each close, and loads what opens next", async () => {
+      await assertHoldsNothing();
+      const first = await projectWithBrain("First");
+      const second = await projectWithBrain("Second");
+
+      for (const [id, name] of [
+        [first, "of First"],
+        [second, "of Second"],
+        [first, "of First"],
+      ]) {
+        await home.switchProject(id);
+        assert.strictEqual(home.getCachedBrain("robot")?.name(), name);
+        assert.ok(home.getCompilerControlledFiles());
+        await home.closeProject();
+        await assertHoldsNothing();
+      }
+      assert.deepStrictEqual(unloads, ["requested", "requested", "requested"]);
+      assert.deepStrictEqual([...lock.held].sort(), [a.manager.activeProject!.manifest.id, openInB].sort());
+    });
+
+    it("holds nothing once the open project was deleted, and tells why it unloads", async () => {
+      await home.switchProject(await projectWithBrain("Opened"));
+      await a.manager.delete(home.activeProjectManifest!.id);
+      await home.projectManager.whileOpen("", async () => {});
+
+      assert.deepStrictEqual(unloads, ["deleted"]);
+      await assertHoldsNothing();
+    });
+
+    it("stays loaded on a project that cannot be saved", async () => {
+      await home.switchProject(await projectWithBrain("Opened"));
+      const save = mock.method(home.projectManager, "saveAppData", async () => assert.fail("quota"));
+      await assert.rejects(home.closeProject(), /quota/);
+
+      assert.strictEqual(home.getCachedBrain("robot")?.name(), "of Opened");
+      assert.deepStrictEqual(unloads, []);
+      save.mock.restore();
+      await home.closeProject();
+    });
   });
 });

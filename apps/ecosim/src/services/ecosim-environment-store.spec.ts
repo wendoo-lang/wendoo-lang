@@ -107,7 +107,6 @@ function stubProjectManager(filesystem: ProjectFileSystem): ProjectManager {
     async loadAppData(): Promise<string | undefined> {
       return undefined;
     },
-    async noteChangedByPerson(): Promise<void> {},
     dispose(): void {},
   } as unknown as ProjectManager;
 }
