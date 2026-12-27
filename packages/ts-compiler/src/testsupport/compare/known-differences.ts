@@ -115,9 +115,6 @@ const PLAIN_STORE_SITES = [
   "linkKeyRuns",
 ];
 
-/** The ways of the set `enum-as-primitive` that put the member into a list or a field. */
-const UNCONVERTED_WAYS = ["list", "listMixed", "push", "field", "fieldStore"];
-
 const ABSENT_VALUES = "docs/specs/absent-values.md";
 const INSTRUCTIONS = ".github/instructions/ts-compiler.instructions.md";
 
@@ -972,50 +969,6 @@ export const LIMITS: readonly Limit[] = [
     right: "`+` joins text whenever one of the two values is a text, whichever type the key has.",
     closes: "`+` is chosen by the values when the static type of an operand is not certain to be its kind.",
     covers: [{ set: "stated-limits", items: { family: ["compoundOfOtherType"] }, ends: { class: "wrong" } }],
-  },
-  {
-    name: "a member of an enum in a list, a map or a field of type number or string",
-    sees:
-      "A member of an enum put into a list, a map, a record or a field of type `number` or `string`, as by a list literal, " +
-      "`push`, `unshift`, `splice`, a store to an element, `set`, an object literal or a store to the field, stays a " +
-      "member there. Arithmetic and text `+` on it give nothing, and reading the length of that text faults. A comparison " +
-      "with a number or a text is false, a test of it is truthy also where its value is 0 or the empty text, and " +
-      "`Math.floor` of it gives not-a-number. The length of the text, and of a template literal of it alone, is that of " +
-      "the member's key. No diagnostic reports it.",
-    right: "The list, the map or the field holds the member's number or text, and every use computes with it.",
-    closes:
-      "The member is converted to its number or its text where it enters a list, a map or a record (a literal, `push`, " +
-      "`unshift`, `splice`, `set`, a store to an element), a property of an object literal and a store to a field.",
-    covers: [
-      {
-        set: "enum-as-primitive",
-        items: {
-          member: ["numberZ"],
-          way: UNCONVERTED_WAYS,
-          use: ["truthy", "not", "equalsZero", "plus", "passed", "floor"],
-        },
-        ends: { class: "wrong" },
-      },
-      {
-        set: "enum-as-primitive",
-        items: { member: ["numberO"], way: UNCONVERTED_WAYS, use: ["plus", "passed", "floor"] },
-        ends: { class: "wrong" },
-      },
-      {
-        set: "enum-as-primitive",
-        items: { member: ["textE", "textA"], way: UNCONVERTED_WAYS, use: ["plus"] },
-        ends: { class: "fault" },
-      },
-      {
-        set: "enum-as-primitive",
-        items: {
-          member: ["textE"],
-          way: UNCONVERTED_WAYS,
-          use: ["truthy", "not", "equalsEmpty", "length", "text", "passed"],
-        },
-        ends: { class: "wrong" },
-      },
-    ],
   },
   {
     name: "a string literal that is no member of the enum it is taken for",

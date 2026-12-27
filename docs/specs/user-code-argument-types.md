@@ -161,6 +161,19 @@ or `?:` gives a member as a value whose type is `number` or `string` and names n
 a place that expects no enum, or `&&=`, `||=`, or `??=` stores it in a variable of such a
 type, the value is the member's number or string.
 
+A member is its number or string also where it is stored: as an element of a list (a list
+literal, `push`, `unshift`, `splice`, `concat`, a store to an element), as an entry of a
+map or a record (`set`, the entries of `new Map`, a record literal, a store to an entry),
+as a property of an object literal, in a field (a store to it, also through a setter, and
+the initializer of a class field), and as the default of a destructuring pattern, where
+the place is of type `number` or `string` and names none of the enums the stored value's
+type admits. A place that names the member's own enum holds the member. Where such a store
+is used as an expression, its value is the member. A number or a string that such a place
+holds, taken again for a value of the enum, is the member it is the value of: a comparison
+with a member, a `switch`, a search of the list by the member, its conversion to a string,
+and its use as the key of an object keyed by the enum give what they give for the member
+(`docs/specs/contracts/vm-contract.md` defines the enum operators and conversions).
+
 ## A hand-written annotation
 
 An annotation on `args` is unnecessary. One that is written must admit `undefined` for
@@ -210,7 +223,13 @@ declarations alone.
   empty list and an empty map pass and that an enum member whose value is `0` or `""`
   fails, for a value of type `unknown` too; that `!` on a promise fails with its code; and
   that a member of a number-valued and of a string-valued enum that `&&`, `||`, `??`, or
-  `?:` gives under the type `number` or `string` computes as its number or string.
+  `?:` gives under the type `number` or `string` computes as its number or string. They
+  pin that a member stored into a list, a map, a record, a field, and the default of a
+  pattern of type `number` or `string` is its number or string, for a number-valued and a
+  string-valued enum, and that a member stored where its own enum is named stays a member.
+  They pin that the stored value compared with a member, searched for by the member, cast
+  back to the enum, and used as the key of an object keyed by the enum gives TypeScript's
+  result.
 - **Name agreement.** One test declares an argument list holding every slot kind and pins
   that the derived type's property names are the compiler's slot names, in slot order.
 - **User docs.** The docs for TypeScript authors state that `args` is typed from the
@@ -233,8 +252,10 @@ value, chosen by the static type of the value: the VM contract's truthiness for 
 number, string, struct or class instance, or function, a test for nil for a list, map, or
 buffer, a comparison with the members whose value is `0`, not-a-number, or `""` for an
 enum, and for a type that admits one of those beside a present value of another kind a
-test of the value among the kinds the type admits, which for `unknown` is every kind. The
-`Shaper({...})` surface (`docs/specs/shapers.md`) declares `onSignal` under the same rule,
-and the annotation tests cover it with the sensor and actuator configs. The falsiness of
-not-a-number is VM behavior, specified and carried out under
+test of the value among the kinds the type admits, which for `unknown` is every kind. It
+is also in the compiler's conversion of a member of an enum to its number or string where
+`&&`, `||`, `??`, or `?:` gives it, or a store puts it, in a place of type `number` or
+`string`. The `Shaper({...})` surface (`docs/specs/shapers.md`) declares `onSignal` under
+the same rule, and the annotation tests cover it with the sensor and actuator configs. The
+falsiness of not-a-number is VM behavior, specified and carried out under
 `docs/specs/absent-values.md`.

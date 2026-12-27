@@ -108,6 +108,44 @@ nullable type and a union taken apart, and `emitJumpOnTruthiness` emits the test
   and where the place of the whole expects an enum (its contextual type, `admitsEnum`).
   TypeScript also lets a number stand for a numeric enum, so `[n || E.O]` under `E[]` has a
   `number` in a place of type `E`, and the list holds the member.
+- A member stored into a place that names a number or a text, and none of the enums the
+  stored value's type admits, is converted to its number or its text
+  (`storedEnumConversion`). A site that stores a value of user code lowers it with
+  `lowerStoredValue`, never with `lowerExpression` alone; a store that is an expression
+  converts its stored copy itself. The sites:
+  - each element of a list literal; the argument of `push` and `unshift`; each item of
+    `splice`; an argument of `concat` that is no list, and each element of a list literal
+    given to it;
+  - a store to an element of a list or to an entry of a map or a record; the value of `set`
+    and of each entry of `new Map([...])`;
+  - a property of an object literal, shorthand included, as a struct and as a record; a
+    store to a field (`o.v = e`, `o["v"] = e`, `o[key] = e`), also through a setter and
+    through `this`; the initializer of an instance field of a class; the default of a
+    pattern.
+- The place is the type TypeScript expects of the stored expression (its contextual type).
+  One that names an enum the value's type admits keeps the member: `E[]`, and `string | E`
+  for an enum `E` of numbers. An enum, or a member of one, in the place does not count as a
+  number or a text, and another enum there changes nothing: a member of `E` is converted
+  under `number | S`, with an enum `S` of texts, and under `number | S.A`. TypeScript takes
+  `number | E` for `number`, so the member is converted there. A place that names no number
+  or text keeps the member too (a type parameter), and so does one that names an enum the
+  registry does not hold. An element of a list literal with no contextual type (`[k, e]`)
+  goes by the element type the list is registered with. The emitted code tests the value, so
+  one that is no member, nothing included, is stored as it is.
+- Where a store is an expression, only the stored copy is converted: in `r = (o.v = e)` and
+  `r = (xs[0] = e)`, `r` is the member, as its TypeScript type says.
+- The stored number or text taken back as the enum gives TypeScript's results: a search of
+  the list for the member (`xs.includes(e)`, `xs.indexOf(e)`), a cast of the stored value to
+  the enum (`xs[0] as E`), a store of it into a list, a map or a field of the enum
+  (`const es: E[] = [xs[0]]`), and its use as a key of an object keyed by the enum
+  (`r[xs[0] as E]` is the entry `r[e]`; "Struct Fields Resolve on the Value"). Core's `==`
+  and `!=` of an enum and its conversions of a member take a number or a text for the member
+  it is the value of. A declaration, an assignment to a variable, an argument and a `return`
+  typed as the enum refuse a number that has no cast, with `NoConversionToTargetType`.
+- These are no such sites: a key (of a `Map`, a record or a struct); a compound store, which
+  is refused with a member on the right; a spread (`[...es]`, `{ ...o }`); and the argument
+  of any other built-in. A store to a static field and an annotated declaration convert by
+  `lowerExpressionWithExpectedType`.
 - The cost of a test, in instructions beyond the VM's own jump:
 
   | The type | In the program | Run |
@@ -123,6 +161,10 @@ nullable type and a union taken apart, and `emitJumpOnTruthiness` emits the test
   up to the one the value is. `!` as a value is 1 instruction on a list, a map or a buffer.
   On any other type without a `not` overload it is the test and its jump, 3 more in the
   program, and 2 more in a run on a truthy value or 1 on a falsy one.
+- The conversion at a store, where the place asks for one, is 4 instructions in the program,
+  and 4 in a run on a member or 3 on a value that is no member. Any other store has none. A
+  loop of several hundred such stores spends a run's instruction budget sooner than the same
+  loop on a number.
 - A loop of several hundred tests of a list, of an enum with a falsy member or of `unknown`
   spends a run's instruction budget sooner than the same loop on a boolean.
 - Limit: a call of an `async` function of user code that is not awaited gives the function's
@@ -143,17 +185,31 @@ nullable type and a union taken apart, and `emitJumpOnTruthiness` emits the test
   (`interface HasLen { length: number }`), through a type parameter, an optional field or an
   element of a list, is tested as a struct is, by the VM's own test. An empty one is falsy
   there, where TypeScript has it truthy. No diagnostic reports it.
-- Limit: a member of an enum put into a list, a map, a record or a field of type `number` or
-  `string`, as by a list literal, `push`, `unshift`, `splice`, a store to an element, `set`,
-  an object literal or a store to the field, stays a member there. Arithmetic and text `+`
-  on it give nothing, a comparison is false, a template literal of it does not have its
-  value, and `!` and every test take it for truthy whatever its value is. No diagnostic
-  reports it.
-- Limit: a member of an enum stays a member under `number` or `string` also by these ways,
-  with the same results: a type parameter (`T extends number`) given one; a list or a `Map`
-  of the enum held as one of numbers; a function that gives the enum held as one that gives a
-  number; an object literal held under an interface with a `number` field; a default in a
-  pattern; and the result of `reduce<number>` and `map<number>`. No diagnostic reports it.
+- Limit: a member of an enum stays a member under `number` or `string` by these ways: a type
+  parameter (`T extends number`) given one; a list or a `Map` of the enum held as one of
+  numbers; a function that gives the enum held as one that gives a number; an object literal
+  in a variable of its own type, held under an interface with a `number` field; a spread of a
+  list or an object of the enum (`const xs: number[] = [...es]`); a list of the enum given to
+  `concat` of a list of numbers (`ks.concat(es)`); a rest argument (`sum(e, e)` with
+  `...ns: number[]`); a store under a key of two names whose fields are a number and the enum
+  (`o[key] = e`); and the result of `reduce<number>` and `map<number>`. Arithmetic and text
+  `+` on it give nothing, a comparison with a number or a text is false, a template literal of
+  it does not have its value, and `!` and every test take it for truthy whatever its value is.
+  No diagnostic reports it.
+- Limit: a value whose type admits two enums, stored where the place names one of them and a
+  number or a text, keeps a member of the other enum too: with `x` of type `E | S`, a member
+  of `E` in a list of `number | S` stays a member, and `typeof` of it is not `"number"`. No
+  diagnostic reports it.
+- Limit: a member given to a built-in that is no site of a store stays a member there:
+  `Math.floor` and `Math.max` of it give not-a-number, and the `indexOf` of a text does not
+  find its text. As a key of a `Map`, also of one keyed by the enum, it faults, where the
+  stored number or text of the member works as the key: after `m.set(xs[0] as E, 5)`,
+  `m.get(xs[0] as E)` gives 5 and `m.get(E.O)` faults. No diagnostic reports it.
+- Limit: a number or a text stored into a host's enum field, or given to a host function
+  under an enum type (`args.m!.mode = xs[0] as HX`), reaches the host as it is, and a host
+  that takes only a member rejects it. It gets there with no cast where a list of the enum is
+  written through a list of texts (`const ps: string[] = es; ps[0] = HX.b`, then
+  `args.m!.mode = es[0]`). No diagnostic reports it.
 - Limit: where a whole `||` or `??` has no contextual type of its own, that of its right
   operand is the type of the left one. With an enum on the left, an operator on the right
   keeps its member, and the outer operator sees a `number`. With `e` of value 0 and `n` 0,
@@ -165,8 +221,13 @@ nullable type and a union taken apart, and `emitJumpOnTruthiness` emits the test
   (`const r = (q[0] = n || E.O)`, `const r = (q ||= n || E.O)`), and a default in a list
   pattern over a list of the enum (`const [r = n || E.O] = es`). No diagnostic reports it.
 - Limit: a cast of a member to its number or string type (`e as number`, `s as string`)
-  converts nothing. Arithmetic on it gives nothing, and `Math.floor` of it gives no number.
-  No diagnostic reports it.
+  converts nothing by itself. Where the cast is used directly, a unary `-` of it gives
+  nothing, `Math.floor` and `Math.max` of it give not-a-number, `typeof` of it is not
+  `"number"` or `"string"`, `includes` and `indexOf` do not find it in a list, and `length`,
+  `toUpperCase` and `indexOf` of it read the member's key. `+`, `-` and `*` with a number,
+  text `+`, a comparison, a template literal and a test compute with its value. A variable
+  initialized with the cast (`const n = e as number`) holds the value. No diagnostic reports
+  it.
 - Limit: a number put where an enum is declared stays a number. It gets there in a list, a
   field or a map, also as a member an operator or a call has turned into a number
   (`[id<number>(n || E.O)]` under `E[]`), where TypeScript infers the number type of a
@@ -976,8 +1037,14 @@ so a value's own struct type can differ from its static type anywhere.
   `emitEnumMemberToText` tests the value on the stack, so a member held in a string
   variable, or behind a type parameter or a cast, is converted too. That holds where the
   access takes the key's value; the bullet on when "the access is the same" says where
-  the name of the key's type stands instead. `emitKeyToName` leaves the test out where
-  the static type is the enum, whose own conversion does the same.
+  the name of the key's type stands instead.
+- For a key whose static type is an enum, `emitKeyToName` converts by the enum's own
+  conversion. A member becomes the text of its value. Under an enum with a member of a
+  number, a number does too, because a member stored into a list or a field of numbers is
+  held as its number and can be taken back as the enum. Any other value stays as it is, so a
+  text is the name. A key typed as an enum of texts is 4 instructions in the program, and 4
+  in a run on a member or 3 on a text. One typed as an enum with a member of a number is 7,
+  and 4 in a run on a member or 7 on a number.
 - A key of a record is a text, as in TypeScript: `r[1]` and `r["1"]` are one entry. The
   registered type of a record can keep a number key and its text apart, so an enum
   member and a number are converted to a text (`emitRecordKeyToText`) where an element

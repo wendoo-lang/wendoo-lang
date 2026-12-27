@@ -9,6 +9,7 @@ import {
   type ITypeRegistry,
   isBytecodeConversion,
   isSharedHostFnConversion,
+  type ListTypeDef,
   mkNumberValue,
   mkOutputVarKey,
   mkStringValue,
@@ -4449,7 +4450,7 @@ function lowerDestructuringDefault(element: ts.BindingElement, localIdx: number,
   // instruction: keepLabel skips the default-assignment, endLabel jumps past it
   // after assigning. They coincide because there is no extra code after the store.
   ctx.ir.push({ kind: "JumpIfFalse", labelId: keepLabel });
-  lowerExpression(element.initializer, ctx);
+  lowerStoredValue(element.initializer, ctx);
   ctx.ir.push({ kind: "StoreLocal", index: localIdx });
   ctx.ir.push({ kind: "Jump", labelId: endLabel });
   ctx.ir.push({ kind: "Label", labelId: keepLabel });
@@ -5892,7 +5893,7 @@ function lowerNewMapExpression(expr: ts.NewExpression, ctx: LowerContext): void 
       return;
     }
     lowerExpression(element.elements[0], ctx);
-    lowerExpression(element.elements[1], ctx);
+    lowerStoredValue(element.elements[1], ctx);
     ctx.ir.push({ kind: "MapSet" });
   }
 }
@@ -7938,8 +7939,9 @@ function isConstantTextOnTop(ctx: LowerContext): boolean {
 /**
  * Turns the value of `key` on top of the stack into the name of a member. A string
  * is the name, and an enum member gives the text of its value whatever the static
- * type of `key` is. Any other value stays as it is under an enum type, and is
- * converted as any other type says. A type with no conversion to a string is
+ * type of `key` is. Under an enum type with a member of a number, a number gives its
+ * text, and any other value under an enum type stays as it is. Under any other type a
+ * value is converted as the type says. A type with no conversion to a string is
  * diagnosed at `key`, unless `isLenient`, which leaves the value.
  */
 function emitKeyToName(key: ts.Expression, ctx: LowerContext, isLenient = false): void {
@@ -7954,13 +7956,37 @@ function emitKeyToName(key: ts.Expression, ctx: LowerContext, isLenient = false)
     return;
   }
   // The conversion of an enum faults on a value that is no member, number or text.
-  const isEnum = ctx.services.runtime.types.get(typeId)?.coreType === NativeType.Enum;
+  const typeDef = ctx.services.runtime.types.get(typeId);
+  const isEnum = typeDef?.coreType === NativeType.Enum;
   const doneLabel = allocLabel(ctx);
+  // A number can stand under an enum that has a member of a number, and is the key its text names.
+  if (isEnum && enumHasNumberMember(typeDef as EnumTypeDef)) {
+    const convertLabel = allocLabel(ctx);
+    ctx.ir.push({ kind: "Dup" });
+    ctx.ir.push({ kind: "TypeCheck", nativeType: NativeType.Enum });
+    ctx.ir.push({ kind: "JumpIfTrue", labelId: convertLabel });
+    ctx.ir.push({ kind: "Dup" });
+    ctx.ir.push({ kind: "TypeCheck", nativeType: NativeType.Number });
+    ctx.ir.push({ kind: "JumpIfFalse", labelId: doneLabel });
+    ctx.ir.push({ kind: "Label", labelId: convertLabel });
+    emitSingleStepConversion(conversion, ctx);
+    ctx.ir.push({ kind: "Label", labelId: doneLabel });
+    return;
+  }
   ctx.ir.push({ kind: "Dup" });
   ctx.ir.push({ kind: "TypeCheck", nativeType: isEnum ? NativeType.Enum : NativeType.String });
   ctx.ir.push({ kind: isEnum ? "JumpIfFalse" : "JumpIfTrue", labelId: doneLabel });
   emitSingleStepConversion(conversion, ctx);
   ctx.ir.push({ kind: "Label", labelId: doneLabel });
+}
+
+/** True when a member of `enumDef` has a number for its value. */
+function enumHasNumberMember(enumDef: EnumTypeDef): boolean {
+  let found = false;
+  enumDef.symbols.forEach((symbol) => {
+    if (typeof symbol.value === "number") found = true;
+  });
+  return found;
 }
 
 /**
@@ -8244,6 +8270,9 @@ function emitFieldStore(
   releaseParentLocals(rereads, ctx);
   ctx.ir.push({ kind: "Dup" });
   ctx.ir.push({ kind: "StackSetRel", d: writeBacks.length + 2 });
+  if (store.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+    emitEnumResultConversion(storedEnumConversion(store.right, ctx), ctx);
+  }
   emitSetNamed(target, ctx, () => {
     // A field whose name is not known when the program is compiled has no type to hand the value over under.
     if (target.kind !== "name") return;
@@ -8822,6 +8851,7 @@ function lowerThisFieldAssignment(expr: ts.BinaryExpression, fieldName: string, 
 
   lowerExpression(expr.right, ctx);
   ctx.ir.push({ kind: "Dup" });
+  emitEnumResultConversion(storedEnumConversion(expr.right, ctx), ctx);
   ctx.ir.push({ kind: "LoadLocal", index: thisLocal });
   ctx.ir.push({ kind: "Swap" });
   ctx.ir.push({ kind: "SetField", fieldName });
@@ -9672,10 +9702,25 @@ function enumResultConversion(operand: ts.Expression, whole: ts.Expression, ctx:
   );
   const wholeDefs = admittedTypeDefs(wholeTypeId, ctx.services);
   if (wholeDefs.some((def) => def.coreType === NativeType.Enum)) return undefined;
+  const targets = [CoreTypeIds.Number, CoreTypeIds.String].filter((target) =>
+    wholeDefs.some((def) => def.typeId === target)
+  );
+  return conversionOfEnums(enums, targets, ctx);
+}
+
+/**
+ * The function that converts the members of `enums` to a number or a text, whichever
+ * of `targets` each has a conversion to: the one function they share, or else the
+ * conversion of any member to its value. Undefined where one of them has none.
+ */
+function conversionOfEnums(
+  enums: readonly TypeDef[],
+  targets: readonly TypeId[],
+  ctx: LowerContext
+): string | undefined {
   const functions = new Set<string>();
   for (const enumDef of enums) {
-    const conversion = [CoreTypeIds.Number, CoreTypeIds.String]
-      .filter((target) => wholeDefs.some((def) => def.typeId === target))
+    const conversion = targets
       .map((target) => resolveSingleStepConversion(enumDef.typeId, target, ctx.services))
       .find((found) => found !== undefined);
     if (!conversion) return undefined;
@@ -9683,6 +9728,73 @@ function enumResultConversion(operand: ts.Expression, whole: ts.Expression, ctx:
   }
   const [first] = functions;
   return functions.size === 1 ? first : ENUM_TO_VALUE_FN;
+}
+
+/** True when `type`, or a member of it where it is a union, has one of `flags` and is no enum or member of one. */
+function namesTypeOf(type: ts.Type, flags: ts.TypeFlags): boolean {
+  if ((type.flags & ts.TypeFlags.EnumLike) !== 0) return false;
+  return type.isUnion() ? type.types.some((member) => namesTypeOf(member, flags)) : (type.flags & flags) !== 0;
+}
+
+/**
+ * The registered enums `type` names, as an enum, a member of one, or a union with
+ * either. Undefined where it names one the registry does not hold.
+ */
+function enumTypeIdsOf(type: ts.Type, ctx: LowerContext, into = new Set<TypeId>()): Set<TypeId> | undefined {
+  if ((type.flags & ts.TypeFlags.EnumLike) !== 0) {
+    const enumType = ctx.checker.getBaseTypeOfLiteralType(type);
+    const typeId = tsTypeToTypeId(enumType, ctx.checker, ctx.services, ctx.projectNamespace);
+    const def = typeId === undefined ? undefined : ctx.services.runtime.types.get(typeId);
+    if (def?.coreType !== NativeType.Enum) return undefined;
+    into.add(def.typeId);
+    return into;
+  }
+  if (type.isUnion()) {
+    for (const member of type.types) {
+      if (!enumTypeIdsOf(member, ctx, into)) return undefined;
+    }
+  }
+  return into;
+}
+
+/**
+ * The function that converts a member of an enum to its number or its text, where
+ * `value`, whose type admits an enum, is stored into a place that names a number or a
+ * text and none of the enums `value` admits. The place is the type TypeScript expects of
+ * `value` (its contextual type) or, where it expects none, the registered type
+ * `placeTypeId`. Undefined where the member stays a member.
+ */
+function storedEnumConversion(value: ts.Expression, ctx: LowerContext, placeTypeId?: TypeId): string | undefined {
+  const enums = admittedTypeDefs(resolveExpressionTypeId(value, ctx), ctx.services).filter(
+    (def) => def.coreType === NativeType.Enum
+  );
+  if (enums.length === 0) return undefined;
+  const place = ctx.checker.getContextualType(value);
+  if (place) {
+    const placeEnums = enumTypeIdsOf(place, ctx);
+    if (!placeEnums || enums.some((def) => placeEnums.has(def.typeId))) return undefined;
+    const targets: TypeId[] = [];
+    if (namesTypeOf(place, ts.TypeFlags.NumberLike)) targets.push(CoreTypeIds.Number);
+    if (namesTypeOf(place, ts.TypeFlags.StringLike)) targets.push(CoreTypeIds.String);
+    return conversionOfEnums(enums, targets, ctx);
+  }
+  const placeDefs = admittedTypeDefs(placeTypeId, ctx.services);
+  if (enums.some((enumDef) => placeDefs.some((def) => def.typeId === enumDef.typeId))) return undefined;
+  const targets = [CoreTypeIds.Number, CoreTypeIds.String].filter((target) =>
+    placeDefs.some((def) => def.typeId === target)
+  );
+  return conversionOfEnums(enums, targets, ctx);
+}
+
+/**
+ * Lowers `value` as it is stored into an element of a list, an entry of a map, a field
+ * or, as a default, the variable of a pattern, converted by {@link storedEnumConversion}.
+ * `placeTypeId` is the registered type of the place, for a value TypeScript expects no
+ * type of.
+ */
+function lowerStoredValue(value: ts.Expression, ctx: LowerContext, placeTypeId?: TypeId): void {
+  lowerExpression(value, ctx);
+  emitEnumResultConversion(storedEnumConversion(value, ctx, placeTypeId), ctx);
 }
 
 /** True when `type` is an enum, a member of one, or a union with one. */
@@ -9974,19 +10086,21 @@ function lowerElementStore(
   lowerElementKey(target, ctx);
   if (kind === "mapEntry") emitRecordKeyToText(target, ctx);
   lowerExpression(expr.right, ctx);
-  emitElementStore(setKind, ctx);
+  emitElementStore(setKind, ctx, storedEnumConversion(expr.right, ctx));
 }
 
 /**
  * Stores the value on top of the stack into the list element or map entry
- * beneath it with `setKind`, leaving the stored value as the assignment's
- * result in the nil slot pushed before the container.
+ * beneath it with `setKind`, leaving that value as the assignment's result in the
+ * nil slot pushed before the container. The function `storedConversion`, where
+ * given, converts the stored copy where it is a member of an enum.
  *
  * Stack effect: `[result, container, key, value] -> [value]`.
  */
-function emitElementStore(setKind: "ListSet" | "MapSet", ctx: LowerContext): void {
+function emitElementStore(setKind: "ListSet" | "MapSet", ctx: LowerContext, storedConversion?: string): void {
   ctx.ir.push({ kind: "Dup" });
   ctx.ir.push({ kind: "StackSetRel", d: 3 });
+  emitEnumResultConversion(storedConversion, ctx);
   ctx.ir.push({ kind: setKind });
   ctx.ir.push({ kind: "Pop" });
 }
@@ -10547,7 +10661,7 @@ function lowerMapMethodCall(
       }
       lowerExpression(propAccess.expression, ctx);
       lowerExpression(expr.arguments[0], ctx);
-      lowerExpression(expr.arguments[1], ctx);
+      lowerStoredValue(expr.arguments[1], ctx);
       ctx.ir.push({ kind: "MapSet" });
       return true;
     }
@@ -11047,7 +11161,7 @@ function lowerListPush(expr: ts.CallExpression, propAccess: ts.PropertyAccessExp
     return;
   }
   lowerExpression(propAccess.expression, ctx);
-  lowerExpression(expr.arguments[0], ctx);
+  lowerStoredValue(expr.arguments[0], ctx);
   ctx.ir.push({ kind: "ListPush" });
   ctx.ir.push({ kind: "ListLen" });
 }
@@ -11082,7 +11196,7 @@ function lowerListUnshift(expr: ts.CallExpression, propAccess: ts.PropertyAccess
   ctx.ir.push({ kind: "StoreLocal", index: listLocal });
   ctx.ir.push({ kind: "LoadLocal", index: listLocal });
   ctx.ir.push({ kind: "PushConst", value: mkNumberValue(0) });
-  lowerExpression(expr.arguments[0], ctx);
+  lowerStoredValue(expr.arguments[0], ctx);
   ctx.ir.push({ kind: "ListInsert" });
   ctx.ir.push({ kind: "LoadLocal", index: listLocal });
   ctx.ir.push({ kind: "ListLen" });
@@ -11137,7 +11251,7 @@ function lowerListSplice(
   }
   const itemLocals = itemArgs.map((item) => {
     const local = ctx.scopeStack.allocLocal();
-    lowerExpression(item, ctx);
+    lowerStoredValue(item, ctx);
     ctx.ir.push({ kind: "StoreLocal", index: local });
     return local;
   });
@@ -12137,7 +12251,7 @@ function lowerListConcat(
     const unwrapped = skipParenthesesAndNonNull(item);
     // An array literal is a list of the receiver's list type.
     if (ts.isArrayLiteralExpression(unwrapped)) lowerArrayLiteral(unwrapped, ctx, listTypeId);
-    else lowerExpression(item, ctx);
+    else lowerStoredValue(item, ctx);
     ctx.ir.push({ kind: "StoreLocal", index: local });
     return local;
   });
@@ -14676,7 +14790,7 @@ function lowerObjectLiteralAsStruct(
         );
         continue;
       }
-      lowerExpression(prop.name, ctx);
+      lowerStoredValue(prop.name, ctx);
       ctx.ir.push({ kind: "StructSet", fieldIndex: field.fieldIndex });
       continue;
     }
@@ -14741,7 +14855,7 @@ function lowerObjectLiteralAsStruct(
       );
       continue;
     }
-    lowerExpression(prop.initializer, ctx);
+    lowerStoredValue(prop.initializer, ctx);
     ctx.ir.push({ kind: "StructSet", fieldIndex: field.fieldIndex });
   }
 }
@@ -14753,7 +14867,7 @@ function lowerObjectLiteralAsMap(expr: ts.ObjectLiteralExpression, mapTypeId: st
     if (ts.isShorthandPropertyAssignment(prop)) {
       const keyName = prop.name.text;
       ctx.ir.push({ kind: "PushConst", value: mkStringValue(keyName) });
-      lowerExpression(prop.name, ctx);
+      lowerStoredValue(prop.name, ctx);
       ctx.ir.push({ kind: "MapSet" });
       continue;
     }
@@ -14805,7 +14919,7 @@ function lowerObjectLiteralAsMap(expr: ts.ObjectLiteralExpression, mapTypeId: st
       return;
     }
     ctx.ir.push({ kind: "PushConst", value: mkStringValue(keyName) });
-    lowerExpression(prop.initializer, ctx);
+    lowerStoredValue(prop.initializer, ctx);
     ctx.ir.push({ kind: "MapSet" });
   }
 }
@@ -14900,11 +15014,12 @@ function lowerArrayLiteral(expr: ts.ArrayLiteralExpression, ctx: LowerContext, g
   }
 
   const hasSpread = expr.elements.some(ts.isSpreadElement);
+  const elementTypeId = (ctx.services.runtime.types.get(listTypeId) as ListTypeDef | undefined)?.elementTypeId;
 
   if (!hasSpread) {
     ctx.ir.push({ kind: "ListNew", typeId: listTypeId });
     for (const element of expr.elements) {
-      lowerExpression(element, ctx);
+      lowerStoredValue(element, ctx, elementTypeId);
       ctx.ir.push({ kind: "ListPush" });
     }
     return;
@@ -14920,7 +15035,7 @@ function lowerArrayLiteral(expr: ts.ArrayLiteralExpression, ctx: LowerContext, g
       emitPushAllFromList(element.expression, resultLocal, ctx, expr);
     } else {
       ctx.ir.push({ kind: "LoadLocal", index: resultLocal });
-      lowerExpression(element, ctx);
+      lowerStoredValue(element, ctx, elementTypeId);
       ctx.ir.push({ kind: "ListPush" });
       ctx.ir.push({ kind: "StoreLocal", index: resultLocal });
     }
@@ -16160,7 +16275,7 @@ function lowerClassDeclaration(
     if (ts.isParameter(member)) {
       ctorIr.push({ kind: "LoadLocal", index: member.parent.parameters.indexOf(member) });
     } else {
-      lowerExpression(member.initializer!, ctorCtx);
+      lowerStoredValue(member.initializer!, ctorCtx);
     }
     ctorIr.push({ kind: "StructSet", fieldIndex: field.fieldIndex });
     ctorIr.push({ kind: "StoreLocal", index: thisLocal });
