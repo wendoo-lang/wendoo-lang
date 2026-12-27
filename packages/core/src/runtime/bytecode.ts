@@ -118,8 +118,6 @@ export enum Op {
   // Generic field access (works with Struct, extensible for custom types)
   GET_FIELD = 120,
   SET_FIELD,
-  // Reserved opcode slot with no VM handler.
-  RESERVED_122,
 
   // Frame-local variables (indexed slots on the current call frame)
   LOAD_LOCAL = 130,
@@ -262,7 +260,6 @@ export const OPERAND_SCHEMA: Readonly<Record<Op, readonly OperandSpec[]>> = {
   [Op.RESERVED_111]: [],
   [Op.RESERVED_112]: [],
   [Op.RESERVED_114]: [],
-  [Op.RESERVED_122]: [],
   [Op.STRUCT_COPY_EXCEPT]: [UVAR, UVAR_OPT],
   [Op.STRUCT_SET_FIELD]: [UVAR],
   [Op.STRUCT_DEEP_COPY]: [],

@@ -1733,21 +1733,6 @@ describe("VM -- malformed bytecode faults as ScriptError", () => {
     );
   });
 
-  test("the reserved opcode number 122 faults with a struct, a field name and a value on the stack", () => {
-    const struct: Value = {
-      t: NativeType.Struct,
-      typeId: mkTypeId(NativeType.Struct, "ReservedOpcodeOperand"),
-      v: List.from<Value>([mkNumberValue(7)]),
-    };
-    const pushes = [0, 1, 2].map((a) => ({ op: Op.PUSH_CONST_VAL, a }));
-    expectScriptErrorFault(
-      mkProgram(
-        [mkFunc([...pushes, { op: 122 as Op }, { op: Op.RET }])],
-        [struct, mkStringValue("x"), mkNumberValue(5)]
-      )
-    );
-  });
-
   test("randomized Instr arrays never let a platform throw escape runFiber", () => {
     // Construct random Instr objects from the assigned Op values plus a couple of
     // unassigned opcodes; pick wild operand values; run each program. The dispatch
