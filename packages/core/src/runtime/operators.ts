@@ -3,8 +3,10 @@ import { Dict } from "../platform/dict";
 import { Error } from "../platform/error";
 import { List, type ReadonlyList } from "../platform/list";
 import { MathOps } from "../platform/math";
+import { TypeUtils } from "../platform/types";
 import { CoreFuncId } from "./abi-ids";
 import type { ExecutionContext } from "./context";
+import { getEnumDeclaredValue } from "./conversions";
 import { CoreTypeIds } from "./core-types";
 import { BrainFunctionEntry, type IFunctionRegistry, mkCallDef } from "./function-defs";
 import {
@@ -17,7 +19,7 @@ import {
   type OpParse,
   type OpSpec,
 } from "./operator-defs";
-import { NativeType, type TypeId } from "./type-defs";
+import { type EnumPrimitiveValue, NativeType, type TypeId } from "./type-defs";
 import {
   type BooleanValue,
   FALSE_VALUE,
@@ -325,7 +327,8 @@ export class OperatorOverloads implements IOperatorOverloads {
 // Operand validation helpers. At run time an operand may be nil, NaN, or of a
 // kind other than its overload's static type. On such an operand, arithmetic
 // and string concatenation return NIL_VALUE, comparisons return FALSE_VALUE,
-// and boolean negation returns TRUE_VALUE.
+// and boolean negation returns TRUE_VALUE. An enum comparison takes a number or
+// a string for the member it is the value of.
 
 /** Coerce `v` to a finite number, or undefined if `v` is not a non-NaN {@link NumberValue}. */
 export function asValidNumber(v: Value | undefined): number | undefined {
@@ -428,6 +431,41 @@ function safeBoolCompare(args: ReadonlyList<Value>, cmp: (a: boolean, b: boolean
     return FALSE_VALUE;
   }
   return mkBooleanValue(cmp(a, b));
+}
+
+/**
+ * The primitive value `v` is compared by in an enum comparison: a number or a
+ * string itself, or an enum value's declared value. A number is given at the
+ * profile precision. Undefined if `v` is not-a-number, of any other kind, or an enum
+ * value whose symbol value does not resolve.
+ */
+function asEnumComparand(ctx: ExecutionContext, v: Value | undefined): EnumPrimitiveValue | undefined {
+  const primitive = isEnumValue(v) ? getEnumDeclaredValue(ctx, v) : (asValidNumber(v) ?? asValidString(v));
+  if (primitive === undefined || TypeUtils.isString(primitive)) {
+    return primitive;
+  }
+  const rounded = ctx.services.app.numerics.round(primitive);
+  return MathOps.isNaN(rounded) ? undefined : rounded;
+}
+
+/**
+ * Apply an enum comparison to slots 0 and 1 of `args`: whether their being
+ * equal is `expected`. Two enum values of one type compare by symbol key; where
+ * either operand is a number or a string, the two compare by value. Returns
+ * false on bad operands and on enum values of two types.
+ */
+function safeEnumCompare(ctx: ExecutionContext, args: ReadonlyList<Value>, expected: boolean): Value {
+  const a = args.get(0);
+  const b = args.get(1);
+  if (isEnumValue(a) && isEnumValue(b)) {
+    return a.typeId === b.typeId ? mkBooleanValue((a.v === b.v) === expected) : FALSE_VALUE;
+  }
+  const left = asEnumComparand(ctx, a);
+  const right = asEnumComparand(ctx, b);
+  if (left === undefined || right === undefined) {
+    return FALSE_VALUE;
+  }
+  return mkBooleanValue((left === right) === expected);
 }
 
 /**
@@ -894,21 +932,13 @@ export function registerCoreOperators(services: BrainServices) {
   // -- Enum overloads ---------------------------------------------------------
 
   // Shared host functions for enum `==` / `!=`: every enum type's overload
-  // entries point at these two ids. Equality is symbol identity within one
-  // enum type (same typeId, same symbol key); bad operands compare false.
+  // entries point at these two ids.
   services.runtime.functions.register(
     CoreFuncId.OpEqualToEnum,
     "$$op_eq_enum",
     false,
     {
-      exec: (_ctx: ExecutionContext, args: ReadonlyList<Value>) => {
-        const a = args.get(0);
-        const b = args.get(1);
-        if (!isEnumValue(a) || !isEnumValue(b) || a.typeId !== b.typeId) {
-          return FALSE_VALUE;
-        }
-        return mkBooleanValue(a.v === b.v);
-      },
+      exec: (ctx: ExecutionContext, args: ReadonlyList<Value>) => safeEnumCompare(ctx, args, true),
     },
     binaryCallDef
   );
@@ -917,14 +947,7 @@ export function registerCoreOperators(services: BrainServices) {
     "$$op_ne_enum",
     false,
     {
-      exec: (_ctx: ExecutionContext, args: ReadonlyList<Value>) => {
-        const a = args.get(0);
-        const b = args.get(1);
-        if (!isEnumValue(a) || !isEnumValue(b) || a.typeId !== b.typeId) {
-          return FALSE_VALUE;
-        }
-        return mkBooleanValue(a.v !== b.v);
-      },
+      exec: (ctx: ExecutionContext, args: ReadonlyList<Value>) => safeEnumCompare(ctx, args, false),
     },
     binaryCallDef
   );

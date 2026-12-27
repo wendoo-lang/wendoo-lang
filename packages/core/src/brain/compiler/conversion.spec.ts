@@ -924,9 +924,9 @@ describe("$$conv_enum_to_value gives an enum member's declared value as it is", 
     assert.deepEqual(enumToValue(member(numericEnum(), "Tenth"), f32), mkNumberValue(Math.fround(0.1)));
   });
 
-  test("an operand that is no enum value faults", () => {
-    assertEnumToValueFaults(mkNumberValue(0));
-    assertEnumToValueFaults(mkStringValue("Zero"));
+  test("a number and a text give themselves, and an operand that is nothing faults", () => {
+    assert.deepEqual(enumToValue(mkNumberValue(0)), mkNumberValue(0));
+    assert.deepEqual(enumToValue(mkStringValue("Zero")), mkStringValue("Zero"));
     assertEnumToValueFaults(NIL_VALUE);
   });
 

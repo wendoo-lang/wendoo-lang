@@ -432,29 +432,42 @@ funcId region: every funcId a serialized program carries is a core or target
 id, so a fresh runtime resolves all of them without any compile-session
 registrations. Enum operators and conversions are not program-dependent:
 every enum type's `==` / `!=` overload entries dispatch to the shared core
-host functions `OpEqualToEnum` / `OpNotEqualToEnum`, which compare symbol
-identity (same enum type, same symbol; on the TS reference VM the symbol
-key, on an integer-identity port the symbol ordinal) and evaluate false for
-operands that are not two values of one enum type; every enum type's
-enum->string and enum->number conversion entries dispatch to the shared core
-host functions `ConvEnumToString` / `ConvEnumToNumber`, which resolve the
-symbol's declared primitive value at runtime (through the runtime's type
-registry for registered enum types, else through the loaded program's type
-table, which carries per-symbol values) and fault the host call when the
-operand is not an enum value or its symbol value does not resolve.
-`ConvEnumToNumber` faults on a string-valued enum; the compiler only emits
-it for numeric-valued enums. `ConvEnumToValue` is a third shared core host
-function: it resolves the symbol's declared primitive value the same way
-and gives it as it is, a number at the profile precision for a
-numeric-valued enum and a string for a string-valued one, and faults as the
-other two do. No conversion entry dispatches to it; a front-end calls it
-where an enum member counts as its value. The host-action space partitions
-at `TARGET_ACTION_ID_BASE` (core below, target at and above).
-`TARGET_FUNC_ID_BASE = 1024` and `TARGET_ACTION_ID_BASE = 1024` are
-exported from core (`runtime/abi-ids.ts`). An id, once assigned, is never
-changed or reused; removing a registration leaves a permanent gap.
-Serialized programs record these ids verbatim, so they are stable across
-separate builds by construction.
+host functions `OpEqualToEnum` / `OpNotEqualToEnum`, which compare two enum
+values by symbol identity (same enum type, same symbol; on the TS reference
+VM the symbol key, on an integer-identity port the symbol ordinal) and
+evaluate false for two values of different enum types. An operand that is a
+number or a string stands for the member it is the value of, because a
+front-end's typing can place a member's value where its type names the enum:
+where either operand is one, the two are compared by value, a number at the
+profile precision and an enum value by its symbol's declared primitive value
+as `ConvEnumToValue` gives it, and they are equal when both values are
+numbers or both are strings and are the same. Both functions evaluate false
+for an operand of any other kind, for a not-a-number operand, as a number
+comparison does, and for an enum value whose symbol value does not resolve
+beside a number or a string; every enum type's enum->string and enum->number
+conversion entries dispatch to the shared core host functions
+`ConvEnumToString` / `ConvEnumToNumber`, which resolve the symbol's declared
+primitive value at runtime (through the runtime's type registry for
+registered enum types, else through the loaded program's type table, which
+carries per-symbol values) and take an operand that is a number or a string
+as the value itself: `ConvEnumToString` gives the string, or the number as a
+string as it gives a member of that value, and `ConvEnumToNumber` gives the
+number at the profile precision. They fault the host call when the operand is
+of any other kind or an enum value's symbol value does not resolve.
+`ConvEnumToNumber` faults on a string-valued enum and on a string; the
+compiler only emits it for numeric-valued enums. `ConvEnumToValue` is a third
+shared core host function: it resolves the symbol's declared primitive value
+the same way and gives it as it is, a number at the profile precision for a
+numeric-valued enum and a string for a string-valued one; it gives an operand
+that is a number or a string as it is, a number at the profile precision, and
+faults as the other two do. No conversion entry dispatches to it; a front-end
+calls it where an enum member counts as its value. The host-action space
+partitions at `TARGET_ACTION_ID_BASE` (core below, target at and above).
+`TARGET_FUNC_ID_BASE = 1024` and `TARGET_ACTION_ID_BASE = 1024` are exported
+from core (`runtime/abi-ids.ts`). An id, once assigned, is never changed or
+reused; removing a registration leaves a permanent gap. Serialized programs
+record these ids verbatim, so they are stable across separate builds by
+construction.
 
 ### Orchestrator opacity
 
@@ -1837,8 +1850,11 @@ at both precisions:
   exactly when that operand is nil, and `!=` exactly when it is not.
   `nil == nil` is `true`, `nil != nil` is `false`, and `not nil` is
   `true`.
-- **An enum comparison** given an operand that is not an enum value of
-  the same type is `false`.
+- **An enum comparison** given two enum values of different types, or
+  an operand that is nil or of any kind but an enum value, a number,
+  or a string, is `false`. A number or a string operand is compared by
+  value with the other operand, as the paragraph on `OpEqualToEnum`
+  states.
 - **Boolean `not`** given an operand that is nil or not a boolean
   (void, unknown, an error value, or a value of any other kind) is
   `true`, and **boolean `==` and `!=`** given such an operand, one or

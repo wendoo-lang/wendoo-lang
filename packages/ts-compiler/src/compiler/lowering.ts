@@ -7938,9 +7938,9 @@ function isConstantTextOnTop(ctx: LowerContext): boolean {
 /**
  * Turns the value of `key` on top of the stack into the name of a member. A string
  * is the name, and an enum member gives the text of its value whatever the static
- * type of `key` is. Any other value is converted as that type says, and stays as
- * it is where it is no value that conversion takes. A type with no conversion to a
- * string is diagnosed at `key`, unless `isLenient`, which leaves the value.
+ * type of `key` is. Any other value stays as it is under an enum type, and is
+ * converted as any other type says. A type with no conversion to a string is
+ * diagnosed at `key`, unless `isLenient`, which leaves the value.
  */
 function emitKeyToName(key: ts.Expression, ctx: LowerContext, isLenient = false): void {
   const typeId = resolveExpressionTypeId(key, ctx);
@@ -7953,7 +7953,7 @@ function emitKeyToName(key: ts.Expression, ctx: LowerContext, isLenient = false)
     if (!isLenient) emitConversionToString(typeId, key, ctx);
     return;
   }
-  // The conversion of an enum faults on a value that is no member of an enum.
+  // The conversion of an enum faults on a value that is no member, number or text.
   const isEnum = ctx.services.runtime.types.get(typeId)?.coreType === NativeType.Enum;
   const doneLabel = allocLabel(ctx);
   ctx.ir.push({ kind: "Dup" });

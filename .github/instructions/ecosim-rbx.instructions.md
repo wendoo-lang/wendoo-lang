@@ -120,8 +120,10 @@ same loop; and that `forEachValueTypeId` ends on a value that reaches itself
 call passes as the receiver of a function that takes one
 (`suites/core-vm-receiver.luau`). And it checks that core's host function
 `$$conv_enum_to_value` gives a member's declared value, a number or a text, and raises
-on an operand that is no enum value and on a key the enum lacks
-(`suites/core-callsite-store.luau`).
+on an operand that is no enum value, number or text and on a key the enum lacks
+(`suites/core-callsite-store.luau`). And it checks that core's enum `==`, `!=` and
+three enum conversions take a number or a text for the member it is the value of
+(`suites/core-enum-operands.luau`).
 
 Run it after **any** change to `packages/core`, and before trusting a Studio
 session. The Node suites cannot see this class of defect: `npm test` compares

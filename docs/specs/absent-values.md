@@ -109,8 +109,9 @@ each class:
   nothing, and `$x != nil` exactly when it is not. `nil == nil` is `true`, `nil != nil`
   is `false`, and `not nil` is `true`. For a number, a boolean or a string, these are the
   one way to ask whether a value is nothing.
-- **Enum comparisons**: `==` and `!=` with an operand that is not an enum value of the
-  same type are `false`.
+- **Enum comparisons**: `==` and `!=` between two values of different enum types, or
+  with an operand that is nothing, are `false`. An operand that is a number or a string
+  stands for the member it is the value of: the two are compared by value.
 - **`and` and `or`** read each side as true or false: each operand that is not a boolean
   converts to a boolean on its own, by its implicit conversion (see Implicit conversions
   below), then they test truthiness and short-circuit; their result is the converted

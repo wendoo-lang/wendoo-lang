@@ -120,6 +120,8 @@ export interface ConformanceTiles {
   readonly receiverTile: IBrainTileDef;
   /** DO-side synchronous actuator tile of `enum values`, whose body is a bytecode artifact linked into the program. */
   readonly enumValues: IBrainTileDef;
+  /** DO-side synchronous actuator tile of `enum operands`, whose body is a bytecode artifact linked into the program. */
+  readonly enumOperands: IBrainTileDef;
   /** Head-only sensor tile of `point outputs()`, writing a fresh `Point` to each of its two outputs. */
   readonly pointOutputs: IBrainTileDef;
   /** Output tile reading the `open` `Point` output of `point outputs`, a value a field write may go through. */
@@ -236,6 +238,7 @@ export function conformanceTiles(environment: WendooEnvironment): ConformanceTil
     tallyTile: requireTile(environment, mkActuatorTileId(ConformanceActionKeys.TallyTile)),
     receiverTile: requireTile(environment, mkActuatorTileId(ConformanceActionKeys.ReceiverTile)),
     enumValues: requireTile(environment, mkActuatorTileId(ConformanceActionKeys.EnumValues)),
+    enumOperands: requireTile(environment, mkActuatorTileId(ConformanceActionKeys.EnumOperands)),
     pointOutputs: requireTile(environment, mkSensorTileId(ConformanceHostActions.PointOutputs.key)),
     pointOpen: requireTile(environment, mkOutputTileId(CONFORMANCE_POINT_TYPE_ID, ConformancePointOutputName.Open)),
     pointSealed: requireTile(environment, mkOutputTileId(CONFORMANCE_POINT_TYPE_ID, ConformancePointOutputName.Sealed)),

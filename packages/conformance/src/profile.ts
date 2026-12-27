@@ -524,6 +524,7 @@ export const ConformanceActionKeys = {
   MountedRig: "sensor.conformance.mounted-rig",
   ReplaceNext: "sensor.conformance.replace-next",
   EnumValues: "actuator.conformance.enum-values",
+  EnumOperands: "actuator.conformance.enum-operands",
 } as const;
 
 /**
@@ -761,6 +762,7 @@ const ringCallDef = mkCallDef(bag());
 const mountedRigCallDef = mkCallDef(bag());
 const replaceNextCallDef = mkCallDef(bag(AnonAny));
 const enumValuesCallDef = mkCallDef(bag());
+const enumOperandsCallDef = mkCallDef(bag());
 
 const kEchoValueSlotId = getSlotId(echoCallDef, AnonValue);
 const kDeferEchoValueSlotId = getSlotId(deferEchoCallDef, AnonValue);
@@ -1607,13 +1609,8 @@ function bodyArtifact(
   };
 }
 
-/**
- * The body of `enum values`: calls the core function `ConvEnumToValue` with
- * each symbol of `Grade` and then each symbol of `Tone`, and emits each result.
- * The function keeps no call-site state, so its calls share operand 0
- * with the first `emit`.
- */
-function enumValuesArtifact(): ProgramArtifact {
+/** The type-table entries of `Grade` and `Tone`, in that order. */
+function gradeAndToneEntries(): ProgramTypeEntry[] {
   const enumEntry = (
     typeId: string,
     name: string,
@@ -1624,15 +1621,24 @@ function enumValuesArtifact(): ProgramArtifact {
     name,
     symbols: List.from(symbols.map(({ key, value }) => ({ key, value }))),
   });
-  const types = [
+  return [
     enumEntry(CONFORMANCE_GRADE_TYPE_ID, GRADE_TYPE_NAME, CONFORMANCE_GRADE_SYMBOLS),
     enumEntry(CONFORMANCE_TONE_TYPE_ID, TONE_TYPE_NAME, CONFORMANCE_TONE_SYMBOLS),
   ];
+}
+
+/**
+ * The body of `enum values`: calls the core function `ConvEnumToValue` with
+ * each symbol of `Grade` and then each symbol of `Tone`, and emits each result.
+ * The function keeps no call-site state, so its calls share operand 0
+ * with the first `emit`.
+ */
+function enumValuesArtifact(): ProgramArtifact {
   const members = [
     ...CONFORMANCE_GRADE_SYMBOLS.map(({ key }) => ({ typeId: CONFORMANCE_GRADE_TYPE_ID, key })),
     ...CONFORMANCE_TONE_SYMBOLS.map(({ key }) => ({ typeId: CONFORMANCE_TONE_TYPE_ID, key })),
   ];
-  return bodyArtifact(ConformanceActionKeys.EnumValues, types, (asm) => [
+  return bodyArtifact(ConformanceActionKeys.EnumValues, gradeAndToneEntries(), (asm) => [
     ...members.flatMap(({ typeId, key }) => [
       asm.constant({ t: NativeType.Enum, typeId, v: key }),
       { op: Op.HOST_CALL, a: CoreFuncId.ConvEnumToValue, b: 1, c: 0 },
@@ -1640,6 +1646,77 @@ function enumValuesArtifact(): ProgramArtifact {
     ]),
     asm.constant(NIL_VALUE),
   ]);
+}
+
+/** An operand of an `enum operands` row: a number, a text, or a member of `Grade` or `Tone`. */
+export type ConformanceEnumOperand = number | string | { readonly typeId: string; readonly key: string };
+
+const GRADE_LOW = { typeId: CONFORMANCE_GRADE_TYPE_ID, key: CONFORMANCE_GRADE_SYMBOLS[0].key };
+const TONE_CALM = { typeId: CONFORMANCE_TONE_TYPE_ID, key: CONFORMANCE_TONE_SYMBOLS[0].key };
+const GRADE_LOW_VALUE = CONFORMANCE_GRADE_SYMBOLS[0].value;
+const GRADE_HIGH_VALUE = CONFORMANCE_GRADE_SYMBOLS[1].value;
+const TONE_CALM_VALUE = CONFORMANCE_TONE_SYMBOLS[0].value;
+const TONE_ALARM_VALUE = CONFORMANCE_TONE_SYMBOLS[1].value;
+
+/**
+ * Operand pairs `enum operands` compares, in order, each with `OpEqualToEnum`
+ * and then with `OpNotEqualToEnum`. At least one operand of each is no member.
+ */
+export const CONFORMANCE_ENUM_COMPARISONS: readonly (readonly [ConformanceEnumOperand, ConformanceEnumOperand])[] = [
+  [GRADE_LOW, GRADE_LOW_VALUE],
+  [GRADE_LOW_VALUE, GRADE_LOW],
+  [GRADE_LOW, GRADE_HIGH_VALUE],
+  [GRADE_HIGH_VALUE, GRADE_LOW],
+  [TONE_CALM, TONE_CALM_VALUE],
+  [TONE_CALM_VALUE, TONE_CALM],
+  [TONE_CALM, TONE_ALARM_VALUE],
+  [GRADE_LOW, String(GRADE_LOW_VALUE)],
+  [GRADE_LOW_VALUE, GRADE_LOW_VALUE],
+  [GRADE_LOW_VALUE, GRADE_HIGH_VALUE],
+  [TONE_CALM_VALUE, TONE_CALM_VALUE],
+  [TONE_CALM_VALUE, TONE_ALARM_VALUE],
+];
+
+/** Conversions `enum operands` calls after its comparisons, in order: the core function id, and its operand. */
+export const CONFORMANCE_ENUM_CONVERSIONS: readonly (readonly [number, number | string])[] = [
+  [CoreFuncId.ConvEnumToString, GRADE_HIGH_VALUE],
+  [CoreFuncId.ConvEnumToString, TONE_CALM_VALUE],
+  [CoreFuncId.ConvEnumToNumber, GRADE_HIGH_VALUE],
+  [CoreFuncId.ConvEnumToValue, GRADE_HIGH_VALUE],
+  [CoreFuncId.ConvEnumToValue, TONE_CALM_VALUE],
+];
+
+/**
+ * The body of `enum operands`: makes the calls of
+ * {@link CONFORMANCE_ENUM_COMPARISONS} and then those of
+ * {@link CONFORMANCE_ENUM_CONVERSIONS}, and emits each result. The functions
+ * keep no call-site state, so their calls share operand 0 with the first
+ * `emit`.
+ */
+function enumOperandsArtifact(): ProgramArtifact {
+  return bodyArtifact(ConformanceActionKeys.EnumOperands, gradeAndToneEntries(), (asm) => {
+    const push = (operand: ConformanceEnumOperand): Instr => {
+      if (typeof operand === "number") return asm.number(operand);
+      if (typeof operand === "string") return asm.text(operand);
+      return asm.constant({ t: NativeType.Enum, typeId: operand.typeId, v: operand.key });
+    };
+    return [
+      ...CONFORMANCE_ENUM_COMPARISONS.flatMap(([a, b]) =>
+        [CoreFuncId.OpEqualToEnum, CoreFuncId.OpNotEqualToEnum].flatMap((fnId) => [
+          push(a),
+          push(b),
+          { op: Op.HOST_CALL, a: fnId, b: 2, c: 0 },
+          ...asm.emit(),
+        ])
+      ),
+      ...CONFORMANCE_ENUM_CONVERSIONS.flatMap(([fnId, operand]) => [
+        push(operand),
+        { op: Op.HOST_CALL, a: fnId, b: 1, c: 0 },
+        ...asm.emit(),
+      ]),
+      asm.constant(NIL_VALUE),
+    ];
+  });
 }
 
 /**
@@ -2633,6 +2710,7 @@ export function conformanceModule(): WendooModule {
       registerBytecodeActuator(api, receiverTileArtifact(), receiverTileCallDef, "receiver tile");
       registerBytecodeSensor(api, replaceNextArtifact(), replaceNextCallDef, CoreTypeIds.Number, "replace next");
       registerBytecodeActuator(api, enumValuesArtifact(), enumValuesCallDef, "enum values");
+      registerBytecodeActuator(api, enumOperandsArtifact(), enumOperandsCallDef, "enum operands");
       api.registerOperator({
         spec: {
           id: ConformanceOperators.DeferAdd.opId,

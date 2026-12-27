@@ -238,7 +238,7 @@ describe("the comparisons with nil test presence", () => {
   }
 });
 
-describe("an enum comparison with an operand that is not an enum value of the same type is false", () => {
+describe("an enum comparison with an operand that is nothing, or of two enum types, is false", () => {
   const red: Value = { t: NativeType.Enum, typeId: mkTypeId(NativeType.Enum, "OperatorsAbsentSpecColor"), v: "red" };
   const otherRed: Value = {
     t: NativeType.Enum,

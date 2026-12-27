@@ -14,7 +14,7 @@ import { CoreTypeIds } from "./core-types";
 import type { IFunctionRegistry } from "./function-defs";
 import { mkCallDef } from "./function-defs";
 import { type EnumPrimitiveValue, type EnumTypeDef, NativeType, type TypeId } from "./type-defs";
-import type { BooleanValue, NumberValue, StringValue, Value } from "./value";
+import type { BooleanValue, EnumValue, NumberValue, StringValue, Value } from "./value";
 
 /** Build the host function name used to register a conversion from `fromType` to `toType`. */
 export function conversionFnName(fromType: TypeId, toType: TypeId): string {
@@ -219,32 +219,44 @@ export function registerEnumConversions(typeId: TypeId, services: BrainServices)
 }
 
 /**
- * Resolve an enum value's declared primitive value: through the runtime type
+ * Look up an enum value's declared primitive value: through the runtime type
  * registry for registered (core/target and compile-session) enum types, else
- * through the loaded program's type table for program-local enums. Throws
- * when the operand is not an enum value or its symbol resolves nowhere.
+ * through the loaded program's type table for program-local enums. Returns
+ * undefined when its symbol resolves in neither. A number is as declared, not
+ * rounded to the profile precision.
  */
-function resolveEnumSymbolValue(ctx: ExecutionContext, value: Value): EnumPrimitiveValue {
-  if (value.t !== NativeType.Enum) {
-    throw new Error("Enum conversion expected an enum value");
-  }
-
+export function getEnumDeclaredValue(ctx: ExecutionContext, value: EnumValue): EnumPrimitiveValue | undefined {
   const symbol = ctx.services.runtime.types.getEnumSymbol(value.typeId, value.v);
   if (symbol) {
     return symbol.value;
   }
+  return ctx.services.brain.program.getEnumSymbolValue(value.typeId, value.v);
+}
 
-  const programValue = ctx.services.brain.program.getEnumSymbolValue(value.typeId, value.v);
-  if (programValue === undefined) {
+/**
+ * The primitive value an enum conversion converts: a number or string operand
+ * itself, or an enum value's declared value. Throws when the operand is of any
+ * other kind or its symbol resolves nowhere.
+ */
+function resolveEnumOperand(ctx: ExecutionContext, value: Value): EnumPrimitiveValue {
+  if (value.t === NativeType.Number || value.t === NativeType.String) {
+    return value.v;
+  }
+  if (value.t !== NativeType.Enum) {
+    throw new Error("Enum conversion expected an enum value, a number, or a string");
+  }
+
+  const declared = getEnumDeclaredValue(ctx, value);
+  if (declared === undefined) {
     throw new Error(`Unknown enum key ${value.v} for type ${value.typeId}`);
   }
-  return programValue;
+  return declared;
 }
 
 /**
  * Register the built-in conversions between core primitive types
  * (number<->string, boolean<->number, etc.) and the shared host functions
- * that read an enum member's declared value.
+ * that give the primitive value an enum operand stands for.
  */
 export function registerCoreConversions(services: BrainServices) {
   const conversionRegistry = services.shared.conversions;
@@ -254,14 +266,14 @@ export function registerCoreConversions(services: BrainServices) {
   // string, as a number, and as it is. Every enum type's conversion entries
   // dispatch to the first two; a front-end calls the third by name. The value
   // resolves at runtime through the executing VM's registry or the loaded
-  // program's type table.
+  // program's type table. A number or string operand is the value itself.
   services.runtime.functions.register(
     CoreFuncId.ConvEnumToString,
     "$$conv_enum_to_string",
     false,
     {
       exec: (ctx: ExecutionContext, args: ReadonlyList<Value>) => {
-        const value = resolveEnumSymbolValue(ctx, args.get(0));
+        const value = resolveEnumOperand(ctx, args.get(0));
         return {
           t: NativeType.String,
           v: TypeUtils.isString(value) ? value : ctx.services.app.numerics.formatNumber(value),
@@ -276,9 +288,9 @@ export function registerCoreConversions(services: BrainServices) {
     false,
     {
       exec: (ctx: ExecutionContext, args: ReadonlyList<Value>) => {
-        const value = resolveEnumSymbolValue(ctx, args.get(0));
+        const value = resolveEnumOperand(ctx, args.get(0));
         if (!TypeUtils.isNumber(value)) {
-          throw new Error(`Enum conversion to number expected a numeric value, got key ${value}`);
+          throw new Error(`Enum conversion to number expected a numeric value, got ${value}`);
         }
         return {
           t: NativeType.Number,
@@ -294,7 +306,7 @@ export function registerCoreConversions(services: BrainServices) {
     false,
     {
       exec: (ctx: ExecutionContext, args: ReadonlyList<Value>) => {
-        const value = resolveEnumSymbolValue(ctx, args.get(0));
+        const value = resolveEnumOperand(ctx, args.get(0));
         if (TypeUtils.isString(value)) {
           return { t: NativeType.String, v: value };
         }

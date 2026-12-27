@@ -15,7 +15,8 @@
 	Also calls core's host function `$$conv_enum_to_value` on a context: a
 	member of a registered enum gives its declared value as it is, the number 0
 	and the empty string included, both of which are true in a Luau condition,
-	and an operand that is no enum value or a key the enum lacks raises.
+	and an operand of another kind than an enum value, a number or a string, or
+	a key the enum lacks, raises.
 ]]
 
 local Suite = {}
@@ -69,8 +70,8 @@ local function checkEnumToValue(world, expect)
 		expect:equal(`enum to value: {case.key} gives a value of its kind`, result.t, case.t)
 		expect:equal(`enum to value: {case.key} gives its declared value`, result.v, case.v)
 	end
-	expect:raises("enum to value: a number operand raises", function()
-		return call(value.mkNumberValue(0))
+	expect:raises("enum to value: a nil operand raises", function()
+		return call(value.NIL_VALUE)
 	end)
 	expect:raises("enum to value: a key the enum lacks raises", function()
 		return call(member(numeric, "Missing"))

@@ -172,8 +172,8 @@ nullable type and a union taken apart, and `emitJumpOnTruthiness` emits the test
   (`[id<number>(n || E.O)]` under `E[]`), where TypeScript infers the number type of a
   generic step (`[id(n || E.O)]` under `E[]`, the callback of a `map` whose result is held
   as `E[]`), as the argument of a type parameter constrained to the enum, and by `||=`,
-  `&&=` or `??=` of a number on a variable of the enum type. It equals no member, and its
-  conversion to a text faults. No diagnostic reports it.
+  `&&=` or `??=` of a number on a variable of the enum type. `===`, `!==` and its conversion
+  to a text take it for the member it is the value of. No diagnostic reports it.
 - Limit: TypeScript can drop the left operand of `x && y` from the type, as for an `x` of
   type `{}` or of a type parameter. A falsy member of an enum, or a `0`, that the `&&` keeps
   is then tested as the type of `y` says: the member is truthy where `y` is a boolean, and
@@ -1023,16 +1023,17 @@ so a value's own struct type can differ from its static type anywhere.
   first faults, and the second names the member's value. TypeScript keeps the string in
   both, and `docs/specs/user-code-conversions.md`, "The type of `??`", refuses such a
   `??`, a check the compiler does not have. No diagnostic reports any of them.
-- Limit: these stay strings and are no member of the enum: a literal cast to the type of
-  one member (`"x" as E.A`), to a union of members or of the enum and `undefined`, or to
-  an enum that has a single member or whose members all have one value; a literal cast
-  first to `string` or its own literal type; a template literal; and a string held by a
-  variable. `===` and `!==` between such a string and a value of the enum type are both
-  false, and its conversion to a text in a template literal faults, or is refused where
-  the type is a union with `undefined`. No diagnostic reports the others.
+- These stay strings: a literal cast to the type of one member (`"x" as E.A`), to a union
+  of members or of the enum and `undefined`, or to an enum that has a single member or
+  whose members all have one value; a literal cast first to `string` or its own literal
+  type; a template literal; and a string held by a variable. Where the program takes such
+  a string for a value of the enum, `===`, `!==`, a `switch`, and the `includes` and
+  `indexOf` of a list compare it with a member's value, and its conversion to a text gives
+  the string, all as in TypeScript. Limit: that conversion is refused with
+  `NoConversionToString` where the type is a union with `undefined`.
 - Limit: a member of an enum as the key of a `Map` faults, in a read and in a store. It
   is not converted, because `keys()` would then give back text under the enum's type,
-  which equals no member. No diagnostic reports it.
+  which equals no member of an enum of numbers. No diagnostic reports it.
 - Limit: a function as the key of a `Map` faults, a method read as a value included. No
   diagnostic reports it.
 - Limit: a member of an enum as the index of a list or of a text is not converted. Under

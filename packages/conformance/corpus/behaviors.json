@@ -86,6 +86,10 @@
       "description": "The core host function ConvEnumToValue gives the declared value of the enum value in its one argument as it is: a number for a number-valued enum and a string for a string-valued one, also where that value is not the symbol's key or ordinal."
     },
     {
+      "id": "enum-primitive-operand",
+      "description": "The core enum functions take a number or a string operand for the member it is the value of: OpEqualToEnum and OpNotEqualToEnum compare by value, an enum value by its declared value, where either operand is one, a number and a string being unequal, and ConvEnumToString, ConvEnumToNumber and ConvEnumToValue convert the operand itself."
+    },
+    {
       "id": "enum-value-render",
       "description": "An enum value in an observable position renders as its enum token: the symbol key, quoted."
     },

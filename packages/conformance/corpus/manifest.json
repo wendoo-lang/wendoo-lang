@@ -562,6 +562,19 @@
       "schedule": [16]
     },
     {
+      "id": "enum-primitive-operands",
+      "source": "packages/conformance/src/cases/enum-primitive-operands.spec.ts",
+      "summary": "The core enum equality and conversion host functions called by a hand-assembled bytecode-bound action with numbers and strings standing for members of a number-valued enum and of a string-valued one, emitting each result.",
+      "behaviors": [
+        "bytecode-action-call",
+        "enum-constant-push",
+        "enum-primitive-operand",
+        "host-sync-action-call"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16]
+    },
+    {
       "id": "handle-pressure",
       "source": "packages/conformance/src/cases/handle-pressure.spec.ts",
       "summary": "More concurrent asynchronous dispatches than the profile's handle cap admits, spilling across thinks in bounded waves.",

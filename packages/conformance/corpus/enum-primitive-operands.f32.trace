@@ -1,0 +1,34 @@
+mctrace 3
+profile 3e8
+precision f32
+tick 1 time 41800000 dt 00000000
+action 401 site 1f args 1 bool 1 result void
+action 401 site 20 args 1 bool 0 result void
+action 401 site 21 args 1 bool 1 result void
+action 401 site 22 args 1 bool 0 result void
+action 401 site 23 args 1 bool 0 result void
+action 401 site 24 args 1 bool 1 result void
+action 401 site 25 args 1 bool 0 result void
+action 401 site 26 args 1 bool 1 result void
+action 401 site 27 args 1 bool 1 result void
+action 401 site 28 args 1 bool 0 result void
+action 401 site 29 args 1 bool 1 result void
+action 401 site 2a args 1 bool 0 result void
+action 401 site 2b args 1 bool 0 result void
+action 401 site 2c args 1 bool 1 result void
+action 401 site 2d args 1 bool 0 result void
+action 401 site 2e args 1 bool 1 result void
+action 401 site 2f args 1 bool 1 result void
+action 401 site 30 args 1 bool 0 result void
+action 401 site 31 args 1 bool 0 result void
+action 401 site 32 args 1 bool 1 result void
+action 401 site 33 args 1 bool 1 result void
+action 401 site 34 args 1 bool 0 result void
+action 401 site 35 args 1 bool 0 result void
+action 401 site 36 args 1 bool 1 result void
+action 401 site 37 args 1 string "-2.5" result void
+action 401 site 38 args 1 string "soft blue" result void
+action 401 site 39 args 1 number c0200000 result void
+action 401 site 3a args 1 number c0200000 result void
+action 401 site 3b args 1 string "soft blue" result void
+tile 0 site 0 args 0 result nil

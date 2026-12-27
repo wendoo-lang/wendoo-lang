@@ -1018,32 +1018,6 @@ export const LIMITS: readonly Limit[] = [
     ],
   },
   {
-    name: "a string held by a variable and cast to an enum",
-    sees:
-      "`s as E`, with a variable `s` of type string that holds the value of a member, is no member of the enum: it equals " +
-      "none, no case of a `switch` takes it, a list of members does not hold it, and a template literal of it faults. No " +
-      "diagnostic reports it.",
-    right:
-      "The value of a string enum's member is a string in TypeScript, so the cast string is the member of that value.",
-    closes: "A value used through a type of another kind is read as the kind it is.",
-    covers: [
-      {
-        set: "enums",
-        items: {
-          family: ["cast"],
-          cast: ["stringVariable"],
-          use: ["equal", "equalReversed", "switch", "argument", "listIncludes", "listIndexOf"],
-        },
-        ends: { class: "wrong" },
-      },
-      {
-        set: "enums",
-        items: { family: ["cast"], cast: ["stringVariable"], use: ["template"] },
-        ends: { class: "fault" },
-      },
-    ],
-  },
-  {
     name: "a string literal that is no member of the enum it is taken for",
     sees:
       'A literal cast to an enum (`"q" as E`), and one to the right of `??` or `||` after a value of the enum ' +
@@ -1058,9 +1032,9 @@ export const LIMITS: readonly Limit[] = [
       "the source instead, because the type on the left admits no `undefined` and the literal is not of that type " +
       '(`docs/specs/user-code-conversions.md`, "The type of `??`").',
     closes:
-      "For `??`, the check the conversions spec defines. For a cast, the design of a cast to an enum, decided together with " +
-      "the cast of a string held by a variable. For `||`, a literal that is no member is the string it is, and the operators " +
-      "and conversions of the expression tell a string from a member.",
+      "For `??`, the check the conversions spec defines. For a cast, the design of a cast to an enum. For `||`, a " +
+      "literal that is no member is the string it is, and the operators and conversions of the expression tell a string " +
+      "from a member.",
     covers: [
       {
         set: "enums",
