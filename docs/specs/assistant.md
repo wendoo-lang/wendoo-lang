@@ -437,8 +437,8 @@ model call. The session renews one that is about to expire, so a long turn carri
 
 Anthropic's model is Claude Sonnet. The prompt, the effort and the limits are
 tuned on it. OpenAI's is GPT-6.2 Sol, at the same effort. In the runs described in "Order
-of work" it did about as well as Claude Sonnet, at a somewhat lower cost and the same
-speed. GPT-6.1 Terra costs a little over half as much and is right on small edits, but
+of work" it did about as well as Claude Sonnet, at about two thirds of the cost and
+slightly faster. GPT-6.1 Terra costs a little over half as much and is right on small edits, but
 asks or declines where Sol acts. GPT-6 Luna costs about a seventh, and too often leaves a
 brain that does not do what was asked.
 
