@@ -149,11 +149,13 @@ interface RuleShape {
   doSide: string[];
   comment?: string;
   trigger?: RuleTriggerMode;
+  ruleId?: string;
   children: RuleShape[];
 }
 
 function ruleShape(json: RuleJson): RuleShape {
   const shape: RuleShape = {
+    ruleId: json.ruleId,
     when: json.when.toArray(),
     doSide: json.do.toArray(),
     children: json.children.toArray().map(ruleShape),
@@ -1072,13 +1074,12 @@ describe("rule commands round-trip the document", () => {
     assert.equal(page.children().get(2), last);
   });
 
-  test("PasteRulesCommand inserts the produced rules above the target, re-producing on redo", () => {
+  test("PasteRulesCommand inserts the produced rules above the target, and puts the same ones back on redo", () => {
     const { brain, ruleA, ruleB } = brainWithTwoRules();
     ruleA.when().appendTile(sensorTile());
     ruleA.do().appendTile(numberLiteralTile(brain, 42));
     // The producer mirrors the paste flow: it deserializes a captured rule
-    // snapshot into the destination brain on every execute, so redo mints
-    // fresh rule instances just like a clipboard paste does.
+    // snapshot into the destination brain, minting a fresh rule each time.
     const copiedRuleJson = ruleA.toJson();
     let producerCalls = 0;
     const command = new PasteRulesCommand(ruleB, "before", (destBrain) => {
@@ -1089,7 +1090,7 @@ describe("rule commands round-trip the document", () => {
     });
 
     assertCommandRoundTrip(brain, command);
-    assert.equal(producerCalls, 2, "execute and redo each invoke the producer");
+    assert.equal(producerCalls, 1, "a rule made anew would be another rule than the one later edits hold");
     const pasted = firstPage(brain).children().get(1) as BrainRuleDef;
     assert.deepEqual(
       pasted
@@ -1115,6 +1116,201 @@ describe("rule commands round-trip the document", () => {
     assert.equal(page.children().size(), 3);
     assert.equal(page.children().get(0), ruleA);
     assert.equal(page.children().get(2), ruleB);
+  });
+});
+
+/**
+ * A command holds the rule and tile objects it works on, so a history replays
+ * only while the objects an undo or a redo puts back are the ones the commands
+ * around it hold.
+ */
+describe("a rule that leaves the page and comes back is the rule the other edits hold", () => {
+  /** Two rules, the first with a child, each carrying a tile. */
+  function brainWithNestedRule() {
+    const { brain, page, ruleA, ruleB } = brainWithTwoRules();
+    const child = ruleA.appendNewRule();
+    child.when().appendTile(sensorTile());
+    return { brain, page, ruleA, ruleB, child };
+  }
+
+  /** Undo all of `history` and redo all of it, twice, checking the document against `states` at every step. */
+  function assertReplays(brain: BrainDef, history: BrainCommandHistory, states: readonly unknown[]): void {
+    const last = states.length - 1;
+    for (let round = 0; round < 2; round++) {
+      for (let at = last - 1; at >= 0; at--) {
+        history.undo();
+        assert.deepEqual(documentShape(brain), states[at], `round ${round}, undone to ${at}`);
+      }
+      assert.equal(history.canUndo(), false);
+      for (let at = 1; at <= last; at++) {
+        history.redo();
+        assert.deepEqual(documentShape(brain), states[at], `round ${round}, redone to ${at}`);
+      }
+      assert.equal(history.canRedo(), false);
+    }
+  }
+
+  /** Run `commands` on a history of their own, each made once those before it ran, and replay them. */
+  function assertStoryReplays(brain: BrainDef, ...commands: readonly (() => BrainCommand)[]): void {
+    const history = new BrainCommandHistory();
+    const states = [documentShape(brain)];
+    for (const command of commands) {
+      history.executeCommand(command());
+      states.push(documentShape(brain));
+    }
+    assertReplays(brain, history, states);
+  }
+
+  const placeTile = (rule: BrainRuleDef) => () => new AddTileCommand(rule, RuleSide.Do, actuatorTile());
+
+  test("a tile placed on a rule, then the rule deleted", () => {
+    const { brain, ruleA } = brainWithNestedRule();
+    assertStoryReplays(brain, placeTile(ruleA), () => new DeleteRuleCommand(ruleA));
+  });
+
+  test("a tile placed on a nested rule, then that rule deleted", () => {
+    const { brain, child } = brainWithNestedRule();
+    assertStoryReplays(brain, placeTile(child), () => new DeleteRuleCommand(child));
+  });
+
+  test("a tile placed on a nested rule, then the rule it is under deleted", () => {
+    const { brain, ruleA, child } = brainWithNestedRule();
+    assertStoryReplays(brain, placeTile(child), () => new DeleteRuleCommand(ruleA));
+  });
+
+  test("a rule moved out from under another, then that other deleted", () => {
+    const { brain, ruleA, child } = brainWithNestedRule();
+    assertStoryReplays(
+      brain,
+      () => new OutdentRuleCommand(child),
+      () => new DeleteRuleCommand(ruleA)
+    );
+  });
+
+  test("a rule added, then deleted", () => {
+    const { brain, page } = brainWithNestedRule();
+    assertStoryReplays(
+      brain,
+      () => new AddRuleCommand(page),
+      () => new DeleteRuleCommand(page.children().get(2) as BrainRuleDef)
+    );
+  });
+
+  test("a deletion undone, then the rule edited further", () => {
+    const { brain, page, ruleA } = brainWithNestedRule();
+    const history = new BrainCommandHistory();
+    const states = [documentShape(brain)];
+    const run = (command: BrainCommand) => {
+      history.executeCommand(command);
+      states.push(documentShape(brain));
+    };
+
+    run(placeTile(ruleA)());
+    history.executeCommand(new DeleteRuleCommand(ruleA));
+    history.undo();
+    run(placeTile(page.children().get(0) as BrainRuleDef)());
+
+    assertReplays(brain, history, states);
+  });
+
+  for (const placement of ["before", "after"] as const) {
+    test(`rules pasted ${placement} a nested rule, then each edited`, () => {
+      const { brain, ruleA, ruleB, child } = brainWithNestedRule();
+      const copied = [ruleA.toJson(), ruleB.toJson()];
+      const paste = new PasteRulesCommand(child, placement, (destBrain) =>
+        List.from(
+          copied.map((json) => {
+            const rule = new BrainRuleDef(destBrain.servicesRng());
+            rule.deserializeJson(json, destBrain.deserializationCatalogs());
+            rule.mintNewRuleIds();
+            return rule;
+          })
+        )
+      );
+      const first = placement === "before" ? 0 : 1;
+      const pasted = (at: number) => ruleA.children().get(first + at) as BrainRuleDef;
+
+      assertStoryReplays(
+        brain,
+        () => paste,
+        () => placeTile(pasted(0))(),
+        () => placeTile(pasted(1))()
+      );
+    });
+  }
+
+  test("a tile pasted, then renamed, while the clipboard has moved on to another tile", () => {
+    const { brain, ruleA } = brainWithNestedRule();
+    const pasted = numberVariableTile(brain, "score");
+    const clipboard = [pasted, numberVariableTile(brain, "lives")];
+    assertStoryReplays(
+      brain,
+      () => new PasteTileBeforeCommand(ruleA, RuleSide.When, 0, () => clipboard.shift()),
+      () => new RenameVariableCommand(brain, pasted as BrainTileVariableDef, "points")
+    );
+  });
+
+  /** What `page` reports changed within the time a debounced report takes to climb from a nested rule. */
+  async function heardWhile(page: BrainPageDef, act: () => void): Promise<string[]> {
+    const heard: string[] = [];
+    const stop = page.events().on("page_changed", ({ what }) => {
+      heard.push(what);
+    });
+    act();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    stop();
+    return heard;
+  }
+
+  for (const name of ["ruleA", "child"] as const) {
+    const which = name === "ruleA" ? "a rule of the page" : "a nested rule";
+
+    test(`the page hears ${which} leave, come back, and be edited after that`, async () => {
+      const { page, [name]: rule } = brainWithNestedRule();
+      const history = new BrainCommandHistory();
+
+      assert.notDeepEqual(await heardWhile(page, () => history.executeCommand(new DeleteRuleCommand(rule))), []);
+      assert.notDeepEqual(await heardWhile(page, () => history.undo()), []);
+      assert.notDeepEqual(await heardWhile(page, () => history.executeCommand(placeTile(rule)())), []);
+    });
+
+    test(`${which} that is out reports nothing, though an edit was still to be reported`, async () => {
+      const { page, [name]: rule } = brainWithNestedRule();
+      const reports: string[] = [];
+      rule.events().on("rule_dirtyChanged", () => {
+        reports.push(rule.ruleId());
+      });
+
+      await heardWhile(page, () => {
+        placeTile(rule)().execute();
+        new DeleteRuleCommand(rule).execute();
+      });
+
+      assert.deepEqual(reports, []);
+      assert.equal(rule.page(), undefined);
+    });
+  }
+
+  test("a deleted rule and the rules nested under it each say that they left", () => {
+    const { ruleA, child } = brainWithNestedRule();
+    const left: BrainRuleDef[] = [];
+    for (const rule of [ruleA, child]) rule.events().on("rule_deleted", () => left.push(rule));
+
+    new DeleteRuleCommand(ruleA).execute();
+
+    assert.deepEqual(new Set(left), new Set([ruleA, child]));
+  });
+
+  test("a rule that came back is checked again", () => {
+    const { page, ruleA, child } = brainWithNestedRule();
+    page.typecheck();
+    const history = new BrainCommandHistory();
+    history.executeCommand(new DeleteRuleCommand(ruleA));
+    history.undo();
+
+    assert.deepEqual([ruleA.isDirty(), child.isDirty()], [true, true]);
+    page.typecheck();
+    assert.deepEqual([ruleA.isDirty(), child.isDirty()], [false, false]);
   });
 });
 

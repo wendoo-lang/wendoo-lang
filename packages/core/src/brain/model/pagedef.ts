@@ -131,12 +131,16 @@ export class BrainPageDef implements IBrainPageDef {
     this.emitter_.emit("page_changed", { what: "rule_added" });
   }
 
+  /**
+   * Take the rule at `index` off the page, with every rule nested under it, and
+   * return it. {@link addRuleAtIndex} puts it back as it was.
+   */
   removeRuleAtIndex(index: number): BrainRuleDef | undefined {
     const rule = this.children_.get(index);
     if (rule) {
       this.unsubscribeFromRule_(rule);
       this.children_.remove(index);
-      rule.setPage(undefined);
+      rule.leaveDocument_();
       this.emitter_.emit("page_changed", { what: "rule_removed" });
       return rule;
     }

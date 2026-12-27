@@ -142,11 +142,10 @@ export class RemoveTileCommand implements BrainCommand {
 /**
  * Command to paste a tile before an existing tile.
  *
- * The tile is produced by `importTile`, which is invoked with the destination
- * brain on every execute (including redo) so the paste reflects its source at
- * execution time. The caller's producer is expected to import the tile def
- * into the destination brain's catalog, and returns undefined when no tile is
- * available (in which case the command is a no-op).
+ * The first execute asks `importTile` for the tile, giving it the destination
+ * brain. It is expected to import the tile def into that brain's catalog, and
+ * returns undefined when no tile is available, in which case the execute does
+ * nothing. Every later execute pastes that same tile.
  */
 export class PasteTileBeforeCommand implements BrainCommand {
   private importedTileDef?: IBrainTileDef;
@@ -159,12 +158,13 @@ export class PasteTileBeforeCommand implements BrainCommand {
   ) {}
 
   execute(): void {
-    const brain = this.rule.brain();
-    if (!brain) return;
-    const tileDef = this.importTile(brain);
-    if (tileDef) {
-      this.importedTileDef = tileDef;
-      this.rule.side(this.side).insertTileAtIndex(this.tileIndex, tileDef);
+    if (!this.importedTileDef) {
+      const brain = this.rule.brain();
+      if (!brain) return;
+      this.importedTileDef = this.importTile(brain);
+    }
+    if (this.importedTileDef) {
+      this.rule.side(this.side).insertTileAtIndex(this.tileIndex, this.importedTileDef);
     }
   }
 

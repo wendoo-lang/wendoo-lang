@@ -124,11 +124,7 @@ export class BrainRuleDef implements IBrainRuleDef {
    * Clean up all subscriptions. Called when rule is being destroyed.
    */
   private dispose_(): void {
-    // Cancel any pending debounced emissions
-    if (this.dirtyChangedDebounceThread_) {
-      task.cancel(this.dirtyChangedDebounceThread_);
-      this.dirtyChangedDebounceThread_ = undefined;
-    }
+    this.cancelDirtyChanged_();
     // Unsubscribe from tilesets
     this.unsubscribeFromTileSet_(this.when_);
     this.unsubscribeFromTileSet_(this.do_);
@@ -661,16 +657,40 @@ export class BrainRuleDef implements IBrainRuleDef {
     rule.markDirty();
   }
 
+  /**
+   * Take the child at `index` out from under this rule, with every rule nested
+   * under it, and return it. {@link addRuleAtIndex} puts it back as it was.
+   */
   removeRuleAtIndex(index: number): BrainRuleDef | undefined {
     const rule = this.children_.get(index);
     if (rule) {
       this.children_.remove(index);
       this.unsubscribeFromChildRule_(rule);
-      rule.ancestor_ = undefined;
-      rule.markDirty();
+      rule.leaveDocument_();
+      this.emitDirtyChangedDebounced_();
       return rule;
     }
     return undefined;
+  }
+
+  /**
+   * Detach this rule from what held it, once that no longer lists it. The rule
+   * and every rule nested under it are left needing a typecheck, with no report
+   * still to come, and each emits `rule_deleted`.
+   */
+  leaveDocument_(): void {
+    this.ancestor_ = undefined;
+    this.page_ = undefined;
+    this.markDirty();
+    this.announceDeleted_();
+  }
+
+  private announceDeleted_(): void {
+    this.cancelDirtyChanged_();
+    this.emitter_.emit("rule_deleted", {});
+    this.children_.forEach((child) => {
+      child.announceDeleted_();
+    });
   }
 
   containsTileId(tileId: string): boolean {
@@ -770,15 +790,20 @@ export class BrainRuleDef implements IBrainRuleDef {
    * Cancels any pending emission and schedules a new one.
    */
   private emitDirtyChangedDebounced_(): void {
-    // Cancel any pending emission
-    if (this.dirtyChangedDebounceThread_) {
-      task.cancel(this.dirtyChangedDebounceThread_);
-    }
+    this.cancelDirtyChanged_();
     // Schedule new emission with a small delay (0.05 seconds / 50ms)
     this.dirtyChangedDebounceThread_ = task.delay(0.05, () => {
       this.dirtyChangedDebounceThread_ = undefined;
       this.emitter_.emit("rule_dirtyChanged", { isDirty: this.isDirty() });
     });
+  }
+
+  /** Drop the scheduled rule_dirtyChanged event, if there is one. */
+  private cancelDirtyChanged_(): void {
+    if (this.dirtyChangedDebounceThread_) {
+      task.cancel(this.dirtyChangedDebounceThread_);
+      this.dirtyChangedDebounceThread_ = undefined;
+    }
   }
 
   private subscribeToTileSet_(tileSet: BrainTileSet): void {

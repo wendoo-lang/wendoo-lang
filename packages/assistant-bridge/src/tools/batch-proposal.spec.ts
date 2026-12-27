@@ -148,6 +148,24 @@ describe("a batch lands as one thing or not at all", () => {
     );
   });
 
+  test("leaves nothing of a rule it makes and deletes again, nor does its undo", async () => {
+    const ws = workspace();
+    const before = readProject(ws);
+
+    const result = await proposeEditBatch(ws, {
+      commands: [
+        { op: "addRule", pageIndex: 0 },
+        { op: "placeTiles", ruleId: "#0", side: "do", tileIds: [tiles.actuator] },
+        { op: "deleteRule", ruleId: "#0" },
+      ],
+    });
+
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.deepEqual(readProject(ws), before);
+    ws.history.undo();
+    assert.deepEqual(readProject(ws), before);
+  });
+
   test("judges only the state the whole run leaves, so a rebuild through a broken middle lands", async () => {
     const ws = workspace();
     const ruleId = firstRuleId(ws);

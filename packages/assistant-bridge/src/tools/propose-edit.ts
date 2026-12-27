@@ -292,59 +292,6 @@ class MakePageCommand implements BrainCommand {
   }
 }
 
-/** A place among the rules of one page, by the durable ids of what holds it. */
-interface RulePlace {
-  readonly pageId: string;
-  /** The rule whose children the place is among; absent for a place on the page itself. */
-  readonly parentRuleId?: string;
-  /** Index among the rules there, counted without the rule that is moving. */
-  readonly index: number;
-}
-
-/**
- * Moves the rule `ruleId` names from one place on its page to another, with
- * every rule nested under it. The rule and its parents are looked up by id on
- * every execute and undo, because undoing a deletion brings a rule back as
- * another object under the same id. Does nothing when an id names nothing.
- */
-class MoveRuleByIdCommand implements BrainCommand {
-  constructor(
-    private readonly brainDef: BrainDef,
-    private readonly ruleId: string,
-    private readonly from: RulePlace,
-    private readonly to: RulePlace
-  ) {}
-
-  execute(): void {
-    this.move_()?.execute();
-  }
-
-  undo(): void {
-    this.move_()?.undo();
-  }
-
-  getDescription(): string {
-    return "Move rule";
-  }
-
-  /** The editor's own move between the two places, over the objects the document holds now. */
-  private move_(): MoveRuleCommand | undefined {
-    const rule = findRule(this.brainDef, this.ruleId)?.rule;
-    const from = this.location_(this.from);
-    const to = this.location_(this.to);
-    return rule && from && to ? new MoveRuleCommand(rule, from, to) : undefined;
-  }
-
-  private location_({ pageId, parentRuleId, index }: RulePlace): RuleLocation | undefined {
-    if (parentRuleId === undefined) {
-      const pageDef = findPageById(this.brainDef, pageId)?.page;
-      return pageDef && { pageDef, index };
-    }
-    const parentRule = findRule(this.brainDef, parentRuleId)?.rule;
-    return parentRule && { parentRule, index };
-  }
-}
-
 /** What one edit left behind, read once its commands have run. */
 interface EditLanding {
   /** The rule the edit is judged on and reports. Absent for an edit that took its subject out of the document. */
@@ -606,13 +553,13 @@ function deleteRuleEdit(workspace: AuthoringWorkspace, located: RuleRef): BuiltE
 }
 
 /** Where `rule` stands now, or `undefined` when the document does not hold it. */
-function placeOf(rule: BrainRuleDef): RulePlace | undefined {
-  const page = rule.page();
-  if (!page) return undefined;
-  const parent = rule.ancestor();
-  const index = (parent ?? page).children().indexOf(rule);
+function placeOf(rule: BrainRuleDef): RuleLocation | undefined {
+  const pageDef = rule.page() as BrainPageDef | undefined;
+  if (!pageDef) return undefined;
+  const parentRule = rule.ancestor() as BrainRuleDef | undefined;
+  const index = (parentRule ?? pageDef).children().indexOf(rule);
   if (index < 0) return undefined;
-  return { pageId: page.pageId(), index, ...(parent ? { parentRuleId: parent.ruleId() } : {}) };
+  return parentRule ? { parentRule, index } : { pageDef, index };
 }
 
 /**
@@ -640,18 +587,19 @@ function moveRuleEdit(
   const beside = placeOf(target.rule);
   if (!from) return { ok: false, error: "unknown_rule", named: input.ruleId };
   if (!beside) return refused("unknown_rule");
-  if (from.pageId !== beside.pageId) return refused("target_on_other_page");
+  if (located.rule.page() !== target.rule.page()) return refused("target_on_other_page");
   const depth = target.rule.myDepth() + (input.place === "under" ? 1 : 0);
   if (depth + located.rule.maxDepth() > kMaxBrainRuleDepth) return refused("rule_nesting_too_deep");
 
-  const parentRuleId = input.place === "under" ? target.ruleId : beside.parentRuleId;
-  const index =
-    input.place === "under" ? target.rule.children().size() : beside.index + (input.place === "after" ? 1 : 0);
+  const into: RuleLocation =
+    input.place === "under"
+      ? { parentRule: target.rule, index: target.rule.children().size() }
+      : { ...beside, index: beside.index + (input.place === "after" ? 1 : 0) };
   // Taking the rule out of the list it goes back into shifts everything behind it up one.
-  const shift = from.parentRuleId === parentRuleId && from.index < index ? 1 : 0;
-  const to: RulePlace = { pageId: from.pageId, parentRuleId, index: index - shift };
+  const isSameList = from.parentRule === into.parentRule;
+  const to = isSameList && from.index < into.index ? { ...into, index: into.index - 1 } : into;
   return {
-    commands: [new MoveRuleByIdCommand(workspace.brainDef, located.ruleId, from, to)],
+    commands: [new MoveRuleCommand(located.rule, from, to)],
     land: () => ruleLanding(workspace.brainDef, located),
   };
 }
