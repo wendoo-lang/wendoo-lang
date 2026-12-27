@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { mkLiteralFactoryTileId } from "@wendoo/core/brain";
+import { mkLiteralFactoryTileId, RuleTriggerMode } from "@wendoo/core/brain";
+import { ParseDiagCode } from "@wendoo/core/brain/compiler";
 import type { BrainTileLiteralDef } from "@wendoo/core/brain/tiles";
 import { catalogDigest } from "../catalog/digest.js";
 import { ARGS_TRUNCATION_MARKER, CATALOG_TEXT_LIMITS, sanitizeArgsText } from "../catalog/sanitize.js";
@@ -13,9 +14,10 @@ import {
   FAKE_SWATCH_LITERAL_FACTORY_ID,
   ruleIdAt,
 } from "../testing/index.js";
+import type { CompileResult } from "./compile.js";
 import type { ToolCallError } from "./dispatch.js";
 import { executeToolCall, ToolCallErrorCode } from "./dispatch.js";
-import type { BatchAccepted, ProposalAccepted, ProposalUnresolved } from "./propose-edit.js";
+import type { BatchAccepted, ProposalUnresolved } from "./propose-edit.js";
 import { proposeEdit, resolveRunEntry } from "./propose-edit.js";
 import type { CatalogTile } from "./read-catalog.js";
 import { catalogTiles, readCatalog } from "./read-catalog.js";
@@ -23,7 +25,7 @@ import { readProject } from "./read-project.js";
 import { suggestTiles } from "./suggest-tiles.js";
 import { maxBatchCommands, toolDefinitions } from "./tool-schemas.js";
 import type { AuthoringWorkspace } from "./workspace.js";
-import { createAuthoringWorkspace } from "./workspace.js";
+import { createAuthoringWorkspace, findRule } from "./workspace.js";
 
 /** Tiles the fake target's brains are authored from. */
 const tiles = {
@@ -371,6 +373,27 @@ describe("the bridge tools over a real target", () => {
     );
   });
 
+  test("names the problem beside its code, in a refused edit and in a build", async () => {
+    const ws = workspace();
+    const ruleId = ruleIdAt(ws.brainDef, "0/0");
+    const problem = {
+      code: ParseDiagCode.OtherwiseTriggerNoPrecedingSiblingRule,
+      name: "OtherwiseTriggerNoPrecedingSiblingRule",
+    };
+
+    const commands = [{ op: "setRuleTrigger", ruleId, trigger: "otherwise" }];
+    const refused = await executeToolCall(ws, "propose_edit", { commands });
+    assert.deepEqual(refused.payload, { ok: false, ...problem, params: { ruleId } });
+
+    findRule(ws.brainDef, ruleId)!.rule.setTrigger(RuleTriggerMode.Otherwise);
+    const built = (await executeToolCall(ws, "compile", {})).payload as CompileResult;
+    assert.equal(built.ok, false);
+    assert.deepEqual(
+      built.diagnostics.map(({ code, name }) => ({ code, name })),
+      [problem]
+    );
+  });
+
   test("refuses a call it does not serve and a call whose input does not fit", async () => {
     const ws = workspace();
 
@@ -434,10 +457,11 @@ describe("the bridge tools over a real target", () => {
   });
 
   for (const [form, packaged] of Object.entries({
-    "a batch of one": (command: object) => ({ op: "batch", commands: [command] }),
-    "a batch of one without its op": (command: object) => ({ commands: [command] }),
+    "a list of one": (command: object) => ({ commands: [command] }),
+    "a list of one with the op of a batch": (command: object) => ({ op: "batch", commands: [command] }),
+    "a command on its own": (command: object) => command,
   })) {
-    test(`${form} answers and undoes as its command alone would`, async () => {
+    test(`${form} answers with a list of one and undoes in one step`, async () => {
       const place = (ws: AuthoringWorkspace) => ({
         op: "placeTiles",
         ruleId: ruleIdAt(ws.brainDef, "0/0"),
@@ -450,13 +474,15 @@ describe("the bridge tools over a real target", () => {
       const { payload, isError } = await executeToolCall(ws, "propose_edit", packaged(place(ws)));
 
       assert.equal(isError, undefined, JSON.stringify(payload));
-      const landed = payload as ProposalAccepted;
+      const { historyDepth, results } = payload as BatchAccepted;
+      assert.equal(results.length, 1);
+      const { rule } = results[0]!;
       assert.deepEqual(
-        landed.rule?.do.map((tile) => tile.tileId),
+        rule?.do.map((tile) => tile.tileId),
         [tiles.actuator, tiles.modifier]
       );
-      assert.deepEqual(readProject(ws).pages[0]!.rules, [landed.rule], "the tiles stand in the rule once");
-      assert.equal(landed.historyDepth, 1);
+      assert.deepEqual(readProject(ws).pages[0]!.rules, [rule], "the tiles stand in the rule once");
+      assert.equal(historyDepth, 1);
       ws.history.undo();
       assert.deepEqual(readProject(ws), before);
     });
@@ -491,18 +517,17 @@ describe("the bridge tools over a real target", () => {
     const detailOf = async (input: unknown) =>
       ((await executeToolCall(ws, "propose_edit", input)).payload as ToolCallError).detail;
     const { properties } = toolDefinitions.find((tool) => tool.name === "propose_edit")!.inputSchema as {
-      properties: { op: { enum: string[] } };
+      properties: { commands: { items: { properties: { op: { enum: string[] } } } } };
     };
-    const ops = properties.op.enum;
-    const commandOps = ops.filter((op) => op !== "batch");
+    const ops = properties.commands.items.properties.op.enum;
 
     for (const input of [{ command: "{}" }, { op: "rewriteEverything" }]) {
       const missing = "op" in input ? "" : "missing, ";
-      assert.equal(await detailOf(input), `op: invalid_union (${missing}one of ${ops.join(", ")})`);
+      assert.equal(await detailOf(input), `commands.0.op: invalid_union (${missing}one of ${ops.join(", ")})`);
     }
     assert.equal(
       await detailOf({ commands: [addRule, { pageIndex: 0 }] }),
-      `commands.1.op: invalid_union (missing, one of ${commandOps.join(", ")})`
+      `commands.1.op: invalid_union (missing, one of ${ops.join(", ")})`
     );
   });
 
@@ -510,17 +535,23 @@ describe("the bridge tools over a real target", () => {
     const ws = workspace();
     const place = { ruleId: "rule-1", side: "do" };
     for (const [input, detail] of [
-      [{ op: "replaceTile", ...place, position: 0 }, "tileId: invalid_union (missing, expected string or object)"],
-      [{ op: "replaceTile", ...place, tileId: "x" }, "position: invalid_type (missing, expected number)"],
-      [{ op: "deleteTile", ...place, position: "1" }, "position: invalid_type (expected number)"],
-      [{ op: "setRuleTrigger", ruleId: "rule-1" }, "trigger: invalid_value (missing, one of when, otherwise, then)"],
+      [
+        { op: "replaceTile", ...place, position: 0 },
+        "commands.0.tileId: invalid_union (missing, expected string or object)",
+      ],
+      [{ op: "replaceTile", ...place, tileId: "x" }, "commands.0.position: invalid_type (missing, expected number)"],
+      [{ op: "deleteTile", ...place, position: "1" }, "commands.0.position: invalid_type (expected number)"],
+      [
+        { op: "setRuleTrigger", ruleId: "rule-1" },
+        "commands.0.trigger: invalid_value (missing, one of when, otherwise, then)",
+      ],
       [
         { op: "setRuleTrigger", ruleId: "rule-1", trigger: "always" },
-        "trigger: invalid_value (one of when, otherwise, then)",
+        "commands.0.trigger: invalid_value (one of when, otherwise, then)",
       ],
       [
         { op: "placeTiles", ...place, tileIds: ["x", { value: 3 }] },
-        "tileIds.1.tileId: invalid_type (missing, expected string)",
+        "commands.0.tileIds.1.tileId: invalid_type (missing, expected string)",
       ],
       [{ op: "placeTile", ...place, tileId: "x", tileIds: ["y"] }, "<root>: unrecognized_keys (tileIds)"],
     ] as const) {
@@ -542,10 +573,11 @@ describe("the bridge tools over a real target", () => {
       tileIds: [{ tileId: tiles.numberFactory, value: "30" }],
     });
 
-    const landed = payload as ProposalAccepted;
+    const landed = payload as BatchAccepted;
     assert.equal(landed.ok, true, JSON.stringify(payload));
-    const minted = landed.rule!.do.at(-1)!.tileId;
-    assert.equal(landed.rule!.do.length, 4);
+    const { rule } = landed.results[0]!;
+    const minted = rule!.do.at(-1)!.tileId;
+    assert.equal(rule!.do.length, 4);
     assert.equal((ws.brainDef.catalog().get(minted) as BrainTileLiteralDef).value, 30);
     assert.equal(landed.historyDepth, depth + 1);
   });

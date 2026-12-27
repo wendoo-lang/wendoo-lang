@@ -56,7 +56,7 @@ class Turn {
 
   /** Land several edits as one proposal. */
   async batch(...commands: ProposeEditInput[]): Promise<void> {
-    const result = await proposeEditBatch(this.workspace, { op: "batch", commands });
+    const result = await proposeEditBatch(this.workspace, { commands });
     assert.ok(result.ok, JSON.stringify(result));
     this.landed.push(result.results.map((outcome, at) => ({ command: commands[at]!, outcome })));
   }
@@ -151,6 +151,69 @@ describe("a rule that stood before the turn", () => {
       ["removed", turn.b, 1],
       ["added", rebuilt, 0],
     ]);
+  });
+});
+
+describe("a rule the turn moved", () => {
+  const move = (ruleId: string, place: "before" | "after" | "under", targetRuleId: string): ProposeEditInput => ({
+    op: "moveRule",
+    ruleId,
+    place,
+    targetRuleId,
+  });
+
+  test("is changed, and neither the rules under it nor those it passed are", () => {
+    const turn = new Turn();
+    turn.edit(move(turn.a, "after", turn.c));
+
+    assert.deepEqual(turn.rows(), [["changed", turn.a, 0]]);
+    assert.deepEqual(turn.changes()!.rules, { added: 0, changed: 1, removed: 0 });
+  });
+
+  test("stands in as far as the rules it is under now", () => {
+    const turn = new Turn();
+    turn.edit(move(turn.c, "under", turn.b));
+    turn.edit(move(turn.b, "before", turn.a));
+
+    assert.deepEqual(turn.rows(), [
+      ["changed", turn.c, 1],
+      ["changed", turn.b, 0],
+    ]);
+  });
+
+  test("is not listed when it was moved back, or moved to where it stood", () => {
+    const turn = new Turn();
+    turn.edit(move(turn.b, "after", turn.c));
+    turn.edit(move(turn.b, "under", turn.a));
+    turn.edit(move(turn.c, "after", turn.a));
+
+    assert.equal(turn.changes(), undefined);
+  });
+
+  test("is not listed when the only rule it passed was taken out", () => {
+    const turn = new Turn();
+    turn.edit(move(turn.a, "after", turn.c));
+    turn.edit({ op: "deleteRule", ruleId: turn.c });
+
+    assert.deepEqual(turn.rows(), [["removed", turn.c, 0]]);
+  });
+
+  test("is added when the turn added it, and makes a blank rule it goes under count", async () => {
+    const turn = new Turn();
+    await turn.batch(
+      { op: "addRule", pageIndex: 0 },
+      { op: "addRule", pageIndex: 0 },
+      place("#1", "when", signalTile),
+      move("#1", "under", "#0")
+    );
+
+    assert.deepEqual(
+      turn.rows().map(([kind, , depth]) => [kind, depth]),
+      [
+        ["added", 0],
+        ["added", 1],
+      ]
+    );
   });
 });
 

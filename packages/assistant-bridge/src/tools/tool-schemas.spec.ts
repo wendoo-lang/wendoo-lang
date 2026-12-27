@@ -11,6 +11,21 @@ type TriggerNamesMatchCore = [RuleTriggerName] extends [RuleTriggerMode]
     : false
   : false;
 
+/** One property of a tool input schema as it is offered. */
+interface OfferedProperty {
+  readonly enum?: string[];
+  readonly description?: string;
+  readonly maxItems?: number;
+  readonly items?: { readonly properties: Record<string, OfferedProperty>; readonly required: string[] };
+}
+
+/** The list of commands `propose_edit` is offered as. */
+function offeredCommands() {
+  const { inputSchema } = toolDefinitions.find((tool) => tool.name === "propose_edit")!;
+  const { properties } = inputSchema as { properties: Record<string, OfferedProperty> };
+  return { properties, commands: properties.commands!, command: properties.commands!.items! };
+}
+
 describe("the bridge tool surface", () => {
   test("offers the tools of the authoring slice", () => {
     assert.deepEqual(
@@ -123,11 +138,7 @@ describe("tool input validation", () => {
 
   test("takes exactly the trigger modes core defines, and advertises them", () => {
     const matchesCore: TriggerNamesMatchCore = true;
-    const properties = (
-      toolDefinitions.find((tool) => tool.name === "propose_edit")?.inputSchema as {
-        properties?: Record<string, { enum?: string[] }>;
-      }
-    ).properties;
+    const { properties } = offeredCommands().command;
 
     assert.equal(matchesCore, true);
     assert.deepEqual(properties?.trigger?.enum, Object.values(RuleTriggerMode));
@@ -185,13 +196,13 @@ describe("tool input validation", () => {
   });
 
   test("names every operation and the arguments it takes in the discriminator description", () => {
-    const proposeEdit = toolDefinitions.find((tool) => tool.name === "propose_edit");
-    const properties = (proposeEdit?.inputSchema as { properties?: Record<string, { enum?: string[] }> }).properties;
+    const { properties } = offeredCommands().command;
 
     assert.deepEqual(properties?.op?.enum, [
       "addRule",
       "addChildRule",
       "setRuleTrigger",
+      "moveRule",
       "placeTile",
       "placeTiles",
       "replaceTile",
@@ -199,10 +210,11 @@ describe("tool input validation", () => {
       "addPage",
       "deleteRule",
       "deletePage",
-      "batch",
     ]);
     assert.ok(
-      (properties?.op as { description?: string })?.description?.includes("placeTiles takes ruleId, side, tileIds"),
+      (properties?.op as { description?: string })?.description?.includes(
+        "placeTiles takes ruleId, side, tileIds, position?"
+      ),
       "the enum description names each operation's own arguments"
     );
     assert.ok(
@@ -220,9 +232,7 @@ describe("tool input validation", () => {
   });
 
   test("describes a property that means something different under each operation once per operation", () => {
-    const proposeEdit = toolDefinitions.find((tool) => tool.name === "propose_edit");
-    const properties = (proposeEdit?.inputSchema as { properties?: Record<string, { description?: string }> })
-      .properties;
+    const { properties } = offeredCommands().command;
     const position = properties?.position?.description ?? "";
 
     for (const op of ["placeTile", "placeTiles", "replaceTile", "deleteTile"]) {
@@ -238,37 +248,32 @@ describe("tool input validation", () => {
     assert.ok((properties?.position?.description ?? "").includes("replace:"), "position differs by mode and says so");
   });
 
-  test("advertises a batch command in the same flattened shape as a single command", () => {
-    const proposeEdit = toolDefinitions.find((tool) => tool.name === "propose_edit");
-    const properties = (proposeEdit?.inputSchema as { properties: Record<string, unknown> }).properties;
-    const commands = properties.commands as { items: { properties: Record<string, { enum?: string[] }> } };
-    const top = properties.op as { enum: string[] };
+  test("offers one shape, a list of commands, each command flattened", () => {
+    const { command, commands, properties } = offeredCommands();
 
-    assert.deepEqual(
-      commands.items.properties.op?.enum,
-      top.enum.filter((op) => op !== "batch")
-    );
-    assert.deepEqual(Object.keys(commands.items.properties).sort(), Object.keys(properties).sort().slice(1));
+    assert.deepEqual(Object.keys(properties), ["commands"]);
+    assert.equal("oneOf" in commands.items!, false);
+    assert.deepEqual(command.required, ["op"]);
   });
 
   test("tells the model how a batch command names a rule the batch itself makes", () => {
-    const proposeEdit = toolDefinitions.find((tool) => tool.name === "propose_edit");
-    const properties = (proposeEdit?.inputSchema as { properties?: Record<string, { description?: string }> })
-      .properties;
+    const { command, properties } = offeredCommands();
 
-    assert.ok((properties?.ruleId?.description ?? "").includes("#N"));
+    for (const property of ["ruleId", "parentRuleId", "targetRuleId"]) {
+      assert.ok((command.properties[property]?.description ?? "").includes("#N"), property);
+    }
     assert.ok((properties?.commands?.description ?? "").includes("#N"));
   });
 
   test("reads each way of packaging the same commands as one proposal", () => {
     const command = { op: "addRule", pageIndex: 0 };
-    const batch = { op: "batch", commands: [command, command] };
     const read = (input: unknown) => toolInputSchemas.propose_edit.parse(input);
 
-    assert.deepEqual(read(batch), batch);
-    assert.deepEqual(read({ commands: [command, command] }), batch);
-    assert.deepEqual(read({ op: "batch", commands: [command] }), command);
-    assert.deepEqual(read({ commands: [command] }), command);
+    for (const commands of [[command, command], [command]]) {
+      assert.deepEqual(read({ commands }), { commands });
+      assert.deepEqual(read({ op: "batch", commands }), { commands });
+    }
+    assert.deepEqual(read(command), { commands: [command] });
   });
 
   test("reads a call with commands and no command's op as the batch it holds, whatever stands beside", () => {
@@ -280,7 +285,6 @@ describe("tool input validation", () => {
     for (const beside of [{ name: "" }, { name: "Resting" }, { pageIndex: 0, trigger: "when" }]) {
       for (const packaging of [{}, { op: "batch" }]) {
         assert.deepEqual(toolInputSchemas.propose_edit.parse({ ...packaging, ...beside, commands }), {
-          op: "batch",
           commands,
         });
       }
@@ -293,9 +297,8 @@ describe("tool input validation", () => {
 
     for (const commands of [[], [command], [sameInOtherWords]]) {
       const sent = { ...command, commands };
-      assert.deepEqual(toolInputSchemas.propose_edit.parse(sent), command);
+      assert.deepEqual(toolInputSchemas.propose_edit.parse(sent), { commands: [command] });
       assert.deepEqual(toolInputSchemas.propose_edit.parse({ commands: [{ op: "addPage" }, sent] }), {
-        op: "batch",
         commands: [{ op: "addPage" }, command],
       });
     }
@@ -306,7 +309,10 @@ describe("tool input validation", () => {
   const factory = "tile.lit.factory->number";
 
   test("reads a tile under the property its command takes, wherever it was sent", () => {
-    const read = (input: unknown) => toolInputSchemas.propose_edit.parse(input);
+    const read = (input: unknown) => {
+      const { commands } = toolInputSchemas.propose_edit.parse(input);
+      return commands.length === 1 ? commands[0] : commands;
+    };
     const two = { ...place, tileIds: ["tile.a", "tile.b"] };
 
     for (const op of ["placeTile", "replaceTile"]) {
@@ -322,10 +328,10 @@ describe("tool input validation", () => {
       tileIds: ["tile.a"],
     });
     assert.deepEqual(read({ op: "placeTile", ...two }), { op: "placeTiles", ...two });
-    assert.deepEqual(read({ commands: [{ op: "addPage" }, { op: "replaceTile", ...place, tileIds: ["tile.a"] }] }), {
-      op: "batch",
-      commands: [{ op: "addPage" }, { op: "replaceTile", ...place, tileId: "tile.a" }],
-    });
+    assert.deepEqual(read({ commands: [{ op: "addPage" }, { op: "replaceTile", ...place, tileIds: ["tile.a"] }] }), [
+      { op: "addPage" },
+      { op: "replaceTile", ...place, tileId: "tile.a" },
+    ]);
   });
 
   test("refuses a command whose tiles do not come to what its op takes", () => {
@@ -350,8 +356,9 @@ describe("tool input validation", () => {
 
   test("reads a plain decimal number out of a string for the number factory alone", () => {
     const mintedFrom = (tileId: string, value: unknown) => {
-      const read = toolInputSchemas.propose_edit.parse({ op: "placeTiles", ...place, tileIds: [{ tileId, value }] });
-      return read.op === "placeTiles" ? read.tileIds[0] : undefined;
+      const input = { op: "placeTiles", ...place, tileIds: [{ tileId, value }] };
+      const [read] = toolInputSchemas.propose_edit.parse(input).commands;
+      return read?.op === "placeTiles" ? read.tileIds[0] : undefined;
     };
 
     for (const [sent, value] of [
@@ -380,6 +387,7 @@ describe("tool input validation", () => {
       { commands: [] },
       { commands: command },
       { commands: [{ pageIndex: 0 }] },
+      { op: "batch" },
       { op: null, commands: [command] },
       { op: "rewriteEverything", commands: [command] },
       { pageIndex: 0 },
@@ -400,8 +408,7 @@ describe("tool input validation", () => {
   });
 
   test("advertises the command cap, so the model reads it before planning", () => {
-    const proposeEdit = toolDefinitions.find((tool) => tool.name === "propose_edit");
-    const properties = (proposeEdit?.inputSchema as { properties?: Record<string, { maxItems?: number }> }).properties;
+    const { properties } = offeredCommands();
 
     assert.equal(properties?.commands?.maxItems, maxBatchCommands);
   });
@@ -419,8 +426,7 @@ describe("tool input validation", () => {
   });
 
   test("advertises the tile-run cap", () => {
-    const proposeEdit = toolDefinitions.find((tool) => tool.name === "propose_edit");
-    const properties = (proposeEdit?.inputSchema as { properties?: Record<string, { maxItems?: number }> }).properties;
+    const { properties } = offeredCommands().command;
 
     assert.equal(properties?.tileIds?.maxItems, maxPlacedTiles);
   });
@@ -436,6 +442,16 @@ describe("tool input validation", () => {
       }).success,
       false
     );
+  });
+
+  test("accepts a move to each place it names, and refuses one with no place, no target or another place", () => {
+    const move = { op: "moveRule", ruleId: "a", targetRuleId: "b" };
+    const accepts = (input: unknown) => toolInputSchemas.propose_edit.safeParse(input).success;
+
+    for (const place of ["before", "after", "under"]) assert.equal(accepts({ ...move, place }), true, place);
+    assert.equal(accepts(move), false);
+    assert.equal(accepts({ ...move, place: "above" }), false);
+    assert.equal(accepts({ op: "moveRule", ruleId: "a", place: "before" }), false);
   });
 
   test("rejects an unknown operation", () => {

@@ -50,7 +50,7 @@ describe("a batch lands as one thing or not at all", () => {
     const ws = workspace();
     const ruleId = firstRuleId(ws);
 
-    const result = await proposeEditBatch(ws, { op: "batch", commands: twoRuleBuild(ruleId) });
+    const result = await proposeEditBatch(ws, { commands: twoRuleBuild(ruleId) });
 
     assert.equal(result.ok, true, JSON.stringify(result));
     const rules = readProject(ws).pages[0]!.rules;
@@ -65,7 +65,7 @@ describe("a batch lands as one thing or not at all", () => {
     const ruleId = firstRuleId(ws);
     const depthBefore = ws.history.undoDepth();
 
-    const result = (await proposeEditBatch(ws, { op: "batch", commands: twoRuleBuild(ruleId) })) as BatchAccepted;
+    const result = (await proposeEditBatch(ws, { commands: twoRuleBuild(ruleId) })) as BatchAccepted;
 
     assert.equal(result.historyDepth, depthBefore + 1);
     ws.history.undo();
@@ -80,7 +80,7 @@ describe("a batch lands as one thing or not at all", () => {
     const ws = workspace();
     const ruleId = firstRuleId(ws);
 
-    const result = (await proposeEditBatch(ws, { op: "batch", commands: twoRuleBuild(ruleId) })) as BatchAccepted;
+    const result = (await proposeEditBatch(ws, { commands: twoRuleBuild(ruleId) })) as BatchAccepted;
 
     const standing = readProject(ws).pages[0]!.rules.map((rule) => rule.ruleId);
     assert.deepEqual(
@@ -98,7 +98,6 @@ describe("a batch lands as one thing or not at all", () => {
     const ruleId = firstRuleId(ws);
 
     const result = (await proposeEditBatch(ws, {
-      op: "batch",
       commands: [
         { op: "placeTiles", ruleId, side: "when", tileIds: [tiles.sensor] },
         { op: "addRule", pageIndex: 0 },
@@ -119,6 +118,36 @@ describe("a batch lands as one thing or not at all", () => {
     );
   });
 
+  test("moves a rule the same batch made, and moves another to it", async () => {
+    const ws = workspace();
+    const ruleId = firstRuleId(ws);
+
+    const result = (await proposeEditBatch(ws, {
+      commands: [
+        { op: "addRule", pageIndex: 0 },
+        { op: "addRule", pageIndex: 0 },
+        { op: "moveRule", ruleId: "#1", place: "before", targetRuleId: ruleId },
+        { op: "moveRule", ruleId, place: "under", targetRuleId: "#0" },
+      ],
+    })) as BatchAccepted;
+
+    assert.equal(result.ok, true, JSON.stringify(result));
+    const [first, second] = result.results.map((outcome) => outcome.rule!.ruleId);
+    const rules = readProject(ws).pages[0]!.rules;
+    assert.deepEqual(
+      rules.map((rule) => [rule.ruleId, rule.children.map((child) => child.ruleId)]),
+      [
+        [second, []],
+        [first, [ruleId]],
+      ]
+    );
+    ws.history.undo();
+    assert.deepEqual(
+      readProject(ws).pages[0]!.rules.map((rule) => rule.ruleId),
+      [ruleId]
+    );
+  });
+
   test("judges only the state the whole run leaves, so a rebuild through a broken middle lands", async () => {
     const ws = workspace();
     const ruleId = firstRuleId(ws);
@@ -126,7 +155,6 @@ describe("a batch lands as one thing or not at all", () => {
     assert.equal(opening.ok, true, JSON.stringify(opening));
 
     const result = await proposeEditBatch(ws, {
-      op: "batch",
       commands: [
         { op: "deleteTile", ruleId, side: "do", position: 0 },
         {
@@ -156,7 +184,7 @@ describe("a refused batch leaves nothing behind", () => {
     const ws = workspace();
     const ruleId = firstRuleId(ws);
 
-    const result = (await proposeEditBatch(ws, { op: "batch", commands: mistyped(ruleId) })) as ProposalRejected;
+    const result = (await proposeEditBatch(ws, { commands: mistyped(ruleId) })) as ProposalRejected;
 
     assert.equal(result.ok, false, JSON.stringify(result));
     assert.equal(result.params.ruleId, ruleId);
@@ -169,7 +197,6 @@ describe("a refused batch leaves nothing behind", () => {
     const catalogBefore = ws.brainDef.catalog().getAll().size();
 
     const result = await proposeEditBatch(ws, {
-      op: "batch",
       commands: [
         { op: "placeTiles", ruleId, side: "when", tileIds: [tiles.sensor] },
         {
@@ -196,7 +223,6 @@ describe("a refused batch leaves nothing behind", () => {
     const ruleId = firstRuleId(ws);
 
     const result = await proposeEditBatch(ws, {
-      op: "batch",
       commands: [
         { op: "addRule", pageIndex: 0 },
         { op: "placeTile", ruleId, side: "when", tileId: tiles.actuator },
@@ -216,7 +242,6 @@ describe("a batch command that cannot apply names its own index", () => {
     const elsewhere = firstRuleId(workspace());
 
     const result = await proposeEditBatch(ws, {
-      op: "batch",
       commands: [
         { op: "placeTiles", ruleId, side: "when", tileIds: [tiles.sensor] },
         { op: "placeTiles", ruleId: elsewhere, side: "do", tileIds: [tiles.actuator] },
@@ -232,7 +257,6 @@ describe("a batch command that cannot apply names its own index", () => {
     const ruleId = firstRuleId(ws);
 
     const result = await proposeEditBatch(ws, {
-      op: "batch",
       commands: [
         { op: "placeTiles", ruleId, side: "when", tileIds: [tiles.sensor] },
         { op: "placeTiles", ruleId: "#0", side: "do", tileIds: [tiles.actuator] },
@@ -249,11 +273,31 @@ describe("a batch command that cannot apply names its own index", () => {
     assert.equal(ws.history.undoDepth(), 0);
   });
 
+  test("reports the target of a move that no command made", async () => {
+    const ws = workspace();
+    const ruleId = firstRuleId(ws);
+
+    const result = await proposeEditBatch(ws, {
+      commands: [
+        { op: "addRule", pageIndex: 0 },
+        { op: "moveRule", ruleId, place: "after", targetRuleId: "#1" },
+      ],
+    });
+
+    assert.deepEqual(result, {
+      ok: false,
+      error: "unknown_batch_reference",
+      named: "#1",
+      available: ["#0"],
+      commandIndex: 1,
+    });
+    assert.equal(readProject(ws).pages[0]!.rules.length, 1);
+  });
+
   test("names the references that stood, for one counted from the wrong end", async () => {
     const ws = workspace();
 
     const result = await proposeEditBatch(ws, {
-      op: "batch",
       commands: [
         { op: "addRule", pageIndex: 0 },
         { op: "placeTiles", ruleId: "#1", side: "do", tileIds: [tiles.actuator] },
@@ -268,7 +312,6 @@ describe("a batch command that cannot apply names its own index", () => {
     const ruleId = firstRuleId(ws);
 
     const result = await proposeEditBatch(ws, {
-      op: "batch",
       commands: [
         { op: "placeTiles", ruleId, side: "when", tileIds: [tiles.sensor] },
         { op: "deleteTile", ruleId, side: "do", position: 3 },
@@ -295,7 +338,7 @@ describe("an accepted batch replays into the document one command at a time", ()
     const observed: number[] = [];
     const observer = setInterval(() => observed.push(tileCount(ws)), 1);
 
-    await proposeEditBatch(ws, { op: "batch", commands: twoRuleBuild(ruleId) });
+    await proposeEditBatch(ws, { commands: twoRuleBuild(ruleId) });
     clearInterval(observer);
 
     assert.ok(observed.length > 0, "the observer ran while the batch was replaying");
@@ -314,7 +357,6 @@ describe("an accepted batch replays into the document one command at a time", ()
     const observer = setInterval(() => observed.push(tileCount(ws)), 1);
 
     await proposeEditBatch(ws, {
-      op: "batch",
       commands: [
         { op: "placeTiles", ruleId, side: "when", tileIds: [tiles.sensor] },
         { op: "placeTiles", ruleId, side: "do", tileIds: [tiles.actuator, tiles.parameter, tiles.pattern] },
@@ -334,7 +376,7 @@ describe("an accepted batch replays into the document one command at a time", ()
     const startedAt = Date.now();
     ws.history.onChange(() => changedAt.push(Date.now() - startedAt));
 
-    await proposeEditBatch(ws, { op: "batch", commands });
+    await proposeEditBatch(ws, { commands });
 
     // One notification per replayed command, and one more as the batch closes.
     assert.equal(changedAt.length, commands.length + 1);
@@ -349,7 +391,7 @@ describe("an accepted batch replays into the document one command at a time", ()
     const commands = twoRuleBuild(ruleId);
     const startedAt = Date.now();
 
-    const result = await proposeEditBatch(ws, { op: "batch", commands });
+    const result = await proposeEditBatch(ws, { commands });
 
     assert.equal(result.ok, true, JSON.stringify(result));
     assert.ok(Date.now() - startedAt >= (commands.length - 1) * batchReplayStepMs);
@@ -358,6 +400,25 @@ describe("an accepted batch replays into the document one command at a time", ()
 });
 
 describe("a batch runs through the same path a single proposal does", () => {
+  const alone: readonly ((ruleId: string) => ProposeEditInput)[] = [
+    (ruleId) => ({ op: "setRuleTrigger", ruleId, trigger: "when" }),
+    (ruleId) => ({ op: "placeTiles", ruleId, side: "when", tileIds: [tiles.sensor] }),
+    (ruleId) => ({ op: "addChildRule", parentRuleId: ruleId }),
+    (ruleId) => ({ op: "deleteRule", ruleId }),
+    () => ({ op: "addPage", name: "Night" }),
+  ];
+  for (const command of alone) {
+    test(`names ${command("").op} in the history as the command proposed on its own is named`, async () => {
+      const [single, listed] = [workspace(), workspace()];
+
+      assert.equal(proposeEdit(single, command(firstRuleId(single))).ok, true);
+      assert.equal((await proposeEditBatch(listed, { commands: [command(firstRuleId(listed))] })).ok, true);
+
+      assert.ok(single.history.getUndoDescription());
+      assert.equal(listed.history.getUndoDescription(), single.history.getUndoDescription());
+    });
+  }
+
   test("leaves the same document a run of single proposals leaves", async () => {
     const commands = (ruleId: string): ProposeEditInput[] => [
       { op: "placeTiles", ruleId, side: "when", tileIds: [tiles.sensor] },
@@ -372,7 +433,6 @@ describe("a batch runs through the same path a single proposal does", () => {
 
     const batched = workspace();
     const result: BatchResult = await proposeEditBatch(batched, {
-      op: "batch",
       commands: commands(firstRuleId(batched)),
     });
 
@@ -396,7 +456,6 @@ describe("a batch runs through the same path a single proposal does", () => {
     const ruleId = firstRuleId(ws);
 
     const rejected = (await proposeEditBatch(ws, {
-      op: "batch",
       commands: [
         { op: "placeTiles", ruleId, side: "when", tileIds: [tiles.sensor] },
         { op: "placeTile", ruleId, side: "when", tileId: tiles.actuator },
@@ -485,7 +544,6 @@ describe("what a watching workspace is told about landed edits", () => {
     const ruleId = firstRuleId(ws);
 
     const result = await proposeEditBatch(ws, {
-      op: "batch",
       commands: [
         {
           op: "placeTiles",
@@ -519,7 +577,6 @@ describe("what a watching workspace is told about landed edits", () => {
     const ruleId = firstRuleId(ws);
 
     const result = await proposeEditBatch(ws, {
-      op: "batch",
       commands: [
         { op: "placeTiles", ruleId, side: "when", tileIds: [tiles.sensor] },
         { op: "placeTiles", ruleId, side: "do", tileIds: [tiles.actuator, tiles.parameter, tiles.pattern] },
@@ -534,7 +591,7 @@ describe("what a watching workspace is told about landed edits", () => {
     const { ws, landed } = watched();
     const ruleId = firstRuleId(ws);
 
-    const result = await proposeEditBatch(ws, { op: "batch", commands: twoRuleBuild(ruleId) });
+    const result = await proposeEditBatch(ws, { commands: twoRuleBuild(ruleId) });
 
     assert.equal(result.ok, true, JSON.stringify(result));
     const pageId = pageIdAt(ws, 0);

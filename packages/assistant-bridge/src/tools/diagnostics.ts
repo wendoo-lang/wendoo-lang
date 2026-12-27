@@ -1,5 +1,6 @@
 import { RuleSide } from "@wendoo/core/brain";
 import type { DiagCode, DiagParams } from "@wendoo/core/brain/compiler";
+import { CompilationDiagCode, LinkDiagCode, ParseDiagCode, TypeDiagCode } from "@wendoo/core/brain/compiler";
 import type { RuleSideName } from "./tool-schemas.js";
 
 /**
@@ -17,6 +18,19 @@ export interface ToolDiagnostic {
   readonly code: DiagCode;
   /** Machine-readable values the diagnostic reports; absent when it carries none. */
   readonly params?: SerializedDiagParams;
+}
+
+/** Core's name for every diagnostic code. */
+const diagnosticNames: Readonly<Record<number, string>> = {
+  ...ParseDiagCode,
+  ...TypeDiagCode,
+  ...CompilationDiagCode,
+  ...LinkDiagCode,
+};
+
+/** The name core gives the diagnostic `code`, for example `"ExpectedClosingParen"`. */
+export function diagnosticName(code: DiagCode): string {
+  return diagnosticNames[code] ?? String(code);
 }
 
 /**

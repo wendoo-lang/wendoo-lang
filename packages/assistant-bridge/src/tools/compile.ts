@@ -1,11 +1,13 @@
 import type { DiagnosticSeverity } from "@wendoo/core/brain/compiler";
 import type { ToolDiagnostic } from "./diagnostics.js";
-import { serializeDiagParams } from "./diagnostics.js";
+import { diagnosticName, serializeDiagParams } from "./diagnostics.js";
 import type { AuthoringWorkspace } from "./workspace.js";
 import { ruleIdsByPath } from "./workspace.js";
 
 /** One diagnostic the whole-brain build reported. */
 export interface CompileDiagnostic extends ToolDiagnostic {
+  /** Core's name for the code, which says what the problem is. */
+  readonly name: string;
   /** Severity core reports the diagnostic at; only "error" blocks producing a program. */
   readonly severity: DiagnosticSeverity;
   /** Durable id of the rule the diagnostic is about, absent when it names none. */
@@ -29,6 +31,7 @@ export function compileBrain(workspace: AuthoringWorkspace): CompileResult {
     const ruleId = params?.ruleId;
     diagnostics.push({
       code: diag.code,
+      name: diagnosticName(diag.code),
       severity: diag.severity,
       ...(typeof ruleId === "string" ? { ruleId } : {}),
       ...(params ? { params } : {}),

@@ -211,6 +211,7 @@ describe("a refused proposal reports where the failure is", () => {
     assert.deepEqual(refused, {
       ok: false,
       code: ParseDiagCode.UnexpectedActionCallAfterExpression,
+      name: "UnexpectedActionCallAfterExpression",
       params: { tileId: tiles.actuator, ruleId, side: "do" },
     });
   });
@@ -228,6 +229,7 @@ describe("a refused proposal reports where the failure is", () => {
     assert.deepEqual(result, {
       ok: false,
       code: ParseDiagCode.ExpectedExpressionInSubExpr,
+      name: "ExpectedExpressionInSubExpr",
       params: { tileId: tiles.parameter, ruleId: firstRuleId(ws) },
     });
   });
@@ -245,6 +247,7 @@ describe("a refused proposal reports where the failure is", () => {
     assert.deepEqual(result, {
       ok: false,
       code: TypeDiagCode.DataTypeMismatch,
+      name: "DataTypeMismatch",
       params: {
         expectedTypeIds: ["number:<number>"],
         actualTypeIds: ["buffer:<buffer>"],

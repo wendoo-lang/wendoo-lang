@@ -1,7 +1,9 @@
+import { everydayRequests } from "./everyday-requests";
 import type { Expectations } from "./expectations";
 import { harderRequests } from "./harder-requests";
 import type { StartingBrainName } from "./starting-brains";
 import { tile } from "./tile-names";
+import { timingRequests } from "./timing-requests";
 
 /** What sort of request it is. */
 export const requestKinds = [
@@ -228,7 +230,12 @@ const firstRequests: readonly TrialRequest[] = [
 ];
 
 /** The requests by set. Runs of one set are compared with each other, so a set keeps its requests. */
-export const requestSets = { first: firstRequests, harder: harderRequests } as const;
+export const requestSets = {
+  first: firstRequests,
+  harder: harderRequests,
+  everyday: everydayRequests,
+  timing: timingRequests,
+} as const;
 
 /** Names a set of requests. */
 export type RequestSet = keyof typeof requestSets;

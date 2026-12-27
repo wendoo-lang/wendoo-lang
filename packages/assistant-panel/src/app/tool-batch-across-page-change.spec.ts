@@ -65,7 +65,7 @@ describe("a page that stops rendering while a tool's batch is replaying", () => 
   test("leaves the batch to land as one entry, holding everything it built", async () => {
     const session = editingSession();
 
-    const run = proposeEditBatch(session.workspace, { op: "batch", commands: kPageBuild });
+    const run = proposeEditBatch(session.workspace, { commands: kPageBuild });
     await pause(batchReplayStepMs);
     releaseHeldRule(session.history, { pickup: null, setPickup: () => {} });
     const result = await run;
@@ -88,7 +88,7 @@ describe("a page that stops rendering while a tool's batch is replaying", () => 
   test("takes the whole batch back in one undo", async () => {
     const session = editingSession();
 
-    const run = proposeEditBatch(session.workspace, { op: "batch", commands: kPageBuild });
+    const run = proposeEditBatch(session.workspace, { commands: kPageBuild });
     await pause(batchReplayStepMs);
     releaseHeldRule(session.history, { pickup: null, setPickup: () => {} });
     await run;
@@ -101,7 +101,7 @@ describe("a page that stops rendering while a tool's batch is replaying", () => 
   test("reports no change as the person's, so nothing reads as the person taking over", async () => {
     const session = editingSession();
 
-    const run = proposeEditBatch(session.workspace, { op: "batch", commands: kPageBuild });
+    const run = proposeEditBatch(session.workspace, { commands: kPageBuild });
     await pause(batchReplayStepMs);
     releaseHeldRule(session.history, { pickup: null, setPickup: () => {} });
     await run;

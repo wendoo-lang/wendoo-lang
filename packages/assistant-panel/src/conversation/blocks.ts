@@ -1,5 +1,5 @@
-import type { ProjectPageRef, ProjectRule } from "@wendoo/assistant-bridge";
-import { toolCallIdentity } from "@wendoo/assistant-bridge";
+import type { EditOutcome, ProjectPageRef, ProjectRule } from "@wendoo/assistant-bridge";
+import { batchRuleIndex, toolCallIdentity } from "@wendoo/assistant-bridge";
 import type {
   ConversationRecord,
   ConversationToolCall,
@@ -223,9 +223,30 @@ export function transcriptContext(record: ConversationRecord | undefined): Trans
       if (outcome.rule && typeof parentRuleId === "string" && !parentRuleId.startsWith("#")) {
         parentOf.set(outcome.rule.ruleId, parentRuleId);
       }
+      if (outcome.rule) collectMove(commands[at], outcome.rule, landed, parentOf);
     }
   }
   return { labels: tileLabels(calls), parentOf, pageNames, pages, ruleLines };
+}
+
+/**
+ * Record in `parentOf` where `command` left `rule` when it moved it. `landed`
+ * is what every command of its proposal left, which a target named "#N" is
+ * found in.
+ */
+function collectMove(
+  command: unknown,
+  rule: ProjectRule,
+  landed: readonly EditOutcome[],
+  parentOf: Map<string, string>
+): void {
+  const { op, place, targetRuleId } = command as { op?: unknown; place?: unknown; targetRuleId?: unknown };
+  if (op !== "moveRule" || typeof targetRuleId !== "string") return;
+  const made = batchRuleIndex(targetRuleId);
+  const target = made === undefined ? targetRuleId : landed[made]?.rule?.ruleId;
+  const parent = target === undefined || place === "under" ? target : parentOf.get(target);
+  if (parent === undefined) parentOf.delete(rule.ruleId);
+  else parentOf.set(rule.ruleId, parent);
 }
 
 /** Record the number the editor showed for each of `rules`, and every rule nested under them, in `into`. */

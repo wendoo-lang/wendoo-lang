@@ -17,7 +17,7 @@ export interface EditStoryRow {
  */
 export function editCommands(input: unknown): readonly unknown[] {
   const parsed = toolInputSchemas.propose_edit.safeParse(input);
-  if (parsed.success) return parsed.data.op === "batch" ? parsed.data.commands : [parsed.data];
+  if (parsed.success) return parsed.data.commands;
   return typeof input === "object" && input !== null ? [input] : [];
 }
 
@@ -82,6 +82,8 @@ function commandText(op: string, words: readonly string[], outcome: EditOutcome)
       return "took a tile out";
     case "deleteRule":
       return "took a rule out";
+    case "moveRule":
+      return "moved a rule";
     case "deletePage":
       return "took a page out";
     case "setRuleTrigger":

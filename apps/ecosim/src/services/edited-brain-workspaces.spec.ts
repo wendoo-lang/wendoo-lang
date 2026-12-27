@@ -7,7 +7,7 @@
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { AuthoringWorkspace, ProposalResult, ToolCallOutcome } from "@wendoo/assistant-bridge";
+import type { AuthoringWorkspace, BatchResult, ToolCallOutcome } from "@wendoo/assistant-bridge";
 import { executeToolCall, toRuleSide } from "@wendoo/assistant-bridge";
 import { ruleIdAt } from "@wendoo/assistant-bridge/testing";
 import type { EditedBrainWorkspaces, PersonActivity } from "@wendoo/assistant-panel";
@@ -49,6 +49,9 @@ const authoringCalls = [
     ],
   },
 ] as const;
+
+/** How many tiles {@link authoringCalls} place, each of which lands as a step of its own. */
+const placedTileCount = authoringCalls.flatMap(({ tileIds }) => [...tileIds]).length;
 
 /** One app, as far as the workspaces are concerned. */
 interface AppStand {
@@ -112,7 +115,7 @@ async function serveAuthoring(workspace: AuthoringWorkspace): Promise<ToolCallOu
 
 /** Whether each of `outcomes` is an edit the document took. */
 function accepted(outcomes: readonly ToolCallOutcome[]): boolean[] {
-  return outcomes.map(({ isError, payload }) => isError === undefined && (payload as ProposalResult).ok);
+  return outcomes.map(({ isError, payload }) => isError === undefined && (payload as BatchResult).ok);
 }
 
 describe("the workspace a brain's tool calls run against", () => {
@@ -199,7 +202,7 @@ describe("a turn's edits served over the standing working copy", () => {
     assert.deepEqual(ruleSideTileIds(source, "when"), [], "the project's own brain takes no edit of the turn's");
   });
 
-  test("tell the editor's reveal the page, rule and tiles each of them landed on", async () => {
+  test("tell the editor's reveal the page, rule and place of each tile as it lands", async () => {
     const stand = appStand();
     const source = projectBrain(stand, "herbivore");
     const revealed: EditedBrainPlace[] = [];
@@ -213,10 +216,9 @@ describe("a turn's edits served over the standing working copy", () => {
     const place = { pageId: page.pageId(), ruleId: rule.ruleId() };
     assert.deepEqual(
       revealed,
-      authoringCalls.map(({ side, tileIds }) => ({
-        ...place,
-        tiles: { side: toRuleSide(side), tileIndex: 0, count: tileIds.length },
-      }))
+      authoringCalls.flatMap(({ side, tileIds }) =>
+        tileIds.map((_, tileIndex) => ({ ...place, tiles: { side: toRuleSide(side), tileIndex, count: 1 } }))
+      )
     );
   });
 
@@ -323,14 +325,14 @@ describe("bringing a landed edit into view while the person is working", () => {
     stand.activity.noteInteraction(source.id());
     stand.pass(personInteractionWindowMs);
 
-    assert.equal((await revealedBy(stand, source)).length, authoringCalls.length);
+    assert.equal((await revealedBy(stand, source)).length, placedTileCount);
   });
 
   test("brings the rule into view when the person has touched nothing", async () => {
     const stand = appStand();
     const source = projectBrain(stand, "herbivore");
 
-    assert.equal((await revealedBy(stand, source)).length, authoringCalls.length);
+    assert.equal((await revealedBy(stand, source)).length, placedTileCount);
   });
 });
 

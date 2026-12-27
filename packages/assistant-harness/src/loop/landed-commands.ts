@@ -1,4 +1,4 @@
-import type { BatchResult, LibraryOfferView, ProposalResult, ToolCallOutcome } from "@wendoo/assistant-bridge";
+import type { BatchResult, LibraryOfferView, ToolCallOutcome } from "@wendoo/assistant-bridge";
 import { LibraryOfferVerdict, toolInputSchemas } from "@wendoo/assistant-bridge";
 import type { LandedCommand } from "../conversation/turn-events.js";
 import type { ToolCall } from "../transport/model-transport.js";
@@ -9,12 +9,10 @@ import type { ToolCall } from "../transport/model-transport.js";
  */
 export function landedCommands(call: ToolCall, outcome: ToolCallOutcome): readonly LandedCommand[] {
   if (call.name !== "propose_edit" || outcome.isError) return [];
-  const result = outcome.payload as ProposalResult | BatchResult;
+  const result = outcome.payload as BatchResult;
   if (!result.ok) return [];
-  const proposal = toolInputSchemas.propose_edit.parse(call.input);
-  if (proposal.op !== "batch") return "results" in result ? [] : [{ command: proposal, outcome: result }];
-  if (!("results" in result)) return [];
-  return result.results.map((left, index) => ({ command: proposal.commands[index]!, outcome: left }));
+  const { commands } = toolInputSchemas.propose_edit.parse(call.input);
+  return result.results.map((left, index) => ({ command: commands[index]!, outcome: left }));
 }
 
 /** The coordinates `call` offered the person and the shelf holds. Empty for any other call. */

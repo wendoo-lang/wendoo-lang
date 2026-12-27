@@ -18,7 +18,10 @@ const defaultSilenceMinutes = 10;
 export const usage = `Sends the requests written in scripts/assistant-runs through the assistant.
 Without --live it only checks them and estimates the cost.
 
-  --set a,b         the requests of these sets: ${setNames.join(", ")}; default first
+  --set a,b         the requests of these sets: ${setNames.join(", ")}; default first.
+                    first has one or more of each kind, harder aims at ways to go wrong, everyday at
+                    complaints asked as questions, small asks, and which rule stands where, timing
+                    at how long, how often and how many times
   --requests a,b    these requests, of any set, held-back ones included; default all of the set but the held-back
   --kinds a,b       only requests of these kinds: ${requestKinds.join(", ")}
   --held-back       also the requests held back from tuning

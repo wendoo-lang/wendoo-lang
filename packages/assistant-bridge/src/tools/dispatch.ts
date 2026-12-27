@@ -1,7 +1,7 @@
 import type { TargetAdapter } from "../target/adapter.js";
 import { compileBrain } from "./compile.js";
 import { LibraryOfferVerdict, type LibraryOfferView, offerLibraries } from "./offer-libraries.js";
-import { proposeEdit, proposeEditBatch } from "./propose-edit.js";
+import { proposeEditBatch } from "./propose-edit.js";
 import { readCatalog } from "./read-catalog.js";
 import { readLibraries } from "./read-libraries.js";
 import { readProject } from "./read-project.js";
@@ -62,10 +62,8 @@ async function runTool(
       return compileBrain(workspace);
     case "offer_libraries":
       return offerLibraries(workspace, toolInputSchemas.offer_libraries.parse(input));
-    case "propose_edit": {
-      const edit = toolInputSchemas.propose_edit.parse(input);
-      return edit.op === "batch" ? await proposeEditBatch(workspace, edit) : proposeEdit(workspace, edit);
-    }
+    case "propose_edit":
+      return proposeEditBatch(workspace, toolInputSchemas.propose_edit.parse(input));
     case "read_catalog":
       return readCatalog(workspace, toolInputSchemas.read_catalog.parse(input));
     case "read_libraries":

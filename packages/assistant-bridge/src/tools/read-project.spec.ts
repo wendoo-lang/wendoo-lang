@@ -76,7 +76,6 @@ describe("a rule is read with the number the editor shows for it", () => {
 
     // The new child goes in above the rule the batch's first command names.
     const batch = await proposeEditBatch(ws, {
-      op: "batch",
       commands: [
         { op: "placeTile", ruleId: aloneId, side: "when", tileId: "tile.sensor->sensor.fake.signal" },
         { op: "addChildRule", parentRuleId: firstId },

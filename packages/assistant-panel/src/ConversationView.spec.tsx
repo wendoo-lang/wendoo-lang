@@ -624,6 +624,46 @@ describe("the edits a turn landed", () => {
     assert.deepEqual(valuesOf(markup, "data-assistant-rule-depth"), ["0", "1"]);
   });
 
+  test("tells a list of one command as the same command recorded on its own", () => {
+    const rule = { ruleId: "rule-1", when: [], do: [moveTile], children: [] };
+    const command = { op: "placeTiles", ruleId: "rule-1", side: "do", tileIds: [moveTile.tileId] };
+    const drawn = (input: unknown, left: object) => {
+      const payload = { ok: true, historyDepth: 1, ...left };
+      const call: ConversationToolCall = { name: "propose_edit", input, outcome: { kind: "ok", payload } };
+      return render({ record: record([{ kind: "assistant", steps: [{ kind: "toolCall", call }] }]) });
+    };
+
+    const listed = drawn({ commands: [command] }, { results: [{ onPage: wandering, rule }] });
+
+    assert.deepEqual(valuesOf(listed, "data-assistant-step"), ["placeTiles"]);
+    assert.equal(listed, drawn(command, { onPage: wandering, rule }));
+  });
+
+  test("draws a moved rule once, as far in as the move left it", () => {
+    const moved = (place: "before" | "under"): ConversationToolCall => ({
+      name: "propose_edit",
+      input: { op: "moveRule", ruleId: "rule-2", place, targetRuleId: "rule-1" },
+      outcome: {
+        kind: "ok",
+        payload: {
+          ok: true,
+          historyDepth: 3,
+          onPage: wandering,
+          rule: { ruleId: "rule-2", when: [], do: [seeTile], children: [] },
+        },
+      },
+    });
+    const placed = [placedOn(wandering, "rule-1", [moveTile]), placedOn(wandering, "rule-2", [seeTile])];
+    const depths = (...calls: readonly ConversationToolCall[]) =>
+      valuesOf(
+        render({ record: record([{ kind: "assistant", steps: calls.map((call) => ({ kind: "toolCall", call })) }]) }),
+        "data-assistant-rule-depth"
+      );
+
+    assert.deepEqual(depths(...placed, moved("under")), ["0", "1"]);
+    assert.deepEqual(depths(...placed, moved("under"), moved("before")), ["0", "0"]);
+  });
+
   test("stops showing a rule the turn took back out, and still tells that it went", () => {
     const removed: ConversationToolCall = {
       name: "propose_edit",

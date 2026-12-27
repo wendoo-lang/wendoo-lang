@@ -52,7 +52,9 @@ export type SimulationResult =
  * has no error-severity diagnostic; `undefined` when some build error names no
  * rule, which no exclusion can work around.
  */
-export function rulesToExclude(diagnostics: readonly CompileDiagnostic[]): ExcludedRule[] | undefined {
+export function rulesToExclude(
+  diagnostics: readonly Pick<CompileDiagnostic, "code" | "severity" | "ruleId">[]
+): ExcludedRule[] | undefined {
   const codesByRule = new Map<string, DiagCode[]>();
   for (const diagnostic of diagnostics) {
     if (diagnostic.severity !== "error") continue;

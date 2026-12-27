@@ -33,6 +33,11 @@ const end: ProjectView = {
   ],
 };
 
+/** The first two rules changed places and kept their ids, as a rule that is moved does. */
+const moved = brain(rule("b", "", "wander"), rule("a", "see plant", "move", rule("a1", "", "say")));
+/** The same order, made by deleting the first rule and writing it anew. */
+const rebuilt = brain(rule("b", "", "wander"), rule("c", "see plant", "move", rule("c1", "", "say")));
+
 describe("an expectation of the brain a run ends with", () => {
   const cases: readonly { readonly expect: Expectations; readonly held: boolean; readonly after?: ProjectView }[] = [
     { expect: { changes: true }, held: true },
@@ -47,9 +52,29 @@ describe("an expectation of the brain a run ends with", () => {
     { expect: { atMostRules: 2 }, held: false },
     { expect: { onlyRules: ["1.1", "2"] }, held: true },
     { expect: { onlyRules: ["2"] }, held: false },
+    { expect: { changes: true }, after: moved, held: true },
+    { expect: { changes: false }, after: moved, held: false },
+    { expect: { onlyRules: [] }, after: moved, held: true },
+    { expect: { order: [["wander", "see"]] }, after: moved, held: true },
+    { expect: { order: [["wander", "see"]] }, after: rebuilt, held: true },
+    { expect: { order: [["wander", "see"]] }, after: start, held: false },
+    { expect: { order: [["see", "wander"]] }, after: start, held: true },
+    // A second copy left at the old place is above "see" as well as below it.
+    {
+      expect: { order: [["wander", "see"]] },
+      after: brain(...moved.pages[0]!.rules, rule("d", "", "wander")),
+      held: false,
+    },
+    { expect: { order: [["wander", "shoot"]] }, after: moved, held: false },
   ];
+  const brainNames = new Map([
+    [start, "the same brain"],
+    [end, "the changed brain"],
+    [moved, "a brain with a rule moved"],
+    [rebuilt, "a brain with a rule rebuilt elsewhere"],
+  ]);
   for (const { after = end, expect, held } of cases) {
-    test(`${JSON.stringify(expect)} ${held ? "holds" : "does not hold"} for ${after === start ? "the same" : "the changed"} brain`, () => {
+    test(`${JSON.stringify(expect)} ${held ? "holds" : "does not hold"} for ${brainNames.get(after) ?? "a brain with a second copy"}`, () => {
       const checks = checkExpectations(expect, start, after);
       assert.deepEqual(
         checks.map((check) => [check.name, check.held]),

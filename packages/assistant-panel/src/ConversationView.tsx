@@ -214,7 +214,7 @@ function ReceiptView({ block, context }: { block: ReceiptBlock; context: Transcr
         ))}
       </div>
       {block.story.length > 0 && (
-        <Fold kind="edits" summary={`${block.story.length} edits`}>
+        <Fold kind="edits" summary={block.story.length === 1 ? "1 edit" : `${block.story.length} edits`}>
           {block.story.map((row, at) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: a story only ever appends, so a row keeps its position
             <p key={`edit-${at}`} data-assistant-step={row.op}>

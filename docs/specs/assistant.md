@@ -152,6 +152,9 @@ at the end: the brain as it stands, its own tiles, and any change to the target'
 tiles go in the newest request. A provider can then reuse its cache, and accept
 back its own reasoning, which some models refuse once anything before it changed.
 
+Every request carries these, so they are kept short: a tool says what a caller has to
+know and leaves out what its schema or a refusal says.
+
 ### Limits
 
 A turn is bounded by a maximum number of model calls. Within it the harness
@@ -218,11 +221,10 @@ the moment the model begins writing the call until its result goes back, and
 `thinking` covers everything between.
 
 An `EditOutcome` does not say which command produced it, so `landed` pairs the
-two. The harness holds the proposal it sent: a single command pairs with the
-accepted result itself, and a batch's `commands[i]` pairs with `results[i]`,
+two. A proposal is a list of commands, and `commands[i]` pairs with `results[i]`,
 since `BatchAccepted.results` holds one outcome per command in command order.
-Both sides read a proposal through the tool's schema, which takes a list of one command as
-that command, and a list whose `op` is missing as a batch.
+Both sides read a proposal through the tool's schema. The list is the only form a
+model is offered; the schema also takes a command sent on its own, as a list of one.
 
 `landed` is emitted from the return value of an accepted proposal, after its
 commands are in the document. That is why the change list cannot name an edit
@@ -240,7 +242,15 @@ without a plan to approve and without being cut down to size. The four rules
 describe where the assistant is at its best; they are not a limit it enforces or
 mentions.
 
-It makes the change that was asked for and leaves the rest of the brain alone.
+It makes the change that was asked for and leaves the rest of the brain alone. It
+builds the fewest rules that do it, and nothing for a case the person did not bring up.
+A rule that has to stand elsewhere is moved, not deleted and built again, so it keeps
+its id, its links and a short undo.
+
+A question about something going wrong is a request to fix it: "why does it never eat the
+plants" gets the fix, with a word on what was wrong, in whatever language it is asked.
+Anything else that is plainly wrong is mentioned and left alone. Any other question gets an
+answer and no edit.
 
 ### The final message
 
@@ -255,7 +265,8 @@ Asked what a brain does, the assistant says what the thing does and when, groupe
 by behavior and not recited rule by rule: one sentence for a simple brain, at most
 four for a large one. It leaves out what the brain does not do, blank rules, and
 details that do not matter to the behavior. It goes into a single rule when asked
-about that rule. Answers come from the rules as written, never from a claim about
+about that rule. It does not warn about cases the person did not ask about, unless one
+keeps the change from doing what was asked. Answers come from the rules as written, never from a claim about
 what happened in a run.
 
 **Voice.** Clear, plainly worded and direct, written for an adult who may be new
