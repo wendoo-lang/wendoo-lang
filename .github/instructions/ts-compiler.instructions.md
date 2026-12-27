@@ -21,12 +21,15 @@ and it never fails silently.
   blocked" may not survive a change; blocking precisely is always an
   acceptable interim.
 - Compile outcomes are order-independent. Reordering declarations, moving them
-  between modules, or changing import order never changes the result. A shape
-  TypeScript itself rejects (for example a use-before-declaration reference)
-  fails with TypeScript's own error; matching tsc is the contract, not a
-  loophole. Limit: declaration order can decide whether a type compiles when it
-  ends but nests past a bound of "Type Registration Pipeline". It is refused when
-  it is derived as a whole, and compiles when enough of it was derived before.
+  between modules, or changing import order never changes whether a file
+  compiles or what its declarations are. Module-level code runs in source order
+  ("Module-Level Code"), as in TypeScript, so the order of statements and
+  initializers decides their values. A shape TypeScript itself rejects (for
+  example a use-before-declaration reference) fails with TypeScript's own
+  error; matching tsc is the contract, not a loophole. Limit: declaration order
+  can decide whether a type compiles when it ends but nests past a bound of
+  "Type Registration Pipeline". It is refused when it is derived as a whole,
+  and compiles when enough of it was derived before.
 - A construct the compiler supports behaves as generic TypeScript and differs
   only where Wendoo's architecture requires it (a module-level `let` is per call
   site). Each difference must be stated in the docs for TypeScript authors.
@@ -66,6 +69,53 @@ and it licenses no other departure. Where nothing arises or meets an operator,
 a conversion, or a built-in, a result that matches neither TypeScript nor those
 specs is a defect under the contract above. Each departure must be pinned by a
 test and named in the docs for TypeScript authors.
+
+### Module-Level Code
+
+The statements at the top level of a tile's own file run, in source order, in the one
+generated function `<module-init>` (`generateModuleInitWithImports`): a variable's
+initializer (but that of a `System` or a `StructType` binding, which is registered
+elsewhere), the static fields of a class at the class's declaration
+(`lowerStaticFieldInitializers`), and every other statement that is code
+(`isModuleLevelCode`), lowered as in a function body. A later declaration therefore sees
+what an earlier statement stored, and a statement below the tile's default export runs
+too. The static fields of a class of an imported module are set before the file's own
+statements.
+
+- The function runs once for each call site of the tile, when that call site's state is
+  built: module-level code is per call site, as a module-level `let` is. TypeScript runs
+  a module once for the program. A System is shared by the brain, so a statement that
+  changes one runs against it once for each call site.
+- A static field with no initializer starts as nothing, as in TypeScript. It computes as
+  nothing does, as an instance field declared without an initializer: arithmetic and `+`
+  of texts give nothing, a comparison with a number or a text is false (`!==` too), and
+  it faults as the key of a `Map` or a record.
+- A statement that a function body refuses is refused at module level with the same code
+  (`try`, a comma expression, `void 0`, `typeof a;`, a label), also where it has no
+  effect. `this` is refused with `ThisOutsideClassContext`, and a direct call of an
+  async host function with `AsyncHostCallInNonSuspendableContext`. A file has no
+  `<module-init>` when it has no module-level code, and neither it nor a module it
+  imports has a variable with an initializer, or a static field.
+- `onPageEntered` runs after the function, and a System's `init` before it, by the start
+  order of `docs/specs/contracts/vm-contract.md`.
+- Limit: a statement at the top level of an IMPORTED module does not run, and an
+  imported variable is set before the static fields of an imported class, so one that
+  reads such a field gets nothing. No diagnostic reports it.
+- Limit: a fault in the function stops the page from starting, and no rule of the page
+  runs: a statement or an initializer that faults, that passes the start-up budget of
+  instructions (a loop of 2,000 `push` calls does), or that calls an `async` function of
+  the file which awaits a host function. TypeScript runs the last two. No diagnostic
+  reports it.
+- Limit: a read of a variable or a static field before its declaration ran gives
+  nothing, where TypeScript throws.
+- Limit: these are dropped with no diagnostic: a destructuring declaration at module
+  level that nothing reads, with its initializer (one that is read is refused with
+  `UndefinedVariable`); a class `static { }` block; the body of a `namespace`; the
+  static fields of a class declared inside a block (a use of the class is refused with
+  `UndefinedVariable` or `NewExpressionUnknownClass`).
+- Limit: a closure made at module level that reads a module-level variable, stored into
+  a System and called from the System's `think`, faults: no call site's state is bound
+  there.
 
 ### Truthiness
 

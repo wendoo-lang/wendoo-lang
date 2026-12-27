@@ -27,6 +27,7 @@ export type CorpusSet =
   | "handed-to-host"
   | "hooked-chains"
   | "method-values"
+  | "module-level"
   | "nothing"
   | "stated-limits"
   | "self-containing"

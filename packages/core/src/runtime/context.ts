@@ -69,8 +69,8 @@ export interface BytecodeExecutableAction {
   /**
    * Runs exactly once per `(brainInstance, callSiteId)`, on the first
    * allocation of the call site (or after an explicit
-   * `services.callsite.reset`). Backs module-scope `let` / `const`
-   * initializer emission for user-language actions.
+   * `services.callsite.reset`). Backs the module-level code of
+   * user-language actions.
    */
   initializerFuncId?: number;
   /**

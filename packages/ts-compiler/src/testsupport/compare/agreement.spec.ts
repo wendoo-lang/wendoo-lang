@@ -26,6 +26,7 @@ import { rows as enums } from "./sets/enums.js";
 import { rows as handedToHost } from "./sets/handed-to-host.js";
 import { rows as hookedChains } from "./sets/hooked-chains.js";
 import { rows as methodValues } from "./sets/method-values.js";
+import { rows as moduleLevel } from "./sets/module-level.js";
 import { rows as nothing } from "./sets/nothing.js";
 import { rows as selfContaining } from "./sets/self-containing.js";
 import { rows as statedLimits } from "./sets/stated-limits.js";
@@ -43,6 +44,7 @@ const CORPUS: Record<CorpusSet, readonly Row[]> = {
   "handed-to-host": handedToHost,
   "hooked-chains": hookedChains,
   "method-values": methodValues,
+  "module-level": moduleLevel,
   nothing,
   "self-containing": selfContaining,
   "stated-limits": statedLimits,

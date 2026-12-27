@@ -454,7 +454,7 @@ export default Sensor({
     assert.equal(stored.v, 42, "static field should be initialized to 42");
   });
 
-  test("static field without initializer gets default value during module init", () => {
+  test("static field without initializer holds nothing after module init", () => {
     const ambientSource = buildAmbientDeclarations(services.runtime.types);
     const source = `
 import { Sensor, type Context } from "wendoo";
@@ -485,16 +485,12 @@ export default Sensor({
     assert.ok(prog.numStateSlots >= 2, "expected at least 2 callsite var slots for 2 static fields");
 
     const handles = new HandleTable(100);
-    const callsiteVars = List.from<Value>(Array.from({ length: prog.numStateSlots }, () => NIL_VALUE));
+    // The slots start with a number, so the nothing they hold after is what module init stored.
+    const callsiteVars = List.from<Value>(Array.from({ length: prog.numStateSlots }, () => mkNumberValue(7)));
     runActivation(prog, handles, callsiteVars);
 
-    const totalVal = callsiteVars.get(0) as NumberValue;
-    assert.equal(totalVal.t, NativeType.Number, "default number should be Number type");
-    assert.equal(totalVal.v, 0, "default number should be 0");
-
-    const activeVal = callsiteVars.get(1) as BooleanValue;
-    assert.equal(activeVal.t, NativeType.Boolean, "default boolean should be Boolean type");
-    assert.equal(activeVal.v, false, "default boolean should be false");
+    assert.deepEqual(callsiteVars.get(0), NIL_VALUE, "the number field holds nothing");
+    assert.deepEqual(callsiteVars.get(1), NIL_VALUE, "the boolean field holds nothing");
   });
 
   test("static field init emits STORE_CALLSITE_VAR in module-init function", () => {

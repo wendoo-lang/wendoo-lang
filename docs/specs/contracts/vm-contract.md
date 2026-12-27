@@ -1692,9 +1692,10 @@ think and read the clock of the last think.
 
 - `initializerFuncId?: number` -- runs at most once per
   `(brainInstance, callSiteId)` pair, the first time that callsite
-  is activated. The compiler emits module-scope `let` / `const`
-  initializers (and equivalent static-field initializers) into this
-  function. After the first run, the callsite's storage is
+  is activated. The compiler emits the module-level code of the
+  tile's file into this function: its `let` / `const` initializers,
+  its static-field initializers, and its other top-level statements,
+  in source order. After the first run, the callsite's storage is
   considered initialized and the function is not invoked again for
   the same brain instance, even across page exits and re-entries,
   until the brain itself is shut down.

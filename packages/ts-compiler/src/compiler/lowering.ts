@@ -209,8 +209,8 @@ export interface ProgramLoweringResult {
    * Func id of the module-scope initializer body. Runs once per
    * `(brainInstance, callSiteId)`, on the first allocation of the action's
    * callsite, before any activation hook. Set when the action contains
-   * top-level `let`/`const` initializers, imported initializers, or static
-   * class fields.
+   * top-level `let`/`const` initializers, imported initializers, static
+   * class fields, or any other top-level statement that is code.
    */
   initializerFuncId?: number;
   /**
@@ -1767,7 +1767,7 @@ function lowerProgramBody(
     userOnPageEnteredFuncId = funcIdCounter.value++;
   }
 
-  const hasInitializers = hasTopLevelInitializers(sourceFile);
+  const hasInitializers = hasTopLevelInitializers(sourceFile) || sourceFile.statements.some(isModuleLevelCode);
   const hasImportedInitializers = importedVariables?.some((iv) => iv.initializer) ?? false;
   const hasStaticFields = classInfos.some((ci) => ci.staticFieldSlots.size > 0);
   let initializerFuncId: number | undefined;
@@ -4115,6 +4115,14 @@ function lowerHelperFunction(
   };
 }
 
+/**
+ * Builds `<module-init>`, which runs once for each call site of the tile and gives the module
+ * state its start values: the exported variables of imported modules in `moduleInitOrder`, the
+ * static fields of imported classes, and then the top-level statements of the entry file
+ * `sourceFile` in source order. There a variable statement stores its initializers, a class
+ * declaration sets its static fields, and any other code is lowered as in a function body.
+ * Limit: a statement of an imported module that is no declaration is skipped, with no diagnostic.
+ */
 function generateModuleInitWithImports(
   sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
@@ -4153,7 +4161,7 @@ function generateModuleInitWithImports(
     currentFunctionName: "<module-init>",
     classInfos,
     systemBindings,
-    nonSuspendableContext: "a module-level initializer",
+    nonSuspendableContext: "module-level code",
   };
 
   for (const moduleName of moduleInitOrder) {
@@ -4176,8 +4184,12 @@ function generateModuleInitWithImports(
     }
   }
 
+  for (const ci of classInfos) {
+    if (ci.node.getSourceFile() !== sourceFile) lowerStaticFieldInitializers(ci, ctx);
+  }
+
   for (const stmt of sourceFile.statements) {
-    if (ts.isVariableStatement(stmt) && ts.isSourceFile(stmt.parent)) {
+    if (ts.isVariableStatement(stmt)) {
       for (const decl of stmt.declarationList.declarations) {
         if (ts.isIdentifier(decl.name) && decl.initializer) {
           const varIdx = callsiteVars.get(decl.name.text);
@@ -4193,61 +4205,11 @@ function generateModuleInitWithImports(
           }
         }
       }
-    }
-  }
-
-  for (const ci of classInfos) {
-    for (const member of ci.node.members) {
-      if (!ts.isPropertyDeclaration(member)) continue;
-      if (!hasStaticModifier(member)) continue;
-      if (!ts.isIdentifier(member.name)) {
-        ctx.diagnostics.push(
-          makeDiag(
-            LoweringDiagCode.ComputedClassMemberNameNotSupported,
-            "Computed property names are not supported in class declarations",
-            member.name
-          )
-        );
-        continue;
-      }
-      const fieldName = member.name.text;
-      const slot = ci.staticFieldSlots.get(fieldName);
-      if (slot === undefined) continue;
-
-      if (member.initializer) {
-        const memberType = checker.getTypeAtLocation(member);
-        const fieldTypeId = tsTypeToTypeId(memberType, checker, services, projectNamespace);
-        lowerExpressionWithExpectedType(
-          member.initializer,
-          fieldTypeId,
-          `static field initializer for '${ci.name}.${fieldName}'`,
-          member.initializer,
-          ctx
-        );
-      } else {
-        const memberType = checker.getTypeAtLocation(member);
-        const fieldTypeId = tsTypeToTypeId(memberType, checker, services, projectNamespace);
-        if (!fieldTypeId) {
-          ctx.diagnostics.push(
-            makeDiag(
-              LoweringDiagCode.UnresolvableClassFieldType,
-              `Cannot resolve type of static field '${ci.name}.${fieldName}'`,
-              member
-            )
-          );
-          continue;
-        }
-        if (fieldTypeId === CoreTypeIds.Number) {
-          ir.push({ kind: "PushConst", value: mkNumberValue(0) });
-        } else if (fieldTypeId === CoreTypeIds.Boolean) {
-          ir.push({ kind: "PushConst", value: FALSE_VALUE });
-        } else if (fieldTypeId === CoreTypeIds.String) {
-          ir.push({ kind: "PushConst", value: mkStringValue("") });
-        } else {
-          ir.push({ kind: "PushConst", value: NIL_VALUE });
-        }
-      }
-      ir.push({ kind: "StoreCallsiteVar", index: slot });
+    } else if (ts.isClassDeclaration(stmt)) {
+      const ci = classInfos.find((info) => info.node === stmt);
+      if (ci) lowerStaticFieldInitializers(ci, ctx);
+    } else if (isModuleLevelCode(stmt)) {
+      lowerStatement(stmt, ctx);
     }
   }
 
@@ -4265,6 +4227,83 @@ function generateModuleInitWithImports(
     isGenerated: true,
     sourceFileName: sourceFile.fileName,
   };
+}
+
+/**
+ * True for a top-level statement that is code: no declaration, import or export, no empty
+ * statement and no statement that is a string literal alone, as a directive is.
+ */
+function isModuleLevelCode(stmt: ts.Statement): boolean {
+  if (ts.isExpressionStatement(stmt) && ts.isStringLiteral(stmt.expression)) return false;
+  return !(
+    ts.isVariableStatement(stmt) ||
+    ts.isFunctionDeclaration(stmt) ||
+    ts.isClassDeclaration(stmt) ||
+    ts.isInterfaceDeclaration(stmt) ||
+    ts.isTypeAliasDeclaration(stmt) ||
+    ts.isEnumDeclaration(stmt) ||
+    ts.isModuleDeclaration(stmt) ||
+    ts.isImportDeclaration(stmt) ||
+    ts.isImportEqualsDeclaration(stmt) ||
+    ts.isExportDeclaration(stmt) ||
+    ts.isExportAssignment(stmt) ||
+    ts.isNamespaceExportDeclaration(stmt) ||
+    ts.isEmptyStatement(stmt)
+  );
+}
+
+/**
+ * Emits the store of each static field's start value into its call-site slot, in the order the
+ * class `ci` declares them: the field's initializer, or nothing. A field whose name is no
+ * identifier, or whose type does not resolve where it has no initializer, is reported and not
+ * stored.
+ */
+function lowerStaticFieldInitializers(ci: ClassInfo, ctx: LowerContext): void {
+  const { checker, services, projectNamespace, ir } = ctx;
+  for (const member of ci.node.members) {
+    if (!ts.isPropertyDeclaration(member)) continue;
+    if (!hasStaticModifier(member)) continue;
+    if (!ts.isIdentifier(member.name)) {
+      ctx.diagnostics.push(
+        makeDiag(
+          LoweringDiagCode.ComputedClassMemberNameNotSupported,
+          "Computed property names are not supported in class declarations",
+          member.name
+        )
+      );
+      continue;
+    }
+    const fieldName = member.name.text;
+    const slot = ci.staticFieldSlots.get(fieldName);
+    if (slot === undefined) continue;
+
+    if (member.initializer) {
+      const memberType = checker.getTypeAtLocation(member);
+      const fieldTypeId = tsTypeToTypeId(memberType, checker, services, projectNamespace);
+      lowerExpressionWithExpectedType(
+        member.initializer,
+        fieldTypeId,
+        `static field initializer for '${ci.name}.${fieldName}'`,
+        member.initializer,
+        ctx
+      );
+    } else {
+      const memberType = checker.getTypeAtLocation(member);
+      const fieldTypeId = tsTypeToTypeId(memberType, checker, services, projectNamespace);
+      if (!fieldTypeId) {
+        ctx.diagnostics.push(
+          makeDiag(
+            LoweringDiagCode.UnresolvableClassFieldType,
+            `Cannot resolve type of static field '${ci.name}.${fieldName}'`,
+            member
+          )
+        );
+        continue;
+      }
+      ir.push({ kind: "PushConst", value: NIL_VALUE });
+    }
+    ir.push({ kind: "StoreCallsiteVar", index: slot });
+  }
 }
 
 function lowerStatements(stmts: ts.NodeArray<ts.Statement>, ctx: LowerContext): void {
