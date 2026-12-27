@@ -2,6 +2,12 @@
 export const ProviderErrorCode = {
   /** The key or sign-in was refused, or has expired. */
   CredentialRejected: "credential-rejected",
+  /**
+   * The account may not use the model: its plan, its region, or a verification
+   * the provider asks for. Also a model the provider no longer has. Neither
+   * another try nor another key of the account helps.
+   */
+  ModelUnavailable: "model-unavailable",
   /** The account has no credit left. */
   OutOfCredit: "out-of-credit",
   /** The account has made too many requests for now. */
@@ -23,7 +29,7 @@ export type ProviderErrorCode = (typeof ProviderErrorCode)[keyof typeof Provider
 export interface ProviderErrorOptions {
   /** The provider's own words, kept for the transcript. It must hold no credential. */
   readonly detail?: string;
-  /** Milliseconds the provider asked to wait before another call. */
+  /** Milliseconds the provider asked to wait before another call; `Infinity` when it asked for none. */
   readonly retryAfterMs?: number;
 }
 

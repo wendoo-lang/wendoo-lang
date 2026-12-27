@@ -14,18 +14,16 @@ import type {
   ProviderErrorCode,
 } from "@wendoo/assistant-harness";
 import { ProviderError } from "@wendoo/assistant-harness";
+import type { Answer, StreamEvent } from "../common/test-only-written-api.js";
+import { hangingAfter, streaming, WrittenApi } from "../common/test-only-written-api.js";
 import { anthropicProvider } from "./anthropic-provider.js";
 import { Anthropic, createAnthropicTransport } from "./index.js";
-import type { Answer, StreamEvent } from "./test-only-messages-api.js";
 import {
   failing,
-  hangingAfter,
-  MessagesApi,
   messageEnd,
   messageStart,
   ping,
   redactedThinking,
-  streaming,
   text,
   thinking,
   toolUse,
@@ -34,8 +32,8 @@ import {
 const key = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz";
 const opus = "claude-opus-5-6";
 
-function stand(...answers: readonly Answer[]): { api: MessagesApi; transport: ModelTransport } {
-  const api = new MessagesApi(...answers);
+function stand(...answers: readonly Answer[]): { api: WrittenApi; transport: ModelTransport } {
+  const api = new WrittenApi(...answers);
   return { api, transport: anthropicProvider({ fetch: api.fetch }).createTransport({ kind: "key", key }) };
 }
 
@@ -99,7 +97,7 @@ test("a request caches its prompt, and reasons as hard as the harness asked", as
 });
 
 test("a script's own output ceiling is sent, and its reasoning summaries are asked for and handed over", async () => {
-  const api = new MessagesApi(
+  const api = new WrittenApi(
     streaming(
       messageStart,
       { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "" } },
@@ -371,6 +369,16 @@ describe("a call the API does not serve", () => {
       code: "credential-rejected",
     },
     {
+      name: "a model the account is not served",
+      answer: failing(404, { type: "not_found_error", message: "model: claude-sonnet-5-6" }),
+      code: "model-unavailable",
+    },
+    {
+      name: "an address the API does not have",
+      answer: failing(404, { type: "not_found_error", message: "Not found" }),
+      code: "unreachable",
+    },
+    {
       name: "a billing problem",
       answer: failing(402, { type: "billing_error", message: "check your payment details" }),
       code: "out-of-credit",
@@ -504,7 +512,7 @@ describe("the credential", () => {
 
   test("is in no failure when the caller's client was given one of another form", async () => {
     const token = "gateway:0123456789";
-    const api = new MessagesApi(failing(401, { type: "authentication_error", message: `unknown: ${token}` }));
+    const api = new WrittenApi(failing(401, { type: "authentication_error", message: `unknown: ${token}` }));
     const client = new Anthropic({ authToken: token, fetch: api.fetch });
     const failure = await failureOf(createAnthropicTransport({ client, modelId: opus }));
 
@@ -513,7 +521,7 @@ describe("the credential", () => {
 
   test("is in no failure when the caller's client looked it up", async () => {
     const token = "sk-ant-oat01-abcdefghijklmnopqrstuvwxyz";
-    const api = new MessagesApi(failing(401, { type: "authentication_error", message: `expired: ${token}` }));
+    const api = new WrittenApi(failing(401, { type: "authentication_error", message: `expired: ${token}` }));
     const client = new Anthropic({ credentials: async () => ({ token, expiresAt: null }), fetch: api.fetch });
     const failure = await failureOf(createAnthropicTransport({ client, modelId: opus }));
 

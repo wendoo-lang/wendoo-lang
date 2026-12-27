@@ -17,6 +17,15 @@ export function assistantProviders(isFolderMode: boolean): readonly ListedProvid
       return anthropicProvider();
     },
   };
+  const openai: ListedProvider = {
+    id: "openai",
+    displayName: "OpenAI",
+    cost: "own-account",
+    load: async () => {
+      const { openaiProvider } = await import("@wendoo/assistant-providers/openai");
+      return openaiProvider();
+    },
+  };
   const local: ListedProvider = {
     id: "local",
     displayName: "Local model",
@@ -26,5 +35,5 @@ export function assistantProviders(isFolderMode: boolean): readonly ListedProvid
       return localProvider({ origin: window.location.origin, permissions: navigator.permissions });
     },
   };
-  return isFolderMode ? [anthropic] : [anthropic, local];
+  return isFolderMode ? [anthropic, openai] : [anthropic, openai, local];
 }

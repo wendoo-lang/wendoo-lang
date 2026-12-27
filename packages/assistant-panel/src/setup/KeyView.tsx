@@ -3,7 +3,7 @@ import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { linkClasses, ProblemNote, RememberSwitch, SecretField } from "./fields";
 import type { ProviderViewProps } from "./provider-view";
 import type { AccessProblem } from "./providers";
-import { billingLink, keptText, keyProblemText, providerPage } from "./words";
+import { keptText, keyProblemText, providerPage } from "./words";
 
 /**
  * The view of a provider reached with a key: its guide, and the form the key is
@@ -73,7 +73,6 @@ function KeyForm({ onConnected, provider, providers, standing, use }: ProviderVi
   const id = useId();
   const fieldId = `${id}-key`;
   const problemId = `${id}-problem`;
-  const billing = problem === "out-of-credit" ? billingLink(provider) : undefined;
 
   useEffect(() => () => checking?.abort(), [checking]);
 
@@ -115,19 +114,7 @@ function KeyForm({ onConnected, provider, providers, standing, use }: ProviderVi
           aria-describedby={problem === undefined ? undefined : problemId}
         />
         <ProblemNote id={problemId}>
-          {problem !== undefined && (
-            <p data-assistant-access-problem={problem}>
-              {keyProblemText(problem, provider)}
-              {billing && (
-                <>
-                  {" "}
-                  <a href={billing.url} target="_blank" rel="noopener noreferrer" className={linkClasses}>
-                    {billing.label}
-                  </a>
-                </>
-              )}
-            </p>
-          )}
+          {problem !== undefined && <p data-assistant-access-problem={problem}>{keyProblemText(problem, provider)}</p>}
         </ProblemNote>
       </div>
       <RememberSwitch remembered={remembered} disabled={checking !== undefined} onChange={setRemembered} />

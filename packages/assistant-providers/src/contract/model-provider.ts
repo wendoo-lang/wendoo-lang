@@ -12,7 +12,9 @@ export interface ModelProvider {
   readonly silenceMs?: number;
   /**
    * Make one small real request, which costs the person next to nothing.
-   * Rejects with a `ProviderError` when `connection` cannot serve the assistant.
+   * Rejects with a `ProviderError` when `connection` cannot serve the assistant
+   * now, whose code tells a refused credential from an account that cannot pay or
+   * may not use the model.
    */
   check(connection: ProviderConnection, signal: AbortSignal): Promise<void>;
   /** A transport for one conversation. It holds the reasoning of the turns it wrote. */

@@ -8,6 +8,7 @@ of its own, so an app ships only the ones it imports.
 | --- | --- |
 | `@wendoo/assistant-providers` | the provider contract |
 | `@wendoo/assistant-providers/anthropic` | Claude, with the person's own Anthropic key |
+| `@wendoo/assistant-providers/openai` | OpenAI's model, with the person's own OpenAI key |
 | `@wendoo/assistant-providers/local` | a model the person runs in LM Studio or Ollama |
 
 A provider hands out transports for `@wendoo/assistant-harness`, which runs the
@@ -22,7 +23,7 @@ import { anthropicProvider } from "@wendoo/assistant-providers/anthropic";
 const provider = anthropicProvider();
 const connection = { kind: "key", key } as const; // what the person pasted
 
-await provider.check(connection, signal); // rejects with a ProviderError
+await provider.check(connection, signal); // rejects with a ProviderError; its code says whether the key itself was refused
 const transport = provider.createTransport(connection);
 
 await conversation.send({ kind: "text", text }, { transport });
@@ -63,8 +64,11 @@ const client = new Anthropic(); // ANTHROPIC_API_KEY, or an `ant auth login` pro
 const transport = createAnthropicTransport({ client, modelId: anthropicModelId });
 ```
 
-Import `Anthropic` from this entry, not from the SDK. Failures are recognized by
-the SDK's error classes, and a second installed copy of the SDK has its own.
+`@wendoo/assistant-providers/openai` has the same parts: `OpenAI`, `openaiModelId`
+and `createOpenAITransport`, over a client that looks up `OPENAI_API_KEY`.
+
+Import `Anthropic` and `OpenAI` from these entries, not from the SDKs. Failures are
+recognized by an SDK's error classes, and a second installed copy has its own.
 
 ## License
 

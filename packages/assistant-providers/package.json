@@ -35,7 +35,7 @@
     "access": "public"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -54,6 +54,11 @@
       "types": "./dist/local/index.d.ts",
       "browser": "./dist/local/index.js",
       "import": "./dist/local/index.js"
+    },
+    "./openai": {
+      "types": "./dist/openai/index.d.ts",
+      "browser": "./dist/openai/index.js",
+      "import": "./dist/openai/index.js"
     }
   },
   "wendooBuild": {
@@ -106,7 +111,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
-    "@wendoo/assistant-harness": "file:../assistant-harness"
+    "@wendoo/assistant-harness": "file:../assistant-harness",
+    "openai": "^7.82.1"
   },
   "devDependencies": {
     "@biomejs/biome": "2.3.15",

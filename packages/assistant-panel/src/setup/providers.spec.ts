@@ -66,14 +66,23 @@ describe("giving access", () => {
     assert.equal(storage.held(), undefined);
   });
 
-  const refusals: readonly (readonly [Error, string])[] = [
-    [new ProviderError(ProviderErrorCode.CredentialRejected), ProviderErrorCode.CredentialRejected],
-    [new ProviderError(ProviderErrorCode.OutOfCredit), ProviderErrorCode.OutOfCredit],
-    [new ServerError("model-missing"), "model-missing"],
-    [new Error("the network went away"), ProviderErrorCode.Unreachable],
+  const againstAKey: readonly (readonly [Error, string])[] = [
+    [new ProviderError(ProviderErrorCode.CredentialRejected), "credential-rejected"],
+    [new ProviderError(ProviderErrorCode.Unreachable), "unreachable"],
+    [new Error("the network went away"), "unreachable"],
   ];
-  for (const [refusal, problem] of refusals) {
-    test(`that fails its check as ${problem} (${refusal.name}) leaves what stood`, async () => {
+  /** What a provider answers of the account or of the moment, which a key can outlast. */
+  const notAgainstAKey = [
+    ProviderErrorCode.OutOfCredit,
+    ProviderErrorCode.ModelUnavailable,
+    ProviderErrorCode.RateLimited,
+    ProviderErrorCode.Overloaded,
+    ProviderErrorCode.Refused,
+    ProviderErrorCode.ContextFull,
+  ];
+
+  for (const [refusal, problem] of againstAKey) {
+    test(`with a key whose check fails as ${problem} (${refusal.name}) leaves what stood`, async () => {
       for (const before of [undefined, keyAccess(goodKey, false)]) {
         const storage = mapStorage(before);
         const providers = providersOver(
@@ -88,6 +97,40 @@ describe("giving access", () => {
       }
     });
   }
+
+  for (const code of notAgainstAKey) {
+    test(`with a key whose check fails as ${code} keeps the key, ready and in use`, async () => {
+      const storage = mapStorage();
+      const providers = providersOver(
+        storage,
+        writtenProvider(() => Promise.reject(new ProviderError(code)))
+      );
+
+      assert.equal(await providers.connect("written", keyed(), remembering), "connected");
+
+      assert.deepEqual(storage.held(), keyAccess(goodKey, true));
+      assert.equal(inUse(providers), "written");
+      assert.ok(isReady(providers.standing("written")));
+    });
+  }
+
+  // A server's check asks whether the model runs, so whatever stops it stands against the connection.
+  test("to a server whose check fails in any way leaves what stood", async () => {
+    const { connection } = serverAccess();
+    const refusals: readonly (readonly [Error, string])[] = [
+      ...againstAKey,
+      ...notAgainstAKey.map((code) => [new ProviderError(code), code] as const),
+      [new ServerError("model-missing"), "model-missing"],
+    ];
+    for (const [refusal, problem] of refusals) {
+      const box = writtenServer(undefined, () => Promise.reject(refusal));
+      const providers = providersOver(mapDevice().tab({}), writtenProvider(), box);
+
+      assert.equal(await providers.connect("box", connection, remembering), problem);
+      assert.equal(providers.standing("box").access, undefined);
+      assert.equal(inUse(providers), undefined);
+    }
+  });
 
   test("and leaving before the check is over keeps nothing", async () => {
     let pass = (): void => {};
@@ -225,10 +268,15 @@ describe("access that worked before", () => {
     }
   });
 
-  test("is not in question when a key's provider was busy or out of reach", async () => {
+  test("is not in question when a key failed for another reason than the key", async () => {
     const { providers } = failing();
     const access = providers.standing("written").access!;
-    for (const code of [ProviderErrorCode.Unreachable, ProviderErrorCode.Overloaded, ProviderErrorCode.OutOfCredit]) {
+    for (const code of [
+      ProviderErrorCode.Unreachable,
+      ProviderErrorCode.Overloaded,
+      ProviderErrorCode.OutOfCredit,
+      ProviderErrorCode.ModelUnavailable,
+    ]) {
       providers.noteUse("written", access, code);
       assert.equal(providers.standing("written").trouble, undefined, code);
     }

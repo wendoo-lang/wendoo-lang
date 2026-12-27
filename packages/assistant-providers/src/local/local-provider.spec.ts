@@ -8,8 +8,9 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { ProviderErrorCode } from "@wendoo/assistant-harness";
 import { ProviderError } from "@wendoo/assistant-harness";
-import type { Answer } from "../anthropic/test-only-messages-api.js";
-import { failing, messageEnd, messageStart, streaming, text } from "../anthropic/test-only-messages-api.js";
+import { failing, messageEnd, messageStart, text } from "../anthropic/test-only-messages-api.js";
+import type { Answer } from "../common/test-only-written-api.js";
+import { streaming } from "../common/test-only-written-api.js";
 import type { ServedModel, ServerFault } from "../contract/model-provider.js";
 import { ServerError } from "../contract/model-provider.js";
 import { localProvider } from "./local-provider.js";
@@ -263,18 +264,25 @@ describe("a server that cannot serve the assistant", () => {
     }
   });
 
-  test("because the prompt does not fit the context it is loaded with is told as context-full", async () => {
-    const message = "The number of tokens to keep from the initial prompt is greater than the context length";
-    const server = new WrittenServer({ "/v1/messages": failing(400, { type: "api_error", message }) });
-    const transport = server.provider.createTransport(connection);
-    const request = { turnId: "t", system: "s", tools: [], messages: [], effort: "medium" } as const;
-    await assert.rejects(
-      async () => {
-        for await (const _event of transport.streamTurn(request, unaborted));
-      },
-      (cause) => nameOf(cause) === "context-full"
-    );
-  });
+  const tooLong = "The number of tokens to keep from the initial prompt is greater than the context length";
+  const duringATurn = [
+    ["the prompt does not fit the context it is loaded with", 400, "api_error", tooLong, "context-full"],
+    // No account stands between the person and a model of their own server.
+    ["the model is gone", 404, "not_found_error", "model 'caller' not found", "unreachable"],
+  ] as const;
+  for (const [reason, status, type, message, expected] of duringATurn) {
+    test(`during a turn because ${reason} is told as ${expected}`, async () => {
+      const server = new WrittenServer({ "/v1/messages": failing(status, { type, message }) });
+      const transport = server.provider.createTransport(connection);
+      const request = { turnId: "t", system: "s", tools: [], messages: [], effort: "medium" } as const;
+      await assert.rejects(
+        async () => {
+          for await (const _event of transport.streamTurn(request, unaborted));
+        },
+        (cause) => nameOf(cause) === expected
+      );
+    });
+  }
 });
 
 test("a check is one small request, and ends when the person stops it", async () => {

@@ -124,6 +124,9 @@ provider's entry. `assistant.providers` holds the rest: the access the person ga
 to each, what was wrong when it was last used, and which one is in use. The panel,
 the dialog and the settings row all draw from it.
 
+- A key is checked before it is kept, and turned down only when the provider refused
+  it or could not be reached. A key whose account has no credit yet is kept, and the
+  first turn that needs the credit says so. A server is kept only when its model runs.
 - Several providers can stand ready. Trying one leaves the access to the others.
 - The person switches in the panel's header. A switch takes effect from the next
   turn; a running turn finishes on the provider it began on, and the conversation

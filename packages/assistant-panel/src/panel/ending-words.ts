@@ -30,8 +30,10 @@ export interface TurnProvider {
 
 /** The ways out of an ending that the panel itself carries out. */
 export interface EndingRemedies {
-  /** Take the person to their access to the provider the turn ran on, or to the choice of one. */
+  /** Take the person to their access to the provider the turn ran on. */
   readonly manage: () => void;
+  /** Take the person to the choice of a provider. */
+  readonly chooseProvider: () => void;
   /** Begin a new conversation, keeping the request for the box. */
   readonly startOver: () => void;
 }
@@ -112,9 +114,16 @@ function failureReason(
         : {
             code,
             text: "I have no provider to run on, so I could not start.",
-            remedy: { kind: "action", label: "Choose a provider", run: remedies.manage },
+            remedy: { kind: "action", label: "Choose a provider", run: remedies.chooseProvider },
             offersAskAgain: true,
           };
+    case ProviderErrorCode.ModelUnavailable:
+      return {
+        code,
+        text: `Your ${name} account cannot use the model I run on, so I stopped there. Check the account's settings at ${name}, or use another provider.`,
+        remedy: { kind: "action", label: "Choose a provider", run: remedies.chooseProvider },
+        offersAskAgain: true,
+      };
     case ProviderErrorCode.OutOfCredit: {
       const link = on?.provider && billingLink(on.provider);
       return {

@@ -89,6 +89,7 @@ function EndingView({
   if (!ending || ending.kind === "finished") return null;
   const reason = endingReason(ending, listed && { listed, provider: actions.providerOf(listed.id) }, {
     manage: () => actions.manage(listed?.id),
+    chooseProvider: () => actions.manage(),
     startOver: () => actions.startOver(id),
   });
   return (

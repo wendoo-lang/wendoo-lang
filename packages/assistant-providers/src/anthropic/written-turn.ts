@@ -1,6 +1,7 @@
 import type { Anthropic } from "@anthropic-ai/sdk";
 import type { ModelStopReason, ModelStreamEvent, ModelUsage } from "@wendoo/assistant-harness";
 import { ProviderError, ProviderErrorCode } from "@wendoo/assistant-harness";
+import { parseInput } from "../common/tool-input.js";
 
 /** A tool call the model is writing, or has written and nothing has followed yet. */
 interface OpenCall {
@@ -13,16 +14,6 @@ const alive: ModelStreamEvent = { type: "thinking" };
 
 function isThinking(block: Anthropic.ContentBlock): boolean {
   return block.type === "thinking" || block.type === "redacted_thinking";
-}
-
-/** The object `json` holds, or `undefined` for text that is cut off, malformed or no object. */
-function parseInput(json: string): object | undefined {
-  try {
-    const input: unknown = JSON.parse(json);
-    return typeof input === "object" && input !== null && !Array.isArray(input) ? input : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 /** The harness's reason for `stop`. Throws for a stop that leaves no answer to act on. */

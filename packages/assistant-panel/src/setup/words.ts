@@ -48,11 +48,6 @@ export function keyProblemText(problem: AccessProblem, provider: ModelProvider):
       return `That does not look like a key from ${name}. Check that you copied all of it.`;
     case ProviderErrorCode.CredentialRejected:
       return `${name} did not accept this key. It may be incomplete, expired or disabled.`;
-    case ProviderErrorCode.OutOfCredit:
-      return "The account this key belongs to has no credit left, or has reached its spending limit.";
-    case ProviderErrorCode.RateLimited:
-    case ProviderErrorCode.Overloaded:
-      return `${name} is too busy to check the key right now. Try again in a minute.`;
     default:
       return `The key could not be checked with ${name}. Check your connection, then try again.`;
   }

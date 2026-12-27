@@ -412,13 +412,13 @@ start of each model call, so a renewed token is picked up mid-turn.
 | Provider | Access | Transport | Set by the app |
 | --- | --- | --- | --- |
 | Anthropic | key | Anthropic Messages | -- |
-| OpenAI | key | OpenAI-compatible chat completions | -- |
+| OpenAI | key | OpenAI Responses | -- |
 | Hugging Face | session (`HuggingFaceSession` of `identity`) | OpenAI-compatible, `https://router.huggingface.co/v1` | the session |
 | Local model | server | Anthropic Messages, as LM Studio and Ollama serve it | -- |
 
 Anthropic's model is Claude Sonnet. The prompt, the effort and the limits are
-tuned on it. The models of OpenAI and Hugging Face are chosen when each is built, by
-the runs described in "Order of work".
+tuned on it. OpenAI's stands at GPT-6.2 Sol until the runs described in "Order of
+work" choose it. Hugging Face's is chosen by such runs when it is built.
 
 Each is its own entry of `assistant-providers`. Hosted joins them later, as
 "Hosted, in outline" describes; until then it has no row.
@@ -426,6 +426,27 @@ Each is its own entry of `assistant-providers`. Hosted joins them later, as
 Hugging Face's model list marks which models support tools (`supports_tools`
 per serving provider); its model has to be one of those. Hugging Face adds
 no included credit for free accounts, and its guide says so before sign-in.
+
+### OpenAI
+
+The transport uses OpenAI's Responses interface, since its chat completions take no
+tools on current models that reason. It is stateless: OpenAI is asked to store nothing,
+and each call sends the whole conversation, with the model's reasoning sealed as OpenAI
+returned it.
+
+- The system prompt is the first message of the input. OpenAI places its
+  `instructions` field after the input, where it is never cached.
+- Tool schemas are sent as not strict, or OpenAI would make their optional fields
+  required.
+- What the model says of its work while it works comes marked as commentary. It is
+  kept for the conversation and never shown, unless the turn says nothing else.
+- OpenAI documents no sign of life while a model reasons, so the provider sets a longer
+  `silenceMs` than the harness's own.
+- A page cannot read how long OpenAI asks it to wait, so the harness's own wait holds.
+
+OpenAI's advice on key safety is to keep keys out of browsers, and it makes no exception
+for a person's own. The guide therefore asks for a key made for this alone, with an
+expiry date and a monthly hard limit.
 
 ### A local model
 
@@ -465,6 +486,7 @@ them; the vendor's own text goes to the diagnostic export only.
 | Code | What the harness does | What the person can do |
 | --- | --- | --- |
 | `credential-rejected` | ends the turn | reconnect |
+| `model-unavailable`: the account may not use the model, by its plan, its region or a missing verification, or the model is gone | ends the turn | check the account at the provider, or use another provider |
 | `out-of-credit` | ends the turn | follow the guide's billing link |
 | `rate-limited`, `overloaded` | reports `waiting-to-retry`, waits and retries once, then ends the turn | try again |
 | `unreachable` | ends the turn | try again |
@@ -788,8 +810,11 @@ two, with a button that opens the dialog.
    is last.
 2. Follow its guide: paste a key, sign in, or give the address of a server and choose
    its model.
-3. Connect. `check` makes one small real request, because a key can be valid
-   on an account that has no credit. A failure is shown beside the field.
+3. Connect. `check` makes one small real request. A key is turned away only when the
+   provider refuses it or cannot be reached, and why is shown beside the field. A good
+   key is kept whatever else the account lacks, credit included: a person may add that
+   later, and the first turn that needs it says so. A server of the person's own is
+   kept once its model has answered.
 
 The first provider connected is in use, and so is one set up from the switcher or
 from a panel that has none. The dialog then closes when it was opened from the panel.
@@ -968,6 +993,9 @@ holds.
 - Real model calls from a page to OpenAI and Hugging Face. Their model endpoints
   answer a browser's preflight request; neither has been called with real access.
   Anthropic's works from a page with a key.
+- That OpenAI takes our tool definitions as they are. The description of `propose_edit`
+  is over 3,000 characters, and reports differ on whether a limit of 1,024 applies.
+- How long OpenAI's models reason without a sign of life.
 - How well models other than Claude follow the prompt and use the tools. A first try
   of a 9B local model explained a brain but could not add a rule.
 - Reaching a local server from the published page once the person allows it, and a

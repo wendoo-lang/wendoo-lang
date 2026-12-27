@@ -128,8 +128,9 @@ const target = getTargetActor(ctx);
   `AssistantPanel`, and `SettingsDialog` its `AssistantSettings`, a row whose button opens the
   providers dialog over Settings; changes made there take effect at once and do not wait for Save.
   Each provider's entry is imported dynamically inside its `load`, so the vendor SDK is a chunk of
-  its own; import nothing from `@wendoo/assistant-providers/anthropic` or `/local` statically. A
-  person's access to each provider is kept by `services/assistant-provider-persistence.ts`: in
+  its own; import nothing from `@wendoo/assistant-providers/anthropic`, `/openai` or `/local` statically. A
+  pasted key is kept unless the provider refused it or could not be reached; whether its account can
+  pay is found out by the first turn. A person's access to each provider is kept by `services/assistant-provider-persistence.ts`: in
   `localStorage`, or in `sessionStorage` when the person asks not to be remembered. The provider in
   use is an entry of its own there, never a field of `AppSettings`. It tells the app's other tabs of
   access saved or cleared and of a provider chosen through a `localStorage` entry that names the

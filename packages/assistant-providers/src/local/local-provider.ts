@@ -34,13 +34,19 @@ function toServerConnection(connection: ProviderConnection): ServerConnection {
   throw new ProviderError(ProviderErrorCode.CredentialRejected, { detail: "a local model is reached by an address" });
 }
 
-/** `failure`, as `context-full` where the server only said so in words. */
-function readingWords(failure: ProviderError): ProviderError {
-  const isTooLong = failure.code === ProviderErrorCode.Unreachable && contextWords.test(failure.message);
-  return isTooLong ? new ProviderError(ProviderErrorCode.ContextFull, { detail: failure.message }) : failure;
+/**
+ * `failure` as a server of the person's own means it: `context-full` where it only
+ * said so in words, and `unreachable` for a model it does not have, which is no
+ * matter of an account.
+ */
+function asServerFailure(failure: ProviderError): ProviderError {
+  const { code, message: detail } = failure;
+  if (code !== ProviderErrorCode.Unreachable && code !== ProviderErrorCode.ModelUnavailable) return failure;
+  const isTooLong = contextWords.test(detail);
+  return new ProviderError(isTooLong ? ProviderErrorCode.ContextFull : ProviderErrorCode.Unreachable, { detail });
 }
 
-/** A transport to a local server, whose failures are read by {@link readingWords}. */
+/** A transport to a local server, whose failures are read by {@link asServerFailure}. */
 class LocalTransport implements ModelTransport {
   constructor(private readonly inner: ModelTransport) {}
 
@@ -48,7 +54,7 @@ class LocalTransport implements ModelTransport {
     try {
       yield* this.inner.streamTurn(request, signal);
     } catch (cause) {
-      throw cause instanceof ProviderError ? readingWords(cause) : cause;
+      throw cause instanceof ProviderError ? asServerFailure(cause) : cause;
     }
   }
 }
@@ -82,7 +88,7 @@ export function localProvider(options: LocalProviderOptions): ModelProvider {
   ): Promise<ProviderError> => {
     const base = serverBase(connection.address);
     if (cause instanceof APIConnectionError) return noAnswer(base, options);
-    const failure = readingWords(toProviderError(cause, client));
+    const failure = asServerFailure(toProviderError(cause, client));
     if (failure.code !== ProviderErrorCode.Unreachable) return failure;
     const models = await serverModels(base, connection.token, options, signal);
     const isThere = models.some(({ id }) => id === connection.model);

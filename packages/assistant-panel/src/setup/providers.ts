@@ -43,7 +43,7 @@ export interface ProvidersState {
 /** Why access was not taken: a key without the form of one, what the provider said, or what is wrong with a server. */
 export type AccessProblem = "not-a-key" | ProviderErrorCode | ServerFault;
 
-/** What came of a check: the access serves, the check was aborted, or why it does not serve. */
+/** What came of a check: the access is good, the check was aborted, or why the access is not taken. */
 export type CheckOutcome = "connected" | "abandoned" | AccessProblem;
 
 /** How new access is taken up. */
@@ -60,6 +60,18 @@ export interface ConnectOptions {
 export function accessProblemOf(cause: unknown): AccessProblem {
   if (cause instanceof ServerError) return cause.fault;
   return cause instanceof ProviderError ? cause.code : ProviderErrorCode.Unreachable;
+}
+
+/**
+ * Whether `problem`, met while checking `connection`, is a reason not to take it.
+ * A key is turned down only when the provider refused it or could not be asked:
+ * any other answer is about the account, which the person can put right later. A
+ * server has to run the model.
+ */
+function isAgainst({ kind }: KeptConnection, problem: AccessProblem): boolean {
+  return (
+    kind === "server" || problem === ProviderErrorCode.CredentialRejected || problem === ProviderErrorCode.Unreachable
+  );
 }
 
 function isSame(a: KeptConnection, b: KeptConnection): boolean {
@@ -161,8 +173,9 @@ export class Providers {
   }
 
   /**
-   * Check `connection` with the provider `id`, and keep it when it can serve the
-   * assistant. Any outcome but `connected` leaves everything as it was.
+   * Check `connection` with the provider `id`, and keep it unless the check speaks
+   * against it: a key whose account cannot pay yet is kept. Any outcome but
+   * `connected` leaves everything as it was.
    */
   async connect(id: string, connection: KeptConnection, options: ConnectOptions): Promise<CheckOutcome> {
     const { signal } = options;
@@ -217,7 +230,9 @@ export class Providers {
     try {
       await provider.check(connection, signal);
     } catch (cause) {
-      return signal.aborted ? "abandoned" : accessProblemOf(cause);
+      if (signal.aborted) return "abandoned";
+      const problem = accessProblemOf(cause);
+      return isAgainst(connection, problem) ? problem : "connected";
     }
     return signal.aborted ? "abandoned" : "connected";
   }

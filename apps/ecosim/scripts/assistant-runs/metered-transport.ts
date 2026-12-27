@@ -34,6 +34,7 @@ const waitingSignMs = 20_000;
 /** Failures by which the API turns a call away before the model starts, so it is not billed. */
 const turnedAway: readonly ProviderErrorCode[] = [
   ProviderErrorCode.CredentialRejected,
+  ProviderErrorCode.ModelUnavailable,
   ProviderErrorCode.OutOfCredit,
   ProviderErrorCode.RateLimited,
   ProviderErrorCode.Overloaded,

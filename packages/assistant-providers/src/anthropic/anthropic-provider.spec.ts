@@ -11,18 +11,10 @@ import { createTargetAdapter, FakeActionKeys, ruleIdAt } from "@wendoo/assistant
 import type { ProviderErrorCode } from "@wendoo/assistant-harness";
 import { Conversation, createWorkspaceToolClient, ProviderError } from "@wendoo/assistant-harness";
 import { ManualTimer } from "@wendoo/assistant-harness/testing";
+import type { Answer } from "../common/test-only-written-api.js";
+import { streaming, WrittenApi } from "../common/test-only-written-api.js";
 import { anthropicModelId, anthropicProvider } from "./anthropic-provider.js";
-import type { Answer } from "./test-only-messages-api.js";
-import {
-  failing,
-  MessagesApi,
-  messageEnd,
-  messageStart,
-  streaming,
-  text,
-  thinking,
-  toolUse,
-} from "./test-only-messages-api.js";
+import { failing, messageEnd, messageStart, text, thinking, toolUse } from "./test-only-messages-api.js";
 
 const key = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz";
 
@@ -49,8 +41,8 @@ test("a pasted key is told from other things a person could paste", () => {
 });
 
 describe("checking a connection", () => {
-  function check(answer: Answer): { api: MessagesApi; checked: Promise<void> } {
-    const api = new MessagesApi(answer);
+  function check(answer: Answer): { api: WrittenApi; checked: Promise<void> } {
+    const api = new WrittenApi(answer);
     const provider = anthropicProvider({ fetch: api.fetch });
     return { api, checked: provider.check({ kind: "key", key: ` ${key}\n` }, new AbortController().signal) };
   }
@@ -93,7 +85,7 @@ test("a turn of the harness edits a brain over the transport", async () => {
   const placing = (side: string, tileId: string): string =>
     JSON.stringify({ op: "placeTiles", ruleId, side, tileIds: [tileId] });
   const when = placing("when", signalTile);
-  const api = new MessagesApi(
+  const api = new WrittenApi(
     streaming(
       messageStart,
       ...thinking(0, "sig-a"),

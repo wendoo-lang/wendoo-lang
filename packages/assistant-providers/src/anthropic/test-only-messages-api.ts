@@ -1,69 +1,9 @@
 /**
- * The Messages API as a `fetch`, for driving the real SDK: it answers each
- * request with the next written response and keeps what was sent. The events
- * have the shapes of the API's streaming documentation.
+ * The Messages API's answers, for a `WrittenApi` that drives the real SDK. The
+ * events have the shapes of the API's streaming documentation.
  */
 
-/** One server-sent event, as the data it carries. */
-export type StreamEvent = { readonly type: string } & Readonly<Record<string, unknown>>;
-
-/** Answers one request. */
-export type Answer = (signal: AbortSignal | null | undefined) => Response | Promise<Response>;
-
-/** A request the API was sent. */
-export interface SentRequest {
-  readonly url: string;
-  readonly headers: Headers;
-  /** The body as it went over the wire. */
-  readonly body: string;
-}
-
-export class MessagesApi {
-  readonly sent: SentRequest[] = [];
-  private readonly answers: Answer[];
-
-  constructor(...answers: readonly Answer[]) {
-    this.answers = [...answers];
-  }
-
-  readonly fetch: typeof fetch = async (input, init) => {
-    this.sent.push({ url: String(input), headers: new Headers(init?.headers), body: String(init?.body) });
-    const answer = this.answers.shift();
-    if (!answer) throw new Error("a request was made past the last written answer");
-    return answer(init?.signal);
-  };
-
-  /** The body of request `index`, parsed. */
-  body(index: number) {
-    return JSON.parse(this.sent[index]!.body);
-  }
-}
-
-function sse(events: readonly StreamEvent[]): Uint8Array {
-  const text = events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join("");
-  return new TextEncoder().encode(text);
-}
-
-const streamHeaders = { "content-type": "text/event-stream" };
-
-/** Streams `events` and closes. */
-export function streaming(...events: readonly StreamEvent[]): Answer {
-  return () => new Response(sse(events), { headers: streamHeaders });
-}
-
-/** Streams `events`, then nothing more until the request is aborted, which fails the body as a browser does. */
-export function hangingAfter(...events: readonly StreamEvent[]): Answer {
-  return (signal) =>
-    new Response(
-      new ReadableStream({
-        start(controller) {
-          controller.enqueue(sse(events));
-          signal?.addEventListener("abort", () => controller.error(signal.reason), { once: true });
-        },
-      }),
-      { headers: streamHeaders }
-    );
-}
+import type { Answer, StreamEvent } from "../common/test-only-written-api.js";
 
 /** Answers with an error in the API's form. */
 export function failing(

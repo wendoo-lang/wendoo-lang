@@ -14,6 +14,7 @@ const offers: readonly (readonly [CutShort, string | undefined, boolean])[] = [
   [{ kind: "person-took-over" }, undefined, false],
   [{ kind: "gave-up" }, undefined, true],
   [{ kind: "failed", error: ProviderErrorCode.CredentialRejected }, "manage", true],
+  [{ kind: "failed", error: ProviderErrorCode.ModelUnavailable }, "chooseProvider", true],
   [{ kind: "failed", error: ProviderErrorCode.OutOfCredit }, "https://written.test/billing", true],
   [{ kind: "failed", error: ProviderErrorCode.RateLimited }, undefined, true],
   [{ kind: "failed", error: ProviderErrorCode.Overloaded }, undefined, true],
@@ -33,6 +34,9 @@ describe("what the person can do about a turn that ended as", () => {
     const reason = endingReason(ending, provider && { listed: listing(provider), provider }, {
       manage: () => {
         led = "manage";
+      },
+      chooseProvider: () => {
+        led = "chooseProvider";
       },
       startOver: () => {
         led = "startOver";
@@ -56,5 +60,5 @@ describe("what the person can do about a turn that ended as", () => {
     assertOffers(writtenServer(), [{ kind: "failed", error: ProviderErrorCode.Unreachable }, "manage", true]));
 
   test("no provider in use", () =>
-    assertOffers(undefined, [{ kind: "failed", error: ProviderErrorCode.CredentialRejected }, "manage", true]));
+    assertOffers(undefined, [{ kind: "failed", error: ProviderErrorCode.CredentialRejected }, "chooseProvider", true]));
 });

@@ -10,16 +10,22 @@ export interface BatchOptions {
   readonly onRecord: (record: RunRecord) => void;
 }
 
+/** Failures that lie with the account, whichever run meets them. */
+const ofTheAccount: readonly ProviderErrorCode[] = [
+  ProviderErrorCode.CredentialRejected,
+  ProviderErrorCode.ModelUnavailable,
+  ProviderErrorCode.OutOfCredit,
+];
+
 /**
  * Whether the runs after `record` would fail as it did: the account cannot
- * pay or is not signed in, or the provider failed the run before the model
+ * pay, is not signed in or may not use the model, or the provider failed the run before the model
  * answered once.
  */
 function dooms(record: RunRecord): boolean {
   const { ending } = record.turns[record.turns.length - 1]!;
   if (record.cutOff || ending.kind !== "failed" || ending.error === "tool-failed") return false;
-  if (ending.error === ProviderErrorCode.CredentialRejected || ending.error === ProviderErrorCode.OutOfCredit)
-    return true;
+  if (ofTheAccount.includes(ending.error)) return true;
   return record.turns.every(({ calls }) => calls.length === 0);
 }
 
