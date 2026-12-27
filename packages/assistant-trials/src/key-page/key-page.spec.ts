@@ -1,13 +1,15 @@
-/** The key page and its server, and invocations on OpenAI through them. */
+/** The key page and its server, and invocations on Anthropic and OpenAI through them. */
 
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { join } from "node:path";
+import type { TestContext } from "node:test";
 import { describe, test } from "node:test";
+import { Anthropic, anthropicProvider } from "@wendoo/assistant-providers/anthropic";
 import { openaiProvider } from "@wendoo/assistant-providers/openai";
 import { MeteredTransport } from "../metered-transport";
-import { openaiAccess } from "../model-access";
+import { anthropicAccess, openaiAccess } from "../model-access";
 import { readOptions } from "../options";
 import { writtenPricing } from "../prices";
 import type { RunRecord } from "../run";
@@ -28,6 +30,8 @@ const key = "sk-proj-madeupmadeupmadeupmadeup";
 const token = "hf_madeupmadeupmadeupmadeupmadeup";
 const responses = "https://api.openai.com/v1/responses";
 const completions = "https://router.huggingface.co/v1/chat/completions";
+const anthropicKey = "sk-ant-api03-madeupmadeupmadeupmadeup";
+const messages = "https://api.anthropic.com/v1/messages";
 
 describe("a call through the page", () => {
   test("reaches OpenAI with the page's key and the runner's body, and none of the runner's headers", async (context) => {
@@ -52,6 +56,31 @@ describe("a call through the page", () => {
     });
     // A redirect would carry the key elsewhere.
     assert.equal(toOutside[0]!.init.redirect, "error");
+  });
+
+  test("reaches Anthropic with the headers its own client sends from a page", async (context) => {
+    let fromClient = new Headers();
+    const client = new Anthropic({
+      apiKey: anthropicKey,
+      dangerouslyAllowBrowser: true,
+      fetch: async (_input, init) => {
+        fromClient = new Headers(init?.headers);
+        return Response.json({});
+      },
+    });
+    await client.messages.create({ model: "claude-sonnet-5-6", max_tokens: 1, messages: [] });
+    const { openPage, resultsDir, toOutside } = await stand(context, () => Response.json({}));
+    await (await openPage()).holder.give(anthropicKey);
+    await (await keyPageFetch(resultsDir, "anthropic"))(messages, { method: "POST", body: "{}" });
+
+    const sent = Object.entries(toOutside[0]!.init.headers as Record<string, string>);
+    assert.deepEqual(sent.map(([name]) => name).sort(), [
+      "anthropic-dangerous-direct-browser-access",
+      "anthropic-version",
+      "authorization",
+      "content-type",
+    ]);
+    for (const [name, value] of sent) assert.equal(value, fromClient.get(name), name);
   });
 
   test("is answered with every byte OpenAI sent, in order, as it comes", async (context) => {
@@ -155,11 +184,23 @@ describe("a call through the page", () => {
 });
 
 describe("a credential", () => {
-  // The key and the token are each refused at every address of the other, and at anything near their own.
+  // Each is refused at every address of the others, and at anything near its own.
   const cases: readonly (readonly [string, string, CredentialKind | undefined])[] = [
     ["POST", responses, "openai"],
     ["GET", "https://api.openai.com/v1/models/gpt-6.2-sol", "openai"],
     ["POST", completions, "huggingface"],
+    ["POST", messages, "anthropic"],
+    ["GET", "https://api.anthropic.com/v1/models/claude-sonnet-5-6", "anthropic"],
+    ["GET", messages, undefined],
+    ["POST", `${messages}/`, undefined],
+    ["POST", `${messages}?beta=true`, undefined],
+    ["POST", `${messages}/batches`, undefined],
+    ["GET", "https://api.anthropic.com/v1/models", undefined],
+    ["GET", "https://api.anthropic.com/v1/models/../files", undefined],
+    ["GET", "https://api.anthropic.com/v1/models/a?x=1", undefined],
+    ["DELETE", "https://api.anthropic.com/v1/models/claude-sonnet-5-6", undefined],
+    ["POST", "http://api.anthropic.com/v1/messages", undefined],
+    ["POST", "https://api.anthropic.com.example.org/v1/messages", undefined],
     ["GET", responses, undefined],
     ["POST", `${responses}/`, undefined],
     ["POST", `${responses}?x=1`, undefined],
@@ -185,15 +226,16 @@ describe("a credential", () => {
   ];
   test("may go to the addresses of its own vendor's work and nowhere else", () => {
     for (const [method, url, allowed] of cases) {
-      for (const kind of ["openai", "huggingface"] as const) {
+      for (const kind of ["anthropic", "openai", "huggingface"] as const) {
         assert.equal(credentials[kind].allows(method, url), kind === allowed, `${kind}: ${method} ${url}`);
       }
     }
   });
 
-  for (const [kind, held, url] of [
-    ["openai", key, completions],
-    ["huggingface", token, responses],
+  for (const [kind, held, otherKind, other, url] of [
+    ["anthropic", anthropicKey, "openai", key, responses],
+    ["openai", key, "huggingface", token, completions],
+    ["huggingface", token, "anthropic", anthropicKey, messages],
   ] as const) {
     test(`of ${kind} stays in the page when its server asks for a call to ${url}`, async (context) => {
       const { openPage, resultsDir, toOutside } = await stand(context);
@@ -207,10 +249,9 @@ describe("a credential", () => {
       assert.notEqual(state().lastFailure, undefined);
     });
 
-    test(`of ${kind} serves no run that needs the other, from the start or once it was put in its place`, async (context) => {
+    test(`of ${kind} serves no run that needs one of ${otherKind}, from the start or once it was put in its place`, async (context) => {
       const { openPage, resultsDir, toOutside } = await stand(context);
       const { holder, state } = await openPage();
-      const [other, otherKind] = kind === "openai" ? [token, "huggingface" as const] : [key, "openai" as const];
       await holder.give(other);
       const send = await keyPageFetch(resultsDir, otherKind);
       await holder.give(held);
@@ -222,9 +263,10 @@ describe("a credential", () => {
     });
   }
 
-  test("is told by its form, an OpenAI key as the app tells it", () => {
+  test("is told by its form, an Anthropic and an OpenAI key as the app tells them", () => {
     const { access } = openaiProvider();
-    assert.ok(access.kind === "key");
+    const { access: anthropicsAccess } = anthropicProvider();
+    assert.ok(access.kind === "key" && anthropicsAccess.kind === "key");
     for (const text of [
       key,
       ` ${key}\n`,
@@ -232,19 +274,28 @@ describe("a credential", () => {
       "",
       "sk-short",
       "sk-admin-abcdefghijklmnopqrstuvwxyz",
-      "sk-ant-api03-abcdefghijklmnopqrstuvwxyz",
+      anthropicKey,
+      ` ${anthropicKey}\n`,
+      "sk-ant-short",
+      "sk-ant-admin01-abcdefghijklmnopqrstuvwxyz",
+      "sk-ant-oat01-abcdefghijklmnopqrstuvwxyz",
+      `${anthropicKey} ${anthropicKey}`,
       `KEY=${key}`,
       `${key} ${key}`,
     ]) {
       assert.equal(kindOf(text) === "openai", access.looksValid(text), text);
+      assert.equal(kindOf(text) === "anthropic", anthropicsAccess.looksValid(text), text);
     }
     assert.equal(kindOf(` ${token}\n`), "huggingface");
     for (const text of ["hf_", "hf_short", `${token} ${key}`, `TOKEN=${token}`]) assert.equal(kindOf(text), undefined);
   });
 
   test("that an answer quotes does not reach the server, in a refusal or cut in two in a stream", async (context) => {
-    for (const held of [key, token]) {
-      const url = held === key ? responses : completions;
+    for (const [kind, held, url] of [
+      ["anthropic", anthropicKey, messages],
+      ["openai", key, responses],
+      ["huggingface", token, completions],
+    ] as const) {
       const quoting = `data: {"error":"no use for ${held}"}\n\ndata: ${held}`;
       const pieces = [quoting.slice(0, 40), quoting.slice(40)].map((piece) => new TextEncoder().encode(piece));
       const answers = [
@@ -254,7 +305,7 @@ describe("a credential", () => {
       const { openPage, resultsDir, toServer } = await stand(context, (_url, init) => answers.shift()!(init));
       const { holder, state } = await openPage();
       await holder.give(held);
-      const send = await keyPageFetch(resultsDir, held === key ? "openai" : "huggingface");
+      const send = await keyPageFetch(resultsDir, kind);
       for (let at = 0; at < 2; at++) {
         assert.match(await (await send(url, { method: "POST", body: "{}" })).text(), /no use for/);
       }
@@ -299,7 +350,7 @@ describe("the server", () => {
     }
   });
 
-  test("lets no other site read it or frame it, and lets the page reach the two vendors alone", async (context) => {
+  test("lets no other site read it or frame it, and lets the page reach the three vendors alone", async (context) => {
     const { origin } = await stand(context);
     const { headers } = await ask(origin, "/", { host: new URL(origin).host, origin: "https://example.org" });
 
@@ -311,7 +362,13 @@ describe("the server", () => {
         .map((rule) => [rule.split(" ")[0], rule.split(" ").slice(1)])
     );
     assert.deepEqual(policy.get("default-src"), ["'none'"]);
-    assert.deepEqual(policy.get("connect-src"), ["'self'", "https://api.openai.com", completions]);
+    assert.deepEqual(policy.get("connect-src"), [
+      "'self'",
+      messages,
+      "https://api.anthropic.com/v1/models/",
+      "https://api.openai.com",
+      completions,
+    ]);
     assert.deepEqual(policy.get("script-src"), ["'self'"]);
     assert.deepEqual(policy.get("frame-ancestors"), ["'none'"]);
   });
@@ -563,5 +620,91 @@ describe("an invocation on OpenAI", () => {
     assert.equal(new Set(words).size, 4, "a server that is not there reads the same whether or not it left a file");
     assert.ok(toOutside.every(({ init }) => init.method === "GET"));
     for (const dir of [alone, resultsDir]) assert.deepEqual(readdirSync(dir), ["key-page.json"]);
+  });
+});
+
+describe("an invocation on Claude", () => {
+  const failure = (type: string, message: string) => ({ type: "error", error: { type, message } });
+  /** An answer of the Messages API: one text, 20,000 tokens written to the cache, and 100 out. */
+  const answering = (): Response => {
+    const usage = {
+      input_tokens: 0,
+      cache_creation_input_tokens: 20_000,
+      cache_read_input_tokens: 0,
+      output_tokens: 1,
+    };
+    const events = [
+      { type: "message_start", message: { usage } },
+      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+      { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "It wanders." } },
+      { type: "content_block_stop", index: 0 },
+      { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 100 } },
+      { type: "message_stop" },
+    ];
+    return new Response(events.map(event).join(""), { headers: { "content-type": "text/event-stream" } });
+  };
+
+  /** Run one request whose call to the model is answered by `answer`. */
+  async function invoke(context: TestContext, answer: () => Response) {
+    const stood = await stand(context, (url) => (url === messages ? answer() : Response.json({ id: "a model" })));
+    const page = await stood.openPage();
+    await page.holder.give(anthropicKey);
+    const { resultsDir } = stood;
+    const printed: string[] = [];
+    await runInvocation(
+      readOptions(["--requests", "explain", "--live", "--limit", "20"], trials),
+      {
+        resultsDir,
+        print: (line) => printed.push(line),
+        connect: () => anthropicAccess(resultsDir),
+        readRouterModels: async () => assert.fail("the router's list was read"),
+        onStop: () => {},
+      },
+      trials.shelf
+    );
+    const written = readdirSync(resultsDir, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => readFileSync(join(entry.parentPath, entry.name), "utf8"));
+    const spent = readSpent(join(resultsDir, "spending.jsonl"));
+    const said = [...stood.toServer, ...printed, ...written, page.state().lastFailure].join("\n");
+    return { ...stood, spent, said };
+  }
+
+  test("runs through the page, is counted at what its tokens cost, and leaves the key in the page", async (context) => {
+    const { said, spent, toOutside } = await invoke(context, answering);
+
+    assert.deepEqual(
+      toOutside.map(({ url }) => url),
+      ["https://api.anthropic.com/v1/models/claude-sonnet-5-6", messages]
+    );
+    // 20,000 at $2.50 and 100 at $10, each a million.
+    assert.ok(Math.abs(spent - 0.051) < 1e-9, `${spent}`);
+    assert.ok(!said.includes("madeup"));
+  });
+
+  test("counts nothing for a call Anthropic turned away", async (context) => {
+    const { said, spent } = await invoke(context, () =>
+      Response.json(failure("invalid_request_error", `Your credit balance is too low for ${anthropicKey}`), {
+        status: 400,
+      })
+    );
+    assert.equal(spent, 0);
+    assert.ok(!said.includes("madeup"));
+  });
+
+  test("counts in full for a call the page could not carry to Anthropic", async (context) => {
+    const { said, spent } = await invoke(context, () => {
+      throw new TypeError(`net::ERR_WRITTEN ${anthropicKey}`);
+    });
+    assert.ok(spent > 0.16);
+    assert.ok(!said.includes("madeup"));
+  });
+
+  test("starts nothing without an Anthropic key in the page", async (context) => {
+    const { openPage, resultsDir } = await stand(context);
+    const { holder } = await openPage();
+    await assert.rejects(anthropicAccess(resultsDir));
+    await holder.give(key);
+    await assert.rejects(anthropicAccess(resultsDir));
   });
 });

@@ -3,7 +3,7 @@
 import type { Vendor } from "../vendors";
 
 /** Whose credential it is. */
-export type CredentialKind = Exclude<Vendor, "anthropic">;
+export type CredentialKind = Vendor;
 
 interface CredentialRules {
   /** What a person calls it, with its article. */
@@ -11,11 +11,26 @@ interface CredentialRules {
   /** Whose it is. */
   readonly vendor: string;
   readonly form: RegExp;
+  /** Headers the vendor needs on a call from a page, beside the credential and the body's type. */
+  readonly headers?: Readonly<Record<string, string>>;
   /** Whether a call with it may go to `url`. */
   allows(method: string, url: string): boolean;
 }
 
 export const credentials: Readonly<Record<CredentialKind, CredentialRules>> = {
+  anthropic: {
+    name: "an Anthropic key",
+    vendor: "Anthropic",
+    form: /^sk-ant-(?!admin|oat)[\w-]{20,}$/,
+    headers: {
+      "anthropic-dangerous-direct-browser-access": "true",
+      "anthropic-version": "2026-10-21",
+    },
+    allows: (method, url) =>
+      method === "POST"
+        ? url === "https://api.anthropic.com/v1/messages"
+        : method === "GET" && /^https:\/\/api\.anthropic\.com\/v1\/models\/\w[\w.-]*$/.test(url),
+  },
   openai: {
     name: "an OpenAI key",
     vendor: "OpenAI",

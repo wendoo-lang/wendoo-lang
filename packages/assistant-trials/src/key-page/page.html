@@ -11,9 +11,14 @@
     <main>
       <h1>Key for the assistant's trial runs</h1>
       <p>
-        This tab keeps one key in its memory: an OpenAI key, which it sends to OpenAI alone, or a Hugging Face token,
-        which it sends to Hugging Face alone. The terminal never sees it. Reloading or closing the tab forgets it and
-        breaks off the calls under way.
+        This tab keeps one key in its memory: an Anthropic key, an OpenAI key or a Hugging Face token. It sends the key
+        to the company it belongs to and nowhere else. The terminal never sees it. Reloading or closing the tab forgets
+        it and breaks off the calls under way.
+      </p>
+      <p>
+        For Anthropic, create a key at
+        <a href="https://platform.claude.com/keys/api-keys" target="_blank" rel="noreferrer">platform.claude.com/keys/api-keys</a>:
+        scope it to one workspace and let it expire soon. Delete the key there once the runs are done.
       </p>
       <p>
         For Hugging Face, create a token at
@@ -23,7 +28,7 @@
       </p>
       <p id="standing" role="status">Connecting to the terminal...</p>
       <form id="give">
-        <label for="key">OpenAI key or Hugging Face token</label>
+        <label for="key">Anthropic key, OpenAI key or Hugging Face token</label>
         <input
           id="key"
           type="text"

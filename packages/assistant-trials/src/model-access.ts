@@ -22,7 +22,7 @@ export interface ReportingTransport extends ModelTransport {
 
 /** How a live run reaches the models. */
 export interface ModelAccess {
-  /** Ask, without cost, whether the sign-in reaches each of `models`. Returns what is wrong, in words for the person. */
+  /** Ask, without cost, whether the credential reaches each of `models`. Returns what is wrong, in words for the person. */
   problem(models: readonly string[]): Promise<string | undefined>;
   /** Milliseconds a call may go without a sign of life. Absent, the harness's own limit holds. */
   readonly silenceMs?: number;
@@ -40,32 +40,52 @@ export interface TransportWishes {
   readonly onReasoning?: (turnId: string, summary: string) => void;
 }
 
-/** What `cause` says about the access, without quoting it: an error may hold part of a credential. */
-function anthropicProblem(cause: unknown, model: string): string {
-  if (cause instanceof Anthropic.CredentialsError) {
-    return "There is no usable Anthropic sign-in on this machine. Sign in with `ant auth login`, then start again.";
+/** Stands where a client wants a key. The key page puts the real one in its place. */
+const heldByThePage = "held-by-the-key-page";
+
+/** What is wrong with the first of `models` that `ask` fails for, in the words `wordsFor` has for the failure. */
+async function firstProblem(
+  models: readonly string[],
+  ask: (model: string) => Promise<unknown>,
+  wordsFor: (cause: unknown, model: string) => string
+): Promise<string | undefined> {
+  for (const model of models) {
+    try {
+      await ask(model);
+    } catch (cause) {
+      return wordsFor(cause, model);
+    }
   }
-  if (cause instanceof Anthropic.AuthenticationError || cause instanceof Anthropic.PermissionDeniedError) {
-    return "Anthropic did not accept the sign-in; it may have expired. Sign in again with `ant auth login`, then start again.";
-  }
-  if (cause instanceof Anthropic.NotFoundError) return `This account cannot use ${model}.`;
-  const status = cause instanceof Anthropic.APIError && cause.status ? ` (${cause.status})` : "";
-  return `Anthropic could not be asked about ${model}${status}. The sign-in may have expired, or the network may be down.`;
+  return undefined;
 }
 
-/** Access through `client`, which by default finds its credential the way the SDK does. */
-export function anthropicAccess(client: Anthropic = new Anthropic()): ModelAccess {
+/** What `cause` says about the access through the key page, without quoting it: an error may hold part of a key. */
+function anthropicProblem(cause: unknown, model: string): string {
+  const status = cause instanceof Anthropic.APIError ? cause.status : undefined;
+  if (status === 401) {
+    return "Anthropic did not accept the key, or the key page no longer holds one. Look at what the key page says, and paste the key there again.";
+  }
+  if (status === 403) return `Anthropic does not let this key ask about ${model}. Look at what the key page says.`;
+  if (status === 404) return `This account cannot use ${model}.`;
+  return `Anthropic could not be asked about ${model}${status ? ` (${status})` : ""}. Look at what the key page says.`;
+}
+
+/**
+ * Access to Anthropic through the key page whose address stands in `resultsDir`.
+ * No key passes through this process: the client is given words in place of one,
+ * and no credential or address from the environment.
+ */
+export async function anthropicAccess(resultsDir: string): Promise<ModelAccess> {
+  const client = new Anthropic({
+    apiKey: heldByThePage,
+    webhookKey: null,
+    baseURL: "https://api.anthropic.com",
+    logLevel: "off",
+    maxRetries: 0,
+    fetch: await keyPageFetch(resultsDir, "anthropic"),
+  });
   return {
-    problem: async (models) => {
-      for (const model of models) {
-        try {
-          await client.models.retrieve(model);
-        } catch (cause) {
-          return anthropicProblem(cause, model);
-        }
-      }
-      return undefined;
-    },
+    problem: (models) => firstProblem(models, (model) => client.models.retrieve(model), anthropicProblem),
     transport: ({ model, ...wishes }) => createAnthropicTransport({ client, modelId: model, ...wishes }),
   };
 }
@@ -127,7 +147,7 @@ class OpenAIRunTransport implements ModelTransport {
 export async function openaiAccess(resultsDir: string): Promise<ModelAccess> {
   const send = await keyPageFetch(resultsDir, "openai");
   const client = new OpenAI({
-    apiKey: "held-by-the-key-page",
+    apiKey: heldByThePage,
     adminAPIKey: null,
     organization: null,
     project: null,
@@ -138,16 +158,7 @@ export async function openaiAccess(resultsDir: string): Promise<ModelAccess> {
     fetch: send,
   });
   return {
-    problem: async (models) => {
-      for (const model of models) {
-        try {
-          await client.models.retrieve(model);
-        } catch (cause) {
-          return openaiProblem(cause, model);
-        }
-      }
-      return undefined;
-    },
+    problem: (models) => firstProblem(models, (model) => client.models.retrieve(model), openaiProblem),
     silenceMs: openaiProvider().silenceMs,
     transport: (wishes) => new OpenAIRunTransport(client, send, wishes),
   };

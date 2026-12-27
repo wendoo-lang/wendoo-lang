@@ -21,8 +21,8 @@ export interface KeyPageServer {
 
 const securityHeaders = {
   "content-security-policy":
-    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.openai.com " +
-    "https://router.huggingface.co/v1/chat/completions; " +
+    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.anthropic.com/v1/messages " +
+    "https://api.anthropic.com/v1/models/ https://api.openai.com https://router.huggingface.co/v1/chat/completions; " +
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",

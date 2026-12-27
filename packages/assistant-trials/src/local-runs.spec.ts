@@ -11,7 +11,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { describe, test } from "node:test";
-import { Anthropic } from "@wendoo/assistant-providers/anthropic";
+import { stand } from "./key-page/test-only-stand";
 import type { Surroundings } from "./live-runs";
 import type { ServerFault } from "./local-server";
 import { localAccess, ServerProblem } from "./local-server";
@@ -202,17 +202,15 @@ describe("what credential goes where", () => {
   }
 
   test("Anthropic is not sent the server's token", async (context) => {
-    const sent: string[] = [];
-    const written: typeof fetch = async (_input, init) => {
-      sent.push(JSON.stringify([...new Headers(init?.headers)]) + String(init?.body));
-      return Response.json({ type: "error", error: { type: "api_error", message: "written" } }, { status: 500 });
-    };
     setEnvironment(context, { LOCAL_MODEL_TOKEN: token });
-    const client = new Anthropic({ apiKey: "written", fetch: written, maxRetries: 0 });
-    const around = surroundings(context, { serverToken: token, connect: async () => anthropicAccess(client) });
+    const { openPage, resultsDir, toOutside } = await stand(context, () =>
+      Response.json({ type: "error", error: { type: "api_error", message: "written" } }, { status: 500 })
+    );
+    await (await openPage()).holder.give("sk-ant-api03-madeupmadeupmadeupmadeup");
+    const around = surroundings(context, { serverToken: token, connect: () => anthropicAccess(resultsDir) });
     await assert.rejects(runInvocation(readOptions(["--live", "--limit", "1"], trials), around, trials.shelf));
 
-    assert.ok(sent.length > 0 && sent.every((request) => !request.includes(token)));
+    assert.ok(toOutside.length > 0 && !JSON.stringify(toOutside).includes(token));
   });
 
   test("a server that repeats the token in an error does not get it into the files", async (context) => {

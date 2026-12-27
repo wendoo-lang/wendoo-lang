@@ -99,7 +99,7 @@ export class KeyHolder {
     const { held } = this;
     try {
       if (!held) throw new Error("The page was asked to make a call while it held no key.");
-      const { allows, name, vendor } = credentials[held.kind];
+      const { allows, headers, name, vendor } = credentials[held.kind];
       if (!allows(method, url)) {
         throw new Error(`The page was asked to call ${method} ${url} with ${name}, and refused.`);
       }
@@ -109,6 +109,7 @@ export class KeyHolder {
       const asked = this.around.fetch(url, {
         method,
         headers: {
+          ...headers,
           authorization: `Bearer ${held.key}`,
           ...(body === undefined ? {} : { "content-type": "application/json" }),
         },

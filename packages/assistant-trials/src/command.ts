@@ -28,7 +28,7 @@ export function trialsCommand(argv: readonly string[], trials: Trials, resultsDi
     return;
   }
   const access: Readonly<Record<Vendor, () => Promise<ModelAccess>>> = {
-    anthropic: async () => anthropicAccess(),
+    anthropic: () => anthropicAccess(resultsDir),
     openai: () => openaiAccess(resultsDir),
     huggingface: () => huggingFaceAccess(resultsDir),
   };
@@ -57,7 +57,7 @@ export function trialsCommand(argv: readonly string[], trials: Trials, resultsDi
 export function keyPageCommand(resultsDir: string): void {
   const serve = async (): Promise<void> => {
     const server = await startKeyPage(resultsDir);
-    console.log(`Open this address, paste your OpenAI key or Hugging Face token there and leave the tab open:
+    console.log(`Open this address, paste your Anthropic key, OpenAI key or Hugging Face token there and leave the tab open:
 
   ${server.pageAddress}
 

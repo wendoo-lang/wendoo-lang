@@ -13,7 +13,7 @@ import type { ModelTransport } from "@wendoo/assistant-harness";
 import { ProviderError, ProviderErrorCode } from "@wendoo/assistant-harness";
 import type { ScriptedCall } from "@wendoo/assistant-harness/testing";
 import { ScriptedTransport } from "@wendoo/assistant-harness/testing";
-import { Anthropic } from "@wendoo/assistant-providers/anthropic";
+import { stand } from "./key-page/test-only-stand";
 import type { Surroundings } from "./live-runs";
 import type { TransportWishes } from "./model-access";
 import { anthropicAccess } from "./model-access";
@@ -24,6 +24,8 @@ import { readSpent } from "./spending";
 import { resultsFolder } from "./test-only-results-folder";
 import { tile, trials } from "./test-only-trials";
 import { allRequestsOf, problemsOf } from "./trials";
+
+const anthropicKey = "sk-ant-api03-madeupmadeupmadeupmadeup";
 
 function surroundings(
   context: TestContext,
@@ -263,37 +265,33 @@ test("a model that cannot be reached fails one run, and the others are not start
   assert.equal(recorded(around).records.length, 1);
 });
 
-test("a sign-in that Anthropic refuses stops the runner before it starts a run", async (context) => {
-  const asked: string[] = [];
-  const refusing: typeof fetch = async (input) => {
-    asked.push(new URL(String(input)).pathname);
-    return Response.json(
-      { type: "error", error: { type: "authentication_error", message: "expired" } },
-      { status: 401 }
-    );
-  };
-  const around = surroundings(context, async () =>
-    anthropicAccess(new Anthropic({ apiKey: "expired", fetch: refusing }))
+test("a key that Anthropic refuses stops the runner before it starts a run", async (context) => {
+  const { openPage, resultsDir, toOutside } = await stand(context, () =>
+    Response.json({ type: "error", error: { type: "authentication_error", message: "expired" } }, { status: 401 })
   );
+  await (await openPage()).holder.give(anthropicKey);
+  const around = { ...surroundings(context, () => anthropicAccess(resultsDir)), resultsDir };
   await assert.rejects(runInvocation(readOptions(["--live", "--limit", "10"], trials), around, trials.shelf));
 
-  assert.ok(asked.every((path) => path.startsWith("/v1/models/")));
-  assert.deepEqual(readdirSync(around.resultsDir), []);
+  assert.deepEqual(
+    toOutside.map(({ url }) => url),
+    ["https://api.anthropic.com/v1/models/claude-sonnet-5-6"]
+  );
+  assert.deepEqual(readdirSync(resultsDir), ["key-page.json"]);
 });
 
 test("what is set aside for a call covers the output ceiling Anthropic is sent", async (context) => {
   const ceilings: number[] = [];
-  const silent: typeof fetch = async (input, init) => {
-    if (new URL(String(input)).pathname !== "/v1/messages") return Response.json({ id: "a model" });
-    ceilings.push(JSON.parse(String(init?.body)).max_tokens);
+  const { openPage, resultsDir } = await stand(context, (url, init) => {
+    if (new URL(url).pathname !== "/v1/messages") return Response.json({ id: "a model" });
+    ceilings.push(JSON.parse(String(init.body)).max_tokens);
     return new Response("", { headers: { "content-type": "text/event-stream" } });
-  };
-  const around = surroundings(context, async () =>
-    anthropicAccess(new Anthropic({ apiKey: "written", fetch: silent }))
-  );
+  });
+  await (await openPage()).holder.give(anthropicKey);
+  const around = { ...surroundings(context, () => anthropicAccess(resultsDir)), resultsDir };
   await runInvocation(readOptions(["--requests", "explain", "--live", "--limit", "10"], trials), around, trials.shelf);
 
   // The one call broke off without a token count, so what it set aside stands.
   assert.equal(ceilings.length, 1);
-  assert.ok(readSpent(join(around.resultsDir, "spending.jsonl")) > (ceilings[0]! * 10) / 1_000_000);
+  assert.ok(readSpent(join(resultsDir, "spending.jsonl")) > (ceilings[0]! * 10) / 1_000_000);
 });

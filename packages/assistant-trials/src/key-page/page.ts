@@ -43,7 +43,7 @@ form.addEventListener("submit", async (event) => {
   if (taken) field.value = "";
   problem.textContent = taken
     ? ""
-    : "That is neither an OpenAI key nor a Hugging Face token. Check that you copied all of it.";
+    : "That is no Anthropic key, OpenAI key or Hugging Face token. Check that you copied all of it.";
 });
 field.addEventListener("input", () => {
   problem.textContent = "";

@@ -40,9 +40,9 @@ ${setsHelp.replace(/^/gm, " ".repeat(20))}
                     at most ${approved.anthropic} for Claude, ${approved.openai} for OpenAI and ${approved.huggingface} for Hugging Face,
                     which is what is approved for this app
 
-Live runs on OpenAI and Hugging Face go through a page in your browser, which alone holds your key or token. Start it
-in another terminal with \`npm run assistant:key-page\`, open the address it prints, paste the key and leave the tab
-open. The page holds one at a time.
+Live runs on Claude, OpenAI and Hugging Face go through a page in your browser, which alone holds your key or token.
+Start it in another terminal with \`npm run assistant:key-page\`, open the address it prints, paste the key and leave
+the tab open. The page holds one at a time.
 
 On Hugging Face the prices are read from the router's public list each time. The companies that serve a model ask
 different ones: the estimate takes the middle price, a call sets aside the dearest, and what counts is what the router

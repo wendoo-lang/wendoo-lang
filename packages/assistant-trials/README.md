@@ -21,9 +21,9 @@ trialsCommand(process.argv.slice(2), trials, resultsDir);
 - A live run on a vendor needs `--limit`, which may not pass the total in
   `approved`. `0` allows no live run on that vendor. What is spent is counted in
   `resultsDir`, so give each app its own, out of version control.
-- `keyPageCommand(resultsDir)` serves the page that holds an OpenAI key or a
-  Hugging Face token for live runs there. Anthropic is reached with the sign-in
-  of the machine.
+- `keyPageCommand(resultsDir)` serves the page that holds an Anthropic key, an
+  OpenAI key or a Hugging Face token for live runs there, one at a time. No key
+  passes through the runner.
 - Write starting brains with `writeOnePage` and `writePages`, and test each
   request with `problemsOf`, which is empty for a sound one.
 
