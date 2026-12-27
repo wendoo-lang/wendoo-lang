@@ -9,8 +9,8 @@ import type { LocalOptions } from "./options";
 import { seconds, summaryPage } from "./pages";
 import type { RunTransport } from "./run";
 import { runRequest } from "./run";
-import type { BrainShelf } from "./starting-brains";
 import { TimedTransport } from "./timed-transport";
+import type { BrainShelf } from "./trials";
 
 /** A transport for one conversation that makes no further call once `stopped` says so. */
 class StoppableTransport implements RunTransport {

@@ -37,7 +37,7 @@ npm run check       # Biome check (lint + format), autofix
 npm run check:only  # Biome, read-only -- must print only the summary line
 npm run typecheck   # tsc --noEmit over the app and its sibling tsconfigs
 npm test            # build:deps + build:headless, then tsx --test over src and scripts/assistant-runs
-npm run assistant:runs  # sends written requests through the assistant; dry unless --live, see -- --help
+npm run assistant:runs  # sends the requests written in scripts/assistant-runs through the assistant, over packages/assistant-trials; dry unless --live, see -- --help
 npm run assistant:key-page  # serves the page that holds an OpenAI key or a Hugging Face token in the browser for live runs there
 ```
 

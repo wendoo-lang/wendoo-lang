@@ -45,6 +45,8 @@
     { "path": "./packages/assistant-providers/tsconfig.spec.json" },
     { "path": "./packages/assistant-relay/tsconfig.json" },
     { "path": "./packages/assistant-relay/tsconfig.spec.json" },
+    { "path": "./packages/assistant-trials/tsconfig.json" },
+    { "path": "./packages/assistant-trials/tsconfig.spec.json" },
     { "path": "./packages/bridge-app/tsconfig.json" },
     { "path": "./packages/bridge-app/tsconfig.spec.json" },
     { "path": "./packages/bridge-client/tsconfig.json" },

@@ -4,8 +4,7 @@ import type { Surroundings } from "./live-runs";
 import { runLocal } from "./local-runs";
 import type { RunnerOptions } from "./options";
 import { runPaid } from "./paid-runs";
-import type { TrialRequest } from "./requests";
-import { BrainShelf } from "./starting-brains";
+import type { BrainShelf, TrialRequest } from "./trials";
 
 /** Send `request` through a conversation that reaches no model. Returns the prompt bytes of each turn's first call. */
 async function rehearse(request: TrialRequest, shelf: BrainShelf): Promise<readonly number[]> {
@@ -24,14 +23,13 @@ async function rehearse(request: TrialRequest, shelf: BrainShelf): Promise<reado
 }
 
 /**
- * Carry out one invocation: check every request, and make the runs when
+ * Carry out one invocation over the brains of `shelf`: check every request, and make the runs when
  * `options` asks for live ones. Throws, in words for the person, when it cannot
  * start.
  */
-export async function runInvocation(options: RunnerOptions, around: Surroundings): Promise<void> {
+export async function runInvocation(options: RunnerOptions, around: Surroundings, shelf: BrainShelf): Promise<void> {
   const { plans, requests } = options;
   const { print } = around;
-  const shelf = new BrainShelf();
   const sizes = new Map<string, readonly number[]>();
   for (const request of requests) sizes.set(request.name, await rehearse(request, shelf));
 

@@ -2,26 +2,25 @@ import { parseArgs } from "node:util";
 import type { ModelEffort } from "@wendoo/assistant-harness";
 import { anthropicModelId } from "@wendoo/assistant-providers/anthropic";
 import { modelsOf, vendorOf } from "./prices";
-import type { RequestSet, TrialRequest } from "./requests";
-import { allRequests, requestKinds, requestSets } from "./requests";
 import type { RunPlan } from "./run";
+import type { TrialRequest, Trials } from "./trials";
+import { allRequestsOf, requestKinds } from "./trials";
 import type { Vendor } from "./vendors";
 import { vendors } from "./vendors";
-
-const setNames = Object.keys(requestSets) as RequestSet[];
 
 const efforts: readonly ModelEffort[] = ["low", "medium", "high", "xhigh", "max"];
 
 /** Minutes of silence a call to a local server may last. Such a machine says nothing while it reads a long prompt. */
 const defaultSilenceMinutes = 10;
 
-export const usage = `Sends the requests written in scripts/assistant-runs through the assistant.
+/** The help on the command line for the trials of an app. */
+export function usageOf({ approved, firstTry, sets, setsHelp }: Trials): string {
+  const setNames = Object.keys(sets);
+  return `Sends the app's written requests through the assistant.
 Without --live it only checks them and estimates the cost.
 
-  --set a,b         the requests of these sets: ${setNames.join(", ")}; default first.
-                    first has one or more of each kind, harder aims at ways to go wrong, everyday at
-                    complaints asked as questions, small asks, and which rule stands where, timing
-                    at how long, how often and how many times
+  --set a,b         the requests of these sets: ${setNames.join(", ")}; default ${setNames[0]}.
+${setsHelp.replace(/^/gm, " ".repeat(20))}
   --requests a,b    these requests, of any set, held-back ones included; default all of the set but the held-back
   --kinds a,b       only requests of these kinds: ${requestKinds.join(", ")}
   --held-back       also the requests held back from tuning
@@ -38,7 +37,8 @@ Without --live it only checks them and estimates the cost.
   --reasoning       record summaries of the model's reasoning
   --live            call the models, which costs money; needs --limit
   --limit n         dollars all live invocations on the vendor may cost together, earlier ones included;
-                    at most ${vendors.anthropic.approvedTotal} for Claude, ${vendors.openai.approvedTotal} for OpenAI and ${vendors.huggingface.approvedTotal} for Hugging Face
+                    at most ${approved.anthropic} for Claude, ${approved.openai} for OpenAI and ${approved.huggingface} for Hugging Face,
+                    which is what is approved for this app
 
 Live runs on OpenAI and Hugging Face go through a page in your browser, which alone holds your key or token. Start it
 in another terminal with \`npm run assistant:key-page\`, open the address it prints, paste the key and leave the tab
@@ -58,7 +58,8 @@ If the server requires a token, set it in the environment variable LOCAL_MODEL_T
 adjusts, fixes and explains, and holds one conversation of two turns:
 
   npm run assistant:runs -- --server http://192.168.1.20:1234 --models qwen/qwen3.5-9b --live \\
-    --requests add-flee,adjust-speed,fix-never-eats,explain-herbivore,follow-up-faster`;
+    --requests ${firstTry.join(",")}`;
+}
 
 /** The runs one invocation is asked for, wherever they are made. */
 export interface BatchChoice {
@@ -117,12 +118,14 @@ function serverOf(address: string): string {
   return url.origin;
 }
 
-/** Read the command line. Throws, in words for the person, for anything it does not understand. */
-export function readOptions(argv: readonly string[]): RunnerOptions {
+/** Read the command line for `trials`. Throws, in words for the person, for anything it does not understand. */
+export function readOptions(argv: readonly string[], trials: Trials): RunnerOptions {
+  const allRequests = allRequestsOf(trials);
+  const setNames = Object.keys(trials.sets);
   const { values } = parseArgs({
     args: [...argv],
     options: {
-      set: { type: "string", default: "first" },
+      set: { type: "string", default: setNames[0]! },
       requests: { type: "string" },
       kinds: { type: "string", default: requestKinds.join(",") },
       "held-back": { type: "boolean", default: false },
@@ -147,7 +150,7 @@ export function readOptions(argv: readonly string[]): RunnerOptions {
       allRequests.map(({ name }) => name)
     );
   const kinds = listOf("kinds", values.kinds, requestKinds);
-  const ofSets = listOf("set", values.set, setNames).flatMap((set) => requestSets[set]);
+  const ofSets = listOf("set", values.set, setNames).flatMap((set) => trials.sets[set]!);
   const wanted = names
     ? allRequests.filter(({ name }) => names.includes(name))
     : ofSets.filter(({ heldBack }) => !heldBack || values["held-back"]);
@@ -186,9 +189,14 @@ export function readOptions(argv: readonly string[]): RunnerOptions {
     throw new Error("--live needs --limit, the dollars it may spend in all");
   const limit = values.limit === undefined ? undefined : numberOf("limit", values.limit);
   const vendor = vendorOf(models);
-  const { approvedTotal, name } = vendors[vendor];
-  if (limit !== undefined && limit > approvedTotal) {
-    throw new Error(`--limit may be ${approvedTotal} at most: that is what is approved for ${name} in all`);
+  const { name } = vendors[vendor];
+  const approved = trials.approved[vendor];
+  if (limit !== undefined && limit > approved) {
+    throw new Error(
+      approved === 0
+        ? `no live run on ${name} is approved for this app yet`
+        : `--limit may be ${approved} at most: that is what is approved for ${name} in all`
+    );
   }
   return {
     ...choice,

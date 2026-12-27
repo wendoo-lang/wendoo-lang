@@ -12,8 +12,8 @@ import { checkEfforts, routerPricing } from "./router-models";
 import type { RunPlan, RunRecord } from "./run";
 import { runName, runRequest } from "./run";
 import { readSpent, Spending } from "./spending";
-import type { BrainShelf } from "./starting-brains";
 import { TimedTransport } from "./timed-transport";
+import type { BrainShelf } from "./trials";
 import type { Vendor } from "./vendors";
 import { vendors } from "./vendors";
 

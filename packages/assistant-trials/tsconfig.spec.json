@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "src/**/*.spec.ts",
+    "src/**/test-only-*.ts"
+  ],
+  "exclude": [
+    "node_modules"
+  ]
+}

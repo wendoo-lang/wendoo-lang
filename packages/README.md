@@ -9,6 +9,7 @@
 | [assistant-panel](assistant-panel/)       | What a person sees of the Assistant in a web app: its conversation about each brain, its setup, and its section of the settings     |
 | [assistant-providers](assistant-providers/) | What a model provider of the Assistant is, and the providers themselves, each under its own entry                              |
 | [assistant-relay](assistant-relay/)       | The assistant relay protocol: session handshake, turn events, and the tool-call wire of the split loop                             |
+| [assistant-trials](assistant-trials/)     | Tries the Assistant on an app's written requests: a dry check with a cost estimate, and live runs under a spending limit            |
 | [bridge-app](bridge-app/)                 | App-side client for the Wendoo bridge                                                                                           |
 | [bridge-client](bridge-client/)           | Client SDK for the Wendoo Lang VS Code bridge                                                                                   |
 | [bridge-protocol](bridge-protocol/)       | WebSocket protocol types and schemas for the Wendoo VS Code bridge                                                              |

@@ -1,0 +1,43 @@
+{
+  "name": "@wendoo/assistant-trials",
+  "version": "0.0.0",
+  "description": "Tries the Wendoo assistant on an app's written requests: a dry check with a cost estimate, and live runs under a spending limit",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "author": "wendoo-lang",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/wendoo-lang/wendoo-lang.git",
+    "directory": "packages/assistant-trials"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint:only": "biome lint ./src",
+    "check:only": "biome check ./src",
+    "format:only": "biome format ./src",
+    "lint": "biome lint ./src --write",
+    "check": "biome check ./src --write",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.spec.json",
+    "format": "biome format ./src --write",
+    "pretest": "node ../../scripts/build-packages.js .",
+    "test": "tsx --tsconfig tsconfig.spec.json --test $(find src -name '*.spec.ts')"
+  },
+  "dependencies": {
+    "@wendoo/assistant-bridge": "file:../assistant-bridge",
+    "@wendoo/assistant-harness": "file:../assistant-harness",
+    "@wendoo/assistant-providers": "file:../assistant-providers",
+    "@wendoo/core": "file:../core",
+    "typescript": "~5.9.3"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.3.15",
+    "@types/node": "^25.3.0",
+    "tsx": "^4.21.0"
+  }
+}

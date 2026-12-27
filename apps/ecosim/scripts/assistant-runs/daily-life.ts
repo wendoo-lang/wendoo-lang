@@ -1,6 +1,6 @@
+import type { WrittenPage } from "@wendoo/assistant-trials";
+import { number, text } from "@wendoo/assistant-trials";
 import { tile } from "./tile-names";
-import type { WrittenPage } from "./written-brain";
-import { number, text } from "./written-brain";
 
 const seconds = "time_seconds";
 

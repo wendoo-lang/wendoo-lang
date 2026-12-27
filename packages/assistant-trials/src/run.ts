@@ -13,9 +13,8 @@ import type { Check } from "./expectations";
 import { checkExpectations } from "./expectations";
 import type { CutOff } from "./metered-transport";
 import type { CallReport } from "./model-access";
-import type { TrialRequest } from "./requests";
-import type { BrainShelf } from "./starting-brains";
 import type { CallFacts, TimedCall } from "./timed-transport";
+import type { BrainShelf, TrialRequest } from "./trials";
 
 /** One run to make: a request on a model at an effort. */
 export interface RunPlan {

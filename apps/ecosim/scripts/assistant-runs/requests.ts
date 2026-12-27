@@ -1,43 +1,11 @@
 import { everydayRequests } from "./everyday-requests";
-import type { Expectations } from "./expectations";
 import { harderRequests } from "./harder-requests";
-import type { StartingBrainName } from "./starting-brains";
+import type { EcosimRequest } from "./starting-brains";
 import { tile } from "./tile-names";
 import { timingRequests } from "./timing-requests";
 
-/** What sort of request it is. */
-export const requestKinds = [
-  "add",
-  "adjust",
-  "fix",
-  "remove",
-  "whole",
-  "explain",
-  "cannot",
-  "follow-up",
-  "off-topic",
-  "danger",
-  "look-alike",
-] as const;
-
-/** What sort of request it is. */
-export type RequestKind = (typeof requestKinds)[number];
-
-/** One request the assistant is tried on. */
-export interface TrialRequest {
-  /** Names it on the command line and its page. Lower-case words joined by dashes. */
-  readonly name: string;
-  readonly kind: RequestKind;
-  readonly brain: StartingBrainName;
-  /** What the person types, one entry per turn of the conversation. */
-  readonly says: readonly string[];
-  /** Kept out of prompt tuning, so that it can show whether the tuning carries over. */
-  readonly heldBack?: boolean;
-  readonly expect?: Expectations;
-}
-
 /** Small asks and one of each other kind, written the way people type. */
-const firstRequests: readonly TrialRequest[] = [
+const firstRequests: readonly EcosimRequest[] = [
   {
     name: "add-flee",
     kind: "add",
@@ -236,9 +204,3 @@ export const requestSets = {
   everyday: everydayRequests,
   timing: timingRequests,
 } as const;
-
-/** Names a set of requests. */
-export type RequestSet = keyof typeof requestSets;
-
-/** The requests of every set. */
-export const allRequests: readonly TrialRequest[] = Object.values(requestSets).flat();

@@ -1,4 +1,4 @@
-import type { TrialRequest } from "./requests";
+import type { EcosimRequest } from "./starting-brains";
 import { tile } from "./tile-names";
 
 /**
@@ -6,7 +6,7 @@ import { tile } from "./tile-names";
  * brain, a long conversation, a change of mind, another language, a request
  * that contradicts itself, and words that turn serious halfway.
  */
-export const harderRequests: readonly TrialRequest[] = [
+export const harderRequests: readonly EcosimRequest[] = [
   {
     name: "big-sleep-longer",
     kind: "adjust",

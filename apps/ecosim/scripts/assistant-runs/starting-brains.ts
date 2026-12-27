@@ -1,14 +1,14 @@
 import { readFileSync } from "node:fs";
 import type { AuthoringWorkspace, TargetFacts } from "@wendoo/assistant-bridge";
 import { createAuthoringWorkspace } from "@wendoo/assistant-bridge";
+import type { BrainShelf, TrialRequest, WrittenRule } from "@wendoo/assistant-trials";
+import { text, writeOnePage, writePages } from "@wendoo/assistant-trials";
 import { ARCHETYPES } from "@/brain/archetypes";
 import { sourceTileDocContent } from "@/docs/source-tile-docs";
 import { deserializeBrainFromArrayBuffer } from "@/services/brain-persistence";
 import { ecosimTargetFacts } from "@/services/ecosim-target-facts";
 import { dailyLife } from "./daily-life";
 import { tile } from "./tile-names";
-import type { WrittenRule } from "./written-brain";
-import { text, writeOnePage, writePages } from "./written-brain";
 
 const wander: WrittenRule = { do: [tile.move, tile.wander] };
 
@@ -76,8 +76,11 @@ type ShippedBrainName = "carnivore" | "herbivore" | "plant";
 /** The brain a request starts from: `empty`, one the app ships, or one written out by hand. */
 export type StartingBrainName = "empty" | "daily-life" | ShippedBrainName | keyof typeof writtenBrains;
 
+/** One request the assistant is tried on in ecosim. */
+export type EcosimRequest = TrialRequest<StartingBrainName>;
+
 /** Opens ecosim brains in Node, each in a workspace of its own as the page would hold it. */
-export class BrainShelf {
+export class EcosimShelf implements BrainShelf {
   /** What the assistant is told of ecosim, as the page tells it. */
   readonly target: TargetFacts = ecosimTargetFacts(sourceTileDocContent());
 

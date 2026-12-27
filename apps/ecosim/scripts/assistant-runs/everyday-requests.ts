@@ -1,4 +1,4 @@
-import type { TrialRequest } from "./requests";
+import type { EcosimRequest } from "./starting-brains";
 import { tile } from "./tile-names";
 
 /**
@@ -7,7 +7,7 @@ import { tile } from "./tile-names";
  * small asks, where the simplest rules are the best; and requests about which
  * rule stands where.
  */
-export const everydayRequests: readonly TrialRequest[] = [
+export const everydayRequests: readonly EcosimRequest[] = [
   {
     name: "complain-never-eats",
     kind: "fix",

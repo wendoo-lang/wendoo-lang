@@ -33,12 +33,13 @@ Private packages (not published to npm):
 join-codes        (no local deps)
 bridge-session    -> bridge-protocol, join-codes
 conformance       -> core
+assistant-trials  -> assistant-bridge, assistant-harness, assistant-providers, core
 ```
 
 Private apps (not published to npm):
 
 ```
-ecosim            -> app-host, assistant-bridge, assistant-panel, assistant-providers, bridge-app, core, docs, identity, ts-compiler, ui, wendoo (dev), assistant-harness (dev)
+ecosim            -> app-host, assistant-bridge, assistant-panel, assistant-providers, bridge-app, core, docs, identity, ts-compiler, ui, wendoo (dev), assistant-harness (dev), assistant-trials (dev)
 ecosim-rbx        -> core
 vscode-bridge     -> bridge-protocol, bridge-session
 vscode-extension  -> app-host, bridge-app, bridge-client, bridge-protocol, service-api (all dev)

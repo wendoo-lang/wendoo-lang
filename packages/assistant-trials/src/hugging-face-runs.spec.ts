@@ -17,6 +17,7 @@ import { checkEfforts, readRouterModels, routerPricing } from "./router-models";
 import type { RunRecord } from "./run";
 import { runInvocation } from "./runner";
 import { readSpent } from "./spending";
+import { trials } from "./test-only-trials";
 
 const token = "hf_madeupmadeupmadeupmadeupmadeup";
 const model = "maker/open-1";
@@ -138,7 +139,7 @@ const reading = (init: RequestInit): Response => {
 const refusal = (status: number, error: object | string) => Response.json({ error }, { status });
 
 describe("an invocation", () => {
-  const argv = ["--requests", "explain-herbivore", "--models", model, "--efforts", "max", "--live", "--limit", "10"];
+  const argv = ["--requests", "explain", "--models", model, "--efforts", "max", "--live", "--limit", "10"];
 
   /** Runs `args` over a page that holds the token and reaches `outside`. */
   async function invoke(context: TestContext, outside: Outside, args = argv) {
@@ -147,13 +148,17 @@ describe("an invocation", () => {
     await page.holder.give(token);
     const { resultsDir } = around;
     const printed: string[] = [];
-    const over = runInvocation(readOptions(args), {
-      resultsDir,
-      print: (line) => printed.push(line),
-      connect: () => huggingFaceAccess(resultsDir),
-      readRouterModels: (ids) => readRouterModels(ids, listing),
-      onStop: () => {},
-    });
+    const over = runInvocation(
+      readOptions(args, trials),
+      {
+        resultsDir,
+        print: (line) => printed.push(line),
+        connect: () => huggingFaceAccess(resultsDir),
+        readRouterModels: (ids) => readRouterModels(ids, listing),
+        onStop: () => {},
+      },
+      trials.shelf
+    );
     const results = () => {
       const folder = readdirSync(resultsDir, { withFileTypes: true }).find((entry) => entry.isDirectory())!.name;
       return new Map(
@@ -262,7 +267,7 @@ describe("an invocation", () => {
         return refusal(429, { code: 429, message: "slow down", metadata: { error_type: "rate_limit_exceeded" } });
       },
       [
-        ...["--requests", "explain-herbivore,add-flee,adjust-speed", "--models", `${model},maker/open-2`],
+        ...["--requests", "explain,add,adjust", "--models", `${model},maker/open-2`],
         ...["--efforts", "high", "--parallel", "1", "--live", "--limit", "10"],
       ]
     );
@@ -272,12 +277,12 @@ describe("an invocation", () => {
     assert.equal(made.length, 1);
     assert.equal(records().length, 2);
     const line = printed.find((text) => text.trim().startsWith("--models"))!;
-    const left = readOptions(line.trim().split(" "));
+    const left = readOptions(line.trim().split(" "), trials);
     assert.deepEqual(left.models, [model]);
     assert.deepEqual(new Set(left.plans.map(({ effort }) => effort)), new Set(["high"]));
     const names = new Set([...left.requests, made[0]!.plan.request].map(({ name }) => name));
     assert.equal(left.requests.length, 2);
-    assert.deepEqual(names, new Set(["explain-herbivore", "add-flee", "adjust-speed"]));
+    assert.deepEqual(names, new Set(["explain", "add", "adjust"]));
   });
 
   describe("on a pinned model", () => {

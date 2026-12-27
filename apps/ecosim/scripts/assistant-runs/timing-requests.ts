@@ -1,4 +1,4 @@
-import type { TrialRequest } from "./requests";
+import type { EcosimRequest } from "./starting-brains";
 import { tile } from "./tile-names";
 
 /**
@@ -6,7 +6,7 @@ import { tile } from "./tile-names";
  * answer uses a shaper. A timer or a variable can be right too, so none expects
  * a certain shaper.
  */
-export const timingRequests: readonly TrialRequest[] = [
+export const timingRequests: readonly EcosimRequest[] = [
   {
     name: "timing-in-a-row",
     kind: "add",

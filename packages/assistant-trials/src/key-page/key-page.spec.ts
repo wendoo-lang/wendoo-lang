@@ -14,6 +14,7 @@ import type { RunRecord } from "../run";
 import { runInvocation } from "../runner";
 import { readSpent, Spending } from "../spending";
 import { resultsFolder } from "../test-only-results-folder";
+import { trials } from "../test-only-trials";
 import { readAddress, writeAddress } from "./address-file";
 import type { CredentialKind } from "./credentials";
 import { credentials, kindOf } from "./credentials";
@@ -398,17 +399,21 @@ function explaining(): Response {
 }
 
 describe("an invocation on OpenAI", () => {
-  const live = ["--requests", "explain-herbivore", "--models", "gpt-6.2-sol", "--live", "--limit", "20"];
+  const live = ["--requests", "explain", "--models", "gpt-6.2-sol", "--live", "--limit", "20"];
 
   async function invoke(resultsDir: string, argv = live): Promise<string[]> {
     const printed: string[] = [];
-    await runInvocation(readOptions(argv), {
-      resultsDir,
-      print: (line) => printed.push(line),
-      connect: () => openaiAccess(resultsDir),
-      readRouterModels: async () => assert.fail("the router's list was read"),
-      onStop: () => {},
-    });
+    await runInvocation(
+      readOptions(argv, trials),
+      {
+        resultsDir,
+        print: (line) => printed.push(line),
+        connect: () => openaiAccess(resultsDir),
+        readRouterModels: async () => assert.fail("the router's list was read"),
+        onStop: () => {},
+      },
+      trials.shelf
+    );
     return printed;
   }
 
@@ -513,7 +518,7 @@ describe("an invocation on OpenAI", () => {
 
     assert.ok(readSpent(join(resultsDir, "spending-openai.jsonl")) > 0.16);
     const folder = readdirSync(resultsDir, { withFileTypes: true }).find((entry) => entry.isDirectory())!.name;
-    const file = "explain-herbivore--gpt-6.2-sol--medium--1.json";
+    const file = "explain--gpt-6.2-sol--medium--1.json";
     const record = JSON.parse(readFileSync(join(resultsDir, folder, file), "utf8")) as RunRecord;
     assert.deepEqual(record.turns[0]!.ending, { kind: "failed", error: "unreachable" });
     assert.ok(record.turns[0]!.detail!.includes("net::ERR_WRITTEN"));

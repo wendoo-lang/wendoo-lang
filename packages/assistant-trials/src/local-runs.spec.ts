@@ -20,6 +20,7 @@ import { readOptions } from "./options";
 import type { RunRecord } from "./run";
 import { runInvocation } from "./runner";
 import { resultsFolder } from "./test-only-results-folder";
+import { trials } from "./test-only-trials";
 
 const token = "written-server-token";
 
@@ -104,7 +105,7 @@ function surroundings(context: TestContext, more: Partial<Surroundings> = {}): S
 
 /** The command line of runs of one request on the server at `address`. */
 function localArgv(address: string, ...more: string[]): string[] {
-  return ["--server", address, "--models", models[0]!, "--requests", "explain-herbivore", ...more];
+  return ["--server", address, "--models", models[0]!, "--requests", "explain", ...more];
 }
 
 /** The text of every file of the one invocation, by name. */
@@ -139,7 +140,11 @@ test("runs end with their pages, each under a name of its own, and leave the spe
   // Neither is readable as what it is, so a local run that opened one would fail.
   writeFileSync(spending, "not spending\n");
   writeFileSync(`${spending}.lock`, "another process\n");
-  await runInvocation(readOptions([...localArgv(server.address), "--models", models.join(","), "--live"]), around);
+  await runInvocation(
+    readOptions([...localArgv(server.address), "--models", models.join(","), "--live"], trials),
+    around,
+    trials.shelf
+  );
 
   const files = filesOf(around);
   const records = recordsOf(files);
@@ -159,7 +164,7 @@ test("runs end with their pages, each under a name of its own, and leave the spe
 test("without --live the server is not asked anything", async (context) => {
   const server = await serve(context);
   const around = surroundings(context);
-  await runInvocation(readOptions(localArgv(server.address)), around);
+  await runInvocation(readOptions(localArgv(server.address), trials), around, trials.shelf);
 
   assert.equal(server.asked.length, 0);
   assert.deepEqual(readdirSync(around.resultsDir), []);
@@ -181,7 +186,11 @@ describe("what credential goes where", () => {
     test(`the server is sent ${name}, and none of Anthropic's`, async (context) => {
       setEnvironment(context, ofAnthropic);
       const server = await serve(context, { needsToken: serverToken !== undefined });
-      await runInvocation(readOptions(localArgv(server.address, "--live")), surroundings(context, { serverToken }));
+      await runInvocation(
+        readOptions(localArgv(server.address, "--live"), trials),
+        surroundings(context, { serverToken }),
+        trials.shelf
+      );
 
       assert.equal(server.calls(), 1);
       for (const { headers } of server.asked) {
@@ -201,7 +210,7 @@ describe("what credential goes where", () => {
     setEnvironment(context, { LOCAL_MODEL_TOKEN: token });
     const client = new Anthropic({ apiKey: "written", fetch: written, maxRetries: 0 });
     const around = surroundings(context, { serverToken: token, connect: async () => anthropicAccess(client) });
-    await assert.rejects(runInvocation(readOptions(["--live", "--limit", "1"]), around));
+    await assert.rejects(runInvocation(readOptions(["--live", "--limit", "1"], trials), around, trials.shelf));
 
     assert.ok(sent.length > 0 && sent.every((request) => !request.includes(token)));
   });
@@ -211,7 +220,7 @@ describe("what credential goes where", () => {
       onMessage: ({ headers }, response) => json(response, 500, { error: { message: headers.authorization } }),
     });
     const around = surroundings(context, { serverToken: token });
-    await runInvocation(readOptions(localArgv(address, "--live")), around);
+    await runInvocation(readOptions(localArgv(address, "--live"), trials), around, trials.shelf);
 
     const files = filesOf(around);
     assert.equal(recordsOf(files)[0]!.turns[0]!.ending.kind, "failed");
@@ -222,7 +231,7 @@ describe("what credential goes where", () => {
 describe("a server that cannot serve the runs is told apart, before anything is written", () => {
   const refusal = async (argv: string[], context: TestContext): Promise<ServerProblem> => {
     const around = surroundings(context);
-    const problem = await runInvocation(readOptions([...argv, "--live"]), around).then(
+    const problem = await runInvocation(readOptions([...argv, "--live"], trials), around, trials.shelf).then(
       () => assert.fail("the runs started"),
       (cause: unknown) => cause
     );
@@ -266,7 +275,7 @@ test("the context length is read where the server tells it, and a server that do
 test("a call that stays silent for longer than --silence is given up", async (context) => {
   const { address } = await serve(context, { onMessage: () => {} });
   const around = surroundings(context);
-  await runInvocation(readOptions(localArgv(address, "--live", "--silence", "0.002")), around);
+  await runInvocation(readOptions(localArgv(address, "--live", "--silence", "0.002"), trials), around, trials.shelf);
 
   assert.equal(recordsOf(filesOf(around))[0]!.turns[0]!.ending.kind, "failed");
 });
@@ -284,7 +293,7 @@ test("once the runner is stopped, the call under way finishes and no other start
       stop = given;
     },
   });
-  await runInvocation(readOptions(localArgv(server.address, "--live", "--repeats", "2")), around);
+  await runInvocation(readOptions(localArgv(server.address, "--live", "--repeats", "2"), trials), around, trials.shelf);
 
   assert.equal(server.calls(), 1);
   const cutOffs = recordsOf(filesOf(around)).map(({ cutOff }) => cutOff);
@@ -292,14 +301,14 @@ test("once the runner is stopped, the call under way finishes and no other start
 });
 
 test("the options of a local run and of one that is paid for do not lend each other their defaults", () => {
-  const local = readOptions(["--server", "http://192.168.1.20:1234/v1", "--models", "maker/small", "--live"]);
+  const local = readOptions(["--server", "http://192.168.1.20:1234/v1", "--models", "maker/small", "--live"], trials);
   assert.ok("server" in local);
   assert.equal(local.server, "http://192.168.1.20:1234");
   assert.equal(local.parallel, 1);
   assert.equal(local.silenceMs, 600_000);
 
-  assert.throws(() => readOptions(["--server", "http://192.168.1.20:1234"]));
-  assert.throws(() => readOptions(["--server", "192.168.1.20:1234", "--models", "maker/small"]));
+  assert.throws(() => readOptions(["--server", "http://192.168.1.20:1234"], trials));
+  assert.throws(() => readOptions(["--server", "192.168.1.20:1234", "--models", "maker/small"], trials));
   // An id that has no price is refused where runs are paid for: here, or by the router's list for one with a slash.
-  assert.throws(() => readOptions(["--models", "maker-small"]));
+  assert.throws(() => readOptions(["--models", "maker-small"], trials));
 });
