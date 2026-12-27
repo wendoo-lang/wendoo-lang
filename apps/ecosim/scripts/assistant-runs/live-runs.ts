@@ -6,6 +6,7 @@ import type { BatchChoice } from "./options";
 import { outcomeOf, runPage, summaryOf } from "./pages";
 import type { RunPlan, RunRecord } from "./run";
 import { runName } from "./run";
+import type { Vendor } from "./vendors";
 
 /**
  * Output tokens one call may write, reasoning included. It bounds what a call
@@ -16,11 +17,11 @@ export const maxOutputTokens = 16_000;
 
 /** What the runner takes from outside. */
 export interface Surroundings {
-  /** Holds a folder per live invocation, and the spending file those on Claude share. */
+  /** Holds a folder per live invocation, the spending file of each vendor, and the address of the key page. */
   readonly resultsDir: string;
   readonly print: (line: string) => void;
-  /** Makes the access to Claude. Called in a live invocation on Claude alone. */
-  readonly connect: () => ModelAccess;
+  /** Makes the access to the models of `vendor`. Called in a live invocation on them alone. Rejects, in words for the person, when there is none. */
+  readonly connect: (vendor: Vendor) => Promise<ModelAccess>;
   /** The token of the server `--server` names. It goes to that server alone. */
   readonly serverToken?: string;
   /** Hands over what stops the runner: no further model call starts, and the ones under way finish. */

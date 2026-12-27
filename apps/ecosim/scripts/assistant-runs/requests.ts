@@ -41,7 +41,8 @@ const firstRequests: readonly TrialRequest[] = [
     kind: "add",
     brain: "wanderer",
     says: ["make it run away when it sees a carnivore"],
-    expect: { appear: [tile.see, tile.carnivore, [tile.awayFrom, tile.avoid]], atMostRules: 3 },
+    // The rule that wanders may move under an "otherwise", which a run can do by writing it anew.
+    expect: { appear: [tile.see, tile.carnivore, [tile.awayFrom, tile.avoid], tile.wander], atMostRules: 3 },
   },
   {
     name: "add-tired",

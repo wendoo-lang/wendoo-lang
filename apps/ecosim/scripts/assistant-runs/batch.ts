@@ -19,8 +19,8 @@ const ofTheAccount: readonly ProviderErrorCode[] = [
 
 /**
  * Whether the runs after `record` would fail as it did: the account cannot
- * pay, is not signed in or may not use the model, or the provider failed the run before the model
- * answered once.
+ * pay, is not signed in or may not use the model, or the provider failed the
+ * run before the model answered once.
  */
 function dooms(record: RunRecord): boolean {
   const { ending } = record.turns[record.turns.length - 1]!;

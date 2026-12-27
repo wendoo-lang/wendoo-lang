@@ -53,7 +53,7 @@ test("a pasted key is told from other things a person could paste", () => {
 // The panel sends a person whose turn ran out of credit there.
 test("its guide names the page credit is added on", () => {
   const billing = openaiProvider().guide.links.find(({ purpose }) => purpose === "billing");
-  assert.equal(billing?.url, "https://platform.openai.com/account/billing");
+  assert.equal(billing?.url, "https://platform.openai.com/settings/organization/billing/");
 });
 
 describe("checking a connection", () => {

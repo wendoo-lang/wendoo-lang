@@ -20,7 +20,11 @@ export interface MeterOptions {
   readonly run: string;
 }
 
-/** Tokens the API adds to a prompt of its own, which no request shows. It documents fewer than 300, for tool use. */
+/**
+ * Tokens an API adds to a prompt of its own, which no request shows. Anthropic
+ * documents fewer than 300, for tool use. OpenAI documents no number; that a
+ * token is counted for every byte of the request leaves far more room than this.
+ */
 const addedPromptTokens = 1_000;
 
 /** The size of everything in `request` that becomes its prompt. */

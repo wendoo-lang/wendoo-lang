@@ -15,6 +15,7 @@ import {
   Toaster,
 } from "@wendoo/ui";
 import { Menu, X } from "lucide-react";
+import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import type { ArchetypeScore, ScoreSnapshot } from "@/brain/score";
@@ -34,6 +35,14 @@ import { appTileDocContent, createDocsRegistry } from "./docs/docs-registry";
 import type { Playground, SceneBrainState } from "./game/scenes/Playground";
 import { useProjectList } from "./hooks/use-project-list";
 import { PhaserGame } from "./PhaserGame";
+import type { AssistantPanelStanding } from "./services/assistant-panel-standing";
+import {
+  initialPanelStanding,
+  isPanelOpen,
+  panelAtBrainChange,
+  panelAtEditorOpening,
+  panelToggledByPerson,
+} from "./services/assistant-panel-standing";
 import { assistantProviderStorage } from "./services/assistant-provider-persistence";
 import { assistantProviders } from "./services/assistant-providers";
 import { ecosimEmbeddedExtensions } from "./services/ecosim-embedded-extensions";
@@ -85,6 +94,8 @@ function archetypeBrainName(archetype: Archetype | null): string {
 function DocsBrainEditorProvider({
   archetype,
   brainId,
+  panelStanding,
+  onPanelStandingChange,
   workspaces,
   assistant,
   children,
@@ -92,6 +103,9 @@ function DocsBrainEditorProvider({
   archetype: Archetype | null;
   /** Document id of the brain the editor is opening on, absent while it opens on none. */
   brainId: string | undefined;
+  /** Where the assistant's panel stands. */
+  panelStanding: AssistantPanelStanding;
+  onPanelStandingChange: Dispatch<SetStateAction<AssistantPanelStanding>>;
   workspaces: EditedBrainWorkspaces;
   assistant: Assistant;
   children: React.ReactNode;
@@ -104,31 +118,16 @@ function DocsBrainEditorProvider({
     reportEditorMode,
   } = useDocsSidebar();
   const store = useEcosimEnvironment();
-  // Whether the panel stands open, per brain the editor has opened on. A brain
-  // not in it stands closed. Held for as long as the app runs, and no longer.
-  const [assistantOpenByBrain, setAssistantOpenByBrain] = useState<Record<string, boolean>>({});
-  // Where the panel stands while the editor names no brain, which nothing is
-  // remembered for.
-  const [isAssistantOpenForNoBrain, setIsAssistantOpenForNoBrain] = useState(false);
-  const isAssistantOpen = brainId === undefined ? isAssistantOpenForNoBrain : assistantOpenByBrain[brainId] === true;
-  // How many times the person themselves opened the panel. An open the editor
-  // restores from what the panel stood at before raises nothing, so it takes no
-  // keyboard.
-  const [assistantOpensByPerson, setAssistantOpensByPerson] = useState<number | undefined>(undefined);
-  const toggleAssistant = useCallback(() => {
-    if (!isAssistantOpen) setAssistantOpensByPerson((opens) => (opens ?? 0) + 1);
-    if (brainId === undefined) {
-      setIsAssistantOpenForNoBrain((open) => !open);
-      return;
-    }
-    setAssistantOpenByBrain((open) => ({ ...open, [brainId]: open[brainId] !== true }));
-  }, [brainId, isAssistantOpen]);
-  // The count is scoped to one editing: the editor standing another brain, or
-  // none, starts it over, so an open restored from memory takes no keyboard.
+  const isAssistantOpen = isPanelOpen(panelStanding, brainId);
+  const assistantOpensByPerson = panelStanding.opensByPerson;
+  const toggleAssistant = useCallback(
+    () => onPanelStandingChange((standing) => panelToggledByPerson(standing, brainId)),
+    [brainId, onPanelStandingChange]
+  );
   useEffect(() => {
     void brainId;
-    setAssistantOpensByPerson(undefined);
-  }, [brainId]);
+    onPanelStandingChange(panelAtBrainChange);
+  }, [brainId, onPanelStandingChange]);
   // Each new count is one open the person made.
   useEffect(() => {
     if (assistantOpensByPerson !== undefined) store.track("assistant.open");
@@ -253,6 +252,7 @@ function App() {
   }, [store]);
   const [isBrainEditorOpen, setIsBrainEditorOpen] = useState(false);
   const [editingArchetype, setEditingArchetype] = useState<Archetype | null>(null);
+  const [panelStanding, setPanelStanding] = useState(initialPanelStanding);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [timeSpeed, setTimeSpeed] = useState(() => store.getUiPreferences().timeScale);
   const [debugEnabled, setDebugEnabled] = useState(() => store.getUiPreferences().debugEnabled);
@@ -524,9 +524,11 @@ function App() {
     (archetype: Archetype) => {
       store.track("brain.edit", { archetype });
       setEditingArchetype(archetype);
+      const isProviderInUse = assistant.providers.getState().inUse !== undefined;
+      setPanelStanding((standing) => panelAtEditorOpening(standing, isProviderInUse));
       setIsBrainEditorOpen(true);
     },
-    [store]
+    [assistant, store]
   );
 
   const handleDesiredCountChange = useCallback(
@@ -628,6 +630,8 @@ function App() {
         <DocsBrainEditorProvider
           archetype={editingArchetype}
           brainId={brainDefForEditing?.id()}
+          panelStanding={panelStanding}
+          onPanelStandingChange={setPanelStanding}
           workspaces={assistantWorkspaces}
           assistant={assistant}
         >

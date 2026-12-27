@@ -1,10 +1,12 @@
 import { parseArgs } from "node:util";
 import type { ModelEffort } from "@wendoo/assistant-harness";
 import { anthropicModelId } from "@wendoo/assistant-providers/anthropic";
-import { pricedModels } from "./prices";
+import { modelsOf, pricedModels, vendorOf } from "./prices";
 import type { RequestSet, TrialRequest } from "./requests";
 import { allRequests, requestKinds, requestSets } from "./requests";
 import type { RunPlan } from "./run";
+import type { Vendor } from "./vendors";
+import { vendors } from "./vendors";
 
 const setNames = Object.keys(requestSets) as RequestSet[];
 
@@ -20,14 +22,20 @@ Without --live it only checks them and estimates the cost.
   --requests a,b    these requests, of any set, held-back ones included; default all of the set but the held-back
   --kinds a,b       only requests of these kinds: ${requestKinds.join(", ")}
   --held-back       also the requests held back from tuning
-  --models a,b      default ${anthropicModelId}; also ${pricedModels.filter((model) => model !== anthropicModelId).join(", ")}
+  --models a,b      default ${anthropicModelId}; the models of one vendor at a time:
+                    ${modelsOf("anthropic").join(", ")}
+                    ${modelsOf("openai").join(", ")}
   --efforts a,b     default medium; also low, high, xhigh, max
   --repeats n       runs of each request, model and effort; default 1
-  --parallel n      runs at the same time; default 4
+  --parallel n      runs at the same time; default ${vendors.anthropic.parallel}, and ${vendors.openai.parallel} on OpenAI, which allows about 45 calls a minute on a model
   --run-limit n     dollars one run may cost; default 1
   --reasoning       record summaries of the model's reasoning
   --live            call the models, which costs money; needs --limit
-  --limit n         dollars all live invocations together may cost, earlier ones included
+  --limit n         dollars all live invocations on the vendor may cost together, earlier ones included;
+                    at most ${vendors.anthropic.approvedTotal} for Claude and ${vendors.openai.approvedTotal} for OpenAI
+
+Live runs on OpenAI go through a page in your browser, which alone holds your key. Start it in another terminal
+with \`npm run assistant:key-page\`, open the address it prints, paste the key and leave the tab open.
 
 On a model of your own, served by LM Studio on this network, runs cost nothing:
 
@@ -50,11 +58,12 @@ export interface BatchChoice {
   readonly reasoning: boolean;
 }
 
-/** An invocation on Claude. */
-export interface ClaudeOptions extends BatchChoice {
+/** An invocation on models that cost money, all of one vendor. */
+export interface PaidOptions extends BatchChoice {
+  readonly vendor: Vendor;
   /** Dollars one run may cost. */
   readonly runLimit: number;
-  /** Dollars over all invocations; present for a live invocation alone. */
+  /** Dollars over all invocations on the vendor; present for a live invocation alone. */
   readonly liveLimit?: number;
 }
 
@@ -68,7 +77,7 @@ export interface LocalOptions extends BatchChoice {
 }
 
 /** What one invocation is asked to do. */
-export type RunnerOptions = ClaudeOptions | LocalOptions;
+export type RunnerOptions = PaidOptions | LocalOptions;
 
 /** The entries of a comma-separated `value`, each once. */
 function entriesOf(value: string): string[] {
@@ -148,11 +157,12 @@ export function readOptions(argv: readonly string[]): RunnerOptions {
     )
   );
 
+  const parallel = server ? 1 : vendors[vendorOf(models)].parallel;
   const choice: BatchChoice = {
     requests: chosen,
     plans,
     models,
-    parallel: numberOf("parallel", values.parallel ?? (server ? "1" : "4"), true),
+    parallel: numberOf("parallel", values.parallel ?? String(parallel), true),
     reasoning: values.reasoning,
   };
   if (server) {
@@ -164,8 +174,14 @@ export function readOptions(argv: readonly string[]): RunnerOptions {
   if (values.live && values.limit === undefined)
     throw new Error("--live needs --limit, the dollars it may spend in all");
   const limit = values.limit === undefined ? undefined : numberOf("limit", values.limit);
+  const vendor = vendorOf(models);
+  const { approvedTotal, name } = vendors[vendor];
+  if (limit !== undefined && limit > approvedTotal) {
+    throw new Error(`--limit may be ${approvedTotal} at most: that is what is approved for ${name} in all`);
+  }
   return {
     ...choice,
+    vendor,
     runLimit: numberOf("run-limit", values["run-limit"]),
     ...(values.live ? { liveLimit: limit } : {}),
   };

@@ -14,9 +14,8 @@ export interface AssistantSidePanelProps {
   assistant: Assistant;
   /**
    * How many times the person themselves opened the region. Each new count
-   * lands the keyboard in the intent box. Absent while every open so far was
-   * one the person did not ask for, restored from where the region stood
-   * before, which lands the keyboard nowhere.
+   * lands the keyboard in the intent box. Absent while the region stands as the
+   * editor opened it, which lands the keyboard nowhere.
    */
   opensByPerson?: number | undefined;
 }

@@ -52,6 +52,7 @@
     "build:deps": "node ../../scripts/build-packages.js .",
     "preassistant:runs": "npm run build:deps",
     "assistant:runs": "tsx --tsconfig scripts/tsconfig.json scripts/assistant-runs/main.ts",
+    "assistant:key-page": "tsx --tsconfig scripts/tsconfig.json scripts/assistant-runs/key-page/main.ts",
     "release": "node scripts/release-dispatch.mjs"
   },
   "wendooTarget": {

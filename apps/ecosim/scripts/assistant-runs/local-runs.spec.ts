@@ -95,7 +95,7 @@ function surroundings(context: TestContext, more: Partial<Surroundings> = {}): S
   return {
     resultsDir: resultsFolder(context),
     print: () => {},
-    connect: () => assert.fail("Claude was reached for"),
+    connect: async () => assert.fail("a vendor was reached for"),
     onStop: () => {},
     ...more,
   };
@@ -199,7 +199,7 @@ describe("what credential goes where", () => {
     };
     setEnvironment(context, { LOCAL_MODEL_TOKEN: token });
     const client = new Anthropic({ apiKey: "written", fetch: written, maxRetries: 0 });
-    const around = surroundings(context, { serverToken: token, connect: () => anthropicAccess(client) });
+    const around = surroundings(context, { serverToken: token, connect: async () => anthropicAccess(client) });
     await assert.rejects(runInvocation(readOptions(["--live", "--limit", "1"]), around));
 
     assert.ok(sent.length > 0 && sent.every((request) => !request.includes(token)));
@@ -290,7 +290,7 @@ test("once the runner is stopped, the call under way finishes and no other start
   assert.deepEqual(cutOffs, [undefined, "stopped"]);
 });
 
-test("the options of a local run and of one on Claude do not lend each other their defaults", () => {
+test("the options of a local run and of one that is paid for do not lend each other their defaults", () => {
   const local = readOptions(["--server", "http://192.168.1.20:1234/v1", "--models", "maker/small", "--live"]);
   assert.ok("server" in local);
   assert.equal(local.server, "http://192.168.1.20:1234");
@@ -299,6 +299,6 @@ test("the options of a local run and of one on Claude do not lend each other the
 
   assert.throws(() => readOptions(["--server", "http://192.168.1.20:1234"]));
   assert.throws(() => readOptions(["--server", "192.168.1.20:1234", "--models", "maker/small"]));
-  // An id that has no price is refused on Claude.
+  // An id that has no price is refused where runs are paid for.
   assert.throws(() => readOptions(["--models", "maker/small"]));
 });

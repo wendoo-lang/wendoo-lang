@@ -1,9 +1,9 @@
 import { Conversation, createWorkspaceToolClient } from "@wendoo/assistant-harness";
-import { runOnClaude } from "./claude-runs";
 import { DryTransport } from "./estimate";
 import type { Surroundings } from "./live-runs";
 import { runLocal } from "./local-runs";
 import type { RunnerOptions } from "./options";
+import { runPaid } from "./paid-runs";
 import type { TrialRequest } from "./requests";
 import { BrainShelf } from "./starting-brains";
 
@@ -41,5 +41,5 @@ export async function runInvocation(options: RunnerOptions, around: Surroundings
   }
 
   if ("server" in options) await runLocal(options, shelf, around);
-  else await runOnClaude(options, sizes, shelf, around);
+  else await runPaid(options, sizes, shelf, around);
 }

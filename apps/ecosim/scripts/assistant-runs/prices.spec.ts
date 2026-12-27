@@ -22,6 +22,32 @@ test("a Haiku call costs more once its whole prompt, cached parts included, is o
   near(costOf("claude-haiku-5-5", { ...usage, cacheReadInputTokens: 60_001 }), 0.00300005 + 0.025 + 0.0025);
 });
 
+test("an OpenAI call is charged at the long rates once its whole prompt is over 272,000 tokens", () => {
+  const usage = {
+    inputTokens: 1_000,
+    cacheReadInputTokens: 270_000,
+    cacheWriteInputTokens: 1_000,
+    outputTokens: 1_000,
+  };
+  const longer = { ...usage, inputTokens: 1_001 };
+  // The rates at each length: input, cache read, cache write, output.
+  const rates: readonly (readonly [string, readonly number[], readonly number[]])[] = [
+    ["gpt-6.3-astra", [8, 0.4, 10, 40], [16, 0.8, 20, 60]],
+    ["gpt-6.2-sol", [2, 0.1, 2.5, 10], [4, 0.2, 5, 15]],
+    ["gpt-6.1-terra", [1, 0.05, 1.25, 5], [2, 0.1, 2.5, 7.5]],
+    ["gpt-6-luna", [0.1, 0.01, 0.125, 0.5], [0.2, 0.02, 0.25, 0.75]],
+  ];
+  for (const [model, short, long] of rates) {
+    for (const [tokens, [input, read, write, output]] of [
+      [usage, short],
+      [longer, long],
+    ] as const) {
+      const expected = (tokens.inputTokens * input! + 270_000 * read! + 1_000 * write! + 1_000 * output!) / 1_000_000;
+      assert.ok(Math.abs(costOf(model, tokens) - expected) < 1e-12, `${model} ${tokens.inputTokens}`);
+    }
+  }
+});
+
 test("a model without a price cannot be charged for", () => {
   assert.throws(() =>
     costOf("claude-unknown", { inputTokens: 1, cacheReadInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 0 })

@@ -38,6 +38,7 @@ npm run check:only  # Biome, read-only -- must print only the summary line
 npm run typecheck   # tsc --noEmit over the app and its sibling tsconfigs
 npm test            # build:deps + build:headless, then tsx --test over src and scripts/assistant-runs
 npm run assistant:runs  # sends written requests through the assistant; dry unless --live, see -- --help
+npm run assistant:key-page  # serves the page that holds an OpenAI key in the browser for live runs on OpenAI
 ```
 
 `build:deps` runs `scripts/build-packages.js`, which walks this app's `file:` dependencies and

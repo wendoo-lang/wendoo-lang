@@ -4,7 +4,7 @@
  */
 
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { test } from "node:test";
@@ -15,7 +15,7 @@ import type { ScriptedCall } from "@wendoo/assistant-harness/testing";
 import { ScriptedTransport } from "@wendoo/assistant-harness/testing";
 import { Anthropic } from "@wendoo/assistant-providers/anthropic";
 import type { Surroundings } from "./live-runs";
-import type { ModelAccess, TransportWishes } from "./model-access";
+import type { TransportWishes } from "./model-access";
 import { anthropicAccess } from "./model-access";
 import { readOptions } from "./options";
 import type { RunRecord } from "./run";
@@ -24,7 +24,10 @@ import { readSpent } from "./spending";
 import { resultsFolder } from "./test-only-results-folder";
 import { tile } from "./tile-names";
 
-function surroundings(context: TestContext, connect: () => ModelAccess): Surroundings & { readonly printed: string[] } {
+function surroundings(
+  context: TestContext,
+  connect: Surroundings["connect"]
+): Surroundings & { readonly printed: string[] } {
   const printed: string[] = [];
   return {
     resultsDir: resultsFolder(context),
@@ -36,8 +39,8 @@ function surroundings(context: TestContext, connect: () => ModelAccess): Surroun
 }
 
 /** Access whose every conversation gets what `transport` makes for it. */
-function access(transport: (wishes: TransportWishes) => ModelTransport): () => ModelAccess {
-  return () => ({ problem: async () => undefined, transport });
+function access(transport: (wishes: TransportWishes) => ModelTransport): Surroundings["connect"] {
+  return async () => ({ problem: async () => undefined, transport });
 }
 
 /** The records the invocation left, and its folder. */
@@ -49,7 +52,7 @@ function recorded({ resultsDir }: Surroundings): { readonly folder: string; read
 }
 
 test("without --live, no client is made and nothing is written", async (context) => {
-  const around = surroundings(context, () => assert.fail("a client was made"));
+  const around = surroundings(context, async () => assert.fail("a client was made"));
   await runInvocation(readOptions(["--held-back", "--limit", "10"]), around);
 
   assert.deepEqual(readdirSync(around.resultsDir), []);
@@ -58,6 +61,55 @@ test("without --live, no client is made and nothing is written", async (context)
 test("--live is refused without a limit", () => {
   assert.throws(() => readOptions(["--live"]));
   assert.throws(() => readOptions(["--live", "--limit", "0"]));
+});
+
+test("one invocation runs the models of one vendor, within the total approved for it", () => {
+  const limited = (models: string, limit: string) => readOptions(["--models", models, "--live", "--limit", limit]);
+  for (const [models, vendor, approved] of [
+    ["claude-opus-5-6,claude-sonnet-5-6", "anthropic", 50],
+    ["gpt-6.3-astra,gpt-6.2-sol,gpt-6.1-terra,gpt-6-luna", "openai", 20],
+  ] as const) {
+    const options = limited(models, String(approved));
+    assert.ok("vendor" in options);
+    assert.deepEqual([options.vendor, options.liveLimit], [vendor, approved]);
+    assert.throws(() => limited(models, String(approved + 0.01)));
+  }
+  assert.throws(() => readOptions(["--models", "claude-sonnet-5-6,gpt-6-luna"]));
+
+  // OpenAI's limit is on tokens a minute, which runs side by side pass.
+  const parallel = (...argv: string[]): number => readOptions(argv).parallel;
+  assert.equal(parallel("--models", "claude-sonnet-5-6"), 4);
+  assert.equal(parallel("--models", "gpt-6-luna"), 1);
+  assert.equal(parallel("--models", "gpt-6-luna", "--parallel", "3"), 3);
+});
+
+test("what was spent on one vendor leaves the other's total alone", async (context) => {
+  const oldLines = [
+    '{"id":"a","at":"2026-12-26T04:53:03.653Z","run":"add-flee--claude-opus-5-6--medium--1","reserved":0.75}',
+    '{"id":"a","at":"2026-12-26T04:53:08.149Z","cost":0.25}',
+    '{"id":"b","at":"2026-12-26T04:53:09.007Z","run":"add-flee--claude-opus-5-6--medium--1","reserved":49}',
+  ].join("\n");
+  const answering = access(() => new ScriptedTransport([{ text: ["It wanders."], usage: { outputTokens: 1_000 } }]));
+  const around = surroundings(context, answering);
+  const [claudes, openais] = ["spending.jsonl", "spending-openai.jsonl"].map((file) => join(around.resultsDir, file));
+  writeFileSync(claudes!, `${oldLines}\n`);
+
+  const argv = ["--requests", "explain-herbivore", "--live"];
+  await runInvocation(readOptions([...argv, "--models", "gpt-6.2-sol", "--limit", "20"]), around);
+  assert.equal(readSpent(openais!), 0.01);
+  assert.equal(readFileSync(claudes!, "utf8"), `${oldLines}\n`);
+  assert.equal(readSpent(claudes!), 49.25);
+
+  // Five cents are left, and a first call on Opus sets more than that aside.
+  const claude = surroundings(context, answering);
+  writeFileSync(join(claude.resultsDir, "spending.jsonl"), `${oldLines}\n`);
+  const runs = readOptions([...argv, "--models", "claude-opus-5-6", "--limit", "49.3"]);
+  await runInvocation(runs, claude);
+  assert.deepEqual(
+    recorded(claude).records.map(({ cutOff }) => cutOff),
+    ["total-limit"]
+  );
+  assert.ok(readFileSync(join(claude.resultsDir, "spending.jsonl"), "utf8").startsWith(oldLines));
 });
 
 test("a request held back from tuning runs only when it is asked for", () => {
@@ -198,7 +250,9 @@ test("a sign-in that Anthropic refuses stops the runner before it starts a run",
       { status: 401 }
     );
   };
-  const around = surroundings(context, () => anthropicAccess(new Anthropic({ apiKey: "expired", fetch: refusing })));
+  const around = surroundings(context, async () =>
+    anthropicAccess(new Anthropic({ apiKey: "expired", fetch: refusing }))
+  );
   await assert.rejects(runInvocation(readOptions(["--live", "--limit", "10"]), around));
 
   assert.ok(asked.every((path) => path.startsWith("/v1/models/")));
@@ -212,7 +266,9 @@ test("what is set aside for a call covers the output ceiling Anthropic is sent",
     ceilings.push(JSON.parse(String(init?.body)).max_tokens);
     return new Response("", { headers: { "content-type": "text/event-stream" } });
   };
-  const around = surroundings(context, () => anthropicAccess(new Anthropic({ apiKey: "written", fetch: silent })));
+  const around = surroundings(context, async () =>
+    anthropicAccess(new Anthropic({ apiKey: "written", fetch: silent }))
+  );
   await runInvocation(readOptions(["--requests", "explain-herbivore", "--live", "--limit", "10"]), around);
 
   // The one call broke off without a token count, so what it set aside stands.

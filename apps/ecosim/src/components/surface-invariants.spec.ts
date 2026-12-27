@@ -28,26 +28,41 @@ describe("the extension toast path consumes no brain-diagnostic state", () => {
   });
 });
 
-describe("only the person's own open of the assistant region takes the keyboard", () => {
+/**
+ * `services/assistant-panel-standing.spec.ts` pins what each change does to the
+ * panel and to the count of the person's own opens. These pin where App.tsx
+ * makes each change, which decides whose doing it is.
+ */
+describe("the assistant region opens and takes the keyboard only when it should", () => {
   const appSource = readFileSync(fileURLToPath(new URL("../App.tsx", import.meta.url)), "utf8");
 
-  test("App.tsx raises the count of the person's own opens nowhere but in the region's toggle", () => {
-    const [raise, ...furtherRaises] = indexesOf(appSource, /setAssistantOpensByPerson\(\(opens\)/);
-    const toggle = appSource.indexOf("const toggleAssistant = useCallback(");
-    const afterToggle = appSource.indexOf("}, [brainId, isAssistantOpen]);", toggle);
+  /** Asserts that App.tsx names `change` once outside its imports, between `start` and the next `end`. */
+  function assertOnlyWithin(change: string, start: string, end: string): void {
+    const uses = indexesOf(appSource, new RegExp(`\\b${change}\\b(?!,\\n)`));
+    const from = appSource.indexOf(start);
+    const to = appSource.indexOf(end, from);
+    assert.ok(from >= 0 && to >= 0, `App.tsx holds ${start}`);
+    assert.equal(uses.length, 1, `${change} is used in one place`);
+    assert.ok(uses[0] > from && uses[0] < to, `${change} stands in ${start}`);
+  }
 
-    assert.ok(toggle >= 0, "the app stands a toggle for the region");
-    assert.ok(raise !== undefined, "the toggle raises the count");
-    assert.deepEqual(furtherRaises, [], "nothing else raises it");
-    assert.ok(raise > toggle && raise < afterToggle, "the raise stands in the toggle");
+  test("App.tsx counts an open as the person's nowhere but in the region's toggle", () => {
+    assertOnlyWithin(
+      "panelToggledByPerson",
+      "const toggleAssistant = useCallback(",
+      "[brainId, onPanelStandingChange]"
+    );
   });
 
   test("App.tsx starts the count over for the brain the editor stands, so a restored open takes no keyboard", () => {
-    const [drop, ...furtherDrops] = indexesOf(appSource, /setAssistantOpensByPerson\(undefined\)/);
+    assert.match(appSource, /onPanelStandingChange\(panelAtBrainChange\);\s*\}, \[brainId, onPanelStandingChange\]\);/);
+  });
 
-    assert.ok(drop !== undefined, "the count is started over");
-    assert.deepEqual(furtherDrops, [], "in one place");
-    assert.match(appSource.slice(drop), /^setAssistantOpensByPerson\(undefined\);\s*\},\s*\[brainId\]\);/);
+  // A provider that comes or goes under an open editor leaves the region as it
+  // stands, so the provider in use is read as the editor opens and is not followed.
+  test("App.tsx reads the provider in use nowhere but where the editor opens", () => {
+    assertOnlyWithin("panelAtEditorOpening", "const handleEditBrain = useCallback(", "[assistant, store]");
+    assertOnlyWithin("inUse", "const handleEditBrain = useCallback(", "[assistant, store]");
   });
 
   test("App.tsx hands the count to the region's tenant", () => {

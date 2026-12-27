@@ -28,7 +28,11 @@ export class DryTransport implements ModelTransport {
   }
 }
 
-/** Dollars `plan` is guessed to cost, from the sizes of the first request of each of its turns. */
+/**
+ * Dollars `plan` is guessed to cost, from the sizes of the first request of each
+ * of its turns. Every conversation finds the system prompt in the vendor's cache,
+ * where the first run of the model left it.
+ */
 export function estimatedCost(plan: RunPlan, promptBytes: readonly number[]): number {
   const outputTokens = guess.outputPerCall[plan.effort];
   return promptBytes.reduce((sum, bytes) => {

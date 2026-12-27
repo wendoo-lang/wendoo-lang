@@ -1,7 +1,7 @@
 import type { ProviderGuide } from "../contract/model-provider.js";
 
 const keysPage = "https://platform.openai.com/api-keys";
-const billingPage = "https://platform.openai.com/account/billing";
+const billingPage = "https://platform.openai.com/settings/organization/billing/";
 
 const english = `
 To use OpenAI's models here you need a key from the OpenAI Platform, which is

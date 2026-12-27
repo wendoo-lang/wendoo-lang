@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>OpenAI key for the assistant's trial runs</title>
+    <link rel="stylesheet" href="/page.css" />
+    <script type="module" src="/page"></script>
+  </head>
+  <body>
+    <main>
+      <h1>OpenAI key for the assistant's trial runs</h1>
+      <p>
+        This tab keeps the key in its memory and sends it to OpenAI alone. The terminal never sees it. Reloading or
+        closing the tab forgets it and breaks off the calls under way.
+      </p>
+      <p id="standing" role="status">Connecting to the terminal...</p>
+      <form id="give">
+        <label for="key">OpenAI key</label>
+        <input
+          id="key"
+          type="text"
+          autocomplete="off"
+          autocapitalize="none"
+          autocorrect="off"
+          spellcheck="false"
+          data-1p-ignore
+          data-lpignore="true"
+          data-bwignore
+          aria-describedby="problem"
+          disabled
+        />
+        <p id="problem" role="alert"></p>
+        <button id="use" type="submit" disabled>Use this key</button>
+        <button id="forget" type="button" disabled>Forget the key</button>
+      </form>
+      <dl>
+        <dt>Calls made</dt>
+        <dd id="made">0</dd>
+        <dt>Calls under way</dt>
+        <dd id="under-way">0</dd>
+        <dt>Last failure</dt>
+        <dd id="failure">none</dd>
+      </dl>
+    </main>
+  </body>
+</html>

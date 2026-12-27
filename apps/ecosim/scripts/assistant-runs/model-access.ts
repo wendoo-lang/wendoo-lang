@@ -1,10 +1,14 @@
-import type { ModelTransport } from "@wendoo/assistant-harness";
+import type { ModelStreamEvent, ModelTransport, ModelTurnRequest } from "@wendoo/assistant-harness";
 import { Anthropic, createAnthropicTransport } from "@wendoo/assistant-providers/anthropic";
+import { createOpenAITransport, OpenAI, openaiProvider } from "@wendoo/assistant-providers/openai";
+import { keyPageFetch } from "./key-page/runner-side";
 
 /** How a live run reaches the models. */
 export interface ModelAccess {
   /** Ask, without cost, whether the sign-in reaches each of `models`. Returns what is wrong, in words for the person. */
   problem(models: readonly string[]): Promise<string | undefined>;
+  /** Milliseconds a call may go without a sign of life. Absent, the harness's own limit holds. */
+  readonly silenceMs?: number;
   /** A transport for one conversation. */
   transport(options: TransportWishes): ModelTransport;
 }
@@ -18,7 +22,7 @@ export interface TransportWishes {
 }
 
 /** What `cause` says about the access, without quoting it: an error may hold part of a credential. */
-function problemOf(cause: unknown, model: string): string {
+function anthropicProblem(cause: unknown, model: string): string {
   if (cause instanceof Anthropic.CredentialsError) {
     return "There is no usable Anthropic sign-in on this machine. Sign in with `ant auth login`, then start again.";
   }
@@ -38,11 +42,117 @@ export function anthropicAccess(client: Anthropic = new Anthropic()): ModelAcces
         try {
           await client.models.retrieve(model);
         } catch (cause) {
-          return problemOf(cause, model);
+          return anthropicProblem(cause, model);
         }
       }
       return undefined;
     },
     transport: ({ model, ...wishes }) => createAnthropicTransport({ client, modelId: model, ...wishes }),
+  };
+}
+
+/** What `cause` says about the access through the key page, without quoting it. */
+function openaiProblem(cause: unknown, model: string): string {
+  const status = cause instanceof OpenAI.APIError ? cause.status : undefined;
+  if (status === 401)
+    return "OpenAI did not accept the key, or the key page no longer holds one. Paste the key there again.";
+  if (status === 403) {
+    return `OpenAI does not let this key ask about ${model}. The account may not use it, or the key is restricted: then allow it to read models.`;
+  }
+  if (status === 404) return `This account cannot use ${model}.`;
+  return `OpenAI could not be asked about ${model}${status ? ` (${status})` : ""}. Look at what the key page says.`;
+}
+
+/** Events that say a response stands in line, before the model has written anything. */
+const beforeOutput = new Set(["response.created", "response.queued", "response.in_progress"]);
+
+/** Whether `event`, one the Responses API sent, is of a response the account may be charged for. */
+function isCharged(event: {
+  readonly type: string;
+  readonly response?: { readonly usage?: object | null } | null;
+}): boolean {
+  if (beforeOutput.has(event.type)) return false;
+  return (event.type !== "response.failed" && event.type !== "error") || !!event.response?.usage;
+}
+
+/** Passes an event stream on, and calls `onCharged` before it passes on what a charge may be made for. */
+function watching(onCharged: () => void): TransformStream<Uint8Array, Uint8Array> {
+  const decoder = new TextDecoder();
+  let rest = "";
+  return new TransformStream({
+    transform: (piece, passOn) => {
+      const lines = (rest + decoder.decode(piece, { stream: true })).split("\n");
+      rest = lines.pop()!;
+      for (const line of lines) {
+        if (line.startsWith("data: {") && isCharged(JSON.parse(line.slice("data: ".length)))) onCharged();
+      }
+      passOn.enqueue(piece);
+    },
+  });
+}
+
+/**
+ * A transport over `client` for one conversation. OpenAI can turn a call away
+ * after it began the stream. Such a call fails here without an event before it,
+ * as one that is turned away at once does: a sign of life is passed on only once
+ * the account may be charged.
+ */
+class OpenAIRunTransport implements ModelTransport {
+  private charged = false;
+  private readonly inner: ModelTransport;
+
+  constructor(client: OpenAI, send: typeof fetch, { model, ...wishes }: TransportWishes) {
+    const watched: typeof fetch = async (input, init) => {
+      const answer = await send(input, init);
+      if (!answer.ok || !answer.body) return answer;
+      const body = answer.body.pipeThrough(
+        watching(() => {
+          this.charged = true;
+        })
+      );
+      return new Response(body, answer);
+    };
+    this.inner = createOpenAITransport({ client: client.withOptions({ fetch: watched }), modelId: model, ...wishes });
+  }
+
+  async *streamTurn(request: ModelTurnRequest, signal: AbortSignal): AsyncIterable<ModelStreamEvent> {
+    this.charged = false;
+    for await (const event of this.inner.streamTurn(request, signal)) {
+      if (this.charged || event.type !== "thinking") yield event;
+    }
+  }
+}
+
+/**
+ * Access to OpenAI through the key page whose address stands in `resultsDir`.
+ * No key passes through this process: the client is given words in place of one,
+ * and nothing from the environment.
+ */
+export async function openaiAccess(resultsDir: string): Promise<ModelAccess> {
+  const send = await keyPageFetch(resultsDir);
+  const client = new OpenAI({
+    apiKey: "held-by-the-key-page",
+    adminAPIKey: null,
+    organization: null,
+    project: null,
+    webhookSecret: null,
+    baseURL: "https://api.openai.com/v1",
+    logLevel: "off",
+    maxRetries: 0,
+    fetch: send,
+  });
+  return {
+    problem: async (models) => {
+      for (const model of models) {
+        try {
+          await client.models.retrieve(model);
+        } catch (cause) {
+          return openaiProblem(cause, model);
+        }
+      }
+      return undefined;
+    },
+    silenceMs: openaiProvider().silenceMs,
+    transport: (wishes) => new OpenAIRunTransport(client, send, wishes),
   };
 }

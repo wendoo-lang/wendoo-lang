@@ -1,10 +1,7 @@
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { anthropicAccess } from "./model-access";
+import { anthropicAccess, openaiAccess } from "./model-access";
 import { readOptions, usage } from "./options";
+import { resultsDir } from "./results-dir";
 import { runInvocation } from "./runner";
-
-const repoDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
 
 async function main(argv: readonly string[]): Promise<void> {
   if (argv.includes("--help")) {
@@ -12,9 +9,9 @@ async function main(argv: readonly string[]): Promise<void> {
     return;
   }
   await runInvocation(readOptions(argv), {
-    resultsDir: join(repoDir, "generated-docs", "assistant-results"),
+    resultsDir,
     print: (line) => console.log(line),
-    connect: () => anthropicAccess(),
+    connect: async (vendor) => (vendor === "openai" ? openaiAccess(resultsDir) : anthropicAccess()),
     serverToken: process.env.LOCAL_MODEL_TOKEN?.trim() || undefined,
     onStop: (stop) => {
       process.once("SIGINT", () => {

@@ -417,8 +417,11 @@ start of each model call, so a renewed token is picked up mid-turn.
 | Local model | server | Anthropic Messages, as LM Studio and Ollama serve it | -- |
 
 Anthropic's model is Claude Sonnet. The prompt, the effort and the limits are
-tuned on it. OpenAI's stands at GPT-6.2 Sol until the runs described in "Order of
-work" choose it. Hugging Face's is chosen by such runs when it is built.
+tuned on it. OpenAI's is GPT-6.2 Sol, at the same effort. In the runs described in "Order
+of work" it did about as well as Claude Sonnet, at a somewhat lower cost and the same
+speed. GPT-6.1 Terra costs a little over half as much and is right on small edits, but
+asks or declines where Sol acts. GPT-6 Luna costs about a seventh, and too often leaves a
+brain that does not do what was asked. Hugging Face's model is chosen by such runs when it is built.
 
 Each is its own entry of `assistant-providers`. Hosted joins them later, as
 "Hosted, in outline" describes; until then it has no row.
@@ -709,6 +712,12 @@ The panel is a request box with results above it.
 | Finished | the final message, then the change list, folded |
 | Ended otherwise | one line saying why, what the person can do, then the change list |
 
+With a provider in use, the brain editor opens with the panel open. With none, it opens
+with the panel closed. Once the person has opened or closed the panel for a brain, it
+stands as they left it whenever that brain is opened again while the app runs. This is
+decided as the editor opens: choosing or removing a provider later neither opens nor
+closes the panel. A panel that opens by itself leaves the keyboard with the editor.
+
 ### The activity indicator
 
 An animated mark with a short label beside it. It appears on `started` and goes
@@ -990,14 +999,11 @@ holds.
   can be renewed without the person.
 - Hugging Face sign-in without a secret. Its documentation describes it; its
   published metadata lists only token methods that use a secret.
-- Real model calls from a page to OpenAI and Hugging Face. Their model endpoints
-  answer a browser's preflight request; neither has been called with real access.
-  Anthropic's works from a page with a key.
-- That OpenAI takes our tool definitions as they are. The description of `propose_edit`
-  is over 3,000 characters, and reports differ on whether a limit of 1,024 applies.
-- How long OpenAI's models reason without a sign of life.
-- How well models other than Claude follow the prompt and use the tools. A first try
-  of a 9B local model explained a brain but could not add a rule.
+- Real model calls from a page to Hugging Face. Its model endpoint answers a browser's
+  preflight request; it has not been called with real access. Anthropic's and OpenAI's
+  work from a page with a key.
+- How well Hugging Face's models follow the prompt and use the tools. A first try of a 9B
+  local model explained a brain but could not add a rule.
 - Reaching a local server from the published page once the person allows it, and a
   server on another computer. LM Studio with CORS on answers a page's preflight for
   every header; requests from Node work.
