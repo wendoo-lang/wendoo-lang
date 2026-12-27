@@ -1,6 +1,6 @@
 import type { IBrainTileDef, LiteralDisplayFormat, RuleSide } from "@wendoo/core/brain";
 import type { BrainCommandHistory, BrainRuleDef } from "@wendoo/core/brain/model";
-import { RenameVariableCommand, ReplaceTileCommand } from "@wendoo/core/brain/model";
+import { RenameVariableCommand } from "@wendoo/core/brain/model";
 import { BrainTileLiteralDef, type BrainTileVariableDef } from "@wendoo/core/brain/tiles";
 import { BookOpen, MoreHorizontal } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
@@ -16,6 +16,7 @@ import { literalForkSeed } from "./strip-commands";
 import {
   buildTileMenuEntries,
   duplicateLiteralValue,
+  EditPlacedLiteralCommand,
   editLiteralValue,
   type LiteralValueSubmitOptions,
   literalValueEditor,
@@ -110,7 +111,7 @@ function useTileMenu(
         catalog.registerTileDef(newTileDef);
       }
     }
-    commandHistory.executeCommand(new ReplaceTileCommand(ruleDef, side, tileIndex, newTileDef));
+    commandHistory.executeCommand(new EditPlacedLiteralCommand(ruleDef, side, tileIndex, newTileDef));
     setShowEditFormatDialog(false);
   };
 

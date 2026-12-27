@@ -37,6 +37,8 @@ import {
   ruleMoveDirections,
 } from "./page-grid-model";
 import { pageGridSelectionProps, ruleSelectionCell } from "./page-grid-selection";
+import { endPlacedTileOutline, outlinePlacedTiles } from "./placed-tile-outline";
+import type { PlacedRuleTile, TilePlacement } from "./placed-tiles";
 import { RuleDragProvider } from "./RuleDragContext";
 import { useRulePickup } from "./RulePickupContext";
 import { RuleSelectionProvider } from "./RuleSelectionContext";
@@ -59,6 +61,8 @@ interface BrainPageEditorProps {
   zoom?: number;
   /** The rule to bring into view; absent while nothing has been asked for. */
   revealRule?: RuleReveal | undefined;
+  /** What the latest edits placed; each tile shows an outline that fades. */
+  tilePlacements?: readonly TilePlacement[] | undefined;
 }
 
 /** The ids of `tiles`, in the order they stand. */
@@ -163,7 +167,13 @@ function restingPlace(ruleDef: BrainRuleDef, direction: RuleMoveDirection, pageD
 }
 
 /** Renders the rules of a single brain page as a flattened, indented list of {@link BrainRuleEditor} rows. */
-export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule }: BrainPageEditorProps) {
+export function BrainPageEditor({
+  pageDef,
+  commandHistory,
+  zoom = 1,
+  revealRule,
+  tilePlacements,
+}: BrainPageEditorProps) {
   const localizer = useLocalizer();
   // Bumped by every change the page can see, which re-reads the rules the page
   // holds and the revision each of them stands at. The count itself is read for
@@ -402,6 +412,31 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule 
     if (scroller && card) scrollIntoScroller(scroller, card);
   }, [revealRule]);
 
+  // The placements the page has taken up, each with the way to end its wait for
+  // its tiles to come into view. Each waits on its own, and the page going away
+  // ends them all.
+  const placementWaitsRef = useRef(new Map<TilePlacement, () => void>());
+  useEffect(() => {
+    const scroller = containerRef.current;
+    if (tilePlacements === undefined || scroller === null) return;
+    const isStanding = ({ ruleId, side, tileIndex, tileId }: PlacedRuleTile) =>
+      ruleById(ruleId)?.side(side).tiles().at(tileIndex)?.tileId === tileId;
+    const waits = placementWaitsRef.current;
+    for (const placement of waits.keys()) {
+      if (!tilePlacements.includes(placement)) waits.delete(placement);
+    }
+    for (const placement of tilePlacements) {
+      if (!waits.has(placement)) waits.set(placement, outlinePlacedTiles(scroller, placement, isStanding));
+    }
+  }, [tilePlacements, ruleById]);
+  useEffect(() => {
+    const waits = placementWaitsRef.current;
+    return () => {
+      for (const endWait of waits.values()) endWait();
+      waits.clear();
+    };
+  }, []);
+
   /**
    * Takes `ruleId` one step in `direction` and reads out where it came to rest,
    * leaving it where it stands when the model refuses that step or the page no
@@ -573,6 +608,7 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule 
             onFocus={handleGridFocus}
             onBlur={handleGridBlur}
             onKeyDown={handleGridKeyDown}
+            onAnimationEnd={endPlacedTileOutline}
           >
             {/* The rail the armed rule's offering stands in. It takes no space
                 and lays out at the top of the scroller's content, so an

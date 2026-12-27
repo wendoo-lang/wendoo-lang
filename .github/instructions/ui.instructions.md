@@ -74,6 +74,8 @@ src/
     rule-clipboard.ts        Serialize/deserialize rules for clipboard
     tile-clipboard.ts        Serialize/deserialize tiles for clipboard
     tile-badges.ts           Tile badge rendering helpers
+    placed-tiles.ts          Which tiles an edit placed, read by comparing the brain before and after it
+    placed-tile-outline.ts   Starts and ends the fading outline of a placed tile
     tile-offering.ts         Whether the oracle offers a tile at a side's end or at a position
     candidate-strip-model.ts Candidate grouping, filtering, cursor geometry, ranker seam
     strip-input-model.ts     The strip's keyboard: one reducer from key tokens to effects
@@ -286,7 +288,8 @@ canvas and the rule cards, which are GRADIENT PAIRS and have no flat token --
 `linear-gradient` in a style prop, so `bg-brain-desk` and `bg-brain-rule` do not
 exist and resolve to nothing; `desk-shade` (the shade cast onto the desk: the
 desk's inner-edge vignette and the offering panel's drop shadow);
-`tile-border` and `armed`, `accent` / `on-accent`, `ink` and `recess`,
+`tile-border` and `armed`, `placed` (the outline that fades around a tile just
+placed), `accent` / `on-accent`, `ink` and `recess`,
 `inline-ink` (the label an inline chip carries in documentation prose),
 `amber` / `amber-ink`, `warn` / `warn-edge` / `warn-ink` (the badge of a
 problem the brain still builds with), `timed` / `timed-ink` (the badge on an
@@ -495,6 +498,39 @@ state: the history is cleared as the editor opens and standing the working
 copy up is not a command, so undo never reaches below it, and undoing back to
 it reads clean again -- `hasDiscardableEdits` compares the undo depth with the
 depth the editor opened at, and nothing else.
+
+## The Outline of a Placed Tile
+
+A tile an edit places shows an outline that fades (`--color-brain-placed`,
+`--brain-placed-duration`), the same whoever placed it. It is for the eye alone
+and tells a screen reader nothing.
+
+- `watchPlacedTiles` (`brain-editor/placed-tiles.ts`) finds the tiles by
+  comparing the tile ids of every rule before and after an edit of the history.
+  Rules match by rule id, so a moved rule places nothing, and tiles that shifted
+  are matched in order. Where equal tiles stand side by side the last of the run
+  is the one read as placed, and a tile replaced by an equal one places nothing.
+- Each step of a batch counts as it lands, so a proposal the assistant replays
+  step by step outlines its tiles one after another. An undo or redo that brings
+  a tile back counts. Editor-origin changes, a load of a whole brain, and the
+  tiles an aborted batch restores do not.
+- Editing a literal in place is not a placement. An edit that swaps the
+  literal's tile for one of another id runs as `EditPlacedLiteralCommand`
+  (`brain-editor/tile-menu-model.ts`), which is what tells it from a
+  replacement; use it for any new edit of that kind. Inside an open batch the
+  two are not told apart, and the edit shows the outline.
+- `outlinePlacedTiles` (`brain-editor/placed-tile-outline.ts`) starts the
+  outline once the tile is in view of the rules, and gives up on a tile that
+  does not come into view soon after the edit. Each edit's tiles wait on their
+  own; a later edit does not end the wait, and only the editor closing or the
+  page turning ends them all. A tile no longer standing where it was placed when
+  its outline would start is left out. It sets `data-tile-placed` on the
+  tile's box directly, so no rule card renders for it, and the end of the fade
+  takes it off.
+- The outline is a `::before` of the tile's box, not of its button, which clips
+  what it holds. It stands outside the selection's outline and the armed ring;
+  a change to either one's width or offset has to be carried to the offsets
+  under "Placed tile" in `src/ui.css`.
 
 ## Usage Events
 

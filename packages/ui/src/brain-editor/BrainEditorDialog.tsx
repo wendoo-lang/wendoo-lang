@@ -84,6 +84,7 @@ import {
 } from "./editor-session";
 import { decideHistoryShortcut } from "./history-shortcut";
 import { takePageGridKeyboard } from "./page-grid-selection";
+import { addPlacement, type TilePlacement, watchPlacedTiles } from "./placed-tiles";
 import { RulePickupProvider, useRulePickupState } from "./RulePickupContext";
 import { kSidePanelLayoutClasses, kSidePanelRegionId, sidePanelToggleLabel } from "./side-panel";
 
@@ -201,6 +202,8 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
   // The rule the editor has been asked to bring into view, which the page
   // showing it scrolls to as it renders.
   const [revealRule, setRevealRule] = useState<RuleReveal | undefined>(undefined);
+  // What the latest edits placed, on whichever page they placed it.
+  const [tilePlacements, setTilePlacements] = useState<readonly TilePlacement[] | undefined>(undefined);
   const brainDefRef = useRef(brainDef);
   brainDefRef.current = brainDef;
 
@@ -288,6 +291,18 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
       ),
     [commandHistory]
   );
+
+  useEffect(() => {
+    if (brainDef === undefined) return;
+    const stopWatching = watchPlacedTiles(commandHistory, brainDef, (tiles) => {
+      const placement: TilePlacement = { tiles, placedAt: performance.now() };
+      setTilePlacements((current) => addPlacement(current ?? [], placement));
+    });
+    return () => {
+      stopWatching();
+      setTilePlacements(undefined);
+    };
+  }, [brainDef, commandHistory]);
 
   // Counts the edits made while the editor stands open into `brain.edits`
   // events; closing reports the burst still counting.
@@ -419,6 +434,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
               commandHistory={commandHistory}
               zoom={zoom}
               revealRule={revealRule}
+              tilePlacements={tilePlacements}
             />
           </RulePickupProvider>
         </ArmedTargetProvider>

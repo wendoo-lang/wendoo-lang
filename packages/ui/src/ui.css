@@ -56,6 +56,9 @@
      is legible as their container.
      --color-brain-armed is the ring drawn around the tile the tile picker is
      armed on; it must stay clear of every hue a tile fill can take.
+     --color-brain-placed is the outline that fades around a tile just placed.
+     It is drawn on the rule card, outside the tile and any ring the tile
+     carries, and must be bright against the rule stops.
      --color-brain-desk-shade is the shade cast onto the desk, alpha included:
      the vignette along the desk's inner edge and the drop shadow of the
      offering panel standing on it.
@@ -71,6 +74,7 @@
   --color-brain-rule-to: #8b6cf3;
   --color-brain-panel: #241c4d;
   --color-brain-armed: #eef1f5;
+  --color-brain-placed: #fff;
   /* The editor's accent, worn by FILLS AND RINGS: the ring around the band the
      keyboard is walking, the filter box's focus border, the pivot's current
      position, and the page grid's selection -- both the selected cell's ring and
@@ -313,6 +317,58 @@
 
   .brain-page-frame:focus-within {
     border-color: color-mix(in srgb, var(--color-brain-accent) var(--brain-grid-ring-mix), transparent);
+  }
+}
+
+/* ==========================================================================
+   Placed tile
+
+   A tile's box carries data-tile-placed from the moment its outline starts
+   until the fade ends. The outline is drawn outside whatever rings the tile's
+   button carries, so the selection and the armed ring stay in sight beside it.
+   ========================================================================== */
+
+:root {
+  /* How long the outline takes to fade, and its width. */
+  --brain-placed-duration: 500ms;
+  --brain-placed-ring-width: 3px;
+}
+
+@layer components {
+  [data-tile-placed] {
+    --brain-placed-offset: 0px;
+    /* Over the tiles beside it, which a widely offset outline reaches. */
+    z-index: 1;
+  }
+
+  .brain-tile-selected[data-tile-placed] {
+    --brain-placed-offset: var(--brain-selection-ring-width);
+  }
+
+  /* An armed tile carries a 3px ring, with the selection's outside it. */
+  [data-tile-placed]:has(> .ring-brain-armed) {
+    --brain-placed-offset: calc(3px + var(--brain-selection-ring-width));
+  }
+
+  [data-tile-placed]::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-lg);
+    outline: var(--brain-placed-ring-width) solid var(--color-brain-placed);
+    outline-offset: var(--brain-placed-offset);
+    opacity: 0;
+    pointer-events: none;
+    animation: brain-tile-placed var(--brain-placed-duration) ease-in;
+  }
+}
+
+@keyframes brain-tile-placed {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
   }
 }
 

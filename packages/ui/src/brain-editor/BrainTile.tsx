@@ -37,6 +37,9 @@ export const kTileValueFrameAttribute = "data-tile-value-frame";
  */
 export const kTileCornerIconAttribute = "data-tile-corner-icon";
 
+/** Attribute marking the box around a tile's button, which its badges stand on. Valued empty. */
+export const kTileBoxAttribute = "data-tile-box";
+
 /** The font a tile's label is laid out in, which its measurement reproduces. */
 const kTileLabelFontSize = "0.875rem";
 const kTileLabelFontFamily =
@@ -151,6 +154,7 @@ export const BrainTile = forwardRef<HTMLButtonElement, BrainTileProps>(
 
     return (
       <div
+        {...{ [kTileBoxAttribute]: "" }}
         className={`relative self-center transition-transform duration-100 ${isPageGridSelected ? "brain-tile-selected" : "hover:scale-105"}`}
       >
         {isAsyncAction && (
