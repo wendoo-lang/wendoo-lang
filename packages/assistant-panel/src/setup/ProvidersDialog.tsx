@@ -7,7 +7,9 @@ import { LoadAgain } from "./LoadAgain";
 import { ProviderList } from "./ProviderList";
 import type { ProviderViewProps } from "./provider-view";
 import type { Providers } from "./providers";
+import { isReady, keptAccess } from "./providers";
 import { ServerView } from "./ServerView";
+import { SessionView } from "./SessionView";
 import { connectedText, removedText } from "./words";
 
 /** What an app or the panel gives the dialog. */
@@ -76,7 +78,8 @@ function DialogBody({
   const standing = viewed === undefined ? undefined : providers.standing(viewed);
   const name = standing?.listed.displayName ?? "";
   /** Whether connecting in the view gives the assistant what the dialog was opened for. */
-  const isAnswer = forUse && (!standing?.access || !state.inUse);
+  const isInUseUnready = standing !== undefined && standing === state.inUse && !isReady(standing);
+  const isAnswer = forUse && (!standing?.access || !state.inUse || (standing.listed.session && isInUseUnready));
 
   useEffect(() => {
     if (viewed !== undefined) void providers.load(viewed);
@@ -134,7 +137,7 @@ function DialogBody({
       {standing ? (
         // A view holds what was typed for the access it opened on, and begins again when that comes or goes.
         <div
-          key={`${standing.listed.id} ${standing.access !== undefined}`}
+          key={`${standing.listed.id} ${keptAccess(standing) !== undefined}`}
           data-assistant-provider-view={standing.listed.id}
           className="flex min-h-0 grow flex-col overflow-y-auto pt-4 lg:overflow-hidden"
         >
@@ -143,10 +146,11 @@ function DialogBody({
               providers={providers}
               standing={standing}
               provider={standing.provider}
-              use={isAnswer}
+              use={isAnswer === true}
               renderGuide={renderGuide}
               onConnected={() => (isAnswer ? onClose() : open(undefined, connectedText(name)))}
               onRemoved={() => open(undefined, removedText(name))}
+              onDone={(done) => open(undefined, done)}
             />
           )}
           {!standing.provider && (
@@ -184,6 +188,6 @@ function ProviderView(props: ProviderViewProps & { provider: ModelProvider }) {
     case "server":
       return <ServerView {...props} server={access} />;
     case "session":
-      return <div className="px-4 pb-4">{props.renderGuide(props.provider.guide.body.en!)}</div>;
+      return props.standing.listed.session && <SessionView {...props} session={props.standing.listed.session} />;
   }
 }

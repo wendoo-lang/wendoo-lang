@@ -15,6 +15,24 @@ export interface AppIdentity {
 }
 
 /**
+ * Calls `onLeave` each time the person who is the identity `current` is so no
+ * more: they signed out, or somebody else signed in. Returns the function that
+ * ends the watch.
+ */
+export function watchForLeaving(current: CurrentIdentity, onLeave: () => void): () => void {
+  const personNow = (): string | undefined => {
+    const profile = current.profile();
+    return profile && `${profile.providerId} ${profile.userId}`;
+  };
+  let person = personNow();
+  return current.subscribe(() => {
+    const before = person;
+    person = personNow();
+    if (before !== undefined && before !== person) onLeave();
+  });
+}
+
+/**
  * Creates the app's identity, or `undefined` without a `clientId`, when the app
  * offers no sign-in. `origin` is the address the app is served from.
  */

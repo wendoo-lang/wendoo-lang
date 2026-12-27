@@ -36,6 +36,9 @@
   "references": [
     {
       "path": "../assistant-harness/tsconfig.json"
+    },
+    {
+      "path": "../identity/tsconfig.json"
     }
   ]
 }

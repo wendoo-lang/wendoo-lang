@@ -1,7 +1,7 @@
 /** A vendor's streaming API with written answers, for driving the vendor's real SDK. */
 
-/** One server-sent event, as the data it carries. */
-export type StreamEvent = { readonly type: string } & Readonly<Record<string, unknown>>;
+/** One server-sent event, as the data it carries. One with a `type` is named for it on the wire. */
+export type StreamEvent = { readonly type?: string } & Readonly<Record<string, unknown>>;
 
 /** Answers one request. */
 export type Answer = (signal: AbortSignal | null | undefined) => Response | Promise<Response>;
@@ -37,7 +37,9 @@ export class WrittenApi {
 }
 
 function sse(events: readonly StreamEvent[]): Uint8Array {
-  const text = events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join("");
+  const text = events
+    .map((event) => `${event.type === undefined ? "" : `event: ${event.type}\n`}data: ${JSON.stringify(event)}\n\n`)
+    .join("");
   return new TextEncoder().encode(text);
 }
 

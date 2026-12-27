@@ -109,7 +109,9 @@ const assistant = createAssistant({
   vendor's code is not part of the page's load.
 - `renderGuide` draws a provider's guide: trusted markdown with links and nested lists.
 - Call `assistant.stopAll()` when the editor closes. It stops the running turns
-  and drops what waits behind them.
+  and drops what waits behind them. A request held for a sign-in goes back in the box.
+- Call `assistant.forgetConversations()` when the person signed in to the app signs
+  out, or somebody else signs in.
 - Conversations live in memory, one per brain, for as long as the page does.
 
 What a turn did is read from the harness's `TurnEvent`s, and the panel shows
@@ -135,6 +137,34 @@ the dialog and the settings row all draw from it.
   place until the person chooses.
 - Where no choice was ever stored, the first listed provider with access is in use.
 
+#### A provider reached with a sign-in
+
+List such a provider with a `session`: the `SessionAccess` of the app's own sign-in,
+and what signs the person out. Both are read before the provider's code is loaded.
+
+- It is ready while the person is signed in, wherever they did that. The app's
+  `ProviderStorage` is handed nothing of the sign-in but the choice of the provider.
+- It comes into use by itself only at the moment of a sign-in, and only when no
+  provider is in use. "Stop using it" leaves the person signed in and the row in the
+  list.
+- Signed out, it stays the provider in use, so the panel can ask for the sign-in.
+  Signing out stops a turn that runs on it. Expiring does not: the turn finds no
+  token and fails.
+- The first turn on it says once on a device that it spends the person's credit.
+
+A request sent while the provider in use needs a sign-in is held, and the panel
+shows the way to sign in under it.
+
+| What happens | The held request |
+| --- | --- |
+| a sign-in begun in the panel or its dialog succeeds | is sent |
+| it is refused or cancelled | goes back in the box |
+| it fails, or the person seems to have left its window | stays held, with the way to sign in again |
+| the person signs in elsewhere, or uses another provider | goes back in the box |
+
+A library added from an offer is held too, and dropped where a request would go back
+in the box. With another provider in use nothing is held.
+
 The providers dialog, where access is given, changed and removed, is a modal of its
 own. The panel opens it over the editor, and `AssistantSettings`, one row of the
 app's settings, over those. Showing its list contacts no provider.
@@ -152,8 +182,8 @@ What is done in it takes effect at once, whatever the app's Save does.
 
 The app keeps the access and the choice in its own `ProviderStorage`. `subscribe`
 is how one tab hears what another did. The news names the provider and says whether
-its access was `saved` or `cleared`, or the provider `chosen`, and never holds a
-credential; the tab that hears it reads its own storage.
+its access was `saved` or `cleared`, or the provider `chosen` or `stopped`, and never
+holds a credential; the tab that hears it reads its own storage.
 
 | In another tab | Here |
 | --- | --- |
@@ -161,6 +191,7 @@ credential; the tab that hears it reads its own storage.
 | remembered access is given or replaced | it is used from the next turn, unless this tab keeps some for itself |
 | remembered access is replaced by some that tab keeps for itself | a tab that used the remembered one has none |
 | a provider is chosen | it is in use from the next turn, where this tab has access to it |
+| a provider is no longer used, its access left | it is no longer in use here either |
 
 Access that is gone stops the turns that run on it, wherever it was removed, and
 no turn on another provider. What waits is dropped when no provider is left in use.

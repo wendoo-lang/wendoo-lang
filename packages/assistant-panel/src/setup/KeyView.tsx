@@ -3,6 +3,7 @@ import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { linkClasses, ProblemNote, RememberSwitch, SecretField } from "./fields";
 import type { ProviderViewProps } from "./provider-view";
 import type { AccessProblem } from "./providers";
+import { keptAccess } from "./providers";
 import { keptText, keyProblemText, providerPage } from "./words";
 
 /**
@@ -12,14 +13,14 @@ import { keptText, keyProblemText, providerPage } from "./words";
  */
 export function KeyView(props: ProviderViewProps) {
   const { onRemoved, provider, providers, renderGuide, standing } = props;
-  const { access } = standing;
+  const kept = keptAccess(standing);
   return (
     <>
       {/* On a tall column the guide scrolls and the form stays in view under it; a short one scrolls as a whole. */}
       <div className="grow px-4 pb-4 lg:min-h-0 lg:overflow-y-auto">
-        {access && (
+        {kept && (
           <div className="mb-2 flex flex-col items-start gap-2 text-sm text-foreground">
-            <p>Your key is set. {keptText(access.remembered)}</p>
+            <p>Your key is set. {keptText(kept.remembered)}</p>
             <Button
               type="button"
               variant="outline"
@@ -64,7 +65,8 @@ function RemovalNote({ provider }: ProviderViewProps) {
 
 /** The field a key is pasted into, whether to remember it, and what became of the last try. */
 function KeyForm({ onConnected, provider, providers, standing, use }: ProviderViewProps) {
-  const { access, listed } = standing;
+  const { listed } = standing;
+  const access = keptAccess(standing);
   const [key, setKey] = useState("");
   const [remembered, setRemembered] = useState(access?.remembered ?? true);
   const [problem, setProblem] = useState<AccessProblem | undefined>(undefined);

@@ -5,7 +5,7 @@ import { PresenceDots } from "../conversation/bubbles";
 import { PlainField, ProblemNote, RememberSwitch, SecretField } from "./fields";
 import type { ProviderViewProps } from "./provider-view";
 import type { CheckOutcome } from "./providers";
-import { accessProblemOf } from "./providers";
+import { accessProblemOf, keptAccess } from "./providers";
 import { contextAdvice, offeredModels } from "./served-models";
 import { contextAdviceText, keptText, serverProblemText, troubleText } from "./words";
 
@@ -44,7 +44,8 @@ export function ServerView({
   standing,
   use,
 }: ProviderViewProps & { server: ServerAccess }) {
-  const { access, listed, trouble } = standing;
+  const { listed, trouble } = standing;
+  const access = keptAccess(standing);
   const stands = access?.connection.kind === "server" ? access.connection : undefined;
   const [address, setAddress] = useState(stands?.address ?? "");
   const [typedToken, setTypedToken] = useState<string | undefined>(undefined);

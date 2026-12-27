@@ -338,9 +338,11 @@ interface KeyAccess {
 interface SessionAccess {
   readonly kind: "session";
   /** Whether the sign-in can serve the assistant now, and what is missing if not. */
-  state(): "ready" | "signed-out" | "needs-permission";
+  state(): "ready" | "signed-out" | "expired" | "needs-permission";
   /** Sign in, or ask for the missing permission. Call it directly from a click. `signal` ends the wait. */
-  request(signal: AbortSignal): Promise<void>;
+  request(signal: AbortSignal): Promise<SignInResult>;
+  /** Whether to show a sign-in as under way, as `IdentityProvider` has it. */
+  isWaiting(): boolean;
   /** The "stay signed in" setting; absent where the person is not offered it. */
   readonly staySignedIn?: StaySignedIn;
   subscribe(listener: () => void): () => void;
@@ -413,7 +415,7 @@ model call. The session renews one that is about to expire, so a long turn carri
 | --- | --- | --- | --- |
 | Anthropic | key | Anthropic Messages | -- |
 | OpenAI | key | OpenAI Responses | -- |
-| Hugging Face | session (`HuggingFaceSession` of `identity`) | OpenAI-compatible, `https://router.huggingface.co/v1` | the session |
+| Hugging Face | session (`HuggingFaceSession` of `identity`) | Chat Completions, `https://router.huggingface.co/v1` | the session |
 | Local model | server | Anthropic Messages, as LM Studio and Ollama serve it | -- |
 
 Anthropic's model is Claude Sonnet. The prompt, the effort and the limits are
@@ -450,6 +452,24 @@ returned it.
 OpenAI's advice on key safety is to keep keys out of browsers, and it makes no exception
 for a person's own. The guide therefore asks for a key made for this alone, with an
 expiry date and a monthly hard limit.
+
+### Hugging Face as a provider
+
+Hugging Face sends a request on to one of the companies that serve the model, and bills the
+person's Hugging Face account. It is reached through its router, with the token of the
+person's sign-in, asked for at the start of each model call.
+
+- **Who serves it.** The router chooses, and goes to another company when one is down, so no
+  company is named. Every request asks for ones that support all it uses, tools first of all,
+  and that do not store what they are sent or train on it.
+- **What is replayed.** The model's reasoning goes back as the router returned it, for the
+  length of the conversation, as models that reason between tool calls need.
+- **The effort** is given in the names the chosen model knows.
+- **Failures.** No credit is `out-of-credit`. A sign-in that cannot be renewed, or a token
+  that is refused, is `credential-rejected`. A failure can also arrive inside an answer that
+  began well.
+- **Credit.** A free account has none included, and its owner has to buy some first; a PRO
+  account has a small amount each month. The guide says so before the person signs in.
 
 ### A local model
 
@@ -715,15 +735,17 @@ that.
 | What happens | Identity | Assistant | Projects |
 | --- | --- | --- | --- |
 | Signs in with Hugging Face, no provider chosen before | Hugging Face | Hugging Face | theirs; the open project comes along |
-| Signs in with Hugging Face while using a pasted key | Hugging Face | unchanged | theirs; the open project comes along |
+| Signs in with Hugging Face while using a pasted key | Hugging Face | unchanged, unless they signed in from the panel's switcher to use it | theirs; the open project comes along |
 | Hugging Face refuses to renew the sign-in | unchanged | asks for a new sign-in | unchanged |
-| Signs out | none | a running turn stops; landed edits stay; a pasted key stays | the shared ones on this computer |
+| Signs out | none | a running turn stops; landed edits stay; conversations and what is typed go; a pasted key stays | the shared ones on this computer |
 | Refuses in the popup, or cancels the wait | unchanged | unchanged; the request stays in the box | unchanged |
 
-A request sent while signed out is held. If the person signs in from the
-panel, the open project moves to their own projects, the brain editor stays
-open, and the request is sent. If they sign in from the chip, it stays
-in the box for them to send, because that click did not ask to spend anything.
+With Hugging Face in use, a request sent while signed out, or once the sign-in has
+expired, is held. If the person signs in from the panel, the open project moves to their
+own projects, the brain editor stays open, and the request is sent. Anything else that ends
+the wait puts it back in the box: signing in from the chip, which did not ask to spend
+anything, cancelling, or choosing another provider. Signed out, Hugging Face stays the
+provider in use until another is chosen or connected.
 
 The first time the assistant uses a Hugging Face sign-in, the panel says once
 that it spends the person's Hugging Face credit.
@@ -823,7 +845,7 @@ Its list has three groups, each shown only when it holds something:
 | --- | --- |
 | key | replace or remove the key |
 | server | change the address, token or model, test the connection, remove |
-| session | stop using it for the assistant. Signing out stands apart, and says so when it is also the app's sign-in |
+| session | stop using it for the assistant, which leaves the person signed in. Signing out stands apart, and says so when it is also the app's sign-in |
 
 **The switcher** stands in the panel's header and names the provider in use. Its menu
 lists the ready ones, and "Manage providers", which opens the dialog. With no other
@@ -839,6 +861,10 @@ one ready it opens the dialog directly.
 - When the access of the provider in use is removed, or it fails, no other takes its
   place by itself, since that could spend money the person did not mean to. The panel
   offers the choice.
+
+**A sign-in as access.** The sign-in is ready whenever the person is signed in, from wherever
+they did it. It comes into use by itself only at the moment of signing in, and only when no
+provider is in use. After "stop using it" it stays in the list, ready.
 
 **Setting up.** With no provider in use, the panel says what is needed in a line or
 two, with a button that opens the dialog.

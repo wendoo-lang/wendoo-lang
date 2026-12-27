@@ -44,7 +44,7 @@ export interface AssistantPanelProps {
 }
 
 /** A conversation about no brain. */
-const noConversation: BrainConversationState = { turns: [], waiting: [], draft: "" };
+const noConversation: BrainConversationState = { turns: [], waiting: [], isHeld: false, draft: "" };
 
 /**
  * The assistant's panel over the brain that is open: the conversation about it,
@@ -103,6 +103,11 @@ export function AssistantPanel({
     if (heldKeyboard && opens !== undefined) moveKeyboard();
   });
 
+  // What held the keyboard under a held request goes away with it.
+  useChangeOfSurface(String(state.isHeld), root, (heldKeyboard) => {
+    if (heldKeyboard && !state.isHeld) moveKeyboard();
+  });
+
   // The conversation's box takes the keyboard by itself; the other surface's heading is handed it here.
   useEffect(() => {
     if (opens !== undefined) heading.current?.focus({ preventScroll: true });
@@ -149,6 +154,15 @@ export function AssistantPanel({
                 name={name}
                 conversation={state}
                 providerOf={(id) => providers.standing(id).provider}
+                heldFor={state.isHeld ? inUse : undefined}
+                onSignIn={() => {
+                  if (inUseId !== undefined) void providers.signIn(inUseId);
+                }}
+                onCancelSignIn={() => {
+                  providers.cancelSignIn();
+                  if (inUseId !== undefined) providers.dismissFailedSignIn(inUseId);
+                  conversation?.takeBackHeld();
+                }}
                 switcher={isConversing && switcherControl}
                 onDraftChange={(draft) => conversation?.setDraft(draft)}
                 onSend={() => conversation?.send()}

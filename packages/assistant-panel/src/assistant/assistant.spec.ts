@@ -385,7 +385,12 @@ describe("a new conversation", () => {
     stand.assistant.startOver(stand.brainId);
 
     assert.notEqual(stand.conversation(), before);
-    assert.deepEqual(stand.conversation().getState(), { turns: [], waiting: [], draft: "half a thought" });
+    assert.deepEqual(stand.conversation().getState(), {
+      turns: [],
+      waiting: [],
+      isHeld: false,
+      draft: "half a thought",
+    });
     assert.deepEqual(stand.whenTiles(), [signalTile]);
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.equal(requests().length, 2);

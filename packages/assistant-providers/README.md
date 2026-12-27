@@ -9,6 +9,8 @@ of its own, so an app ships only the ones it imports.
 | `@wendoo/assistant-providers` | the provider contract |
 | `@wendoo/assistant-providers/anthropic` | Claude, with the person's own Anthropic key |
 | `@wendoo/assistant-providers/openai` | OpenAI's model, with the person's own OpenAI key |
+| `@wendoo/assistant-providers/hugging-face` | an open model through Hugging Face, with the person's sign-in |
+| `@wendoo/assistant-providers/hugging-face/access` | how that sign-in stands for the assistant, without the vendor code |
 | `@wendoo/assistant-providers/local` | a model the person runs in LM Studio or Ollama |
 
 A provider hands out transports for `@wendoo/assistant-harness`, which runs the
@@ -35,6 +37,23 @@ person's own runs whichever they have installed.
 Keep one transport for the whole of a conversation: it holds the model's
 reasoning. The vendor's SDK is a large part of a page, so an app may prefer to
 import a provider's entry when the assistant is first opened.
+
+### Hugging Face
+
+```ts
+import { huggingFaceProvider } from "@wendoo/assistant-providers/hugging-face";
+
+const provider = huggingFaceProvider({ session }); // the app's one HuggingFaceSession of @wendoo/identity
+const transport = provider.createTransport({ kind: "session" });
+```
+
+The transport asks the session for a token at the start of each call and keeps
+none. Requests go to Hugging Face's router, which chooses a company that serves the
+model. Each one asks for a company that supports all it uses, and that does not
+store requests or train on them.
+
+A page that has to know whether the person is signed in before the provider is
+loaded takes `huggingFaceAccess(session)` from the `/access` entry.
 
 ### A local model
 
@@ -66,6 +85,10 @@ const transport = createAnthropicTransport({ client, modelId: anthropicModelId }
 
 `@wendoo/assistant-providers/openai` has the same parts: `OpenAI`, `openaiModelId`
 and `createOpenAITransport`, over a client that looks up `OPENAI_API_KEY`.
+
+`@wendoo/assistant-providers/hugging-face` has `createHuggingFaceTransport`. Hand it
+a `session` with a `token()` of its own, and a `model` to try another one: its id,
+and its name for each effort level.
 
 Import `Anthropic` and `OpenAI` from these entries, not from the SDKs. Failures are
 recognized by an SDK's error classes, and a second installed copy has its own.

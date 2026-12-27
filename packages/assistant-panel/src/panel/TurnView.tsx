@@ -130,10 +130,15 @@ export const TurnView = memo(function TurnView({
   seen: SeenNames;
   actions: TurnActions;
 }) {
-  const { activity, changes, ending, offered, request } = turn;
+  const { activity, changes, ending, listed, offered, request, tellsOfSpending } = turn;
   return (
     <div data-assistant-turn={ending?.kind ?? "running"} className="flex w-full flex-col items-start gap-2">
       <RequestView request={request} />
+      {tellsOfSpending && listed && (
+        <p data-assistant-spending className="text-muted-foreground text-xs">
+          What I do here is paid for with your {listed.displayName} credit.
+        </p>
+      )}
       {!ending && <ActivityIndicator activity={activity} />}
       <div aria-live="polite" className="flex w-full flex-col items-start">
         {ending?.kind === "finished" && <MessageView message={ending.message} seen={seen} />}

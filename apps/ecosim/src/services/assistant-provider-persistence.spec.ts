@@ -131,6 +131,24 @@ test("the choice of a provider is kept apart from the access, which going leaves
   assert.equal(localStorage.length, 1);
 });
 
+test("a provider the person stopped using is told from none ever chosen, and one chosen since stays", () => {
+  assert.equal(assistantProviderStorage.loadChoice(), undefined);
+  assistantProviderStorage.saveChoice("huggingface");
+  assistantProviderStorage.clearChoice("huggingface");
+  assert.equal(assistantProviderStorage.loadChoice(), null);
+  assistantProviderStorage.saveChoice("local");
+  assistantProviderStorage.clearChoice("huggingface");
+  assert.equal(assistantProviderStorage.loadChoice(), "local");
+});
+
+test("that a provider's spending was told is kept for each apart, on the device", () => {
+  assert.equal(assistantProviderStorage.wasSpendingTold("huggingface"), false);
+  assistantProviderStorage.noteSpendingTold("huggingface");
+  enter(there);
+  assert.equal(assistantProviderStorage.wasSpendingTold("huggingface"), true);
+  assert.equal(assistantProviderStorage.wasSpendingTold("local"), false);
+});
+
 describe("where an assistant key is kept", () => {
   test("on the device when it is remembered, and in the tab alone when it is not", () => {
     assistantProviderStorage.save("written", keyed("key-1", true));
@@ -215,7 +233,7 @@ describe("a tab", () => {
 
   test("hears which provider another chose, and finds it chosen", () => {
     enter(there);
-    const heard: (string | undefined)[][] = [];
+    const heard: (string | null | undefined)[][] = [];
     assistantProviderStorage.subscribe(({ change }) => heard.push([change, assistantProviderStorage.loadChoice()]));
     enter(here);
     assistantProviderStorage.saveChoice("local");

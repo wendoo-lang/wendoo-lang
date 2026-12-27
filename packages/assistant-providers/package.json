@@ -50,6 +50,16 @@
       "browser": "./dist/anthropic/index.js",
       "import": "./dist/anthropic/index.js"
     },
+    "./hugging-face": {
+      "types": "./dist/hugging-face/index.d.ts",
+      "browser": "./dist/hugging-face/index.js",
+      "import": "./dist/hugging-face/index.js"
+    },
+    "./hugging-face/access": {
+      "types": "./dist/hugging-face/access.d.ts",
+      "browser": "./dist/hugging-face/access.js",
+      "import": "./dist/hugging-face/access.js"
+    },
     "./local": {
       "types": "./dist/local/index.d.ts",
       "browser": "./dist/local/index.js",
@@ -91,7 +101,8 @@
       "command": "tsc --build tsconfig.prod.json",
       "dependencies": [
         "../assistant-harness:build:prod",
-        "../assistant-bridge:build:prod"
+        "../assistant-bridge:build:prod",
+        "../identity:build:prod"
       ],
       "files": [
         "src/**",
@@ -112,6 +123,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
     "@wendoo/assistant-harness": "file:../assistant-harness",
+    "@wendoo/identity": "file:../identity",
     "openai": "^7.82.1"
   },
   "devDependencies": {

@@ -2,7 +2,7 @@ import { Button } from "@wendoo/ui/ui/button";
 import { type ReactNode, useId, useRef, useState, useSyncExternalStore } from "react";
 import type { Assistant } from "../assistant/assistant";
 import { ProvidersDialog } from "../setup/ProvidersDialog";
-import { costText, troubleText } from "../setup/words";
+import { costText, hindranceText } from "../setup/words";
 
 /** What an app's settings give the assistant's row of them. */
 export interface AssistantSettingsProps {
@@ -19,6 +19,7 @@ export interface AssistantSettingsProps {
 export function AssistantSettings({ assistant, renderGuide }: AssistantSettingsProps) {
   const { providers } = assistant;
   const { inUse } = useSyncExternalStore(providers.subscribe, providers.getState, providers.getState);
+  const hindrance = inUse && hindranceText(inUse);
   const [isManaging, setIsManaging] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const headingId = useId();
@@ -35,9 +36,7 @@ export function AssistantSettings({ assistant, renderGuide }: AssistantSettingsP
         <p className="text-muted-foreground">
           {inUse ? `In use: ${inUse.listed.displayName}. ${costText(inUse.listed)}.` : "No provider is in use."}
         </p>
-        {inUse?.access && inUse.trouble && (
-          <p className="text-destructive">{troubleText(inUse.trouble, inUse.access.connection)}</p>
-        )}
+        {hindrance && <p className="text-destructive">{hindrance}</p>}
       </div>
       <Button
         ref={button}

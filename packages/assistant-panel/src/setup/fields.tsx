@@ -30,7 +30,7 @@ export function SecretField(input: Omit<ComponentProps<typeof Input>, "className
 }
 
 /** What went wrong with the last try, announced as it appears. Keep it mounted whether or not there is anything to say. */
-export function ProblemNote({ id, children }: { id: string; children: ReactNode }) {
+export function ProblemNote({ id, children }: { id?: string; children: ReactNode }) {
   return (
     <div id={id} role="alert" className="text-sm text-destructive empty:hidden">
       {children}
@@ -38,15 +38,19 @@ export function ProblemNote({ id, children }: { id: string; children: ReactNode 
   );
 }
 
-/** Whether what is given here outlasts the tab. */
-export function RememberSwitch({
-  remembered,
-  disabled,
+/** Whether something outlasts the tab: `label` names it, and `note` says how long it lasts as the switch stands. */
+export function DeviceSwitch({
+  label,
+  note,
+  isOn,
+  disabled = false,
   onChange,
 }: {
-  remembered: boolean;
-  disabled: boolean;
-  onChange: (remembered: boolean) => void;
+  label: string;
+  note: string;
+  isOn: boolean;
+  disabled?: boolean;
+  onChange: (isOn: boolean) => void;
 }) {
   const id = useId();
   const noteId = `${id}-note`;
@@ -54,13 +58,25 @@ export function RememberSwitch({
     <div className="flex items-center justify-between gap-3">
       <div className="min-w-0">
         <label htmlFor={id} className="text-sm font-medium text-foreground">
-          Remember on this device
+          {label}
         </label>
         <p id={noteId} className="text-xs text-muted-foreground">
-          {keptText(remembered)}
+          {note}
         </p>
       </div>
-      <Switch id={id} aria-describedby={noteId} checked={remembered} disabled={disabled} onCheckedChange={onChange} />
+      <Switch id={id} aria-describedby={noteId} checked={isOn} disabled={disabled} onCheckedChange={onChange} />
     </div>
   );
+}
+
+/** Whether the access given here outlasts the tab. */
+export function RememberSwitch({
+  remembered,
+  ...more
+}: {
+  remembered: boolean;
+  disabled: boolean;
+  onChange: (remembered: boolean) => void;
+}) {
+  return <DeviceSwitch label="Remember on this device" note={keptText(remembered)} isOn={remembered} {...more} />;
 }

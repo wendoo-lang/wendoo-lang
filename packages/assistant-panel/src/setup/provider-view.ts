@@ -17,4 +17,6 @@ export interface ProviderViewProps {
   readonly onConnected: () => void;
   /** Called once the access has been removed. */
   readonly onRemoved: () => void;
+  /** Go back to the list after something else was done, whose words are for a person who cannot see it. */
+  readonly onDone: (said: string) => void;
 }

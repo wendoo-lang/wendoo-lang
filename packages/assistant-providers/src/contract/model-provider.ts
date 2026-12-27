@@ -1,5 +1,6 @@
 import type { ModelTransport, ProviderErrorOptions } from "@wendoo/assistant-harness";
 import { ProviderError, ProviderErrorCode } from "@wendoo/assistant-harness";
+import type { SignInResult, StaySignedIn } from "@wendoo/identity";
 
 /** One way to reach a model. */
 export interface ModelProvider {
@@ -32,19 +33,18 @@ export interface KeyAccess {
 export interface SessionAccess {
   readonly kind: "session";
   /** Whether the sign-in can serve the assistant now, and what is missing if not. */
-  state(): "ready" | "signed-out" | "needs-permission";
-  /** Sign in, or ask for the missing permission. Call it directly from a click. */
-  request(): Promise<void>;
+  state(): "ready" | "signed-out" | "expired" | "needs-permission";
+  /** Sign in, or ask for the missing permission. Call it directly from a click. `signal` ends the wait for an answer. */
+  request(signal: AbortSignal): Promise<SignInResult>;
+  /**
+   * Whether to show a sign-in as under way. False again when the person seems to
+   * have left its window, though it can still be finished there.
+   */
+  isWaiting(): boolean;
   /** The "stay signed in" setting; absent where the person is not offered it. */
   readonly staySignedIn?: StaySignedIn;
-  /** Calls `listener` whenever {@link SessionAccess.state} may have changed. Returns the unsubscribe function. */
+  /** Calls `listener` whenever anything here may have changed. Returns the unsubscribe function. */
   subscribe(listener: () => void): () => void;
-}
-
-/** Whether a sign-in outlasts the tab it was made in. */
-export interface StaySignedIn {
-  isOn(): boolean;
-  set(on: boolean): void;
 }
 
 /** The person runs the model, on this computer or on another of their network. */
@@ -101,12 +101,17 @@ export class ServerError extends ProviderError {
 }
 
 /** What a transport reaches its model with, of the same kind as the provider's access. The harness never receives one. */
-export type ProviderConnection = KeyConnection | { readonly kind: "session" } | ServerConnection;
+export type ProviderConnection = KeyConnection | SessionConnection | ServerConnection;
 
 /** A key the person pasted. */
 export interface KeyConnection {
   readonly kind: "key";
   readonly key: string;
+}
+
+/** The sign-in the provider was made with, which holds the credential itself. */
+export interface SessionConnection {
+  readonly kind: "session";
 }
 
 /** A model on the person's own server. */

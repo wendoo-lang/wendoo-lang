@@ -14,11 +14,14 @@ import type { ModelTransport, ToolCall } from "@wendoo/assistant-harness";
 import type { ScriptedCall } from "@wendoo/assistant-harness/testing";
 import { ScriptedTransport } from "@wendoo/assistant-harness/testing";
 import type { ModelProvider, ProviderConnection, ServerAccess } from "@wendoo/assistant-providers";
+import { huggingFaceAccess } from "@wendoo/assistant-providers/hugging-face/access";
 import type { TelemetryProps } from "@wendoo/core/telemetry";
+import type { FakeIdentity } from "@wendoo/identity/testing";
+import { createFakeIdentity } from "@wendoo/identity/testing";
 import type { PersonActivity } from "../app/person-activity";
 import { createPersonActivity } from "../app/person-activity";
 import type { ProviderNews, ProviderStorage, StoredAccess } from "../setup/provider-storage";
-import type { ListedProvider } from "../setup/providers";
+import type { ListedProvider, ListedSession } from "../setup/providers";
 import type { Assistant } from "./assistant";
 import { createAssistant } from "./assistant";
 import type { AssistantTurn, BrainConversation } from "./brain-conversation";
@@ -105,12 +108,35 @@ export function writtenServer(
   return writtenProvider(check, { id: "box", access: { kind: "server", suggestedAddresses: [], models } });
 }
 
+/** A {@link WrittenProvider} of the id `hub`, reached with the sign-in `identity`, which starts signed out. */
+export interface WrittenSignIn extends WrittenProvider {
+  readonly identity: FakeIdentity;
+  readonly session: ListedSession;
+}
+
+export function writtenSignIn(): WrittenSignIn {
+  const identity = createFakeIdentity();
+  const access = huggingFaceAccess(identity);
+  return {
+    ...writtenProvider(undefined, { id: "hub", access }),
+    identity,
+    session: { access, signOut: identity.signOut },
+  };
+}
+
+/** A sign-in begun outside the assistant, as from the app's profile chip. */
+export function signInElsewhere({ identity }: WrittenSignIn, userId = "ada"): Promise<unknown> {
+  identity.answerWith({ userId, name: userId });
+  return identity.request(["inference-api"], new AbortController().signal);
+}
+
 /** `provider` as an app lists it. */
-export function listing(provider: ModelProvider): ListedProvider {
+export function listing(provider: ModelProvider & { readonly session?: ListedSession }): ListedProvider {
   return {
     id: provider.id,
     displayName: provider.displayName,
     cost: "own-account",
+    ...(provider.session ? { session: provider.session } : {}),
     load: () => Promise.resolve(provider),
   };
 }
@@ -131,9 +157,10 @@ export interface MapDevice {
   tab(stored?: Readonly<Record<string, StoredAccess>>): MapStorage;
 }
 
-export function mapDevice(choice?: string): MapDevice {
+export function mapDevice(choice?: string | null): MapDevice {
   const remembered = new Map<string, StoredAccess>();
   let chosen = choice;
+  const told = new Set<string>();
   const tabs: { readonly own: Map<string, StoredAccess>; readonly listeners: Set<(news: ProviderNews) => void> }[] = [];
   return {
     tab: (stored = {}) => {
@@ -171,6 +198,12 @@ export function mapDevice(choice?: string): MapDevice {
           chosen = providerId;
           tell({ providerId, change: "chosen" });
         },
+        clearChoice: (providerId) => {
+          if (chosen === providerId) chosen = null;
+          tell({ providerId, change: "stopped" });
+        },
+        wasSpendingTold: (providerId) => told.has(providerId),
+        noteSpendingTold: (providerId) => told.add(providerId),
         subscribe: (listener) => {
           tab.listeners.add(listener);
           return () => {

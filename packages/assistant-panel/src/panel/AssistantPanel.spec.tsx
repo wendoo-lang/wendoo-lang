@@ -19,8 +19,10 @@ import {
   serverAccess,
   shelvedLibrary,
   signalTile,
+  signInElsewhere,
   writtenProvider,
   writtenServer,
+  writtenSignIn,
 } from "../assistant/test-only-stand";
 import { brainPlacesOf } from "../conversation/brain-places";
 import { ProviderList } from "../setup/ProviderList";
@@ -133,6 +135,56 @@ describe("the way to a provider", () => {
     providers.remove("written");
     assert.deepEqual(groups(), [["add", ["written", "box"]]]);
     assert.deepEqual([asked, written.checked.length, box.checked.length], [0, 0, 0]);
+  });
+});
+
+describe("a provider reached with a sign-in", () => {
+  /** An assistant on the sign-in, signed out, with nothing else ready. */
+  function onSignIn() {
+    const hub = writtenSignIn();
+    const stand = assistantStand([hub, writtenProvider()], mapDevice("hub").tab());
+    return { hub, stand, providers: stand.assistant.providers };
+  }
+
+  test("has a held request stand with the way to sign in, to take it back and to another provider", () => {
+    const { hub, providers, stand } = onSignIn();
+    stand.say("wait for the signal");
+    const standing = (): readonly (string | boolean | undefined)[] => {
+      const markup = draw(stand);
+      return [
+        /data-assistant-held="([^"]*)"/.exec(markup)?.[1],
+        ...["data-assistant-sign-in-begin", "data-assistant-sign-in-cancel", "data-assistant-held-choose"].map((mark) =>
+          isUsable(markup, mark)
+        ),
+      ];
+    };
+
+    assert.deepEqual(standing(), ["", true, true, true]);
+    const markup = draw(stand);
+    assert.ok(isUsable(markup, "data-assistant-pending"));
+    assert.equal(isUsable(markup, "data-assistant-send-now"), false, "there is no turn to go ahead of");
+    assert.equal(tagOf(markup, "data-assistant-activity"), undefined, "no turn has begun");
+    void providers.signIn("hub");
+    assert.deepEqual(standing(), ["waiting", true, true, false]);
+    hub.identity.leaveWindow();
+    assert.deepEqual(standing(), ["left", true, true, true]);
+  });
+
+  test("is listed by how the sign-in stands", async () => {
+    const { hub, providers } = onSignIn();
+    const group = (): string | undefined => {
+      const markup = renderToStaticMarkup(
+        <ProviderList state={providers.getState()} onUse={() => {}} onOpen={() => {}} />
+      );
+      const before = markup.slice(0, markup.indexOf('data-assistant-provider="hub"'));
+      return /.*data-assistant-providers="([^"]+)"/.exec(before)?.[1];
+    };
+
+    assert.equal(group(), "add");
+    await signInElsewhere(hub);
+    assert.equal(group(), "ready");
+    hub.identity.expire();
+    assert.equal(group(), "attention");
   });
 });
 

@@ -125,15 +125,20 @@ const target = getTargetActor(ctx);
   store turns the bridge preference off for every project opened after the page has loaded
 - Assistant: `App.tsx` builds it with `createAssistant` from `@wendoo/assistant-panel`, which
   runs it in the page on the provider the person chose. `services/assistant-providers.ts` lists the
-  providers; folder mode lists only those reached with a key. `AssistantSidePanel` mounts its
+  providers, Hugging Face first where the build has a sign-in; folder mode lists only those reached with a
+  key. Hugging Face is listed with a `session` over the page's one sign-in, read without the provider's
+  code through `@wendoo/assistant-providers/hugging-face/access`. `App.tsx` drops every conversation when the
+  person who is the identity leaves (`watchForLeaving`). `AssistantSidePanel` mounts its
   `AssistantPanel`, and `SettingsDialog` its `AssistantSettings`, a row whose button opens the
   providers dialog over Settings; changes made there take effect at once and do not wait for Save.
   Each provider's entry is imported dynamically inside its `load`, so the vendor SDK is a chunk of
-  its own; import nothing from `@wendoo/assistant-providers/anthropic`, `/openai` or `/local` statically. A
+  its own; import nothing from `@wendoo/assistant-providers/anthropic`, `/openai`,
+  `/hugging-face` or `/local` statically. A
   pasted key is kept unless the provider refused it or could not be reached; whether its account can
   pay is found out by the first turn. A person's access to each provider is kept by `services/assistant-provider-persistence.ts`: in
   `localStorage`, or in `sessionStorage` when the person asks not to be remembered. The provider in
-  use is an entry of its own there, never a field of `AppSettings`. It tells the app's other tabs of
+  use is an entry of its own there, never a field of `AppSettings`, and is the one thing kept there of Hugging
+  Face beside a mark that the person was told it spends their credit. It tells the app's other tabs of
   access saved or cleared and of a provider chosen through a `localStorage` entry that names the
   provider and never holds a credential. Never read a key or a token anywhere else, and never put one
   in `AppSettings`, a log, an export, or a usage event
@@ -143,7 +148,7 @@ const target = getTargetActor(ctx);
   and shows no profile chip. `components/ProfileMenu.tsx` puts the identity on `ProfileChip` from
   `@wendoo/ui`, at the left of the sidebar toolbar; its menu is unavailable while a brain editor is
   open. `sign-in.html`, the second page of the build, is where a sign-in window comes back to; it
-  loads `sign-in-page.ts` alone. The sign-in is kept under one storage entry the session reads and
+  loads `sign-in-page.ts` alone. The assistant runs on the same sign-in. The sign-in is kept under one storage entry the session reads and
   writes. Tokens go nowhere else: not in `AppSettings`, a log, an export or a usage event
 - Target facts: `services/ecosim-target-facts.ts` holds what an assistant is told of this app: the
   manifest, the module and the tile docs. The page, the rehearsal adapter and

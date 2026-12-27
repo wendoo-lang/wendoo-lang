@@ -13,8 +13,12 @@ export interface StoredAccess {
 /** What another tab of the app did about one provider. It never holds a credential. */
 export interface ProviderNews {
   readonly providerId: string;
-  /** `saved` for access given or replaced there, `cleared` for access removed, `chosen` for the provider put in use. */
-  readonly change: "saved" | "cleared" | "chosen";
+  /**
+   * `saved` for access given or replaced there, `cleared` for access removed,
+   * `chosen` for the provider put in use, `stopped` for one taken out of use
+   * with its access left as it is.
+   */
+  readonly change: "saved" | "cleared" | "chosen" | "stopped";
 }
 
 /**
@@ -28,12 +32,20 @@ export interface ProviderStorage {
   save(providerId: string, access: StoredAccess): void;
   /** Forget the access kept for the provider, in this tab and in every other. */
   clear(providerId: string): void;
-  /** The id of the provider the person uses; `undefined` while none was ever chosen on this device. */
-  loadChoice(): string | undefined;
-  saveChoice(providerId: string): void;
   /**
-   * Call `listener` after another tab saved or cleared access, or chose a
-   * provider, once {@link load} and {@link loadChoice} answer with what stands
+   * The id of the provider the person uses: `undefined` while none was ever
+   * chosen on this device, and `null` once they stopped using the one they chose.
+   */
+  loadChoice(): string | null | undefined;
+  saveChoice(providerId: string): void;
+  /** Keep that the person stopped using the provider, unless another has been chosen since. */
+  clearChoice(providerId: string): void;
+  /** Whether the person was told on this device that the provider spends what is in their account. */
+  wasSpendingTold(providerId: string): boolean;
+  noteSpendingTold(providerId: string): void;
+  /**
+   * Call `listener` after another tab saved or cleared access, or changed the
+   * choice, once {@link load} and {@link loadChoice} answer with what stands
    * since. This tab's own changes are not reported. Returns the unsubscribe function.
    */
   subscribe(listener: (news: ProviderNews) => void): () => void;

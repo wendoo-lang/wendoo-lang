@@ -1,7 +1,6 @@
 import { neededContextLength, ProviderErrorCode } from "@wendoo/assistant-harness";
-import type { ModelProvider, ProviderLink, ServedModel } from "@wendoo/assistant-providers";
-import type { KeptConnection, StoredAccess } from "./provider-storage";
-import type { AccessProblem, AccessTrouble, ListedProvider } from "./providers";
+import type { ModelProvider, ProviderConnection, ProviderLink, ServedModel } from "@wendoo/assistant-providers";
+import type { AccessProblem, AccessTrouble, ListedProvider, ProviderAccess, ProviderStanding } from "./providers";
 import type { ContextAdvice } from "./served-models";
 
 /** The address of the provider's own page for `purpose`, where it names one. */
@@ -15,14 +14,48 @@ export function costText({ cost, displayName }: ListedProvider): string {
 }
 
 /** What `access` reaches, where that is more than the provider's name says. */
-export function accessText({ connection }: StoredAccess): string | undefined {
+export function accessText({ connection }: ProviderAccess): string | undefined {
   return connection.kind === "server" ? `${connection.model} at ${connection.address}` : undefined;
 }
 
 /** What is wrong with access that worked before, in a word or two. */
-export function troubleText(trouble: AccessTrouble, { kind }: KeptConnection): string {
+export function troubleText(trouble: AccessTrouble, { kind }: ProviderConnection): string {
+  if (trouble === "expired") return "Your sign-in has expired.";
+  if (trouble === "needs-permission") return "The assistant needs a permission you have not given.";
   if (trouble === "unreachable") return "The server did not give a usable answer.";
+  if (kind === "session") return "Your sign-in was refused.";
   return kind === "server" ? "The server refused the token." : "The key was refused.";
+}
+
+/** What stands in the way of using the provider of `standing` now; `undefined` where nothing is known to. */
+export function hindranceText({ access, listed, trouble }: ProviderStanding): string | undefined {
+  if (access) return trouble && troubleText(trouble, access.connection);
+  return listed.session && "You are signed out.";
+}
+
+/** How long a sign-in lasts that `stays` on the device or not. */
+export function signInKeptText(stays: boolean): string {
+  return stays ? "You stay signed in until you sign out." : "You are signed out when you close this tab.";
+}
+
+/** What the button that signs the person in to the provider of `standing` says. */
+export function signInActionText({ access, listed, trouble }: ProviderStanding): string {
+  if (trouble === "needs-permission") return `Give permission at ${listed.displayName}`;
+  return access ? `Sign in to ${listed.displayName} again` : `Sign in with ${listed.displayName}`;
+}
+
+/** How a sign-in the person began stands, where there is anything to say. */
+export function signInStandingText({ listed, signIn }: ProviderStanding): string | undefined {
+  switch (signIn) {
+    case "waiting":
+      return `Finish in the ${listed.displayName} window that opened.`;
+    case "left":
+      return "If you closed the window before you were done, sign in again.";
+    case "failed":
+      return `Could not sign in with ${listed.displayName}. Your browser may have blocked the window. Try again.`;
+    default:
+      return undefined;
+  }
 }
 
 /** How long access that is `remembered` or not is kept. */
@@ -38,6 +71,16 @@ export function connectedText(name: string): string {
 /** Said to a person who cannot see it, once the access to `name` is gone. */
 export function removedText(name: string): string {
   return `${name} is removed.`;
+}
+
+/** Said to a person who cannot see it, once the assistant no longer runs on `name`. */
+export function stoppedText(name: string): string {
+  return `The assistant no longer uses ${name}.`;
+}
+
+/** Said to a person who cannot see it, once they have signed out of `name`. */
+export function signedOutText(name: string): string {
+  return `You are signed out of ${name}.`;
 }
 
 /** Why `provider` would not take a key, as the person reads it beside the field. */

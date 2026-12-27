@@ -40,8 +40,20 @@ export class Assistant {
       onChange: () => this.notify(),
     };
     this.providers.onAccessGone((providerId) => {
-      const canGoOn = this.providers.getState().inUse !== undefined;
+      const canGoOn = this.providers.getState().inUse?.access !== undefined;
       for (const conversation of this.conversations.values()) conversation.accessGone(providerId, canGoOn);
+    });
+    this.providers.onSignInEnd((result) => {
+      if (result === "failed") return;
+      for (const conversation of this.conversations.values()) {
+        if (result === "signed-in") conversation.sendHeld();
+        else conversation.takeBackHeld();
+      }
+    });
+    // Whatever else ends the need to sign in was not asked for to send anything.
+    this.providers.subscribe(() => {
+      if (this.providers.needsSignIn() || this.providers.isSigningIn()) return;
+      for (const conversation of this.conversations.values()) conversation.takeBackHeld();
     });
   }
 
@@ -73,7 +85,22 @@ export class Assistant {
     this.notify();
   }
 
-  /** Stop every running turn, whatever brain it is about, and drop what waits. Call it as the editor closes. */
+  /**
+   * Forget every conversation, stopping its turn, with what is typed in its box.
+   * Call it when the person they belong to is signed in no more. A request held
+   * for the sign-in that brought in another person stays, since that person sent it.
+   */
+  forgetConversations(): void {
+    for (const [brainId, conversation] of this.conversations) {
+      this.conversations.set(brainId, new BrainConversation(brainId, this.conversationOptions, conversation.leave()));
+    }
+    this.notify();
+  }
+
+  /**
+   * Stop every running turn, whatever brain it is about, and drop what waits. A
+   * request held for a sign-in goes back in its box. Call it as the editor closes.
+   */
   stopAll(): void {
     for (const conversation of this.conversations.values()) conversation.stopAll();
   }

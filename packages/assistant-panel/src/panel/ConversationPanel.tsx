@@ -8,8 +8,10 @@ import { useFollowingScroll } from "../conversation/following-scroll";
 import { RequestBox } from "../conversation/RequestBox";
 import { WaitingAskView } from "../conversation/WaitingAskView";
 import { HeaderButton, SurfaceFrame } from "../SurfaceFrame";
+import type { ProviderStanding } from "../setup/providers";
 import { ActivityAnnouncer } from "./ActivityIndicator";
 import { NewConversationGlyph } from "./glyphs";
+import { HeldAnnouncer, HeldForSignIn } from "./HeldForSignIn";
 import type { TurnActions } from "./TurnView";
 import { TurnView } from "./TurnView";
 
@@ -18,6 +20,12 @@ export interface ConversationPanelProps {
   /** The name of the entity whose brain is open. */
   name: string;
   conversation: BrainConversationState;
+  /** The provider a held request waits for the person to sign in to; absent while none is held. */
+  heldFor: ProviderStanding | undefined;
+  /** Sign in to have what is held sent. Runs inside the click. */
+  onSignIn: () => void;
+  /** Take back what is held, ending the sign-in. */
+  onCancelSignIn: () => void;
   /** The control that names the provider in use. */
   switcher: ReactNode;
   /** The code of the provider `providerId`; `undefined` while it is not loaded. */
@@ -51,7 +59,7 @@ export interface ConversationPanelProps {
  * the person has scrolled up.
  */
 export function ConversationPanel(props: ConversationPanelProps) {
-  const { conversation, name, switcher } = props;
+  const { conversation, heldFor, name, switcher } = props;
   const { draft, turns, waiting } = conversation;
   const latest = useRef(props);
   latest.current = props;
@@ -102,6 +110,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
       }
     >
       <ActivityAnnouncer activity={running?.activity} />
+      <HeldAnnouncer standing={heldFor} />
       <div
         ref={scroller}
         onScroll={noteScroll}
@@ -120,9 +129,17 @@ export function ConversationPanel(props: ConversationPanelProps) {
             key={ask.id}
             ask={ask}
             onCancelAsk={(id) => act(() => props.onTakeBack(id))}
-            onSendNow={(id) => act(() => props.onSendNow(id))}
+            onSendNow={heldFor ? undefined : (id) => act(() => props.onSendNow(id))}
           />
         ))}
+        {heldFor && (
+          <HeldForSignIn
+            standing={heldFor}
+            onSignIn={props.onSignIn}
+            onCancel={props.onCancelSignIn}
+            onChooseProvider={() => props.onManage()}
+          />
+        )}
       </div>
       <RequestBox
         text={draft}

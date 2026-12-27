@@ -10,8 +10,13 @@ function entryFor(kind: AccessKind, providerId: string): string {
   return `${simName}:assistant-${kind}:${providerId}`;
 }
 
-/** The entry of `localStorage` holding the id of the provider the person uses. */
+/** The entry of `localStorage` holding the id of the provider the person uses, or nothing once they stopped using it. */
 const choiceEntry = `${simName}:assistant-provider`;
+
+/** The entry of `localStorage` that is there once the person was told that a provider spends what is in their account. */
+function spendingToldEntry(providerId: string): string {
+  return `${simName}:assistant-spending-told:${providerId}`;
+}
 
 /**
  * The entry of `localStorage` other tabs are told through. A tab hears of a
@@ -86,10 +91,23 @@ export const assistantProviderStorage: ProviderStorage = {
     forget(providerId);
     tell({ providerId, change: "cleared" });
   },
-  loadChoice: () => whereAllowed(() => localStorage.getItem(choiceEntry)) ?? undefined,
+  loadChoice: () => {
+    const choice = whereAllowed(() => localStorage.getItem(choiceEntry)) ?? undefined;
+    return choice === "" ? null : choice;
+  },
   saveChoice: (providerId) => {
     whereAllowed(() => localStorage.setItem(choiceEntry, providerId));
     tell({ providerId, change: "chosen" });
+  },
+  clearChoice: (providerId) => {
+    whereAllowed(() => {
+      if (localStorage.getItem(choiceEntry) === providerId) localStorage.setItem(choiceEntry, "");
+    });
+    tell({ providerId, change: "stopped" });
+  },
+  wasSpendingTold: (providerId) => whereAllowed(() => localStorage.getItem(spendingToldEntry(providerId))) != null,
+  noteSpendingTold: (providerId) => {
+    whereAllowed(() => localStorage.setItem(spendingToldEntry(providerId), "yes"));
   },
   subscribe: (listener) => {
     const hear = ({ key, newValue }: StorageEvent): void => {

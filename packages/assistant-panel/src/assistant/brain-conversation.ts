@@ -15,8 +15,7 @@ import type { TelemetryProvider } from "@wendoo/core/telemetry";
 import type { PersonActivity } from "../app/person-activity";
 import type { AssistantAskVia } from "../assistant-events";
 import { trackAssistantEvent } from "../assistant-events";
-import type { StoredAccess } from "../setup/provider-storage";
-import type { ListedProvider, Providers } from "../setup/providers";
+import type { ListedProvider, ProviderAccess, Providers } from "../setup/providers";
 import type { ChangeList } from "./change-list";
 import { changeList } from "./change-list";
 
@@ -27,6 +26,8 @@ export interface AssistantTurn {
   readonly request: ConversationRequest;
   /** The provider the turn runs on from its start to its end. Absent when none was in use. */
   readonly listed?: ListedProvider;
+  /** Whether the person is told with this turn, the first on their sign-in, that it spends their credit. */
+  readonly tellsOfSpending?: boolean;
   /** What the turn is at, or was at last once it has ended. */
   readonly activity: TurnActivity;
   /** The libraries it offered, by `<owner>/<repo>` coordinate, each once. */
@@ -57,6 +58,8 @@ export interface WaitingRequest {
 export interface BrainConversationState {
   readonly turns: readonly AssistantTurn[];
   readonly waiting: readonly WaitingRequest[];
+  /** Whether what waits is held until the person has signed in to the provider in use. */
+  readonly isHeld: boolean;
   /** What the box for the next request holds. */
   readonly draft: string;
 }
@@ -85,6 +88,8 @@ export interface BrainConversationOptions {
 /** How a conversation begins when it takes another's place. */
 export interface ConversationStart {
   readonly draft: string;
+  /** What is held for a sign-in from the start. */
+  readonly held?: readonly Waiting[];
   /** Settles once the conversation before it has stopped touching the brain. No turn runs until then. */
   readonly after: Promise<void>;
 }
@@ -129,7 +134,7 @@ export class BrainConversation {
   private settled: Promise<void> | undefined;
   private isClosed = false;
   /** The transport the conversation keeps, and the access it was made from. */
-  private reached?: { readonly access: StoredAccess; readonly transport: ModelTransport };
+  private reached?: { readonly access: ProviderAccess; readonly transport: ModelTransport };
 
   constructor(
     readonly brainId: string,
@@ -137,7 +142,13 @@ export class BrainConversation {
     start?: ConversationStart
   ) {
     const { activity, manifest, workspace } = options;
-    this.state = { turns: [], waiting: [], draft: start?.draft ?? "" };
+    this.queue = start?.held ?? [];
+    this.state = {
+      turns: [],
+      waiting: this.queue.filter((waiting) => waiting.kind === "typed"),
+      isHeld: this.queue.length > 0,
+      draft: start?.draft ?? "",
+    };
     this.settled = start?.after;
     this.conversation = new Conversation({
       manifest,
@@ -200,19 +211,38 @@ export class BrainConversation {
     this.stopper?.abort();
   }
 
-  /** Stop the running turn and drop what waits. */
+  /** Run what is held, now that the person has signed in to have it sent. Does nothing while nothing is held. */
+  sendHeld(): void {
+    if (!this.state.isHeld) return;
+    this.change({ isHeld: false });
+    void this.runQueue();
+  }
+
+  /**
+   * Put the requests that are held back in the box, above whatever is typed
+   * there. Does nothing while nothing is held.
+   */
+  takeBackHeld(): void {
+    if (!this.state.isHeld) return;
+    const texts = this.queue.flatMap((waiting) => (waiting.kind === "typed" ? [waiting.text] : []));
+    this.setQueue([]);
+    if (texts.length > 0) this.setDraft(above(texts.join("\n"), this.state.draft));
+  }
+
+  /** Stop the running turn and drop what waits, or put it back in the box where it is held for a sign-in. */
   stopAll(): void {
+    this.takeBackHeld();
     this.setQueue([]);
     this.stop();
   }
 
   /**
    * Stop the running turn if it runs on the provider `providerId`, whose access
-   * is gone. What waits is dropped unless another provider is in use, as
-   * `canGoOn` says.
+   * is gone. What waits is dropped unless it is held for a sign-in, or another
+   * provider is in use, as `canGoOn` says.
    */
   accessGone(providerId: string, canGoOn: boolean): void {
-    if (!canGoOn) this.setQueue([]);
+    if (!canGoOn && !this.state.isHeld) this.setQueue([]);
     const running = this.state.turns[this.state.turns.length - 1];
     if (running && !running.ending && running.listed?.id === providerId) this.stop();
   }
@@ -223,16 +253,29 @@ export class BrainConversation {
    * `turnId` as well when that turn's line still had it.
    */
   close(turnId?: string): ConversationStart {
+    this.stopAll();
     const { draft, turns } = this.state;
     const turn = turns.find(({ id }) => id === turnId);
     const asked = turn?.request.kind === "text" ? turn.request.text : undefined;
     const isWanted = turn?.unmetRequest === "to-ask-again" || draft.trim().length === 0;
-    this.stopAll();
     this.isClosed = true;
     return {
       draft: asked !== undefined && isWanted ? above(asked, draft) : draft,
       after: this.settled ?? Promise.resolve(),
     };
+  }
+
+  /**
+   * End the conversation for good because its person has gone, and answer how the
+   * next one's begins: empty, but for what is held where the next one is signed in
+   * already.
+   */
+  leave(): ConversationStart {
+    const held = this.state.isHeld && !this.options.providers.needsSignIn() ? this.queue : [];
+    this.setQueue([]);
+    this.stop();
+    this.isClosed = true;
+    return { draft: "", held, after: this.settled ?? Promise.resolve() };
   }
 
   /** Every turn so far for a diagnostic export, what the provider said of a failure included. */
@@ -252,7 +295,7 @@ export class BrainConversation {
     if (!this.stopper) void this.runQueue();
   }
 
-  /** Run a turn for everything that waits, one after another, until nothing does. */
+  /** Run a turn for everything that waits, one after another, until nothing does or the person has to sign in first. */
   private async runQueue(): Promise<void> {
     for (let request = this.nextRequest(); request; request = this.nextRequest()) {
       const stopper = new AbortController();
@@ -264,12 +307,17 @@ export class BrainConversation {
   }
 
   /**
-   * Take what runs next out of the queue. Requests typed one after another run
+   * Take what runs next out of the queue, or hold the queue where the person has
+   * to sign in first. Requests typed one after another run
    * as one, a line apart, and a library added runs by itself.
    */
   private nextRequest(): ConversationRequest | undefined {
     const [head, ...rest] = this.queue;
     if (!head) return undefined;
+    if (this.options.providers.needsSignIn()) {
+      this.change({ isHeld: true });
+      return undefined;
+    }
     if (head.kind === "library-added") {
       this.setQueue(rest);
       return head;
@@ -285,10 +333,13 @@ export class BrainConversation {
   private async run(request: ConversationRequest, signal: AbortSignal, after?: Promise<void>): Promise<void> {
     const id = this.options.nextId();
     const { inUse } = this.options.providers.getState();
+    const tellsOfSpending =
+      inUse?.listed.session !== undefined && this.options.providers.takeSpendingNote(inUse.listed.id);
     const turn: AssistantTurn = {
       id,
       request,
       ...(inUse ? { listed: inUse.listed } : {}),
+      ...(tellsOfSpending ? { tellsOfSpending } : {}),
       activity: "thinking",
       offered: [],
       landed: [],
@@ -354,7 +405,7 @@ export class BrainConversation {
   }
 
   /** The transport to `provider` over `access`, made anew when the last turn ran on other access. */
-  private transport(provider: ModelProvider | undefined, access: StoredAccess | undefined): ModelTransport {
+  private transport(provider: ModelProvider | undefined, access: ProviderAccess | undefined): ModelTransport {
     if (!access) return failingTransport(ProviderErrorCode.CredentialRejected, "no provider is in use");
     if (!provider) return failingTransport(ProviderErrorCode.Unreachable, "the provider's code did not load");
     if (this.reached?.access !== access) {
@@ -366,7 +417,10 @@ export class BrainConversation {
   private setQueue(queue: readonly Waiting[]): void {
     if (queue.length === 0 && this.queue.length === 0) return;
     this.queue = queue;
-    this.change({ waiting: queue.filter((waiting) => waiting.kind === "typed") });
+    this.change({
+      waiting: queue.filter((waiting) => waiting.kind === "typed"),
+      isHeld: this.state.isHeld && queue.length > 0,
+    });
   }
 
   private changeTurn(turnId: string, change: Partial<{ [K in keyof AssistantTurn]: AssistantTurn[K] | undefined }>) {

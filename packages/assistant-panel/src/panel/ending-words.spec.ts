@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import type { TurnEnding } from "@wendoo/assistant-harness";
 import { ProviderErrorCode } from "@wendoo/assistant-harness";
 import type { ModelProvider } from "@wendoo/assistant-providers";
-import { listing, writtenProvider, writtenServer } from "../assistant/test-only-stand";
+import { listing, writtenProvider, writtenServer, writtenSignIn } from "../assistant/test-only-stand";
 import { endingReason } from "./ending-words";
 
 type CutShort = Exclude<TurnEnding, { kind: "finished" }>;
@@ -58,6 +58,9 @@ describe("what the person can do about a turn that ended as", () => {
 
   test("a server of their own that did not answer, which is theirs to look at", () =>
     assertOffers(writtenServer(), [{ kind: "failed", error: ProviderErrorCode.Unreachable }, "manage", true]));
+
+  test("a sign-in that is refused or has expired", () =>
+    assertOffers(writtenSignIn(), [{ kind: "failed", error: ProviderErrorCode.CredentialRejected }, "manage", true]));
 
   test("no provider in use", () =>
     assertOffers(undefined, [{ kind: "failed", error: ProviderErrorCode.CredentialRejected }, "chooseProvider", true]));

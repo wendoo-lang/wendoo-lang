@@ -14,7 +14,7 @@ import {
   writtenServer,
 } from "../assistant/test-only-stand";
 import type { ProviderStorage, StoredAccess } from "./provider-storage";
-import { isReady, Providers } from "./providers";
+import { isReady, keptAccess, Providers } from "./providers";
 
 const signal = new AbortController().signal;
 const remembering = { remembered: true, use: false, signal };
@@ -159,13 +159,16 @@ describe("giving access", () => {
       clear: () => {},
       loadChoice: () => undefined,
       saveChoice: () => {},
+      clearChoice: () => {},
+      wasSpendingTold: () => false,
+      noteSpendingTold: () => {},
       subscribe: () => () => {},
     };
     const providers = providersOver(refusing);
 
     assert.equal(await providers.connect("written", keyed(), remembering), "connected");
 
-    assert.equal(providers.standing("written").access?.remembered, false);
+    assert.equal(keptAccess(providers.standing("written"))?.remembered, false);
     assert.equal(inUse(providers), "written");
     providers.remove("written");
     assert.equal(inUse(providers), undefined);

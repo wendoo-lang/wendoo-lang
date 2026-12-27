@@ -1,3 +1,4 @@
+export type { SignInResult, StaySignedIn } from "@wendoo/identity";
 export type {
   KeyAccess,
   KeyConnection,
@@ -10,7 +11,7 @@ export type {
   ServerConnection,
   ServerFault,
   SessionAccess,
-  StaySignedIn,
+  SessionConnection,
   SuggestedAddress,
 } from "./contract/model-provider.js";
 export { ServerError } from "./contract/model-provider.js";

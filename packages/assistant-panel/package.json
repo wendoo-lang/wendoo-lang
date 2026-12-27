@@ -64,6 +64,7 @@
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
     "@types/ws": "^8.18.1",
+    "@wendoo/identity": "file:../identity",
     "tsx": "^4.21.0",
     "typescript": "~5.9.3",
     "ws": "^8.21.3"

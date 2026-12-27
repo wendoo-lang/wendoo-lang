@@ -104,6 +104,14 @@ function failureReason(
   const name = on?.listed.displayName ?? "the provider";
   switch (code) {
     case ProviderErrorCode.CredentialRejected:
+      if (on?.listed.session) {
+        return {
+          code,
+          text: `${name} needs you to sign in again, so I stopped there.`,
+          remedy: { kind: "action", label: "Sign in again", run: remedies.manage },
+          offersAskAgain: true,
+        };
+      }
       return on
         ? {
             code,

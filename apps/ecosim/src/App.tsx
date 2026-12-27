@@ -53,7 +53,9 @@ import {
 } from "./services/ecosim-extension-browser";
 import { ecosimTargetFacts } from "./services/ecosim-target-facts";
 import { isFolderHostMode } from "./services/folder-host-mode";
+import { watchForLeaving } from "./services/identity";
 import { ecosimLibraryOfferToasts } from "./services/library-offer-toasts";
+import { pageIdentity } from "./services/page-identity";
 
 /** Compare two snapshots by display-relevant fields to skip no-op re-renders. */
 function statsEqual(
@@ -241,7 +243,7 @@ function App() {
     return {
       assistantWorkspaces: workspaces,
       assistant: createAssistant({
-        providers: assistantProviders(isFolderHostMode()),
+        providers: assistantProviders(isFolderHostMode(), pageIdentity),
         storage: assistantProviderStorage,
         manifest: target.manifest(),
         workspace: workspaces.workspaceFor,
@@ -250,6 +252,10 @@ function App() {
       }),
     };
   }, [store]);
+  useEffect(
+    () => pageIdentity && watchForLeaving(pageIdentity.current, () => assistant.forgetConversations()),
+    [assistant]
+  );
   const [isBrainEditorOpen, setIsBrainEditorOpen] = useState(false);
   const [editingArchetype, setEditingArchetype] = useState<Archetype | null>(null);
   const [panelStanding, setPanelStanding] = useState(initialPanelStanding);

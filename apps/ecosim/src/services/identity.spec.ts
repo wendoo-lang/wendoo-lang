@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createCurrentIdentity } from "@wendoo/identity";
 import type { SignInEnvironment } from "@wendoo/identity/hugging-face";
-import { createAppIdentity } from "./identity";
+import { createFakeIdentity } from "@wendoo/identity/testing";
+import { createAppIdentity, watchForLeaving } from "./identity";
 
 const emptyStore = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 
@@ -38,4 +40,24 @@ test("a sign-in names the app and comes back to the app's own page on the origin
   const query = new URL(address).searchParams;
   assert.equal(query.get("client_id"), "made-up-client");
   assert.equal(query.get("redirect_uri"), "http://localhost:8091/sign-in.html");
+});
+
+test("a person leaves by signing out or by another signing in, and not by expiring or signing in again", async () => {
+  const session = createFakeIdentity();
+  let left = 0;
+  watchForLeaving(createCurrentIdentity([session]), () => left++);
+  const signIn = async (userId: string): Promise<number> => {
+    session.answerWith({ userId, name: userId });
+    await session.signIn(new AbortController().signal);
+    return left;
+  };
+
+  assert.equal(await signIn("ada"), 0);
+  session.expire();
+  assert.equal(await signIn("ada"), 0);
+  session.expire();
+  assert.equal(await signIn("grace"), 1);
+  await session.signOut();
+  assert.equal(left, 2);
+  assert.equal(await signIn("ada"), 2);
 });
