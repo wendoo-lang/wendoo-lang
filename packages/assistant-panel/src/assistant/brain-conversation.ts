@@ -13,7 +13,6 @@ import { Conversation, createWorkspaceToolClient, ProviderError, ProviderErrorCo
 import type { ModelProvider } from "@wendoo/assistant-providers";
 import type { TelemetryProvider } from "@wendoo/core/telemetry";
 import type { PersonActivity } from "../app/person-activity";
-import type { AssistantAskVia } from "../assistant-events";
 import { trackAssistantEvent } from "../assistant-events";
 import type { ListedProvider, ProviderAccess, Providers } from "../setup/providers";
 import type { ChangeList } from "./change-list";
@@ -70,7 +69,8 @@ export interface BrainConversationState {
 type Waiting =
   /** `alone` keeps later requests out of its turn. */
   | (WaitingRequest & { readonly kind: "typed"; readonly alone?: true })
-  | { readonly kind: "library-added"; readonly coordinate: string };
+  /** `isAskedAgain` for one the person asked for again, which is a request they sent. */
+  | { readonly kind: "library-added"; readonly coordinate: string; readonly isAskedAgain?: true };
 
 /** What every conversation of an assistant is built over. */
 export interface BrainConversationOptions {
@@ -171,7 +171,7 @@ export class BrainConversation {
     const text = this.state.draft.trim();
     if (text.length === 0) return;
     this.setDraft("");
-    this.ask({ kind: "text", text }, "typed");
+    this.ask({ kind: "text", text });
   }
 
   /** Ask again for what the turn `turnId` failed at. Does nothing unless its request is there `to-ask-again`. */
@@ -179,7 +179,7 @@ export class BrainConversation {
     const turn = this.state.turns.find(({ id }) => id === turnId);
     if (turn?.unmetRequest !== "to-ask-again") return;
     this.changeTurn(turnId, { unmetRequest: undefined });
-    this.ask(turn.request, "again");
+    this.ask(turn.request);
   }
 
   /** Put a waiting request back in the box, above whatever is typed there. */
@@ -204,8 +204,7 @@ export class BrainConversation {
    * already.
    */
   libraryAdded(coordinate: string): void {
-    if (this.queue.some((waiting) => waiting.kind === "library-added" && waiting.coordinate === coordinate)) return;
-    this.enqueue({ kind: "library-added", coordinate });
+    this.enqueueLibrary({ kind: "library-added", coordinate });
   }
 
   /** Stop the running turn. What waits behind it runs next. */
@@ -285,10 +284,15 @@ export class BrainConversation {
     return this.conversation.transcript();
   }
 
-  private ask(request: ConversationRequest, via: AssistantAskVia): void {
-    trackAssistantEvent(this.options.telemetry, "assistant.send", { via });
-    if (request.kind === "library-added") this.libraryAdded(request.coordinate);
+  private ask(request: ConversationRequest): void {
+    if (request.kind === "library-added") this.enqueueLibrary({ ...request, isAskedAgain: true });
     else this.enqueue({ kind: "typed", id: this.options.nextId(), text: request.text });
+  }
+
+  private enqueueLibrary(added: Extract<Waiting, { kind: "library-added" }>): void {
+    const { coordinate } = added;
+    if (this.queue.some((waiting) => waiting.kind === "library-added" && waiting.coordinate === coordinate)) return;
+    this.enqueue(added);
   }
 
   private enqueue(waiting: Waiting): void {
@@ -311,7 +315,8 @@ export class BrainConversation {
   /**
    * Take what runs next out of the queue, or hold the queue where the person has
    * to sign in first. Requests typed one after another run
-   * as one, a line apart, and a library added runs by itself.
+   * as one, a line apart, and a library added runs by itself. Each request the
+   * person sent is reported here, as it goes to the provider in use.
    */
   private nextRequest(): ConversationRequest | undefined {
     const [head, ...rest] = this.queue;
@@ -322,13 +327,20 @@ export class BrainConversation {
     }
     if (head.kind === "library-added") {
       this.setQueue(rest);
-      return head;
+      if (head.isAskedAgain) this.reportSent();
+      return { kind: head.kind, coordinate: head.coordinate };
     }
     const later = head.alone ? 0 : rest.findIndex((waiting) => waiting.kind !== "typed" || waiting.alone);
     const together = later === -1 ? rest : rest.slice(0, later);
     this.setQueue(rest.slice(together.length));
     const texts = [head, ...together].map((waiting) => (waiting.kind === "typed" ? waiting.text : ""));
+    for (const _ of texts) this.reportSent();
     return { kind: "text", text: texts.join("\n") };
+  }
+
+  private reportSent(): void {
+    const { inUse } = this.options.providers.getState();
+    trackAssistantEvent(this.options.telemetry, "assistant.send", inUse && { provider: inUse.listed.id });
   }
 
   /** Run one turn from its start to its end, once `after` has settled, on the provider in use as it starts. */

@@ -408,9 +408,9 @@ describe("a turn that fails", () => {
     await stand.rests();
 
     assert.deepEqual(stand.events, [
-      { event: "assistant.send", props: { via: "typed" } },
+      { event: "assistant.send", props: { provider: "written" } },
       { event: "assistant.turn.fail", props: { provider: "written", code: ProviderErrorCode.Refused } },
-      { event: "assistant.send", props: { via: "typed" } },
+      { event: "assistant.send", props: { provider: "written" } },
     ]);
   });
 });

@@ -178,7 +178,7 @@ describe("the Umami telemetry provider", () => {
     const provider = createUmamiTelemetryProvider();
 
     for (let count = 0; count < 60; count++) {
-      provider.track("actor.count.change", { archetype: "plant", count });
+      provider.track("made.up", { count });
     }
     page.installTracker();
     page.injected[0]?.dispatchEvent(new Event("load"));
@@ -247,11 +247,11 @@ describe("trackEcosimEvent", () => {
   test("hands the catalog event and its properties to the provider", () => {
     const { provider, calls } = recordingProvider();
 
-    trackEcosimEvent(provider, "actor.count.change", { archetype: "herbivore", count: 12 });
+    trackEcosimEvent(provider, "brain.edit", { archetype: "herbivore" });
     trackEcosimEvent(provider, "project.new");
 
     assert.deepEqual(calls, [
-      { name: "actor.count.change", data: { archetype: "herbivore", count: 12 } },
+      { name: "brain.edit", data: { archetype: "herbivore" } },
       { name: "project.new", data: undefined },
     ]);
   });

@@ -3,6 +3,8 @@ import { createCurrentIdentity } from "@wendoo/identity";
 import type { HuggingFaceSession, SignInEnvironment } from "@wendoo/identity/hugging-face";
 import { createHuggingFaceSession } from "@wendoo/identity/hugging-face";
 import { name as simName } from "../../package.json";
+import type { WatchedSession } from "./account-acts";
+import { watchAccountActs } from "./account-acts";
 import type { SignInControl } from "./sign-in-control";
 import { createSignInControl } from "./sign-in-control";
 
@@ -12,6 +14,8 @@ export interface AppIdentity {
   /** The person's Hugging Face sign-in, the one way to sign in to this app. */
   readonly huggingFace: HuggingFaceSession;
   readonly signInControl: SignInControl;
+  /** Calls the listener each time the person signs in or out in this tab, from wherever in the app. */
+  readonly onAccountAct: WatchedSession["onAccountAct"];
 }
 
 function personOf(profile: Profile | undefined): string | undefined {
@@ -47,13 +51,15 @@ export function createAppIdentity(
   environment: () => SignInEnvironment
 ): AppIdentity | undefined {
   if (clientId === undefined) return undefined;
-  const huggingFace = createHuggingFaceSession({
-    clientId,
-    redirectUri: new URL("/sign-in.html", origin).href,
-    scopes: ["openid", "profile", "inference-api"],
-    storageKey: `${simName}:sign-in:huggingface`,
-    environment: environment(),
-  });
+  const { session: huggingFace, onAccountAct } = watchAccountActs(
+    createHuggingFaceSession({
+      clientId,
+      redirectUri: new URL("/sign-in.html", origin).href,
+      scopes: ["openid", "profile", "inference-api"],
+      storageKey: `${simName}:sign-in:huggingface`,
+      environment: environment(),
+    })
+  );
   const current = createCurrentIdentity([huggingFace]);
-  return { current, huggingFace, signInControl: createSignInControl(current, [huggingFace]) };
+  return { current, huggingFace, signInControl: createSignInControl(current, [huggingFace]), onAccountAct };
 }

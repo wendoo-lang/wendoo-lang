@@ -5,7 +5,7 @@ import { PresenceDots } from "../conversation/bubbles";
 import { NewOwnerNote, PlainField, ProblemNote, RememberSwitch, SecretField } from "./fields";
 import type { ProviderViewProps } from "./provider-view";
 import type { CheckOutcome } from "./providers";
-import { accessProblemOf, keptAccess } from "./providers";
+import { keptAccess } from "./providers";
 import { contextAdvice, offeredModels } from "./served-models";
 import { contextAdviceText, keptText, serverProblemText, standingOwnerText, troubleText } from "./words";
 
@@ -94,18 +94,15 @@ export function ServerView({
     if (isBusy || address.trim().length === 0) return;
     setModels(undefined);
     void ask("models", async (signal) => {
-      try {
-        const found = offeredModels(await server.models(address, token || undefined, signal));
-        if (signal.aborted) return "abandoned";
-        setModels(found);
-        setModel((now) => {
-          const preferred = found.find((each) => each.id === now) ?? found.find((each) => each.contextLength);
-          return (preferred ?? found[0])?.id ?? "";
-        });
-        return "connected";
-      } catch (cause) {
-        return signal.aborted ? "abandoned" : accessProblemOf(cause);
-      }
+      const served = await providers.findModels(listed.id, server, { address, token: token || undefined }, signal);
+      if (typeof served === "string") return served;
+      const found = offeredModels(served);
+      setModels(found);
+      setModel((now) => {
+        const preferred = found.find((each) => each.id === now) ?? found.find((each) => each.contextLength);
+        return (preferred ?? found[0])?.id ?? "";
+      });
+      return "connected";
     });
   };
 

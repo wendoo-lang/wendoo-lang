@@ -166,7 +166,9 @@ const target = getTargetActor(ctx);
   `localStorage` entry that names the provider and whose entry it is, and never holds a credential. Never read a key or a token anywhere else, and never put one
   in `AppSettings`, a log, an export, or a usage event
 - Identity: `services/page-identity.ts` creates the page's one Hugging Face session and its
-  `CurrentIdentity` (`@wendoo/identity`); take both from there and create no other.
+  `CurrentIdentity` (`@wendoo/identity`); take both from there and create no other. The session it gives
+  is wrapped by `watchAccountActs` (`services/account-acts.ts`), which tells of what is done through it
+  (`onAccountAct`): that is how a person's own sign-in or sign-out is told from one the tab follows.
   `services/hugging-face-app.ts` holds the public client id. Without one the app offers no sign-in
   and shows no profile chip. `components/ProfileMenu.tsx` puts the identity on `ProfileChip` from
   `@wendoo/ui`, in `components/AppControls.tsx`, which home's header and the sidebar toolbar share; its
@@ -238,7 +240,7 @@ session contract is in `bridge-app.instructions.md` and the host end in
 ## Analytics Events
 
 Usage events go through the environment's telemetry provider. `main.tsx` creates it once per page
-with `createUmamiTelemetryProvider()` from `analytics.ts`, hands it to `trackFirstInteraction`, and
+with `createUmamiTelemetryProvider()` from `analytics.ts`, hands it to `trackFirstInteraction` and `trackAccountActs`, and
 passes it to `EcosimEnvironmentStore.create({ telemetry })`, which forwards it as
 `AppEnvironmentHost`'s `telemetry` option; the host forwards that to core's
 `createWendooEnvironment` (`TelemetryProvider` from `@wendoo/core/telemetry`, a do-nothing provider
@@ -270,20 +272,22 @@ it only once the tracker accepts it, so a tracker that throws keeps the unsent e
 event sent with nothing held that the tracker throws on is dropped. Properties hold machine values only -- archetype
 ids, extension coordinates, numbers, booleans, stable codes -- never project names, brain contents, what the
 person or the assistant said, file paths, or join codes. Events fire on success paths, never on
-a cancel or a failure, except `assistant.turn.fail` and `bridge.fail`, which report a failure.
+a cancel or a failure, except `assistant.provider.fail`, `assistant.turn.fail` and `bridge.fail`, which report a failure.
 
 | Event | Owner | Fires when | Properties |
 | --- | --- | --- | --- |
 | `session.interact` | ecosim | the first pointer press or key press on the page, once per page load | -- |
+| `account.sign-in` | ecosim | someone has signed in to the app in this tab, from the chip or the assistant, after an expiry too; adding a permission, a renewal and a reload send nothing | -- |
+| `account.sign-out` | ecosim | someone has signed out of the app in this tab, from the chip or the providers dialog; an expiry, another person signing in, and a sign-out in another tab send nothing | -- |
 | `sim.play` / `sim.pause` | ecosim | the Play/Pause switch turns the simulation on or off; the autoplay at load emits no `sim.play` | -- |
-| `sim.speed` | ecosim | the Time Scale slider settles on a value | `speed` |
-| `actor.count.change` | ecosim | an archetype's Population slider settles on a value | `archetype`, `count` |
 | `debug.toggle` | ecosim | the Debug Draw switch flips | `enabled` |
 | `brain.edit` | ecosim | Edit Brain opens the brain editor | `archetype` |
 | `brain.submit` | ecosim | a brain the editor saved is stored in the project | `archetype` |
 | `brain.edits` | ui | a burst of edits in the open brain editor ends: 60 seconds pass with no counted change, the page is hidden, or the editor closes; a burst counting nothing emits nothing | `userEdits` (history entries the user added, a batch once), `toolEdits` (entries the assistant's tool calls added), `undos` (entries either took back); redos, clears, and the editor's own changes count nothing |
 | `assistant.open` | ecosim | the person opens the assistant panel in the brain editor | -- |
-| `assistant.send` | assistant-panel | the person sends an ask, once per ask; an empty intent box sends nothing | `via`: `typed` or `again` (asked again) |
+| `assistant.provider.select` | assistant-panel | another provider comes into use by what the person did in this tab: choosing it, setting it up, or signing in; a reload, another tab's choice, and a choice a change of person brings back send nothing | `provider`: its id |
+| `assistant.provider.fail` | assistant-panel | access given in the assistant is not taken, looking for the models of a server included, or a sign-in begun there fails; one the person leaves or cancels, and a key or an address without the form of one, send nothing | `provider`; `code`: the `AccessFailure`, the panel's `AccessProblem` or `sign-in-failed` |
+| `assistant.send` | assistant-panel | a request the person sent, or asked again, goes to the provider, once per request; one held for a sign-in counts when it is sent, and one taken back does not | `provider`: the id of the one in use |
 | `assistant.turn.fail` | assistant-panel | a turn of the assistant fails, once per turn | `provider`: the id of the provider it ran on; `code`: the `ProviderErrorCode` it failed with, or `tool-failed` when the brain could not be reached |
 | `project.select` | ecosim | a project chosen on the home screen opens, a copy of a shared one included | -- |
 | `project.delete` | ecosim | a project is deleted from the home screen | -- |

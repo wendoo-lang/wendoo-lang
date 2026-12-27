@@ -7,6 +7,7 @@ import {
   type TelemetryProvider,
 } from "@wendoo/core/telemetry";
 import type { Archetype } from "./brain/actor";
+import type { AppIdentity } from "./services/identity";
 
 /**
  * The analytics events this app reports, each mapped to the properties it
@@ -18,15 +19,15 @@ import type { Archetype } from "./brain/actor";
  */
 export interface EcosimEventProps {
   "session.interact": undefined;
+  "account.sign-in": undefined;
+  "account.sign-out": undefined;
   "sim.play": undefined;
   "sim.pause": undefined;
-  "sim.speed": { speed: number };
   "project.select": undefined;
   "project.delete": undefined;
   "project.new": undefined;
   "project.import": undefined;
   "project.export": undefined;
-  "actor.count.change": { archetype: Archetype; count: number };
   "debug.toggle": { enabled: boolean };
   "brain.edit": { archetype: Archetype };
   "brain.submit": { archetype: Archetype };
@@ -43,6 +44,14 @@ export type EcosimEventArgs<N extends EcosimEventName> = TelemetryEventArgs<Ecos
 
 /** Report the catalog event `name` with its properties through `provider`. */
 export const trackEcosimEvent = createTelemetryTracker<EcosimEventProps>();
+
+/** Report each sign-in and sign-out of the person in this tab through `telemetry`. Call once during startup. */
+export function trackAccountActs(
+  telemetry: TelemetryProvider,
+  { onAccountAct }: Pick<AppIdentity, "onAccountAct">
+): void {
+  onAccountAct((act) => trackEcosimEvent(telemetry, `account.${act}`));
+}
 
 /** The tracker the Umami script installs on `window` once it has loaded. */
 interface UmamiTracker {

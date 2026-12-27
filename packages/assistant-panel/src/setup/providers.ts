@@ -1,12 +1,18 @@
 import { ProviderError, ProviderErrorCode } from "@wendoo/assistant-harness";
 import type {
   ModelProvider,
+  ServedModel,
+  ServerAccess,
   ServerFault,
   SessionAccess,
   SessionConnection,
   SignInResult,
 } from "@wendoo/assistant-providers";
 import { ServerError } from "@wendoo/assistant-providers";
+import type { TelemetryProvider } from "@wendoo/core/telemetry";
+import { createDefaultTelemetryProvider } from "@wendoo/core/telemetry";
+import type { AccessFailure } from "../assistant-events";
+import { trackAssistantEvent } from "../assistant-events";
 import type { KeptConnection, ProviderNews, ProviderStorage, StoredAccess } from "./provider-storage";
 
 /** The app's own sign-in, as a provider that is reached with it needs it. */
@@ -194,10 +200,12 @@ export class Providers {
   /**
    * @param listed The providers, in the order the person sees them.
    * @param storage Where the app keeps the access and the choice.
+   * @param telemetry Where the person's choices and what became of access they gave are reported.
    */
   constructor(
     private readonly listed: readonly ListedProvider[],
-    private readonly storage: ProviderStorage
+    private readonly storage: ProviderStorage,
+    private readonly telemetry: TelemetryProvider = createDefaultTelemetryProvider()
   ) {
     this.person = storage.person();
     const all = listed.map(
@@ -291,7 +299,7 @@ export class Providers {
   /** Put the provider `id` in use, here and in the app's other tabs. Does nothing without access to it. */
   use(id: string): void {
     if (!this.standing(id).access || this.state.inUse?.listed.id === id) return;
-    this.choose(id);
+    this.select(id);
     this.become(this.state.all);
   }
 
@@ -335,6 +343,7 @@ export class Providers {
     this.change(id, { signIn: "waiting" });
     const result = await asked;
     if (this.attempt !== attempt) return "cancelled";
+    if (result === "failed") this.reportFailure(id, "sign-in-failed");
     // Signing in again after the provider refused the sign-in changes nothing the session tells of.
     if (result === "signed-in" && session.access.state() === "ready" && this.isToBeUsed(attempt)) this.use(id);
     this.attempt = undefined;
@@ -378,19 +387,37 @@ export class Providers {
     const { signal } = options;
     const { person } = this;
     const provider = await this.load(id);
-    if (!provider) return ProviderErrorCode.Unreachable;
+    if (!provider) return this.turnedAway(id, ProviderErrorCode.Unreachable, signal);
     if (connection.kind === "key" && provider.access.kind === "key" && !provider.access.looksValid(connection.key)) {
       return "not-a-key";
     }
     const outcome = await this.check(provider, connection, signal);
-    if (outcome !== "connected") return outcome;
+    if (outcome !== "connected") return this.turnedAway(id, outcome, signal);
     if (this.person !== person) return "abandoned";
     this.storage.save(id, { connection, remembered: options.remembered });
     // A browser that refuses the page its storage leaves the access to this tab alone.
     const remembered = this.storage.load(id)?.remembered === true;
-    if (options.use || !this.state.inUse?.access) this.choose(id);
+    if (options.use || !this.state.inUse?.access) this.select(id);
     this.change(id, { access: { connection, remembered }, isShared: false, trouble: undefined });
     return outcome;
+  }
+
+  /**
+   * The models the assistant can be offered of the server at `address`, which the
+   * person gave for the provider `id`, or why it is not taken.
+   */
+  async findModels(
+    id: string,
+    server: ServerAccess,
+    { address, token }: { readonly address: string; readonly token: string | undefined },
+    signal: AbortSignal
+  ): Promise<readonly ServedModel[] | Exclude<CheckOutcome, "connected">> {
+    try {
+      const models = await server.models(address, token, signal);
+      return signal.aborted ? "abandoned" : models;
+    } catch (cause) {
+      return this.turnedAway(id, accessProblemOf(cause), signal);
+    }
   }
 
   /** Check the access that stands for the provider `id`, and note what is wrong with it. */
@@ -444,6 +471,25 @@ export class Providers {
       return isAgainst(connection, problem) ? problem : "connected";
     }
     return signal.aborted ? "abandoned" : "connected";
+  }
+
+  /**
+   * What came of access that was given for the provider `id` and is not taken for
+   * `problem`, reported unless the person left before it was known.
+   */
+  private turnedAway(
+    id: string,
+    problem: Exclude<CheckOutcome, "connected">,
+    signal: AbortSignal
+  ): Exclude<CheckOutcome, "connected"> {
+    if (signal.aborted || problem === "abandoned") return "abandoned";
+    // What does not have the form of a key or of an address was never tried.
+    if (problem !== "not-a-key" && problem !== "not-an-address") this.reportFailure(id, problem);
+    return problem;
+  }
+
+  private reportFailure(id: string, code: AccessFailure): void {
+    trackAssistantEvent(this.telemetry, "assistant.provider.fail", { provider: id, code });
   }
 
   /** Take up what another tab did. Access this tab alone holds outlasts access saved elsewhere. */
@@ -525,7 +571,10 @@ export class Providers {
       if (!listed.session || !access) continue;
       const isNew = listed.session.access.state() === "ready" && !isSignedIn(before[at]!);
       const isWanted = isAsked && attempt.id === listed.id && (isNew || isOther);
-      if (isWanted || (isNew && !this.stateOver(all).inUse && !this.storage.hasStopped())) this.choose(listed.id);
+      const comesIntoUse = isNew && !this.stateOver(all).inUse && !this.storage.hasStopped();
+      // Where the choice is made already, another tab made it as the person signed in there.
+      if (isWanted || (comesIntoUse && this.storage.loadChoice() !== listed.id)) this.select(listed.id);
+      else if (comesIntoUse) this.choose(listed.id);
     }
     this.become(all);
     for (const [at, { access, listed }] of all.entries()) {
@@ -549,6 +598,13 @@ export class Providers {
     const { access, isShared } = this.kept(standing.listed.id);
     if (isSameAccess(keptAccess(standing), access)) return { ...standing, isShared };
     return { ...standing, access, isShared, trouble: undefined };
+  }
+
+  /** Choose the provider `id` for what the person did here, reported where another or none was in use. Call it before the state changes. */
+  private select(id: string): void {
+    if (this.state.inUse?.listed.id !== id)
+      trackAssistantEvent(this.telemetry, "assistant.provider.select", { provider: id });
+    this.choose(id);
   }
 
   private choose(id: string): void {

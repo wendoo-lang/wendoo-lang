@@ -972,9 +972,22 @@ offer, the profile chip is hidden too, by a field of its own on `AppChrome`
 beside `showSettings`. Projects in folder mode are files in the person's
 workspace folder.
 
-**Usage events.** `assistant.send` stays. `assistant.session.fail` gives way to
-`assistant.turn.fail`, sent for a failed turn with the provider id and the failure code.
-Neither carries what anyone wrote.
+**Usage events.** Few, since each event sent is paid for, and each property it carries
+counts as another. An event is sent once, in the tab where the person did what it reports.
+Reloading, renewing a sign-in, and following another tab send nothing.
+
+| Event | Sent when | Carries |
+| --- | --- | --- |
+| `account.sign-in` | someone has signed in to the app, from the chip or the assistant, after an expiry too | nothing |
+| `account.sign-out` | someone has signed out of the app, from the chip or the providers dialog | nothing |
+| `assistant.provider.select` | another provider comes into use by what the person did: choosing it, setting it up, or signing in | `provider` |
+| `assistant.provider.fail` | access given in the assistant is not taken, or a sign-in begun there fails; not one that is cancelled | `provider`, `code` |
+| `assistant.send` | a request of the person's goes to the provider; one held for a sign-in counts then, and one taken back does not | `provider`, the one in use |
+| `assistant.turn.fail` | a turn fails | `provider`, `code` |
+
+`account.sign-in` and `account.sign-out` are the app's; the others belong to
+`assistant-panel`. A provider is named by its id and a failure by its code. No event carries
+a key, an address, a model of the person's own, what anyone wrote, or who the person is.
 
 ## Hosted, in outline
 

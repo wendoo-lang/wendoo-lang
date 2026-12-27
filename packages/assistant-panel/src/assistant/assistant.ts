@@ -37,14 +37,15 @@ export class Assistant {
 
   constructor({ activity, manifest, providers, scope, storage, telemetry, workspace }: AssistantOptions) {
     let ids = 0;
-    this.providers = new Providers(providers, storage);
+    const reporting = telemetry ?? createDefaultTelemetryProvider();
+    this.providers = new Providers(providers, storage, reporting);
     this.scope = scope ?? (() => undefined);
     this.conversationOptions = {
       manifest,
       workspace,
       activity,
       providers: this.providers,
-      telemetry: telemetry ?? createDefaultTelemetryProvider(),
+      telemetry: reporting,
       nextId: () => `${++ids}`,
       onChange: () => this.notify(),
     };

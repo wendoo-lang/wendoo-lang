@@ -6,7 +6,7 @@ import "./globals.css";
 
 import { LogLevel, logger } from "@wendoo/core/app";
 import { enableClipboardLogging } from "@wendoo/ui";
-import { createUmamiTelemetryProvider, trackFirstInteraction } from "./analytics";
+import { createUmamiTelemetryProvider, trackAccountActs, trackFirstInteraction } from "./analytics";
 import { EcosimEnvironmentProvider } from "./contexts/ecosim-environment";
 import { EcosimEnvironmentStore } from "./services/ecosim-environment-store";
 import { pageIdentity } from "./services/page-identity";
@@ -16,6 +16,7 @@ logger.level = LogLevel.DEBUG;
 
 const telemetry = createUmamiTelemetryProvider();
 trackFirstInteraction(telemetry);
+if (pageIdentity) trackAccountActs(telemetry, pageIdentity);
 
 // React 19 dev mode calls performance.measure() on every render/commit and
 // never clears the entries, leaking PerformanceMeasure objects indefinitely.
