@@ -183,6 +183,15 @@ describe("module-level statements run in source order", () => {
     assert.equal(run(source), 5);
   });
 
+  test("a variable of an imported module reads a static field of a class above it there", () => {
+    const source = {
+      above: 'import { r } from "./helper";',
+      body: "return r ?? -1;",
+      files: { "helper.ts": "export class K { static n = 3; } export const r = K.n;" },
+    };
+    assert.equal(run(source), 3);
+  });
+
   test("a static field of an entry class reads one of an imported class", () => {
     const source = {
       above: 'import { A } from "./helper"; class B { static m = A.n + 1; }',
@@ -431,15 +440,6 @@ describe("limits of module-level code", () => {
       files: { "helper.ts": "export let k = 1; k = 5;" },
     };
     assert.equal(run(source), 1);
-  });
-
-  test("limit: a variable of an imported module reads nothing of a static field there; TypeScript gives 3", () => {
-    const source = {
-      above: 'import { r } from "./helper";',
-      body: "return r ?? -1;",
-      files: { "helper.ts": "export class K { static n = 3; } export const r = K.n;" },
-    };
-    assert.equal(run(source), -1);
   });
 
   /** Each source drops an effect on `a`, which starts at 1. */

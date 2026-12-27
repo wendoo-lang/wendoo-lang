@@ -1,4 +1,4 @@
-import { LoweringDiagCode } from "../../compiler/diag-codes.js";
+import { CompileDiagCode, LoweringDiagCode } from "../../compiler/diag-codes.js";
 
 /**
  * The register of known differences: every row of the agreement corpus that
@@ -28,6 +28,7 @@ export type CorpusSet =
   | "hooked-chains"
   | "method-values"
   | "module-level"
+  | "module-names"
   | "nothing"
   | "stated-limits"
   | "self-containing"
@@ -37,7 +38,7 @@ export type CorpusSet =
 /** A refusal: the compile gives no program, and `codes` are the distinct codes of its diagnostics, in ascending order. */
 export interface RefusedEnd {
   class: "refused";
-  codes: readonly LoweringDiagCode[];
+  codes: readonly (LoweringDiagCode | CompileDiagCode)[];
 }
 
 /** A fault where TypeScript's code does not throw. */
@@ -1230,6 +1231,59 @@ export const LIMITS: readonly Limit[] = [
         set: "hooked-chains",
         items: { carrier: ["hostType"] },
         ends: { class: "refused", codes: [LoweringDiagCode.ReadOnlyFieldAssignment] },
+      },
+    ],
+  },
+  {
+    name: "a class an imported module does not export",
+    sees:
+      "Code of an imported module that uses a class of the same module is refused where the module does not export the class: " +
+      "with a message that the name is undefined, or, in a System, that the class has to be exported.",
+    right: "The code uses the class of its own module.",
+    closes: "Every class of an imported module is registered, exported or not, as its variables and functions are.",
+    covers: [
+      {
+        set: "module-names",
+        items: { kind: ["static"], visibility: ["private"], reader: ["system"] },
+        ends: { class: "refused", codes: [LoweringDiagCode.SystemModuleReferenceNotCarryable] },
+      },
+      {
+        set: "module-names",
+        items: { kind: ["static"], visibility: ["private"] },
+        ends: { class: "refused", codes: [LoweringDiagCode.UndefinedVariable] },
+      },
+    ],
+  },
+  {
+    name: "two imported modules that export a class of one name",
+    sees:
+      "A tile that reaches two modules, each of which exports a class of the same name, is refused with a message that the " +
+      "imported symbol is a duplicate, also where the tile names neither class.",
+    right: "Each module uses its own class.",
+    closes:
+      "The types of a class are told apart by the module that declares it, and the check for two of one name is removed.",
+    covers: [
+      {
+        set: "module-names",
+        items: { layout: ["twoImports"], kind: ["static"], visibility: ["exported"] },
+        ends: { class: "refused", codes: [CompileDiagCode.DuplicateImportedSymbol] },
+      },
+    ],
+  },
+  {
+    name: "a System that reads a module-level `let` or list",
+    sees:
+      "A method, the `init` or the `think` of a System that reads a module-level `let`, or a `const` that holds a list, a " +
+      "struct or a map, is refused, with a message that a System can use only the `const` values and the functions of its module.",
+    right: "The System reads the variable of its module.",
+    closes:
+      "A decision on which storage a System reads: a module-level variable is one for each call site of a tile, and a System " +
+      "is one for the brain and runs with no call site.",
+    covers: [
+      {
+        set: "module-names",
+        items: { kind: ["let", "list"], reader: ["system"] },
+        ends: { class: "refused", codes: [LoweringDiagCode.SystemModuleReferenceNotCarryable] },
       },
     ],
   },

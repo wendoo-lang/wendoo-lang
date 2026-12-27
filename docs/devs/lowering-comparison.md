@@ -382,7 +382,7 @@ code throws. Agreement is with TypeScript, not with the specs: a row on which a
 spec departs from TypeScript and the compiler does not yet, agrees until the
 compiler follows the spec, and then needs a departure.
 
-The corpus is sixteen sets:
+The corpus is seventeen sets:
 
 | Set                 | The rows                                                                    |
 | ------------------- | --------------------------------------------------------------------------- |
@@ -397,6 +397,7 @@ The corpus is sixteen sets:
 | `hooked-chains`     | a nested store into a host or plain object, by type, site, value and way    |
 | `method-values`     | a method read as a value, and the object each call passes as `this`         |
 | `module-level`      | a statement at the module level of a tile, by kind, order, place and use    |
+| `module-names`      | one name in two files, by layout, kind, export and the place it is read     |
 | `nothing`           | values that are nothing under each operation, and division by zero          |
 | `self-containing`   | a type that contains itself, and types nested deep inside one another       |
 | `stated-limits`     | stated limits, a method under a key of several names, and enum members      |

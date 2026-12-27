@@ -66,15 +66,12 @@ export interface FunctionEntry {
 
 /** A function imported from another user-tile source file by the lowering phase. */
 export interface ImportedFunction {
-  localName: string;
   node: ts.FunctionDeclaration;
 }
 
-/** A top-level `const` variable imported from another user-tile source file. */
+/** An exported top-level variable of an imported user-tile source file. */
 export interface ImportedVariable {
-  name: string;
-  initializer: ts.Expression | undefined;
-  sourceModule: string;
+  declaration: ts.VariableDeclaration;
 }
 
 /** A class declaration imported from another user-tile source file. */
@@ -279,7 +276,8 @@ interface LowerContext {
   loopStack: LoopContext[];
   breakStack: number[];
   nextLabelId: number;
-  callsiteVars: Map<string, number>;
+  /** The call-site slot of each module-level variable, by its declaration (see {@link variableKey}). */
+  callsiteVars: Map<ts.VariableDeclaration, number>;
   functionTable: Map<string, number>;
   capturedVars?: Map<string, number>;
   funcIdCounter: { value: number };
@@ -346,12 +344,13 @@ interface LowerContext {
    */
   pendingFunctionLocals?: Set<number>;
   /**
-   * Defining-module `const` bindings an imported System body references, keyed by
-   * declaration symbol. A reference resolving to such a symbol re-lowers the
-   * const's initializer inline; the per-callsite slot backing a module-level
-   * const is not bound in the fiber that runs a System's `init` / `think` /
-   * methods. Set on System `init` / `think` / method bodies, a System's `init`
-   * state wrapper, and the helper functions they call.
+   * The module-level `const` bindings whose initializer is lowered again at each
+   * reference, keyed by declaration symbol: those a System's code references, and
+   * those of a fixed value that an exported function of an imported module
+   * references. A System fiber has no per-callsite slot to read a `const` from.
+   * Set on the bodies of top-level functions and of a System's `init`, `think`
+   * and methods, on the function declarations nested in those, and on a System's
+   * `init` state wrapper.
    */
   inlineConsts?: Map<ts.Symbol, ts.Expression>;
   /**
@@ -360,13 +359,6 @@ interface LowerContext {
    * {@link inlineConsts}.
    */
   inliningConsts?: Set<ts.Symbol>;
-  /**
-   * Carried non-exported functions in scope, keyed by declaration symbol to their
-   * function-table identity key. A call or reference whose callee resolves to such
-   * a symbol looks up the identity key, keeping same-named private helpers from
-   * different modules distinct. Set on the same bodies as {@link inlineConsts}.
-   */
-  carriedFunctionKeys?: Map<ts.Symbol, string>;
   /**
    * When the body being lowered cannot suspend, the clause naming it for an
    * async-host-call diagnostic (e.g. "a synchronous `onExecute`"). Absent for a
@@ -1520,17 +1512,17 @@ function lowerProgramBody(
   projectNamespace: string,
   importedFunctions?: ImportedFunction[],
   importedVariables?: ImportedVariable[],
-  moduleInitOrder?: string[],
+  importedModules: ts.SourceFile[] = [],
   importedClasses?: ImportedClass[],
   importedEnums?: ImportedEnum[],
   importedInterfaces?: ImportedInterface[],
   importedTypeAliases?: ImportedTypeAlias[],
   inlinedSystemConsts?: InlinedSystemConst[],
-  carriedPrivateFunctions?: CarriedPrivateFunction[],
+  carriedPrivateFunctions?: ts.FunctionDeclaration[],
   importedStructTypeDecls?: ImportedStructTypeDecl[]
 ): ProgramLoweringResult {
   const diagnostics: CompileDiagnostic[] = [];
-  const callsiteVars = new Map<string, number>();
+  const callsiteVars = new Map<ts.VariableDeclaration, number>();
   const functionTable = new Map<string, number>();
   // Module-level function-table contributors (helpers and classes) in func-id
   // reservation order. Body lowering walks this list in the same order, so each
@@ -1549,18 +1541,12 @@ function lowerProgramBody(
   // Callsite vars are distinct per user tile instance, persist across invocations.
   let nextCallsiteVar = 0;
 
-  // Defining-module `const` bindings an imported System body references, keyed by
-  // declaration symbol; re-lowered inline wherever the System body or a helper it
-  // calls references them.
+  // The consts lowered again at each reference, by declaration symbol (see
+  // `LowerContext.inlineConsts`). Those of co-located Systems are added below.
   const inlineConsts = new Map<ts.Symbol, ts.Expression>();
   for (const ic of inlinedSystemConsts ?? []) {
     inlineConsts.set(ic.symbol, ic.initializer);
   }
-
-  // Carried non-exported functions, keyed by declaration symbol -> function-table
-  // identity key, so a call inside a re-lowered body resolves to the right helper
-  // even when two modules define same-named private helpers. Populated below.
-  const carriedFunctionKeys = new Map<ts.Symbol, string>();
 
   // `const X = System({...})` bindings: a brain-global store separate from
   // callsite vars. Collected here (local and imported), then registered below.
@@ -1665,7 +1651,7 @@ function lowerProgramBody(
 
   for (const stmt of sourceFile.statements) {
     if (ts.isFunctionDeclaration(stmt) && stmt.name) {
-      functionTable.set(stmt.name.text, funcIdCounter.value++);
+      functionTable.set(moduleFunctionKey(stmt), funcIdCounter.value++);
       moduleFunctionDecls.push({ kind: "helper", node: stmt });
     } else if (ts.isEnumDeclaration(stmt)) {
       localEnumNodes.push(stmt);
@@ -1680,28 +1666,29 @@ function lowerProgramBody(
         if (ts.isIdentifier(decl.name)) {
           if (collectSystemDecl(decl.name, decl.initializer)) continue;
           if (collectStructTypeDecl(decl.name, decl.initializer)) continue;
-          callsiteVars.set(decl.name.text, nextCallsiteVar++);
+          if (!callsiteVars.has(variableKey(decl, checker)))
+            callsiteVars.set(variableKey(decl, checker), nextCallsiteVar++);
         }
       }
     }
   }
 
   if (importedVariables) {
-    for (const iv of importedVariables) {
-      const declNode = iv.initializer?.parent;
-      const importedDeclName =
-        iv.initializer && declNode && ts.isVariableDeclaration(declNode) && ts.isIdentifier(declNode.name)
-          ? declNode.name
-          : undefined;
-      if (importedDeclName && collectSystemDecl(importedDeclName, iv.initializer)) {
-        continue;
+    for (const { declaration } of importedVariables) {
+      const { name, initializer } = declaration;
+      if (ts.isIdentifier(name) && collectSystemDecl(name, initializer)) continue;
+      if (ts.isIdentifier(name) && collectStructTypeDecl(name, initializer)) continue;
+      if (!callsiteVars.has(variableKey(declaration, checker))) {
+        callsiteVars.set(variableKey(declaration, checker), nextCallsiteVar++);
       }
-      if (importedDeclName && collectStructTypeDecl(importedDeclName, iv.initializer)) {
-        continue;
-      }
-      if (!callsiteVars.has(iv.name)) {
-        callsiteVars.set(iv.name, nextCallsiteVar++);
-      }
+    }
+  }
+
+  for (const file of importedModules) {
+    for (const decl of topLevelVariables(file)) {
+      if (systemConfigObject(decl.initializer) || structTypeCallExpression(decl.initializer)) continue;
+      if (!callsiteVars.has(variableKey(decl, checker)))
+        callsiteVars.set(variableKey(decl, checker), nextCallsiteVar++);
     }
   }
 
@@ -1719,26 +1706,30 @@ function lowerProgramBody(
     for (const imp of importedFunctions) {
       const declaredName = imp.node.name?.text;
       if (!declaredName) continue;
-      if (!functionTable.has(declaredName)) {
-        functionTable.set(declaredName, funcIdCounter.value++);
+      if (!functionTable.has(moduleFunctionKey(imp.node))) {
+        functionTable.set(moduleFunctionKey(imp.node), funcIdCounter.value++);
         moduleFunctionDecls.push({ kind: "helper", node: imp.node });
-      }
-      if (imp.localName !== declaredName && !functionTable.has(imp.localName)) {
-        functionTable.set(imp.localName, functionTable.get(declaredName)!);
       }
     }
   }
 
   if (carriedPrivateFunctions) {
-    for (const cpf of carriedPrivateFunctions) {
-      const name = cpf.node.name?.text;
-      if (!name) continue;
-      const key = carriedFunctionKey(cpf.node.getSourceFile().fileName, name);
+    for (const node of carriedPrivateFunctions) {
+      if (!node.name) continue;
+      const key = moduleFunctionKey(node);
       if (!functionTable.has(key)) {
         functionTable.set(key, funcIdCounter.value++);
-        moduleFunctionDecls.push({ kind: "helper", node: cpf.node });
+        moduleFunctionDecls.push({ kind: "helper", node });
       }
-      carriedFunctionKeys.set(cpf.symbol, key);
+    }
+  }
+
+  for (const file of importedModules) {
+    for (const stmt of file.statements) {
+      if (!ts.isFunctionDeclaration(stmt) || !stmt.name || !stmt.body) continue;
+      if (functionTable.has(moduleFunctionKey(stmt))) continue;
+      functionTable.set(moduleFunctionKey(stmt), funcIdCounter.value++);
+      moduleFunctionDecls.push({ kind: "helper", node: stmt });
     }
   }
 
@@ -1768,7 +1759,9 @@ function lowerProgramBody(
   }
 
   const hasInitializers = hasTopLevelInitializers(sourceFile) || sourceFile.statements.some(isModuleLevelCode);
-  const hasImportedInitializers = importedVariables?.some((iv) => iv.initializer) ?? false;
+  const hasImportedInitializers = importedModules.some((file) =>
+    topLevelVariables(file).some((d) => d.initializer && callsiteVars.has(variableKey(d, checker)))
+  );
   const hasStaticFields = classInfos.some((ci) => ci.staticFieldSlots.size > 0);
   let initializerFuncId: number | undefined;
   if (hasInitializers || hasImportedInitializers || hasStaticFields) {
@@ -1925,8 +1918,7 @@ function lowerProgramBody(
           projectNamespace,
           classInfos,
           systemBindings,
-          inlineConsts,
-          carriedFunctionKeys
+          inlineConsts
         )
       );
     } else {
@@ -1973,8 +1965,7 @@ function lowerProgramBody(
       diagnostics,
       funcIdCounter,
       closureFunctions,
-      importedVariables ?? [],
-      moduleInitOrder ?? [],
+      importedModules,
       classInfos,
       services,
       projectNamespace,
@@ -2026,8 +2017,7 @@ function lowerProgramBody(
           systemBindings,
           binding.stateTypeId,
           binding.methodFuncIds,
-          inlineConsts,
-          carriedFunctionKeys
+          inlineConsts
         ),
         takesReceiver: true,
       });
@@ -2049,8 +2039,7 @@ function lowerProgramBody(
           systemBindings,
           binding.stateTypeId,
           binding.methodFuncIds,
-          inlineConsts,
-          carriedFunctionKeys
+          inlineConsts
         )
       );
     }
@@ -2071,8 +2060,7 @@ function lowerProgramBody(
           systemBindings,
           binding.stateTypeId,
           binding.methodFuncIds,
-          inlineConsts,
-          carriedFunctionKeys
+          inlineConsts
         )
       );
     }
@@ -2089,8 +2077,7 @@ function lowerProgramBody(
         projectNamespace,
         classInfos,
         systemBindings,
-        inlineConsts,
-        carriedFunctionKeys
+        inlineConsts
       )
     );
     if (binding.thinkNode && binding.thinkWrapperFuncId !== undefined && binding.userThinkFuncId !== undefined) {
@@ -2134,7 +2121,7 @@ function lowerProgramBody(
 function lowerOnPageEnteredBody(
   descriptor: ExtractedDescriptor,
   checker: ts.TypeChecker,
-  callsiteVars: Map<string, number>,
+  callsiteVars: Map<ts.VariableDeclaration, number>,
   functionTable: Map<string, number>,
   sharedDiagnostics: CompileDiagnostic[],
   funcIdCounter: { value: number },
@@ -2228,7 +2215,7 @@ function lowerOnPageEnteredBody(
 function lowerOnPageExitedBody(
   descriptor: ExtractedDescriptor,
   checker: ts.TypeChecker,
-  callsiteVars: Map<string, number>,
+  callsiteVars: Map<ts.VariableDeclaration, number>,
   functionTable: Map<string, number>,
   sharedDiagnostics: CompileDiagnostic[],
   funcIdCounter: { value: number },
@@ -3011,6 +2998,59 @@ function isValueReferenceIdentifier(id: ts.Identifier): boolean {
 }
 
 /**
+ * True when `expr` has the same value wherever and whenever it is evaluated: a
+ * number, text or boolean literal, an enum member, a top-level `const` whose
+ * initializer is such an expression, and an operator, a `?:`, a template or a
+ * cast over such expressions. `seen` holds the `const` declarations being
+ * followed; a reference back to one of them is not fixed.
+ */
+function isFixedValueExpression(expr: ts.Expression, checker: ts.TypeChecker, seen: Set<ts.Node>): boolean {
+  const e = skipParenthesesAndNonNull(expr);
+  if (ts.isNumericLiteral(e) || ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e)) return true;
+  if (e.kind === ts.SyntaxKind.TrueKeyword || e.kind === ts.SyntaxKind.FalseKeyword) return true;
+  if (ts.isAsExpression(e) || ts.isSatisfiesExpression(e)) return isFixedValueExpression(e.expression, checker, seen);
+  if (ts.isPrefixUnaryExpression(e)) {
+    return (
+      e.operator !== ts.SyntaxKind.PlusPlusToken &&
+      e.operator !== ts.SyntaxKind.MinusMinusToken &&
+      isFixedValueExpression(e.operand, checker, seen)
+    );
+  }
+  if (ts.isBinaryExpression(e)) {
+    const op = e.operatorToken.kind;
+    if (op >= ts.SyntaxKind.FirstAssignment && op <= ts.SyntaxKind.LastAssignment) return false;
+    if (op === ts.SyntaxKind.CommaToken) return false;
+    return isFixedValueExpression(e.left, checker, seen) && isFixedValueExpression(e.right, checker, seen);
+  }
+  if (ts.isConditionalExpression(e)) {
+    return (
+      isFixedValueExpression(e.condition, checker, seen) &&
+      isFixedValueExpression(e.whenTrue, checker, seen) &&
+      isFixedValueExpression(e.whenFalse, checker, seen)
+    );
+  }
+  if (ts.isTemplateExpression(e)) {
+    return e.templateSpans.every((span) => isFixedValueExpression(span.expression, checker, seen));
+  }
+  if (ts.isPropertyAccessExpression(e)) {
+    const member = checker.getSymbolAtLocation(e);
+    return member !== undefined && (member.flags & ts.SymbolFlags.EnumMember) !== 0;
+  }
+  if (ts.isIdentifier(e)) {
+    const decl = resolveAliasedSymbol(checker.getSymbolAtLocation(e), checker)?.valueDeclaration;
+    if (!decl || !ts.isVariableDeclaration(decl) || !decl.initializer || seen.has(decl)) return false;
+    const list = decl.parent;
+    if (!ts.isVariableDeclarationList(list) || (list.flags & ts.NodeFlags.Const) === 0) return false;
+    if (!ts.isVariableStatement(list.parent) || !ts.isSourceFile(list.parent.parent)) return false;
+    seen.add(decl);
+    const fixed = isFixedValueExpression(decl.initializer, checker, seen);
+    seen.delete(decl);
+    return fixed;
+  }
+  return false;
+}
+
+/**
  * True when `decl`'s initializer has a primitive value type (number, string,
  * boolean, or an enum member). A primitive-valued `const` can be re-lowered
  * inline at each reference; a `const` holding a struct, array, or object cannot
@@ -3025,26 +3065,19 @@ function isPrimitiveValuedConst(decl: ts.VariableDeclaration, checker: ts.TypeCh
 }
 
 /**
- * Classify a value-reference `id` against its defining `moduleFile`. When `id`
- * resolves to a top-level `function` declaration, `onFunction` is invoked (the
- * caller carries a non-exported one and traverses an exported one); when it
- * resolves to a primitive-valued `const`, `onConst` is invoked. A reference to
- * a `StructType({...})` binding is left alone: it resolves through the
- * registered struct type in any fiber. A class or enum declared in `localFile`
- * (the module whose compile lowers the System body) is left alone: it resolves
- * through that compile's own class and enum registration. When `diagnostics` is
- * provided, a reference to a top-level binding that cannot be used from a
- * System fiber -- a module-level `let`/`var`, a co-located System, a
- * non-primitive `const`, or a non-exported class/enum in another module --
- * pushes a {@link LoweringDiagCode.SystemModuleReferenceNotCarryable}
- * diagnostic; passing `undefined` leaves those references alone (they resolve
- * normally in an ordinary fiber). Any reference resolving outside `moduleFile`,
- * to a nested local, or to a member is left alone.
+ * Classifies the value reference `id` in code that a System fiber can run. A
+ * top-level `function` of a user module goes to `onFunction`, and a
+ * primitive-valued `const` to `onConst`, exported or not. A binding a System
+ * fiber cannot use pushes {@link LoweringDiagCode.SystemModuleReferenceNotCarryable}
+ * to `diagnostics`: a module-level `let`/`var`, a co-located System, a
+ * non-primitive `const`, or a non-exported class or enum declared outside
+ * `localFile`, the module being compiled. Any other reference is left alone: a
+ * `StructType({...})` binding, a nested local, a member, an ambient name.
  */
 function classifySystemModuleReference(
   id: ts.Identifier,
   checker: ts.TypeChecker,
-  diagnostics: CompileDiagnostic[] | undefined,
+  diagnostics: CompileDiagnostic[],
   localFile: ts.SourceFile | undefined,
   onFunction: (decl: ts.FunctionDeclaration, symbol: ts.Symbol) => void,
   onConst: (decl: ts.VariableDeclaration, symbol: ts.Symbol) => void
@@ -3079,7 +3112,7 @@ function classifySystemModuleReference(
           if (isPrimitiveValuedConst(decl, checker)) {
             onConst(decl, symbol);
           } else {
-            diagnostics?.push(
+            diagnostics.push(
               makeDiag(
                 LoweringDiagCode.SystemModuleReferenceNotCarryable,
                 `A System body references '${id.text}', a module-level \`const\` holding a non-primitive value (a struct, array, or object); reference it through a \`function\` or store it in System state.`,
@@ -3090,7 +3123,7 @@ function classifySystemModuleReference(
           return;
         }
         const kind = !isConst ? "a mutable ('let'/'var') binding" : "a co-located System";
-        diagnostics?.push(
+        diagnostics.push(
           makeDiag(
             LoweringDiagCode.SystemModuleReferenceNotCarryable,
             `A System body references '${id.text}', ${kind} in its defining module; only module-level \`const\` values and \`function\` declarations can be used from a System body.`,
@@ -3103,7 +3136,7 @@ function classifySystemModuleReference(
     }
 
     if (decl.parent === declFile && !hasExportModifierNode(decl) && declFile !== localFile) {
-      diagnostics?.push(
+      diagnostics.push(
         makeDiag(
           LoweringDiagCode.SystemModuleReferenceNotCarryable,
           `A System body references '${id.text}', a non-exported binding in its defining module; export it (or use a \`const\` value or \`function\`) so importing modules can resolve it.`,
@@ -3116,10 +3149,9 @@ function classifySystemModuleReference(
 }
 
 /**
- * A defining-module `const` an imported System body references, re-lowered inline
- * at each reference site in the importing module. The store where module-level
- * consts live (per-callsite state) is not bound in the fiber that runs a System's
- * `init` / `think` / methods.
+ * A module-level `const` whose initializer is lowered again at each reference: one
+ * a System's code references, or one of a fixed value that an exported function of
+ * an imported module references.
  */
 export interface InlinedSystemConst {
   /** Declaration symbol of the `const` (resolved against the shared checker); the reference key. */
@@ -3128,48 +3160,27 @@ export interface InlinedSystemConst {
   initializer: ts.Expression;
 }
 
-/**
- * A non-exported `function` an imported System body (or a helper it calls)
- * references, re-lowered into the importer. It is registered in the function
- * table under its {@link carriedFunctionKey} identity key and its call sites
- * resolve by declaration symbol, so same-named private helpers from different
- * modules do not collide.
- */
-export interface CarriedPrivateFunction {
-  /** Declaration symbol of the function (resolved against the shared checker); the call-site key. */
-  symbol: ts.Symbol;
-  /** The function declaration, re-lowered into the importer. */
-  node: ts.FunctionDeclaration;
-}
-
-/** The function-table key for a carried private function declared in `fileName` with name `name`. */
-function carriedFunctionKey(fileName: string, name: string): string {
-  return `${fileName}::${name}`;
-}
-
-/**
- * BFS the closure of defining-module bindings that `seedNodes` (System config
- * literals or function bodies) reference, transitively following function bodies
- * and const initializers. Each referenced top-level `function` invokes
- * `onFunction` and each carryable `const` invokes `onConst`, both given an
- * `enqueue` to push a body / initializer node for further traversal. References
- * resolve whole-program (a binding is classified against its own defining file).
- * When `diagnoseNonCarryable` is true, a reference to a binding that cannot be
- * used from a System fiber (a `let`, a non-primitive `const`, a class/enum) is
- * diagnosed; when false those references are left alone (they resolve normally in
- * an ordinary fiber).
- */
 /** Passes `enqueue` the code of `fnDecl` that reads names: its parameters' defaults and its body. */
 function enqueueFunctionCode(fnDecl: ts.FunctionDeclaration, enqueue: (node: ts.Node) => void): void {
   forEachParameterDefault(fnDecl.parameters, enqueue);
   if (fnDecl.body) enqueue(fnDecl.body);
 }
 
+/**
+ * Walks the closure of module-level bindings that `seedNodes` (System config
+ * literals or function bodies) reference, transitively following function bodies
+ * and const initializers. Each referenced top-level `function` invokes
+ * `onFunction` and each carryable `const` invokes `onConst`, both given an
+ * `enqueue` to push a body / initializer node for further traversal. References
+ * resolve whole-program (a binding is classified against its own defining file).
+ * A reference to a binding that cannot be used from a System fiber (a `let`, a
+ * non-primitive `const`, a co-located System, a non-exported class/enum of
+ * another module) is diagnosed.
+ */
 function walkSystemBindingClosure(
   seedNodes: ts.Node[],
   checker: ts.TypeChecker,
   diagnostics: CompileDiagnostic[],
-  diagnoseNonCarryable: boolean,
   localFile: ts.SourceFile | undefined,
   onFunction: (decl: ts.FunctionDeclaration, symbol: ts.Symbol, enqueue: (node: ts.Node) => void) => void,
   onConst: (decl: ts.VariableDeclaration, symbol: ts.Symbol, enqueue: (node: ts.Node) => void) => void
@@ -3189,7 +3200,7 @@ function walkSystemBindingClosure(
           classifySystemModuleReference(
             n,
             checker,
-            diagnoseNonCarryable ? diagnostics : undefined,
+            diagnostics,
             localFile,
             (fnDecl, symbol) => onFunction(fnDecl, symbol, enqueue),
             (constDecl, symbol) => onConst(constDecl, symbol, enqueue)
@@ -3223,7 +3234,6 @@ function collectCoLocatedSystemConsts(
     systemConfigs,
     checker,
     diagnostics,
-    true,
     entryFile,
     (fnDecl, _symbol, enqueue) => {
       enqueueFunctionCode(fnDecl, enqueue);
@@ -3240,31 +3250,25 @@ function collectCoLocatedSystemConsts(
 }
 
 /**
- * Collect the defining-module top-level bindings that exported Systems in
- * `visitedModuleFiles` reference, so an importing module re-lowering a System
- * body can resolve them. The compiler re-lowers a System's `state` / `init` /
- * `think` / method bodies in every importing module; those bodies may reference
- * top-level `const` values and `function` declarations declared beside the
- * System, which a plain named import does not pull in. Walks each module's
- * exported System configs (transitively, following functions into consts and
- * back) and returns:
- * - `privateFunctions`: referenced non-exported `function` declarations, carried
- *   into the importer under an identity key that keeps same-named helpers from
- *   different modules distinct;
- * - `inlinedConsts`: referenced `const` bindings, re-lowered inline at each
- *   reference site; their per-callsite backing store is not bound in a System fiber.
- * A reference to a top-level binding that is neither a carryable `const` nor a
- * `function` yields a diagnostic.
+ * Collect the top-level bindings that code lowered in an importing module reads
+ * from `visitedModuleFiles`: those each module's exported System configs reach,
+ * and the private consts of a fixed value its exported functions reach, both
+ * followed through functions and consts. Returns:
+ * - `privateFunctions`: the non-exported functions the Systems reach;
+ * - `inlinedConsts`: the consts to lower again at each reference, as a System
+ *   fiber has no per-callsite slots.
+ * A reference from a System to a top-level binding that is neither a carryable
+ * `const` nor a `function` yields a diagnostic.
  */
 export function collectSystemModuleBindings(
   visitedModuleFiles: ts.SourceFile[],
   checker: ts.TypeChecker
 ): {
-  privateFunctions: CarriedPrivateFunction[];
+  privateFunctions: ts.FunctionDeclaration[];
   inlinedConsts: InlinedSystemConst[];
   diagnostics: CompileDiagnostic[];
 } {
-  const privateFunctions: CarriedPrivateFunction[] = [];
+  const privateFunctions: ts.FunctionDeclaration[] = [];
   const inlinedConsts: InlinedSystemConst[] = [];
   const diagnostics: CompileDiagnostic[] = [];
 
@@ -3287,19 +3291,18 @@ export function collectSystemModuleBindings(
     const constsToCarry = new Set<ts.VariableDeclaration>();
     const carryFunction = (
       fnDecl: ts.FunctionDeclaration,
-      symbol: ts.Symbol,
+      _symbol: ts.Symbol,
       enqueue: (node: ts.Node) => void
     ): void => {
       // An exported function is already collected by the import walker; traverse
-      // its defaults and body so consts it reaches still resolve, without
-      // re-carrying it.
+      // its defaults and body so consts it reaches are found.
       if (hasExportModifierNode(fnDecl)) {
         enqueueFunctionCode(fnDecl, enqueue);
         return;
       }
       if (!fnsToCarry.has(fnDecl) && fnDecl.body) {
         fnsToCarry.add(fnDecl);
-        privateFunctions.push({ symbol, node: fnDecl });
+        privateFunctions.push(fnDecl);
         enqueueFunctionCode(fnDecl, enqueue);
       }
     };
@@ -3314,21 +3317,27 @@ export function collectSystemModuleBindings(
         enqueue(constDecl.initializer);
       }
     };
-    // System roots: strict -- consts reached from a System fiber (exported or not)
-    // must inline, and non-carryable references are diagnosed.
-    walkSystemBindingClosure(systemConfigs, checker, diagnostics, true, undefined, carryFunction, carryConst);
-    // Exported-function roots: lenient -- carry only the non-exported bindings a
-    // re-lowered function needs; exported consts keep their callsite-var backing.
+    // Consts reached from a System fiber (exported or not) must inline, and
+    // non-carryable references are diagnosed.
+    walkSystemBindingClosure(systemConfigs, checker, diagnostics, undefined, carryFunction, carryConst);
+    // A private const of a fixed value that an exported function reaches inlines too: a class method or
+    // a stored function can call the exported function in a System fiber. Any other const the function
+    // reaches, an exported one included, is read from its slot. Nothing is diagnosed.
     walkSystemBindingClosure(
       exportedFunctionCode,
       checker,
-      diagnostics,
-      false,
+      [],
       undefined,
-      carryFunction,
+      (fnDecl, _symbol, enqueue) => {
+        if (!fnsToCarry.has(fnDecl) && fnDecl.body) {
+          fnsToCarry.add(fnDecl);
+          enqueueFunctionCode(fnDecl, enqueue);
+        }
+      },
       (constDecl, symbol, enqueue) => {
         const stmt = constDecl.parent.parent;
         if (ts.isVariableStatement(stmt) && hasExportModifierNode(stmt)) return;
+        if (!constDecl.initializer || !isFixedValueExpression(constDecl.initializer, checker, new Set())) return;
         carryConst(constDecl, symbol, enqueue);
       }
     );
@@ -3348,7 +3357,7 @@ function lowerSystemFnEntry(
   fnNode: SystemFnNode,
   name: string,
   checker: ts.TypeChecker,
-  callsiteVars: Map<string, number>,
+  callsiteVars: Map<ts.VariableDeclaration, number>,
   functionTable: Map<string, number>,
   diagnostics: CompileDiagnostic[],
   funcIdCounter: { value: number },
@@ -3359,8 +3368,7 @@ function lowerSystemFnEntry(
   systemBindings: Map<ts.Symbol, SystemBinding>,
   thisStructTypeId: TypeId | undefined,
   thisSystemMethodFuncIds: Map<string, number>,
-  inlineConsts: Map<ts.Symbol, ts.Expression>,
-  carriedFunctionKeys: Map<ts.Symbol, string>
+  inlineConsts: Map<ts.Symbol, ts.Expression>
 ): FunctionEntry {
   const ir: IrNode[] = [];
   const params = fnNode.parameters;
@@ -3406,7 +3414,6 @@ function lowerSystemFnEntry(
     systemBindings,
     inlineConsts,
     inliningConsts: new Set<ts.Symbol>(),
-    carriedFunctionKeys,
     nonSuspendableContext: "a System method (System `init`, `think`, and methods cannot suspend)",
   };
 
@@ -3449,7 +3456,7 @@ function lowerSystemFnEntry(
 function generateSystemInitWrapper(
   binding: SystemBinding,
   checker: ts.TypeChecker,
-  callsiteVars: Map<string, number>,
+  callsiteVars: Map<ts.VariableDeclaration, number>,
   functionTable: Map<string, number>,
   diagnostics: CompileDiagnostic[],
   funcIdCounter: { value: number },
@@ -3458,8 +3465,7 @@ function generateSystemInitWrapper(
   projectNamespace: string,
   classInfos: ClassInfo[],
   systemBindings: Map<ts.Symbol, SystemBinding>,
-  inlineConsts: Map<ts.Symbol, ts.Expression>,
-  carriedFunctionKeys: Map<ts.Symbol, string>
+  inlineConsts: Map<ts.Symbol, ts.Expression>
 ): FunctionEntry {
   const ir: IrNode[] = [];
   const scopeStack = new ScopeStack(1);
@@ -3486,7 +3492,6 @@ function generateSystemInitWrapper(
     systemBindings,
     inlineConsts,
     inliningConsts: new Set<ts.Symbol>(),
-    carriedFunctionKeys,
     nonSuspendableContext: "a System `init` (cannot suspend)",
   };
 
@@ -3608,7 +3613,7 @@ function lowerConvertBody(
   descriptor: ExtractedDescriptor,
   sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
-  callsiteVars: Map<string, number>,
+  callsiteVars: Map<ts.VariableDeclaration, number>,
   functionTable: Map<string, number>,
   sharedDiagnostics: CompileDiagnostic[],
   funcIdCounter: { value: number },
@@ -3710,7 +3715,7 @@ function lowerOnExecuteBody(
   descriptor: ExtractedDescriptor,
   sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
-  callsiteVars: Map<string, number>,
+  callsiteVars: Map<ts.VariableDeclaration, number>,
   functionTable: Map<string, number>,
   sharedDiagnostics: CompileDiagnostic[],
   funcIdCounter: { value: number },
@@ -4018,7 +4023,7 @@ function lowerEntryExtraParameters(
 function lowerHelperFunction(
   funcNode: ts.FunctionDeclaration,
   checker: ts.TypeChecker,
-  callsiteVars: Map<string, number>,
+  callsiteVars: Map<ts.VariableDeclaration, number>,
   functionTable: Map<string, number>,
   sharedDiagnostics: CompileDiagnostic[],
   funcIdCounter: { value: number },
@@ -4027,8 +4032,7 @@ function lowerHelperFunction(
   projectNamespace: string,
   classInfos: ClassInfo[],
   systemBindings: Map<ts.Symbol, SystemBinding>,
-  inlineConsts: Map<ts.Symbol, ts.Expression>,
-  carriedFunctionKeys: Map<ts.Symbol, string>
+  inlineConsts: Map<ts.Symbol, ts.Expression>
 ): FunctionEntry {
   const ir: IrNode[] = [];
   const paramLocals = new Map<string, number>();
@@ -4074,7 +4078,6 @@ function lowerHelperFunction(
     systemBindings,
     inlineConsts,
     inliningConsts: new Set<ts.Symbol>(),
-    carriedFunctionKeys,
   };
 
   lowerParameterPrologue(funcNode.parameters, 0, ctx);
@@ -4117,22 +4120,22 @@ function lowerHelperFunction(
 
 /**
  * Builds `<module-init>`, which runs once for each call site of the tile and gives the module
- * state its start values: the exported variables of imported modules in `moduleInitOrder`, the
- * static fields of imported classes, and then the top-level statements of the entry file
- * `sourceFile` in source order. There a variable statement stores its initializers, a class
- * declaration sets its static fields, and any other code is lowered as in a function body.
+ * state its start values. It takes each file of `importedModules` in that order, and sets the
+ * file's variables, exported or not, and the static fields of its classes in source order. Then
+ * it takes the top-level statements of the entry file `sourceFile` in source order: a variable
+ * statement stores its initializers, a class declaration sets its static fields, and any other
+ * code is lowered as in a function body.
  * Limit: a statement of an imported module that is no declaration is skipped, with no diagnostic.
  */
 function generateModuleInitWithImports(
   sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
-  callsiteVars: Map<string, number>,
+  callsiteVars: Map<ts.VariableDeclaration, number>,
   functionTable: Map<string, number>,
   sharedDiagnostics: CompileDiagnostic[],
   funcIdCounter: { value: number },
   closureFunctions: Map<number, FunctionEntry>,
-  importedVariables: ImportedVariable[],
-  moduleInitOrder: string[],
+  importedModules: ts.SourceFile[],
   classInfos: ClassInfo[],
   services: BrainServices,
   projectNamespace: string,
@@ -4164,35 +4167,43 @@ function generateModuleInitWithImports(
     nonSuspendableContext: "module-level code",
   };
 
-  for (const moduleName of moduleInitOrder) {
-    for (const iv of importedVariables) {
-      if (iv.sourceModule === moduleName && iv.initializer) {
-        const varIdx = callsiteVars.get(iv.name);
-        if (varIdx !== undefined) {
-          const decl = ts.isVariableDeclaration(iv.initializer.parent) ? iv.initializer.parent : undefined;
-          const expectedTypeId = decl ? resolveVariableDeclarationTargetTypeId(decl, ctx) : undefined;
-          lowerExpressionWithExpectedType(
-            iv.initializer,
-            expectedTypeId,
-            `variable initializer for '${iv.name}'`,
-            iv.initializer,
-            ctx
-          );
-          ir.push({ kind: "StoreCallsiteVar", index: varIdx });
+  const staticsSet = new Set<ClassInfo>();
+  for (const file of importedModules) {
+    for (const stmt of file.statements) {
+      if (ts.isClassDeclaration(stmt)) {
+        const ci = classInfos.find((info) => info.node === stmt);
+        if (ci) {
+          lowerStaticFieldInitializers(ci, ctx);
+          staticsSet.add(ci);
         }
+        continue;
+      }
+      if (!ts.isVariableStatement(stmt)) continue;
+      for (const decl of stmt.declarationList.declarations) {
+        if (!ts.isIdentifier(decl.name) || !decl.initializer) continue;
+        const varIdx = callsiteVars.get(variableKey(decl, checker));
+        if (varIdx === undefined) continue;
+        lowerExpressionWithExpectedType(
+          decl.initializer,
+          resolveVariableDeclarationTargetTypeId(decl, ctx),
+          `variable initializer for '${decl.name.text}'`,
+          decl.initializer,
+          ctx
+        );
+        ir.push({ kind: "StoreCallsiteVar", index: varIdx });
       }
     }
   }
 
   for (const ci of classInfos) {
-    if (ci.node.getSourceFile() !== sourceFile) lowerStaticFieldInitializers(ci, ctx);
+    if (ci.node.getSourceFile() !== sourceFile && !staticsSet.has(ci)) lowerStaticFieldInitializers(ci, ctx);
   }
 
   for (const stmt of sourceFile.statements) {
     if (ts.isVariableStatement(stmt)) {
       for (const decl of stmt.declarationList.declarations) {
         if (ts.isIdentifier(decl.name) && decl.initializer) {
-          const varIdx = callsiteVars.get(decl.name.text);
+          const varIdx = callsiteVars.get(variableKey(decl, checker));
           if (varIdx !== undefined) {
             lowerExpressionWithExpectedType(
               decl.initializer,
@@ -4378,6 +4389,61 @@ function forEachParameterDefault(
   }
 }
 
+/** The function-table key of a function declared at the top level of a module, one per declaration. */
+function moduleFunctionKey(decl: ts.FunctionDeclaration): string {
+  return `<fn:${decl.name?.text ?? ""}@${decl.getSourceFile().fileName}:${decl.getStart()}>`;
+}
+
+/** The symbol of the value `id` names, through an import alias and a shorthand property. */
+function valueSymbolAt(id: ts.Identifier, checker: ts.TypeChecker): ts.Symbol | undefined {
+  const symbol =
+    ts.isShorthandPropertyAssignment(id.parent) && id.parent.name === id
+      ? checker.getShorthandAssignmentValueSymbol(id.parent)
+      : checker.getSymbolAtLocation(id);
+  return resolveAliasedSymbol(symbol, checker);
+}
+
+/** The declaration a module-level variable's slot is kept under: the first one of its symbol. */
+function variableKey(decl: ts.VariableDeclaration, checker: ts.TypeChecker): ts.VariableDeclaration {
+  const first = checker.getSymbolAtLocation(decl.name)?.valueDeclaration;
+  return first && ts.isVariableDeclaration(first) ? first : decl;
+}
+
+/**
+ * The call-site slot of the module-level variable `id` names, found by its declaration. Undefined
+ * where `id` names anything else, or imports the `export default <expression>` of a variable that
+ * can be stored to.
+ */
+function moduleVariableSlot(id: ts.Identifier, ctx: LowerContext): number | undefined {
+  const decl = valueSymbolAt(id, ctx.checker)?.valueDeclaration;
+  if (!decl || !ts.isVariableDeclaration(decl)) return undefined;
+  const isConst = ts.isVariableDeclarationList(decl.parent) && (decl.parent.flags & ts.NodeFlags.Const) !== 0;
+  if (!isConst && namesDefaultExportExpression(id, ctx.checker)) return undefined;
+  return ctx.callsiteVars.get(decl);
+}
+
+/** True where `id` imports a module's `export default <expression>`, which holds the value the expression had. */
+function namesDefaultExportExpression(id: ts.Identifier, checker: ts.TypeChecker): boolean {
+  let symbol = checker.getSymbolAtLocation(id);
+  while (symbol && symbol.flags & ts.SymbolFlags.Alias) {
+    if (symbol.declarations?.some(ts.isExportAssignment)) return true;
+    symbol = checker.getImmediateAliasedSymbol(symbol);
+  }
+  return false;
+}
+
+/** The variables declared by name at the top level of `file`, in source order. */
+function topLevelVariables(file: ts.SourceFile): (ts.VariableDeclaration & { name: ts.Identifier })[] {
+  const decls: (ts.VariableDeclaration & { name: ts.Identifier })[] = [];
+  for (const stmt of file.statements) {
+    if (!ts.isVariableStatement(stmt)) continue;
+    for (const decl of stmt.declarationList.declarations) {
+      if (ts.isIdentifier(decl.name)) decls.push(decl as ts.VariableDeclaration & { name: ts.Identifier });
+    }
+  }
+  return decls;
+}
+
 /** The function-table key of a function declaration nested in a function body, one per declaration. */
 function nestedFunctionKey(decl: ts.FunctionDeclaration): string {
   return `<nested-fn:${decl.name?.text ?? ""}@${decl.getSourceFile().fileName}:${decl.getStart()}>`;
@@ -4385,18 +4451,26 @@ function nestedFunctionKey(decl: ts.FunctionDeclaration): string {
 
 /**
  * The function-table key of the function declaration `id` names, when that
- * declaration has an entry: a module-level, imported or carried function, or a
- * hoisted nested function. Undefined when `id` names anything else (a
- * parameter, a local, a loop variable, a destructured name), whatever function
- * shares its name.
+ * declaration has an entry: a function at the top level of a module, or a hoisted
+ * nested function. Undefined when `id` names anything else (a parameter, a local,
+ * a loop variable, a destructured name), whatever function shares its name, and
+ * for a top-level function with an overload signature that has no entry.
  */
 function functionDeclarationKey(id: ts.Identifier, ctx: LowerContext): string | undefined {
-  const symbol = resolveAliasedSymbol(ctx.checker.getSymbolAtLocation(id), ctx.checker);
+  const symbol = valueSymbolAt(id, ctx.checker);
   const decl = symbol
     ?.getDeclarations()
     ?.find((d): d is ts.FunctionDeclaration => ts.isFunctionDeclaration(d) && d.body !== undefined);
   if (!decl) return undefined;
-  const key = ts.isSourceFile(decl.parent) ? (resolveCarriedFunctionKey(id, ctx) ?? id.text) : nestedFunctionKey(decl);
+  if (!ts.isSourceFile(decl.parent)) {
+    const nestedKey = nestedFunctionKey(decl);
+    return ctx.functionTable.has(nestedKey) ? nestedKey : undefined;
+  }
+  const hasUnregisteredSignature = symbol
+    ?.getDeclarations()
+    ?.some((d) => ts.isFunctionDeclaration(d) && !d.body && !ctx.functionTable.has(moduleFunctionKey(d)));
+  if (hasUnregisteredSignature) return undefined;
+  const key = moduleFunctionKey(decl);
   return ctx.functionTable.has(key) ? key : undefined;
 }
 
@@ -4445,8 +4519,7 @@ function hoistNestedFunctionDeclarations(stmts: ts.NodeArray<ts.Statement>, ctx:
       ctx.projectNamespace,
       ctx.classInfos,
       ctx.systemBindings ?? new Map<ts.Symbol, SystemBinding>(),
-      ctx.inlineConsts ?? new Map<ts.Symbol, ts.Expression>(),
-      ctx.carriedFunctionKeys ?? new Map<ts.Symbol, string>()
+      ctx.inlineConsts ?? new Map<ts.Symbol, ts.Expression>()
     );
     ctx.closureFunctions.set(funcId, entry);
     ctx.ir.push({ kind: "PushFunctionRef", funcName: key });
@@ -5903,6 +5976,11 @@ function lowerExpression(expr: ts.Expression, ctx: LowerContext): void {
   annotateFirstNode(ctx.ir, irStart, expr, false);
 }
 
+/**
+ * Lowers a read of the name `expr`. A module-level `const` or variable is found by its declaration,
+ * before a parameter, a local or a capture is found by name, so an initializer lowered at a read
+ * finds the names of its module, whatever locals the reading function has.
+ */
 function lowerIdentifier(expr: ts.Identifier, ctx: LowerContext): void {
   if (expr.text === "undefined") {
     ctx.ir.push({ kind: "PushConst", value: NIL_VALUE });
@@ -5911,6 +5989,16 @@ function lowerIdentifier(expr: ts.Identifier, ctx: LowerContext): void {
 
   if (expr.text === "Infinity") {
     ctx.ir.push({ kind: "PushConst", value: mkNumberValue(Number.POSITIVE_INFINITY) });
+    return;
+  }
+
+  if (ctx.inlineConsts && lowerInlinedConstReference(expr, ctx)) {
+    return;
+  }
+
+  const csvIdx = moduleVariableSlot(expr, ctx);
+  if (csvIdx !== undefined) {
+    ctx.ir.push({ kind: "LoadCallsiteVar", index: csvIdx });
     return;
   }
 
@@ -5946,16 +6034,6 @@ function lowerIdentifier(expr: ts.Identifier, ctx: LowerContext): void {
   const systemBinding = resolveSystemBinding(expr, ctx);
   if (systemBinding) {
     ctx.ir.push({ kind: "LoadSystemVar", index: systemBinding.localSlot });
-    return;
-  }
-
-  if (ctx.inlineConsts && lowerInlinedConstReference(expr, ctx)) {
-    return;
-  }
-
-  const csvIdx = ctx.callsiteVars.get(expr.text);
-  if (csvIdx !== undefined) {
-    ctx.ir.push({ kind: "LoadCallsiteVar", index: csvIdx });
     return;
   }
 
@@ -6643,29 +6721,11 @@ function resolveSystemBinding(idNode: ts.Identifier, ctx: LowerContext): SystemB
 }
 
 /**
- * The function-table identity key for `idNode` when it resolves to a carried
- * non-exported function (see {@link LowerContext.carriedFunctionKeys}), else
- * undefined. A call site inside a re-lowered body resolves to the right helper by
- * declaration symbol, keeping same-named private helpers from different modules
- * distinct.
- */
-function resolveCarriedFunctionKey(idNode: ts.Identifier, ctx: LowerContext): string | undefined {
-  const keys = ctx.carriedFunctionKeys;
-  if (!keys || keys.size === 0) return undefined;
-  let sym = ctx.checker.getSymbolAtLocation(idNode);
-  if (!sym) return undefined;
-  if (sym.flags & ts.SymbolFlags.Alias) {
-    sym = ctx.checker.getAliasedSymbol(sym);
-  }
-  return keys.get(sym);
-}
-
-/**
- * When `id` resolves to a defining-module `const` carried for inlining (see
- * {@link LowerContext.inlineConsts}), re-lower the const's initializer inline and
- * return true. A cyclic `const` reference reached through this re-lowering pushes
+ * When `id` names a `const` of {@link LowerContext.inlineConsts}, lowers the
+ * const's initializer at the reference, converted to the const's declared type,
+ * and returns true. A cyclic `const` reference reached this way pushes
  * {@link LoweringDiagCode.SystemModuleReferenceNotCarryable} and emits a nil.
- * Returns false when `id` is not a carried inline const.
+ * Returns false when `id` names anything else.
  */
 function lowerInlinedConstReference(id: ts.Identifier, ctx: LowerContext): boolean {
   const inlineConsts = ctx.inlineConsts;
@@ -6693,7 +6753,9 @@ function lowerInlinedConstReference(id: ts.Identifier, ctx: LowerContext): boole
   inlining.add(sym);
   const prevInlining = ctx.inliningConsts;
   ctx.inliningConsts = inlining;
-  lowerExpression(initializer, ctx);
+  const decl = initializer.parent;
+  const typeId = ts.isVariableDeclaration(decl) ? resolveVariableDeclarationTargetTypeId(decl, ctx) : undefined;
+  lowerExpressionWithExpectedType(initializer, typeId, `variable initializer for '${id.text}'`, initializer, ctx);
   ctx.inliningConsts = prevInlining;
   inlining.delete(sym);
   return true;
@@ -7228,18 +7290,23 @@ function isAssignmentOperator(kind: ts.SyntaxKind): boolean {
   }
 }
 
+/**
+ * The storage an assignment to `id` stores into: the slot of a module-level variable, found by its
+ * declaration, or else a parameter or a local, found by name. Undefined when `id` names neither.
+ */
 function resolveVarTarget(
-  name: string,
+  id: ts.Identifier,
   ctx: LowerContext
 ): { kind: "local"; index: number } | { kind: "callsiteVar"; index: number } | undefined {
+  const csvIdx = moduleVariableSlot(id, ctx);
+  if (csvIdx !== undefined) return { kind: "callsiteVar", index: csvIdx };
+
+  const name = id.text;
   const paramLocal = ctx.paramLocals.get(name);
   if (paramLocal !== undefined) return { kind: "local", index: paramLocal };
 
   const localIdx = ctx.scopeStack.resolveLocal(name);
   if (localIdx !== undefined) return { kind: "local", index: localIdx };
-
-  const csvIdx = ctx.callsiteVars.get(name);
-  if (csvIdx !== undefined) return { kind: "callsiteVar", index: csvIdx };
 
   return undefined;
 }
@@ -8914,7 +8981,7 @@ function lowerAssignment(expr: ts.BinaryExpression, ctx: LowerContext): void {
     return;
   }
 
-  const target = resolveVarTarget(expr.left.text, ctx);
+  const target = resolveVarTarget(expr.left, ctx);
   if (!target) {
     ctx.diagnostics.push(
       makeDiag(LoweringDiagCode.UndefinedVariable, `Undefined variable: ${expr.left.text}`, expr.left)
@@ -9530,7 +9597,7 @@ function lowerPrefixIncDec(expr: ts.PrefixUnaryExpression, ctx: LowerContext): v
       }
     }
   } else if (ts.isIdentifier(expr.operand)) {
-    const target = resolveVarTarget(expr.operand.text, ctx);
+    const target = resolveVarTarget(expr.operand, ctx);
     if (!target) {
       ctx.diagnostics.push(
         makeDiag(LoweringDiagCode.UndefinedVariable, `Undefined variable: ${expr.operand.text}`, expr.operand)
@@ -9635,7 +9702,7 @@ function lowerPostfixIncDec(expr: ts.PostfixUnaryExpression, ctx: LowerContext):
       }
     }
   } else if (ts.isIdentifier(expr.operand)) {
-    const target = resolveVarTarget(expr.operand.text, ctx);
+    const target = resolveVarTarget(expr.operand, ctx);
     if (!target) {
       ctx.diagnostics.push(
         makeDiag(LoweringDiagCode.UndefinedVariable, `Undefined variable: ${expr.operand.text}`, expr.operand)
@@ -16422,7 +16489,7 @@ function extractInterfaceFields(
 function lowerClassDeclaration(
   ci: ClassInfo,
   checker: ts.TypeChecker,
-  callsiteVars: Map<string, number>,
+  callsiteVars: Map<ts.VariableDeclaration, number>,
   functionTable: Map<string, number>,
   diagnostics: CompileDiagnostic[],
   funcIdCounter: { value: number },

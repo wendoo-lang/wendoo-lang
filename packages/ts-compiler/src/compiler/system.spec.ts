@@ -1112,9 +1112,9 @@ export default Sensor({ name: "t", onExecute(ctx: Context): number { return Sys.
   });
 
   test("two modules with a same-named private helper, both reached by one tile, do not collide", () => {
-    // Each module's System references its OWN private `fmt`. Both are carried into
-    // the importing tile; the identity key keeps them distinct so each System's
-    // `fmt` resolves to the right helper (no Duplicate imported symbol error).
+    // Each module's System references its OWN private `fmt`. Both are lowered
+    // into the importing tile, each under a key of its declaration, so each
+    // System's `fmt` resolves to the right helper.
     const [readAB] = compileTiles(
       {
         "mods/a.ts": `
@@ -1184,8 +1184,7 @@ export default Sensor({ name: "dev read", onExecute(ctx: Context): number { retu
 
   test("an exported function reading its module's private const works in ordinary tile code", () => {
     // No System involved: an imported exported `compute` reads a non-exported
-    // `const`. The private const is carried so the re-lowered `compute` resolves
-    // it.
+    // `const` of a fixed value, whose initializer is lowered at the read.
     const [readValue] = compileTiles(
       {
         "lib/calc.ts": `
@@ -1216,7 +1215,7 @@ export default Sensor({ name: "use compute", onExecute(ctx: Context): number { r
 
   test("an exported helper reading an exported const, called by a System, resolves in the System fiber", () => {
     // The System reaches the exported `const` one hop through an exported
-    // `helper`; the strict System pass traverses the helper and inlines the const
+    // `helper`; the walk from the System traverses the helper and inlines the const
     // so it resolves in the System fiber (no runtime fault).
     const [readValue] = compileTiles(
       {

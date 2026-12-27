@@ -79,8 +79,9 @@ elsewhere), the static fields of a class at the class's declaration
 (`lowerStaticFieldInitializers`), and every other statement that is code
 (`isModuleLevelCode`), lowered as in a function body. A later declaration therefore sees
 what an earlier statement stored, and a statement below the tile's default export runs
-too. The static fields of a class of an imported module are set before the file's own
-statements.
+too. The variables of each imported module, exported or not, and the static fields of its
+classes are set before the file's own statements: module by module, in the order the
+modules are initialized, and inside a module in its source order.
 
 - The function runs once for each call site of the tile, when that call site's state is
   built: module-level code is per call site, as a module-level `let` is. TypeScript runs
@@ -98,16 +99,22 @@ statements.
   imports has a variable with an initializer, or a static field.
 - `onPageEntered` runs after the function, and a System's `init` before it, by the start
   order of `docs/specs/contracts/vm-contract.md`.
-- Limit: a statement at the top level of an IMPORTED module does not run, and an
-  imported variable is set before the static fields of an imported class, so one that
-  reads such a field gets nothing. No diagnostic reports it.
+- Limit: a statement at the top level of an IMPORTED module that is no declaration does
+  not run. No diagnostic reports it. A program whose imported module changes one of its
+  variables by such a statement reads the variable's initial value.
+- Limit: a module reached only by an import TypeScript erases (`import type`,
+  `import { type T }`, or `import { T }` where `T` is used as a type alone) is initialized
+  all the same: the initializers of its variables run. No diagnostic reports it.
+- Limit: `import "./h";`, with no names, in the tile's own file does not reach the module:
+  none of it is compiled or initialized. No diagnostic reports it.
 - Limit: a fault in the function stops the page from starting, and no rule of the page
   runs: a statement or an initializer that faults, that passes the start-up budget of
   instructions (a loop of 2,000 `push` calls does), or that calls an `async` function of
   the file which awaits a host function. TypeScript runs the last two. No diagnostic
   reports it.
 - Limit: a read of a variable or a static field before its declaration ran gives
-  nothing, where TypeScript throws.
+  nothing, where TypeScript throws. A private `const` with a fixed value ("Module-Level
+  Names") that an exported function of its module reads gives its value there.
 - Limit: these are dropped with no diagnostic: a destructuring declaration at module
   level that nothing reads, with its initializer (one that is read is refused with
   `UndefinedVariable`); a class `static { }` block; the body of a `namespace`; the
@@ -116,6 +123,89 @@ statements.
 - Limit: a closure made at module level that reads a module-level variable, stored into
   a System and called from the System's `think`, faults: no call site's state is bound
   there.
+
+### Module-Level Names
+
+A module-level variable and a top-level function are found by their declaration, never by
+their bare name: two files of a program can each declare a variable or a function of one
+name, and each file's code uses its own.
+
+- A variable's call-site slot is kept under its declaration, the first one of its symbol
+  (`variableKey`), and a function's id under a key of its declaration
+  (`moduleFunctionKey`). An identifier finds either through the checker's symbol, through
+  an import under another name, a re-export and a shorthand property (`valueSymbolAt`,
+  `moduleVariableSlot`, `functionDeclarationKey`).
+- `lowerIdentifier` and `resolveVarTarget` look a module-level variable up by its
+  declaration before they look a parameter, a local or a capture up by name. Where an
+  identifier's symbol is a module-level variable, no local of that name is in scope at the
+  place it is written.
+- Every top-level variable declared by a name, and every top-level function, of every
+  module the tile's imports reach is registered, exported or not. All of it is compiled,
+  also what nothing reaches: a construct the compiler refuses in a private function refuses
+  the tile, and so does a private variable's initializer.
+- Two modules can each export a function or a variable of one name. Two that each export a
+  class, an interface or a type alias of one name are refused with
+  `DuplicateImportedSymbol`.
+- The import of `export default n;` holds a copy of the value in TypeScript. For a `const`
+  it is the variable; for a variable that can be stored to it is refused with
+  `UndefinedVariable`. `export { n as default }` is the variable.
+- A System runs with no call site, so no module-level variable is bound in its fiber. Its
+  code uses a module-level `const` of a number, text, boolean or enum value by having the
+  initializer lowered again at each read (`inlineConsts`, `lowerInlinedConstReference`,
+  under the declared type of the `const`), and a `let` or any other `const` is refused with
+  `SystemModuleReferenceNotCarryable`. Those consts are found by a walk from the Systems,
+  each through the functions the System calls (`walkSystemBindingClosure`):
+  `collectSystemModuleBindings` starts at the exported Systems of the imported modules, and
+  `collectCoLocatedSystemConsts` at the Systems of the tile's own file.
+- An exported function can run in a System's fiber too, called from a class method or a
+  stored function that the walk from a System does not follow. So a `const` an imported
+  module does not export (no `export` on its statement) and that an exported function of
+  the module reads is also lowered at the read where its initializer is a FIXED VALUE
+  (`isFixedValueExpression`: literals, operators on them, `?:`, a template literal, a cast,
+  a member of an enum, and other such top-level consts), which gives the same value lowered
+  at the read or set once. Any other `const` such a function reads, and every exported one,
+  is a variable set once.
+- Limit: a `const` lowered at the read is lowered again at every read, also inside the
+  initializer of another such `const`. In a chain of them, each the sum of the one before
+  with itself, each link doubles the instructions of a read: within a budget of 10,000
+  instructions a chain of 12 links completes and one of 13 does not. The compile time grows
+  the same way. No diagnostic reports it.
+- Limit: code that runs in a System's fiber and reads a module-level variable from its slot
+  faults: in `init`, when the brain starts, so the page does not run; in `think`, or in code
+  it calls, in the think that reaches the read. No diagnostic reports it. The walk from a
+  System follows functions, and not the methods of a class or a stored function. The fault
+  is reached by:
+  - a method of a class that reads a module-level variable, called from a System;
+  - an exported function, called from such a method or from a stored function, that reads an
+    exported `const` or a `const` that is no fixed value (a call, `Math.abs(-5)`,
+    `-Infinity`, the `length` of a text);
+  - an exported function, called in the same way, that reads a private `const` of a fixed
+    value where the read does not lower it: inside a closure (`closureCtx` has no
+    `inlineConsts`), as a shorthand property, in a function exported by a clause
+    (`export { f }`; the walk starts at declarations with an `export` modifier), or where
+    the initializer has a union type (`5 as 5 | 6`; `isPrimitiveValuedConst`).
+- Limit: the initializer of a `const` that is no fixed value and that a System reads
+  directly runs once when a call site starts and again at each read, in the System and in
+  any top-level function that reads the same `const`: an effect in it happens each time,
+  and a value it computes from state that changed is the new one. No diagnostic reports
+  it.
+- Limit: a class, an enum and a System that an imported module does not export are not
+  registered: code of the module that uses one is refused (`NewExpressionUnknownClass`,
+  `UndefinedVariable`; in a System's code, a class or an enum with
+  `SystemModuleReferenceNotCarryable`). The static fields of such a class are never set, so
+  an effect of their initializers does not happen, and no diagnostic reports that.
+- Limit: `import * as h` gives no value: `h.n` and `h.f()` are refused with
+  `UndefinedVariable`.
+- Limit: a function with overload signatures is refused where TypeScript accepts it: with
+  `FunctionHasNoBody` in the tile's file and where an imported module exports it, also where
+  nothing uses it, and with `UndefinedVariable` at each use of one an imported module does
+  not export. A private one of an imported module that nothing uses compiles.
+- Limit: a file with no `import` and no `export` is not registered. A read that lowers the
+  initializer of a `const` gives its value: a `const` of a fixed value read from an exported
+  function of an imported module, or from a System's code. Any other use of a function or a
+  variable of the file, from any file, is refused with `UndefinedVariable`.
+- Limit: importing a file whose top level builds an argument (`const p = param(...)`), as
+  another tile's file does, is refused.
 
 ### Truthiness
 
@@ -1511,7 +1601,7 @@ therefore becomes one the reader understands. `T | undefined` counts as `T`.
 The compiler emits every strict `CALL` with the callee's own parameter count.
 
 - A direct call is made only to the declaration its callee resolves to by
-  symbol: a function declaration (module-level, imported, carried or nested),
+  symbol: a function declaration (at the top level of a module, or nested),
   a static method, a constructor, or a wrapper calling a user `init` or `think`. A
   method of a class is called directly where the test of the value's class finds it,
   and a method of a System is called as the function its read gives (see "Struct

@@ -46,7 +46,6 @@ import {
   splitExtensionSpecifier,
 } from "./extension-mounts.js";
 import type {
-  CarriedPrivateFunction,
   FunctionEntry,
   ImportedClass,
   ImportedEnum,
@@ -829,7 +828,7 @@ export class UserTileProject {
       this._projectNamespace,
       imported.functions,
       imported.variables,
-      imported.moduleInitOrder,
+      imported.importedModules,
       imported.classes,
       imported.enums,
       imported.interfaces,
@@ -1838,7 +1837,7 @@ function gatherEntryNamedDeclarations(
     systemConfigs: [],
   };
   for (const iv of imported.variables) {
-    const config = systemConfigObject(iv.initializer);
+    const config = systemConfigObject(iv.declaration.initializer);
     if (config) gathered.systemConfigs.push(config);
   }
   for (const stmt of entryFile.statements) {
@@ -2435,9 +2434,10 @@ interface CollectResult {
   enums: ImportedEnum[];
   interfaces: ImportedInterface[];
   typeAliases: ImportedTypeAlias[];
-  moduleInitOrder: string[];
+  /** The visited module files, in the order they are initialized. */
+  importedModules: ts.SourceFile[];
   inlinedSystemConsts: InlinedSystemConst[];
-  carriedPrivateFunctions: CarriedPrivateFunction[];
+  carriedPrivateFunctions: ts.FunctionDeclaration[];
   /** Every `const X = StructType(...)` in a visited module, exported or not. */
   structTypeDecls: ImportedStructTypeDecl[];
   diagnostics: CompileDiagnostic[];
@@ -2460,7 +2460,7 @@ function collectImports(
   const diagnostics: CompileDiagnostic[] = [];
   const visitedFiles = new Set<string>();
   const visitedModuleFiles: ts.SourceFile[] = [];
-  const moduleInitOrder: string[] = [];
+  const importedModules: ts.SourceFile[] = [];
   visitedFiles.add(entryFile.fileName);
 
   // A declaration exported by a separate `export { X }` statement -- in its
@@ -2475,7 +2475,7 @@ function collectImports(
     if (!decl || decl.getSourceFile().isDeclarationFile) return;
     if (ts.isFunctionDeclaration(decl) && decl.name) {
       if (!functions.some((f) => f.node === decl)) {
-        functions.push({ localName: decl.name.text, node: decl });
+        functions.push({ node: decl });
       }
     } else if (ts.isClassDeclaration(decl) && decl.name) {
       if (!classes.some((c) => c.node === decl)) {
@@ -2494,10 +2494,8 @@ function collectImports(
         typeAliases.push({ node: decl, name: decl.name.text, sourceFile: decl.getSourceFile() });
       }
     } else if (ts.isVariableDeclaration(decl) && ts.isIdentifier(decl.name)) {
-      const sourceModule = decl.getSourceFile().fileName;
-      const name = decl.name.text;
-      if (!variables.some((v) => v.name === name && v.sourceModule === sourceModule)) {
-        variables.push({ name, initializer: decl.initializer, sourceModule });
+      if (!variables.some((v) => v.declaration === decl)) {
+        variables.push({ declaration: decl });
       }
     }
   }
@@ -2526,7 +2524,7 @@ function collectImports(
 
     for (const stmt of sourceFile.statements) {
       if (ts.isFunctionDeclaration(stmt) && stmt.name && hasExportModifier(stmt)) {
-        functions.push({ localName: stmt.name.text, node: stmt });
+        functions.push({ node: stmt });
       }
       if (ts.isVariableStatement(stmt)) {
         // StructType declarations are collectible regardless of export: a
@@ -2541,11 +2539,7 @@ function collectImports(
       if (ts.isVariableStatement(stmt) && hasExportModifier(stmt)) {
         for (const decl of stmt.declarationList.declarations) {
           if (ts.isIdentifier(decl.name)) {
-            variables.push({
-              name: decl.name.text,
-              initializer: decl.initializer,
-              sourceModule: sourceFile.fileName,
-            });
+            variables.push({ declaration: decl });
           }
         }
       }
@@ -2563,7 +2557,7 @@ function collectImports(
       }
     }
 
-    moduleInitOrder.push(sourceFile.fileName);
+    importedModules.push(sourceFile);
   }
 
   for (const stmt of entryFile.statements) {
@@ -2582,68 +2576,14 @@ function collectImports(
     if (importedFile) {
       visitFile(importedFile);
     }
-
-    if (importClause.namedBindings && ts.isNamedImports(importClause.namedBindings)) {
-      for (const specifier of importClause.namedBindings.elements) {
-        const localName = specifier.name.text;
-        const sym = checker.getSymbolAtLocation(specifier.name);
-        if (!sym) continue;
-        const aliased = sym.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(sym) : sym;
-        if (!(aliased.flags & ts.SymbolFlags.Function)) continue;
-
-        const decls = aliased.getDeclarations();
-        if (!decls || decls.length === 0) continue;
-        const funcDecl = decls[0];
-        if (!ts.isFunctionDeclaration(funcDecl)) continue;
-
-        const declaredName = funcDecl.name?.text;
-        if (declaredName && localName !== declaredName) {
-          const existing = functions.find((f) => f.node === funcDecl);
-          if (existing) {
-            functions.push({ localName, node: funcDecl });
-          }
-        }
-      }
-    }
   }
 
-  // An imported System's `init` / `think` / method bodies are re-lowered in this
-  // importer; carry the defining module's referenced top-level `function`
-  // declarations (re-lowered here) and inline its referenced `const` values so
-  // those references resolve here too.
+  // The private functions the imported Systems reach, and the consts lowered again
+  // at each reference in the code of the imported modules.
   const systemModuleBindings = collectSystemModuleBindings(visitedModuleFiles, checker);
   const carriedPrivateFunctions = systemModuleBindings.privateFunctions;
   const inlinedSystemConsts = systemModuleBindings.inlinedConsts;
   diagnostics.push(...systemModuleBindings.diagnostics);
-
-  const funcSources = new Map<string, string>();
-  for (const fn of functions) {
-    const source = fn.node.getSourceFile().fileName;
-    const existing = funcSources.get(fn.localName);
-    if (existing && existing !== source) {
-      diagnostics.push({
-        code: CompileDiagCode.DuplicateImportedSymbol,
-        message: `Duplicate imported symbol '${fn.localName}' from '${existing}' and '${source}'`,
-        severity: "error",
-      });
-    } else {
-      funcSources.set(fn.localName, source);
-    }
-  }
-
-  const varSources = new Map<string, string>();
-  for (const v of variables) {
-    const existing = varSources.get(v.name);
-    if (existing && existing !== v.sourceModule) {
-      diagnostics.push({
-        code: CompileDiagCode.DuplicateImportedSymbol,
-        message: `Duplicate imported symbol '${v.name}' from '${existing}' and '${v.sourceModule}'`,
-        severity: "error",
-      });
-    } else {
-      varSources.set(v.name, v.sourceModule);
-    }
-  }
 
   const classSources = new Map<string, string>();
   for (const c of classes) {
@@ -2697,7 +2637,7 @@ function collectImports(
     enums,
     interfaces,
     typeAliases,
-    moduleInitOrder,
+    importedModules,
     inlinedSystemConsts,
     carriedPrivateFunctions,
     structTypeDecls,

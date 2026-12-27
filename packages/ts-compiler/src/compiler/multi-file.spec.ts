@@ -1077,12 +1077,12 @@ export default Sensor({
   });
 });
 
-describe("multi-file: export-only collection", () => {
+describe("multi-file: non-exported names", () => {
   before(() => {
     services = __test__createBrainServices();
   });
 
-  test("non-exported functions in imported files are not collected", () => {
+  test("two imported files that each have a non-exported function of one name compile", () => {
     const result = compileProject({
       "helpers/a.ts": `
 function internalA(): number { return 1; }
@@ -1113,7 +1113,7 @@ export default Sensor({
     assert.ok(entry.program);
   });
 
-  test("non-exported variables in imported files are not collected", () => {
+  test("two imported files that each have a non-exported variable of one name compile", () => {
     const result = compileProject({
       "helpers/a.ts": `
 let cache = 0;
@@ -1145,13 +1145,33 @@ export default Sensor({
   });
 });
 
-describe("multi-file: collision diagnostics (C3.5 D2)", () => {
+describe("multi-file: one name exported by two files", () => {
   before(() => {
     services = __test__createBrainServices();
   });
 
-  test("two imported files exporting same-named function -> collision diagnostic", () => {
-    const result = compileProject({
+  /** The number `sensors/entry.ts` gives when it is called once, after its module-level code has run. */
+  function numberFromEntry(files: Record<string, string>): number {
+    const result = compileProject(files);
+    assert.equal(result.tsErrors.size, 0, `TS errors: ${JSON.stringify([...result.tsErrors])}`);
+    const entry = result.results.get("sensors/entry.ts");
+    assert.ok(entry);
+    assert.deepStrictEqual(entry.diagnostics, [], `diagnostics: ${JSON.stringify(entry.diagnostics)}`);
+    const prog = entry.program!;
+    const handles = new HandleTable(100);
+    const callsiteVars = List.from<Value>(Array.from({ length: prog.numStateSlots }, () => NIL_VALUE));
+    runActivation(prog, handles, callsiteVars);
+    const vm = new runtime.VM(prog, toVmServices(services), { handles });
+    const fiber = vm.spawnFiber(1, prog.entryFuncId, List.empty<Value>(), mkCtx());
+    fiber.callsiteVars = callsiteVars;
+    fiber.instrBudget = 1000;
+    const r = vm.runFiber(fiber, mkScheduler());
+    assert.ok(r.status === VmStatus.DONE);
+    return (r.result as NumberValue).v;
+  }
+
+  test("two imported files exporting same-named function -> each keeps its own", () => {
+    const given = numberFromEntry({
       "helpers/a.ts": `
 export function compute(): number { return 1; }
 `,
@@ -1161,28 +1181,21 @@ export function compute(): number { return 2; }
       "sensors/entry.ts": `
 import { Sensor, type Context } from "wendoo";
 import { compute } from "../helpers/a";
-import {} from "../helpers/b";
+import { compute as computeB } from "../helpers/b";
 
 export default Sensor({
   name: "entry",
   onExecute(ctx: Context): number {
-    return compute();
+    return compute() * 10 + computeB();
   },
 });
 `,
     });
-
-    const entry = result.results.get("sensors/entry.ts");
-    assert.ok(entry);
-    assert.ok(entry.diagnostics.length > 0, "expected collision diagnostic");
-    assert.ok(
-      entry.diagnostics.some((d) => d.code === CompileDiagCode.DuplicateImportedSymbol),
-      `expected DuplicateImportedSymbol, got: ${JSON.stringify(entry.diagnostics)}`
-    );
+    assert.equal(given, 12);
   });
 
-  test("two imported files exporting same-named variable -> collision diagnostic", () => {
-    const result = compileProject({
+  test("two imported files exporting same-named variable -> each keeps its own", () => {
+    const given = numberFromEntry({
       "helpers/a.ts": `
 export const VALUE = 10;
 `,
@@ -1192,27 +1205,20 @@ export const VALUE = 20;
       "sensors/entry.ts": `
 import { Sensor, type Context } from "wendoo";
 import { VALUE } from "../helpers/a";
-import {} from "../helpers/b";
+import { VALUE as VALUE_B } from "../helpers/b";
 
 export default Sensor({
   name: "entry",
   onExecute(ctx: Context): number {
-    return VALUE;
+    return VALUE * 100 + VALUE_B;
   },
 });
 `,
     });
-
-    const entry = result.results.get("sensors/entry.ts");
-    assert.ok(entry);
-    assert.ok(entry.diagnostics.length > 0, "expected collision diagnostic");
-    assert.ok(
-      entry.diagnostics.some((d) => d.code === CompileDiagCode.DuplicateImportedSymbol),
-      `expected DuplicateImportedSymbol, got: ${JSON.stringify(entry.diagnostics)}`
-    );
+    assert.equal(given, 1020);
   });
 
-  test("entry file function with same name as transitively imported function -> entry wins, no diagnostic", () => {
+  test("entry file function with same name as an imported module's function -> compiles, no diagnostic", () => {
     const result = compileProject({
       "helpers/a.ts": `
 export function compute(): number { return 99; }
