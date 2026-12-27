@@ -34,7 +34,7 @@ export function AssistantSettings({ assistant, renderGuide }: AssistantSettingsP
           Assistant
         </h3>
         <p className="text-muted-foreground">
-          {inUse ? `In use: ${inUse.listed.displayName}. ${costText(inUse.listed)}.` : "No provider is in use."}
+          {inUse ? `In use: ${inUse.listed.displayName}. ${costText(inUse)}.` : "No provider is in use."}
         </p>
         {hindrance && <p className="text-destructive">{hindrance}</p>}
       </div>

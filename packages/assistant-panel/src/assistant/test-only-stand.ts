@@ -16,11 +16,12 @@ import { ScriptedTransport } from "@wendoo/assistant-harness/testing";
 import type { ModelProvider, ProviderConnection, ServerAccess } from "@wendoo/assistant-providers";
 import { huggingFaceAccess } from "@wendoo/assistant-providers/hugging-face/access";
 import type { TelemetryProps } from "@wendoo/core/telemetry";
+import type { CurrentIdentity } from "@wendoo/identity";
 import type { FakeIdentity } from "@wendoo/identity/testing";
 import { createFakeIdentity } from "@wendoo/identity/testing";
 import type { PersonActivity } from "../app/person-activity";
 import { createPersonActivity } from "../app/person-activity";
-import type { ProviderNews, ProviderStorage, StoredAccess } from "../setup/provider-storage";
+import type { ProviderChange, ProviderNews, ProviderStorage, StoredAccess } from "../setup/provider-storage";
 import type { ListedProvider, ListedSession } from "../setup/providers";
 import type { Assistant } from "./assistant";
 import { createAssistant } from "./assistant";
@@ -147,67 +148,110 @@ export interface MapStorage extends ProviderStorage {
   held(): StoredAccess | undefined;
 }
 
+/** Who is signed in to the app, as a tab's storage follows it. */
+export type SignedIn = Pick<CurrentIdentity, "profile" | "subscribe">;
+
 /**
  * A device whose tabs share the choice of a provider and the access it
- * remembers, while each keeps any other access for itself. A tab hears of
+ * remembers, while each keeps any other access for itself. Both are kept for
+ * each person apart, and as shared while nobody is signed in. A tab hears of
  * another's change before the change returns.
  */
 export interface MapDevice {
-  /** Open a tab. `stored` is kept as it opens, by provider id, without the others hearing. */
-  tab(stored?: Readonly<Record<string, StoredAccess>>): MapStorage;
+  /**
+   * Open a tab. `stored` is kept as shared as it opens, by provider id, without
+   * the others hearing. `signedIn` is who is signed in to it; an app without a
+   * sign-in has none.
+   */
+  tab(stored?: Readonly<Record<string, StoredAccess>>, signedIn?: SignedIn): MapStorage;
 }
 
+/** One tab of a {@link MapDevice}: the access it keeps for itself, and how it takes news of what `owner` has. */
+interface MapTab {
+  readonly own: Map<string, StoredAccess>;
+  hear(news: ProviderChange, owner: string | undefined): void;
+}
+
+/** A device whose browser, with nobody signed in, has the choice `choice`. */
 export function mapDevice(choice?: string | null): MapDevice {
   const remembered = new Map<string, StoredAccess>();
-  let chosen = choice;
+  const choices = new Map<string | undefined, string | null>(choice === undefined ? [] : [[undefined, choice]]);
   const told = new Set<string>();
-  const tabs: { readonly own: Map<string, StoredAccess>; readonly listeners: Set<(news: ProviderNews) => void> }[] = [];
+  const tabs: MapTab[] = [];
+  /** Names what `owner`, or everyone, has for the provider `id`. */
+  const at = (owner: string | undefined, id: string): string => `${owner ?? ""} ${id}`;
   return {
-    tab: (stored = {}) => {
-      const tab = { own: new Map<string, StoredAccess>(), listeners: new Set<(news: ProviderNews) => void>() };
+    tab: (stored = {}, signedIn) => {
+      const listeners = new Set<(news: ProviderNews) => void>();
+      const person = (): string | undefined => signedIn?.profile()?.userId;
+      const accessOf = (owner: string | undefined, id: string): StoredAccess | undefined =>
+        tab.own.get(at(owner, id)) ?? remembered.get(at(owner, id));
+      /** Who has the access the tab reads: the person, or everyone. */
+      const ownerOf = (id: string): string | undefined => (accessOf(person(), id) ? person() : undefined);
+      const load = (id: string): StoredAccess | undefined => accessOf(ownerOf(id), id);
+      const loadChoice = (): string | null | undefined =>
+        choices.has(person()) ? choices.get(person()) : choices.get(undefined);
+      const keep = (owner: string | undefined, id: string, access: StoredAccess): void => {
+        (access.remembered ? remembered : tab.own).set(at(owner, id), access);
+      };
+      const forget = (owner: string | undefined, id: string): void => {
+        tab.own.delete(at(owner, id));
+        remembered.delete(at(owner, id));
+      };
+      const tab: MapTab = {
+        own: new Map(),
+        hear: (news, owner) => {
+          const { change, providerId } = news;
+          if (change === "cleared") tab.own.delete(at(owner, providerId));
+          const isOfChoice = change === "chosen" || change === "stopped";
+          const hasOwn = isOfChoice ? choices.has(person()) : accessOf(person(), providerId) !== undefined;
+          if (owner !== person() && (owner !== undefined || hasOwn)) return;
+          for (const listener of listeners) listener(news);
+        },
+      };
       tabs.push(tab);
-      const load = (id: string): StoredAccess | undefined => tab.own.get(id) ?? remembered.get(id);
-      const keep = (id: string, access: StoredAccess): void => {
-        (access.remembered ? remembered : tab.own).set(id, access);
+      const tell = (owner: string | undefined, news: ProviderChange): void => {
+        for (const other of tabs.filter((each) => each !== tab)) other.hear(news, owner);
       };
-      const forget = (id: string): void => {
-        tab.own.delete(id);
-        remembered.delete(id);
-      };
-      const tell = (news: ProviderNews): void => {
-        for (const other of tabs.filter((each) => each !== tab)) {
-          if (news.change === "cleared") other.own.delete(news.providerId);
-          for (const listener of other.listeners) listener(news);
-        }
-      };
-      for (const [id, access] of Object.entries(stored)) keep(id, access);
+      for (const [id, access] of Object.entries(stored)) keep(undefined, id, access);
       return {
         held: () => load("written"),
+        person,
         load,
+        isShared: (id) => person() !== undefined && ownerOf(id) === undefined && load(id) !== undefined,
+        savesShared: () => signedIn !== undefined && person() === undefined,
         save: (providerId, access) => {
-          forget(providerId);
-          keep(providerId, access);
-          tell({ providerId, change: "saved" });
+          forget(person(), providerId);
+          keep(person(), providerId, access);
+          tell(person(), { providerId, change: "saved" });
         },
         clear: (providerId) => {
-          forget(providerId);
-          tell({ providerId, change: "cleared" });
+          const owner = ownerOf(providerId);
+          forget(owner, providerId);
+          tell(owner, { providerId, change: "cleared" });
         },
-        loadChoice: () => chosen,
-        saveChoice: (providerId) => {
-          chosen = providerId;
-          tell({ providerId, change: "chosen" });
+        loadChoice,
+        hasStopped: () => person() !== undefined && choices.get(person()) === null,
+        saveChoice: (providerId, isSignIn) => {
+          const news = { providerId, change: "chosen" } as const;
+          choices.set(person(), providerId);
+          tell(person(), news);
+          if (!isSignIn || choices.has(undefined)) return;
+          choices.set(undefined, providerId);
+          tell(undefined, news);
         },
         clearChoice: (providerId) => {
-          if (chosen === providerId) chosen = null;
-          tell({ providerId, change: "stopped" });
+          if (loadChoice() === providerId) choices.set(person(), null);
+          tell(person(), { providerId, change: "stopped" });
         },
-        wasSpendingTold: (providerId) => told.has(providerId),
-        noteSpendingTold: (providerId) => told.add(providerId),
+        wasSpendingTold: (providerId) => told.has(at(person(), providerId)),
+        noteSpendingTold: (providerId) => told.add(at(person(), providerId)),
         subscribe: (listener) => {
-          tab.listeners.add(listener);
+          listeners.add(listener);
+          const unsubscribe = signedIn?.subscribe(() => listener({ change: "person" }));
           return () => {
-            tab.listeners.delete(listener);
+            listeners.delete(listener);
+            unsubscribe?.();
           };
         },
       };

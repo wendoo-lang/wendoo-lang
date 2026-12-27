@@ -9,7 +9,8 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
 import { ProviderError, ProviderErrorCode } from "@wendoo/assistant-harness";
 import type { ScriptedCall } from "@wendoo/assistant-harness/testing";
-import type { AssistantStand, MapDevice, WrittenProvider, WrittenSignIn } from "./test-only-stand";
+import { createCurrentIdentity } from "@wendoo/identity";
+import type { AssistantStand, MapDevice, SignedIn, WrittenProvider, WrittenSignIn } from "./test-only-stand";
 import {
   assistantStand,
   keyAccess,
@@ -252,9 +253,121 @@ describe("conversations that are forgotten", () => {
   });
 });
 
-test("the first turn on the sign-in says once on a device that it spends the person's credit", async () => {
+describe("a person whose own choice is the key, with a key of their own", () => {
+  /** The browser is on the sign-in, and ada, signed out, on her key. Her stand follows who is signed in as `follow` says. */
+  async function adaOnHerKey(follow: (hub: WrittenSignIn) => SignedIn): Promise<void> {
+    device = mapDevice("hub");
+    const before = writtenSignIn();
+    const { assistant } = assistantStand([before, writtenProvider()], device.tab({}, before.identity));
+    await signInElsewhere(before);
+    const giving = { remembered: true, use: true, signal: new AbortController().signal };
+    await assistant.providers.connect("written", { kind: "key", key: "written-key-ada" }, giving);
+    stand = assistantStand([hub, keyed], device.tab({}, follow(hub)));
+  }
+
+  for (const [order, follow] of [
+    ["before", ({ identity }: WrittenSignIn) => createCurrentIdentity([identity])],
+    ["after", ({ identity }: WrittenSignIn) => identity],
+  ] as const) {
+    test(`has what is held sent on the sign-in they gave it for, the storage hearing ${order} the provider`, async () => {
+      await adaOnHerKey(follow);
+      hub.scripts.push([done]);
+      stand.say("wait for the signal");
+      assertHeld("wait for the signal");
+
+      hub.identity.answerWith(ada);
+      await providers().signIn("hub");
+      await stand.until(() => stand.turns().length > 0);
+      await stand.rests();
+
+      assert.deepEqual([hub.made.length, keyed.made.length], [1, 0]);
+      assert.deepEqual(kinds(), ["finished"]);
+    });
+
+    test(`has it held on when they leave the permission out, the storage hearing ${order} the provider`, async () => {
+      await adaOnHerKey(follow);
+      stand.say("wait for the signal");
+      const { request } = hub.identity;
+      hub.identity.request = (_scopes, signal) => request([], signal);
+      hub.identity.answerWith(ada);
+      await providers().signIn("hub");
+      assertHeld("wait for the signal");
+    });
+
+    test(`has it back in the box when they sign in elsewhere, the storage hearing ${order} the provider`, async () => {
+      await adaOnHerKey(follow);
+      stand.say("wait for the signal");
+      await signInElsewhere(hub);
+      await settle();
+      assertBackInBox("wait for the signal");
+      assert.equal(providers().getState().inUse?.listed.id, "written");
+    });
+  }
+});
+
+test("a turn under way as someone signs in finishes on the shared key, and the next runs on theirs", async () => {
+  const signedIn = () => stand.assistant.providers.standing("written").access?.connection;
+  device = mapDevice();
+  const before = writtenSignIn();
+  const own = assistantStand([before, writtenProvider()], device.tab({ written: keyAccess() }, before.identity));
+  await signInElsewhere(before);
+  const giving = { remembered: true, use: true, signal: new AbortController().signal };
+  await own.assistant.providers.connect("written", { kind: "key", key: "written-key-ada" }, giving);
+  stand = assistantStand([hub, keyed], device.tab({}, hub.identity));
+  let goOn = (): void => {};
+  const { createTransport } = keyed;
+  keyed.scripts.push([done], [done]);
+  keyed.createTransport = (connection) => {
+    const transport = createTransport(connection);
+    return {
+      streamTurn: async function* (...call) {
+        await new Promise<void>((resolve) => {
+          goOn = resolve;
+        });
+        yield* transport.streamTurn(...call);
+      },
+    };
+  };
+
+  stand.say("wait for the signal");
+  await stand.until(() => keyed.made.length === 1);
+  await settle();
+  await signInElsewhere(hub);
+  assert.deepEqual(signedIn(), { kind: "key", key: "written-key-ada" });
+  goOn();
+  await stand.rests();
+  stand.say("then ring");
+  await stand.until(() => keyed.made.length === 2);
+  await settle();
+  goOn();
+  await stand.rests();
+
+  assert.deepEqual(kinds(), ["finished", "finished"]);
+  assert.deepEqual(
+    keyed.made.map(({ connection }) => connection),
+    [keyAccess().connection, { kind: "key", key: "written-key-ada" }]
+  );
+});
+
+test("a turn keeps whether it ran on a shared key, whoever is signed in afterwards", async () => {
+  stand = assistantStand([hub, keyed], mapDevice().tab({ written: keyAccess() }, hub.identity));
+  const areShared = () => stand.turns().map(({ isShared }) => isShared === true);
+  keyed.scripts.push([done, done], [done]);
+  await stand.ask("wait for the signal");
+  await signInElsewhere(hub);
+  await stand.ask("then ring");
+  const giving = { remembered: true, use: true, signal: new AbortController().signal };
+  await providers().connect("written", { kind: "key", key: "written-key-ada" }, giving);
+  await stand.ask("then flash");
+  assert.deepEqual(areShared(), [false, true, false]);
+  await hub.identity.signOut();
+  assert.deepEqual(areShared(), [false, true, false]);
+});
+
+test("the first turn on the sign-in says once to each person on a device that it spends their credit", async () => {
   const tells = (on: AssistantStand) => on.turns().map(({ tellsOfSpending }) => tellsOfSpending === true);
-  hub.scripts.push([done, done]);
+  stand = assistantStand([hub, keyed], device.tab({ written: keyAccess() }, hub.identity));
+  hub.scripts.push([done, done], [done]);
   keyed.scripts.push([done]);
   await signInElsewhere(hub);
   providers().use("written");
@@ -263,11 +376,15 @@ test("the first turn on the sign-in says once on a device that it spends the per
   await stand.ask("then ring");
   await stand.ask("then flash");
   assert.deepEqual(tells(stand), [false, true, false]);
+  await hub.identity.signOut();
+  await signInElsewhere(hub, "grace");
+  await stand.ask("then stop");
+  assert.deepEqual(tells(stand), [false, true, false, true]);
 
   const later = writtenSignIn();
   await signInElsewhere(later);
   later.scripts.push([done]);
-  const reloaded = assistantStand([later], device.tab());
+  const reloaded = assistantStand([later], device.tab({}, later.identity));
   await reloaded.ask("wait for the signal");
   assert.deepEqual(tells(reloaded), [false]);
 });

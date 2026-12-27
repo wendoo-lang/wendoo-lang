@@ -2,7 +2,7 @@ import { Button } from "@wendoo/ui/ui/button";
 import { type ReactNode, useId } from "react";
 import type { ProviderStanding, ProvidersState } from "./providers";
 import { isReady } from "./providers";
-import { accessText, costText, hindranceText } from "./words";
+import { accessText, costText, hindranceText, sharedLabel } from "./words";
 
 /** What the list of providers lets the person do. */
 export interface ProviderListProps {
@@ -50,7 +50,7 @@ function Group({
 
 /** A provider by its name, with who pays and whatever else there is to tell. */
 function Description({ standing, isInUse }: { standing: ProviderStanding; isInUse: boolean }) {
-  const { access, listed } = standing;
+  const { access, isShared, listed } = standing;
   const hindrance = (access || isInUse) && hindranceText(standing);
   const reached = access && accessText(access);
   return (
@@ -59,8 +59,13 @@ function Description({ standing, isInUse }: { standing: ProviderStanding; isInUs
         {listed.displayName}
         {isInUse && <span className="rounded-full bg-primary px-2 text-primary-foreground text-xs">In use</span>}
       </span>
+      {isShared && (
+        <span data-assistant-shared className="text-xs text-muted-foreground">
+          {sharedLabel}
+        </span>
+      )}
       {reached && <span className="break-words text-xs text-muted-foreground">{reached}</span>}
-      <span className="text-xs text-muted-foreground">{costText(listed)}</span>
+      <span className="text-xs text-muted-foreground">{costText(standing)}</span>
       {hindrance && <span className="text-xs text-destructive">{hindrance}</span>}
     </span>
   );

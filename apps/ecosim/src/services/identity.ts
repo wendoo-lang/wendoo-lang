@@ -14,20 +14,22 @@ export interface AppIdentity {
   readonly signInControl: SignInControl;
 }
 
+/** Names the person who is the identity `current`, the same for as long as they are; `undefined` while nobody is. */
+export function personIn(current: Pick<CurrentIdentity, "profile">): string | undefined {
+  const profile = current.profile();
+  return profile && `${profile.providerId}:${profile.userId}`;
+}
+
 /**
  * Calls `onLeave` each time the person who is the identity `current` is so no
  * more: they signed out, or somebody else signed in. Returns the function that
  * ends the watch.
  */
 export function watchForLeaving(current: CurrentIdentity, onLeave: () => void): () => void {
-  const personNow = (): string | undefined => {
-    const profile = current.profile();
-    return profile && `${profile.providerId} ${profile.userId}`;
-  };
-  let person = personNow();
+  let person = personIn(current);
   return current.subscribe(() => {
     const before = person;
-    person = personNow();
+    person = personIn(current);
     if (before !== undefined && before !== person) onLeave();
   });
 }

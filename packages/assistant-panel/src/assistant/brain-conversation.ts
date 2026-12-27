@@ -26,7 +26,9 @@ export interface AssistantTurn {
   readonly request: ConversationRequest;
   /** The provider the turn runs on from its start to its end. Absent when none was in use. */
   readonly listed?: ListedProvider;
-  /** Whether the person is told with this turn, the first on their sign-in, that it spends their credit. */
+  /** Whether the access it runs on was shared as it began. Absent while nobody was signed in, and for a person's own. */
+  readonly isShared?: boolean;
+  /** Whether the person is told with this turn, the first of theirs on their sign-in, that it spends their credit. */
   readonly tellsOfSpending?: boolean;
   /** What the turn is at, or was at last once it has ended. */
   readonly activity: TurnActivity;
@@ -339,6 +341,7 @@ export class BrainConversation {
       id,
       request,
       ...(inUse ? { listed: inUse.listed } : {}),
+      ...(inUse?.isShared ? { isShared: true } : {}),
       ...(tellsOfSpending ? { tellsOfSpending } : {}),
       activity: "thinking",
       offered: [],

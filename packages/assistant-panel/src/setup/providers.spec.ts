@@ -154,7 +154,11 @@ describe("giving access", () => {
 
   test("that the browser will not keep serves this tab, and is not said to be remembered", async () => {
     const refusing: ProviderStorage = {
+      person: () => undefined,
       load: () => undefined,
+      isShared: () => false,
+      savesShared: () => false,
+      hasStopped: () => false,
       save: () => {},
       clear: () => {},
       loadChoice: () => undefined,

@@ -28,10 +28,11 @@ describe("what the person can do about a turn that ended as", () => {
   /** Assert what `ending` offers after a turn on `provider`, or on none. */
   function assertOffers(
     provider: ModelProvider | undefined,
-    [ending, remedy, offersAskAgain]: (typeof offers)[number]
+    [ending, remedy, offersAskAgain]: (typeof offers)[number],
+    isShared = false
   ): void {
     let led: string | undefined;
-    const reason = endingReason(ending, provider && { listed: listing(provider), provider }, {
+    const reason = endingReason(ending, provider && { listed: listing(provider), provider, isShared }, {
       manage: () => {
         led = "manage";
       },
@@ -61,6 +62,13 @@ describe("what the person can do about a turn that ended as", () => {
 
   test("a sign-in that is refused or has expired", () =>
     assertOffers(writtenSignIn(), [{ kind: "failed", error: ProviderErrorCode.CredentialRejected }, "manage", true]));
+
+  test("a shared key whose account has no credit, which need not be theirs to add to", () =>
+    assertOffers(
+      writtenProvider(),
+      [{ kind: "failed", error: ProviderErrorCode.OutOfCredit }, "chooseProvider", true],
+      true
+    ));
 
   test("no provider in use", () =>
     assertOffers(undefined, [{ kind: "failed", error: ProviderErrorCode.CredentialRejected }, "chooseProvider", true]));

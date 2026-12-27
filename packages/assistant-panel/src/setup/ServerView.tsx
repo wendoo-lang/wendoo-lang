@@ -2,12 +2,12 @@ import type { ServedModel, ServerAccess, ServerConnection } from "@wendoo/assist
 import { Button } from "@wendoo/ui/ui/button";
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { PresenceDots } from "../conversation/bubbles";
-import { PlainField, ProblemNote, RememberSwitch, SecretField } from "./fields";
+import { NewOwnerNote, PlainField, ProblemNote, RememberSwitch, SecretField } from "./fields";
 import type { ProviderViewProps } from "./provider-view";
 import type { CheckOutcome } from "./providers";
 import { accessProblemOf, keptAccess } from "./providers";
 import { contextAdvice, offeredModels } from "./served-models";
-import { contextAdviceText, keptText, serverProblemText, troubleText } from "./words";
+import { contextAdviceText, keptText, serverProblemText, standingOwnerText, troubleText } from "./words";
 
 /** What the server is being asked, and how to stop asking. */
 interface Asking {
@@ -46,6 +46,7 @@ export function ServerView({
 }: ProviderViewProps & { server: ServerAccess }) {
   const { listed, trouble } = standing;
   const access = keptAccess(standing);
+  const owner = providers.ownerOf(standing);
   const stands = access?.connection.kind === "server" ? access.connection : undefined;
   const [address, setAddress] = useState(stands?.address ?? "");
   const [typedToken, setTypedToken] = useState<string | undefined>(undefined);
@@ -61,6 +62,8 @@ export function ServerView({
 
   // A token belongs to the server it was given for, and is offered to no other.
   const token = (typedToken ?? (stands?.address === address.trim() ? stands.token : undefined) ?? "").trim();
+  /** Whether what is given here outlasts the tab. Only a token makes that a question. */
+  const isKept = token === "" || remembered;
   const isBusy = asking !== undefined;
   const chosen = models?.find((each) => each.id === model);
   const advice = chosen && contextAdvice(chosen);
@@ -115,7 +118,7 @@ export function ServerView({
       model: chosen.id,
       ...(token ? { token } : {}),
     };
-    const options = { remembered: token === "" || remembered, use };
+    const options = { remembered: isKept, use };
     const outcome = await ask("connect", (signal) => providers.connect(listed.id, connection, { ...options, signal }));
     if (outcome === "connected") onConnected();
   };
@@ -170,6 +173,7 @@ export function ServerView({
               The assistant can use <strong>{stands.model}</strong> at {stands.address}.{" "}
               {stands.token !== undefined && keptText(access!.remembered)}
             </p>
+            {owner && <p data-assistant-owner={owner}>{standingOwnerText(owner, access!.remembered, "connection")}</p>}
             {trouble && !result && <p>{troubleText(trouble, stands)}</p>}
             <div className="flex flex-wrap gap-2">
               <Button
@@ -254,6 +258,7 @@ export function ServerView({
           />
         </div>
         {token !== "" && <RememberSwitch remembered={remembered} disabled={isBusy} onChange={setRemembered} />}
+        <NewOwnerNote owner={providers.ownerOfNew()} remembered={isKept} what="connection" />
         {models && models.length > 0 && (
           <div className="flex flex-col gap-1.5">
             <label htmlFor={`${id}-model`} className="text-sm font-medium text-foreground">

@@ -137,12 +137,16 @@ const target = getTargetActor(ctx);
   its own; import nothing from `@wendoo/assistant-providers/anthropic`, `/openai`,
   `/hugging-face` or `/local` statically. A
   pasted key is kept unless the provider refused it or could not be reached; whether its account can
-  pay is found out by the first turn. A person's access to each provider is kept by `services/assistant-provider-persistence.ts`: in
-  `localStorage`, or in `sessionStorage` when the person asks not to be remembered. The provider in
-  use is an entry of its own there, never a field of `AppSettings`, and is the one thing kept there of Hugging
-  Face beside a mark that the person was told it spends their credit. It tells the app's other tabs of
-  access saved or cleared and of a provider chosen through a `localStorage` entry that names the
-  provider and never holds a credential. Never read a key or a token anywhere else, and never put one
+  pay is found out by the first turn. The access to each provider is kept by
+  `createAssistantProviderStorage` (`services/assistant-provider-persistence.ts`) over the page's
+  `CurrentIdentity`: in `localStorage`, or in `sessionStorage` when the person asks not to be
+  remembered. The provider in use is an entry of its own there, never a field of `AppSettings`, and is
+  the one thing kept there of Hugging Face beside a mark that the person was told it spends their
+  credit. Each entry is a person's, named with their provider id and user id, or shared, named with
+  neither: what is given while nobody is signed in is shared by everyone who uses the browser, and a
+  person's own stands over it. Folder mode has no sign-in, so its storage is given no identity. The
+  app's other tabs are told of access saved or cleared and of a provider chosen through a
+  `localStorage` entry that names the provider and whose entry it is, and never holds a credential. Never read a key or a token anywhere else, and never put one
   in `AppSettings`, a log, an export, or a usage event
 - Identity: `services/page-identity.ts` creates the page's one Hugging Face session and its
   `CurrentIdentity` (`@wendoo/identity`); take both from there and create no other.

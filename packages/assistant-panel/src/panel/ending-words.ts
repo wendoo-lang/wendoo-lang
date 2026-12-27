@@ -26,6 +26,13 @@ export interface TurnProvider {
   readonly listed: ListedProvider;
   /** Its code; absent when that did not load. */
   readonly provider?: ModelProvider | undefined;
+  /** Whether the turn ran on access that is shared, whose account may be another person's. */
+  readonly isShared?: boolean | undefined;
+}
+
+/** The account a turn that ran on `on` is billed to, as a sentence begins with it. */
+function accountText({ isShared, listed }: TurnProvider): string {
+  return isShared ? `The ${listed.displayName} account the key belongs to` : `Your ${listed.displayName} account`;
 }
 
 /** The ways out of an ending that the panel itself carries out. */
@@ -57,36 +64,38 @@ export function endingReason(
       };
     case "failed":
       return (
-        (on?.provider?.access.kind === "server" && serverFailureReason(ending.error, remedies)) ||
+        (on?.provider?.access.kind === "server" && serverFailureReason(ending.error, on.isShared === true, remedies)) ||
         failureReason(ending.error, on, remedies)
       );
   }
 }
 
-/** Why a turn on the person's own server failed as `code`, for the failures that read differently there. */
+/** Why a turn on a model server, `isShared` or the person's, failed as `code`, for the failures that read differently there. */
 function serverFailureReason(
   code: ProviderErrorCode | "tool-failed",
+  isShared: boolean,
   { manage, startOver }: EndingRemedies
 ): EndingReason | undefined {
+  const server = isShared ? "The shared model server" : "Your model server";
   switch (code) {
     case ProviderErrorCode.CredentialRejected:
       return {
         code,
-        text: "Your model server refused the token, so I stopped there.",
+        text: `${server} refused the token, so I stopped there.`,
         remedy: { kind: "action", label: "Check the connection", run: manage },
         offersAskAgain: true,
       };
     case ProviderErrorCode.Unreachable:
       return {
         code,
-        text: "Your model server did not give an answer I could use, so I stopped there.",
+        text: `${server} did not give an answer I could use, so I stopped there.`,
         remedy: { kind: "action", label: "Check the connection", run: manage },
         offersAskAgain: true,
       };
     case ProviderErrorCode.ContextFull:
       return {
         code,
-        text: "This no longer fits the context length your model is loaded with. Start a new conversation, or load the model again with a longer one.",
+        text: `This no longer fits the context length ${isShared ? "the shared" : "your"} model is loaded with. Start a new conversation, or load the model again with a longer one.`,
         remedy: { kind: "action", label: "New conversation", run: startOver },
         offersAskAgain: false,
       };
@@ -102,6 +111,7 @@ function failureReason(
   remedies: EndingRemedies
 ): EndingReason {
   const name = on?.listed.displayName ?? "the provider";
+  const account = on ? accountText(on) : "Your account";
   switch (code) {
     case ProviderErrorCode.CredentialRejected:
       if (on?.listed.session) {
@@ -115,7 +125,7 @@ function failureReason(
       return on
         ? {
             code,
-            text: `${name} did not accept your key, so I stopped there. It may have expired or been disabled.`,
+            text: `${name} did not accept ${on.isShared ? "the shared key" : "your key"}, so I stopped there. It may have expired or been disabled.`,
             remedy: { kind: "action", label: "Change key", run: remedies.manage },
             offersAskAgain: true,
           }
@@ -128,23 +138,24 @@ function failureReason(
     case ProviderErrorCode.ModelUnavailable:
       return {
         code,
-        text: `Your ${name} account cannot use the model I run on, so I stopped there. Check the account's settings at ${name}, or use another provider.`,
+        text: `${account} cannot use the model I run on, so I stopped there. Check the account's settings at ${name}, or use another provider.`,
         remedy: { kind: "action", label: "Choose a provider", run: remedies.chooseProvider },
         offersAskAgain: true,
       };
     case ProviderErrorCode.OutOfCredit: {
-      const link = on?.provider && billingLink(on.provider);
+      const link = on?.provider && !on.isShared && billingLink(on.provider);
+      const choice = { kind: "action", label: "Choose a provider", run: remedies.chooseProvider } as const;
       return {
         code,
-        text: `Your ${name} account has no credit left, or has reached its spending limit, so I stopped there.`,
-        ...(link ? { remedy: { kind: "link", ...link } } : {}),
+        text: `${account} has no credit left, or has reached its spending limit, so I stopped there.`,
+        ...(link ? { remedy: { kind: "link", ...link } } : on?.isShared ? { remedy: choice } : {}),
         offersAskAgain: true,
       };
     }
     case ProviderErrorCode.RateLimited:
       return {
         code,
-        text: `Your ${name} account has made too many requests for now, so I stopped there. Wait a minute, then ask again.`,
+        text: `${account} has made too many requests for now, so I stopped there. Wait a minute, then ask again.`,
         offersAskAgain: true,
       };
     case ProviderErrorCode.Overloaded:

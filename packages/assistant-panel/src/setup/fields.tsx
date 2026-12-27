@@ -1,7 +1,8 @@
 import { Input } from "@wendoo/ui/ui/input";
 import { Switch } from "@wendoo/ui/ui/switch";
 import { type ComponentProps, type ReactNode, useId } from "react";
-import { keptText } from "./words";
+import type { AccessOwner } from "./providers";
+import { keptText, newOwnerText } from "./words";
 
 /** How a link in the setup is drawn. */
 export const linkClasses = "text-primary underline underline-offset-2 hover:text-primary/80";
@@ -66,6 +67,23 @@ export function DeviceSwitch({
       </div>
       <Switch id={id} aria-describedby={noteId} checked={isOn} disabled={disabled} onCheckedChange={onChange} />
     </div>
+  );
+}
+
+/** Who will be able to use the key or connection given here; nothing in an app without a sign-in. */
+export function NewOwnerNote({
+  owner,
+  ...access
+}: {
+  owner: AccessOwner | undefined;
+  remembered: boolean;
+  what: "key" | "connection";
+}) {
+  if (owner === undefined) return null;
+  return (
+    <p data-assistant-new-owner={owner} className="text-xs text-muted-foreground">
+      {newOwnerText(owner, access.remembered, access.what)}
+    </p>
   );
 }
 

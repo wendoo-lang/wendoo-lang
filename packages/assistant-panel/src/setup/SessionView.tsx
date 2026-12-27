@@ -50,9 +50,8 @@ export function SessionView({
   }, [providers, id]);
 
   const signIn = async (): Promise<void> => {
-    const result = await providers.signIn(id);
+    const result = await providers.signIn(id, use);
     if (result !== "signed-in" || !isMounted.current || !isReady(providers.standing(id))) return;
-    if (use) providers.use(id);
     onConnected();
   };
 

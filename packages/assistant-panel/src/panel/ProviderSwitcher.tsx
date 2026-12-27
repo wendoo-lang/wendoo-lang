@@ -75,11 +75,15 @@ export function ProviderSwitcher({
         }}
       >
         <DropdownMenuRadioGroup value={inUse.listed.id} onValueChange={onUse}>
-          {offered.map(({ listed }) => (
-            <DropdownMenuRadioItem key={listed.id} value={listed.id} data-assistant-switch-to={listed.id}>
+          {offered.map((standing) => (
+            <DropdownMenuRadioItem
+              key={standing.listed.id}
+              value={standing.listed.id}
+              data-assistant-switch-to={standing.listed.id}
+            >
               <span className="flex flex-col">
-                {listed.displayName}
-                <span className="text-xs text-muted-foreground">{costText(listed)}</span>
+                {standing.listed.displayName}
+                <span className="text-xs text-muted-foreground">{costText(standing)}</span>
               </span>
             </DropdownMenuRadioItem>
           ))}

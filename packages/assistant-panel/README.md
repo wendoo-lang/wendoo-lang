@@ -137,6 +137,28 @@ the dialog and the settings row all draw from it.
   place until the person chooses.
 - Where no choice was ever stored, the first listed provider with access is in use.
 
+#### Whose access is
+
+In an app with a sign-in, access and choice belong to whoever is signed in as they are
+given. What is given while nobody is belongs to everyone who uses the browser: it is
+shared. The app's `ProviderStorage` decides whose entry is read and written. The panel
+learns from it only whether access is shared (`isShared`), whether what is saved now
+will be (`savesShared`), who is signed in as a name it compares (`person`), and whether they
+stopped using the provider they had (`hasStopped`).
+
+- A person's own access is used in place of shared access to the same provider, and
+  their own choice in place of the browser's.
+- When the person changes, all access and the choice are read anew. A turn under way as
+  someone signs in finishes on the key it began with.
+- Removing one's own access leaves the shared one ready, and not in use. Removing
+  shared access removes it for everyone.
+- An app without a sign-in answers `undefined` for `person` and `false` for the other
+  three, and the setup says nothing of whose a key is.
+
+`person` has to answer anew by the time a listener of the app's sign-in is called. It
+does when the storage reads a `CurrentIdentity`, which is subscribed to the sign-in from
+its creation.
+
 #### A provider reached with a sign-in
 
 List such a provider with a `session`: the `SessionAccess` of the app's own sign-in,
@@ -145,7 +167,7 @@ and what signs the person out. Both are read before the provider's code is loade
 - It is ready while the person is signed in, wherever they did that. The app's
   `ProviderStorage` is handed nothing of the sign-in but the choice of the provider.
 - It comes into use by itself only at the moment of a sign-in, and only when no
-  provider is in use. "Stop using it" leaves the person signed in and the row in the
+  provider is in use and the person has not stopped using theirs (`hasStopped`). "Stop using it" leaves the person signed in and the row in the
   list.
 - Signed out, it stays the provider in use, so the panel can ask for the sign-in.
   Signing out stops a turn that runs on it. Expiring does not: the turn finds no
@@ -153,7 +175,10 @@ and what signs the person out. Both are read before the provider's code is loade
 - "Sign out" stands in its view of the providers dialog. While the app cannot let the
   person sign out, give `AssistantPanel` a `signOutHindrance`: the button is then
   unavailable, and that text says why.
-- The first turn on it says once on a device that it spends the person's credit.
+- A sign-in begun in the panel puts it in use for that person, whatever they had chosen
+  before, unless another provider was chosen while it waited.
+- It is the browser's choice as well once it is chosen where the browser never had one.
+- A person's first turn on it on a device says that it spends their credit.
 
 A request sent while the provider in use needs a sign-in is held, and the panel
 shows the way to sign in under it.
@@ -186,7 +211,10 @@ What is done in it takes effect at once, whatever the app's Save does.
 The app keeps the access and the choice in its own `ProviderStorage`. `subscribe`
 is how one tab hears what another did. The news names the provider and says whether
 its access was `saved` or `cleared`, or the provider `chosen` or `stopped`, and never
-holds a credential; the tab that hears it reads its own storage.
+holds a credential; the tab that hears it reads its own storage. A tab is told only of
+what changes its own answers: of the person's who is signed in there, and of what is
+shared where they have none of their own. The change `person` says that somebody signed
+in or out.
 
 | In another tab | Here |
 | --- | --- |

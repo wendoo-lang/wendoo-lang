@@ -1,10 +1,10 @@
 import { Button } from "@wendoo/ui/ui/button";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
-import { linkClasses, ProblemNote, RememberSwitch, SecretField } from "./fields";
+import { linkClasses, NewOwnerNote, ProblemNote, RememberSwitch, SecretField } from "./fields";
 import type { ProviderViewProps } from "./provider-view";
 import type { AccessProblem } from "./providers";
 import { keptAccess } from "./providers";
-import { keptText, keyProblemText, providerPage } from "./words";
+import { keptText, keyProblemText, providerPage, standingOwnerText } from "./words";
 
 /**
  * The view of a provider reached with a key: its guide, and the form the key is
@@ -14,13 +14,15 @@ import { keptText, keyProblemText, providerPage } from "./words";
 export function KeyView(props: ProviderViewProps) {
   const { onRemoved, provider, providers, renderGuide, standing } = props;
   const kept = keptAccess(standing);
+  const owner = providers.ownerOf(standing);
   return (
     <>
       {/* On a tall column the guide scrolls and the form stays in view under it; a short one scrolls as a whole. */}
       <div className="grow px-4 pb-4 lg:min-h-0 lg:overflow-y-auto">
         {kept && (
           <div className="mb-2 flex flex-col items-start gap-2 text-sm text-foreground">
-            <p>Your key is set. {keptText(kept.remembered)}</p>
+            <p>A key is set. {keptText(kept.remembered)}</p>
+            {owner && <p data-assistant-owner={owner}>{standingOwnerText(owner, kept.remembered, "key")}</p>}
             <Button
               type="button"
               variant="outline"
@@ -120,6 +122,7 @@ function KeyForm({ onConnected, provider, providers, standing, use }: ProviderVi
         </ProblemNote>
       </div>
       <RememberSwitch remembered={remembered} disabled={checking !== undefined} onChange={setRemembered} />
+      <NewOwnerNote owner={providers.ownerOfNew()} remembered={remembered} what="key" />
       <Button
         type="submit"
         data-assistant-connect

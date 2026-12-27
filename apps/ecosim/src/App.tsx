@@ -44,7 +44,7 @@ import {
   panelAtEditorOpening,
   panelToggledByPerson,
 } from "./services/assistant-panel-standing";
-import { assistantProviderStorage } from "./services/assistant-provider-persistence";
+import { createAssistantProviderStorage } from "./services/assistant-provider-persistence";
 import { assistantProviders } from "./services/assistant-providers";
 import { ecosimEmbeddedExtensions } from "./services/ecosim-embedded-extensions";
 import {
@@ -250,7 +250,7 @@ function App() {
       assistantWorkspaces: workspaces,
       assistant: createAssistant({
         providers: assistantProviders(isFolderHostMode(), pageIdentity),
-        storage: assistantProviderStorage,
+        storage: createAssistantProviderStorage(isFolderHostMode() ? undefined : pageIdentity?.current),
         manifest: target.manifest(),
         workspace: workspaces.workspaceFor,
         activity,

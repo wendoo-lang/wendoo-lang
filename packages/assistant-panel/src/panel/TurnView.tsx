@@ -80,14 +80,14 @@ function RemedyControl({ remedy }: { remedy: EndingRemedy }) {
 
 /** The line of a turn that ended before its final message: why, and what the person can do. */
 function EndingView({
-  turn: { ending, id, listed, unmetRequest },
+  turn: { ending, id, isShared, listed, unmetRequest },
   actions,
 }: {
   turn: AssistantTurn;
   actions: TurnActions;
 }) {
   if (!ending || ending.kind === "finished") return null;
-  const reason = endingReason(ending, listed && { listed, provider: actions.providerOf(listed.id) }, {
+  const reason = endingReason(ending, listed && { listed, isShared, provider: actions.providerOf(listed.id) }, {
     manage: () => actions.manage(listed?.id),
     chooseProvider: () => actions.manage(),
     startOver: () => actions.startOver(id),

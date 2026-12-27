@@ -130,16 +130,26 @@ function DialogBody({
           </DialogTitle>
           <DialogDescription className={standing ? "sr-only" : "mt-1.5"}>
             {standing
-              ? `Your access to ${name}. What you do here takes effect at once.`
+              ? `${standing.isShared ? "Shared" : "Your"} access to ${name}. What you do here takes effect at once.`
               : "What the assistant runs on. A change takes effect at once, from the assistant's next turn."}
           </DialogDescription>
         </div>
       </div>
       <output className="sr-only">{said}</output>
       {standing ? (
-        // A view holds what was typed for the access it opened on, and begins again when that comes or goes.
+        // A view holds what was typed for the access it opened on, and begins again when that comes, goes or
+        // changes hands. The view of a sign-in stands through it, to follow the sign-in begun there.
         <div
-          key={`${standing.listed.id} ${keptAccess(standing) !== undefined}`}
+          key={
+            standing.listed.session
+              ? standing.listed.id
+              : JSON.stringify([
+                  standing.listed.id,
+                  keptAccess(standing) !== undefined,
+                  standing.isShared,
+                  providers.signedInAs(),
+                ])
+          }
           data-assistant-provider-view={standing.listed.id}
           className="flex min-h-0 grow flex-col overflow-y-auto pt-4 lg:overflow-hidden"
         >
@@ -152,7 +162,9 @@ function DialogBody({
               signOutHindrance={signOutHindrance}
               renderGuide={renderGuide}
               onConnected={() => (isAnswer ? onClose() : open(undefined, connectedText(name)))}
-              onRemoved={() => open(undefined, removedText(name))}
+              onRemoved={() =>
+                open(undefined, removedText(name, providers.standing(standing.listed.id).access !== undefined))
+              }
               onDone={(done) => open(undefined, done)}
             />
           )}

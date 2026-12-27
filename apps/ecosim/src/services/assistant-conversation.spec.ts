@@ -67,6 +67,10 @@ function appStand(scripts: (readonly ScriptedCall[])[]) {
       },
     ],
     storage: {
+      person: () => undefined,
+      isShared: () => false,
+      savesShared: () => false,
+      hasStopped: () => false,
       load: () => ({ connection: { kind: "key", key: "written-key" }, remembered: true }),
       save: () => {},
       clear: () => {},

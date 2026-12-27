@@ -64,6 +64,8 @@ export interface ProviderStanding {
   readonly didNotLoad: boolean;
   /** The person's access; absent while there is none. */
   readonly access?: ProviderAccess | undefined;
+  /** Whether the access is shared by everyone who uses the browser. Set only while somebody is signed in. */
+  readonly isShared?: boolean | undefined;
   /** What was wrong when the access was last used; absent while nothing is known to be. */
   readonly trouble?: AccessTrouble | undefined;
   /** How a sign-in to the provider begun in the assistant stands; absent while there is none to show. */
@@ -85,6 +87,9 @@ export type AccessProblem = "not-a-key" | ProviderErrorCode | ServerFault;
 
 /** What came of a check: the access is good, the check was aborted, or why the access is not taken. */
 export type CheckOutcome = "connected" | "abandoned" | AccessProblem;
+
+/** Whose access is: the person's who is signed in, or everyone's who uses the browser. */
+export type AccessOwner = "person" | "everyone";
 
 /** How new access is taken up. */
 export interface ConnectOptions {
@@ -119,6 +124,12 @@ function isSame(a: KeptConnection, b: KeptConnection): boolean {
   return b.kind === "server" && a.address === b.address && a.model === b.model && a.token === b.token;
 }
 
+/** Whether `a` and `b` are one connection, kept for as long. */
+function isSameAccess(a: StoredAccess | undefined, b: StoredAccess | undefined): boolean {
+  if (!a || !b) return a === b;
+  return a.remembered === b.remembered && isSame(a.connection, b.connection);
+}
+
 /** The access of `standing` as the app keeps it; `undefined` where there is none, or it is a sign-in. */
 export function keptAccess({ access }: ProviderStanding): StoredAccess | undefined {
   return access && "remembered" in access ? access : undefined;
@@ -127,6 +138,11 @@ export function keptAccess({ access }: ProviderStanding): StoredAccess | undefin
 /** Whether `standing` has access that nothing is known to be wrong with. */
 export function isReady({ access, trouble }: ProviderStanding): boolean {
   return access !== undefined && trouble === undefined;
+}
+
+/** Whether the person is signed in to the provider of `standing`, with the permission it needs. */
+function isSignedIn({ access, trouble }: ProviderStanding): boolean {
+  return access !== undefined && trouble !== "expired" && trouble !== "needs-permission";
 }
 
 /** Where the person stands with the sign-in `access`, given how they stood `before`. */
@@ -144,6 +160,16 @@ function signInStanding(
   };
 }
 
+/** A sign-in begun in the assistant. */
+interface SignInAttempt {
+  readonly id: string;
+  readonly stopper: AbortController;
+  /** Whether the provider is to be in use once the person is signed in. */
+  readonly use: boolean;
+  /** The provider chosen as it began. Another choice made meanwhile stands. */
+  readonly chosenId: string | undefined;
+}
+
 /**
  * The providers an app offers, the person's access to each, and which one the
  * assistant runs on. The one place that knows any of it: the panel, the dialog
@@ -158,23 +184,27 @@ export class Providers {
   private readonly listeners = new Set<() => void>();
   private readonly goneListeners = new Set<(providerId: string) => void>();
   private readonly signInListeners = new Set<(result: SignInResult) => void>();
+  /** The providers the person was told of since the page loaded, or since they signed in. */
   private readonly spendingTold = new Set<string>();
   /** The sign-in begun last, until it is over. */
-  private attempt?: { readonly id: string; readonly stopper: AbortController } | undefined;
+  private attempt?: SignInAttempt | undefined;
+  /** Whose access and choice the state holds, as the storage names them. */
+  private person: string | undefined;
 
   /**
    * @param listed The providers, in the order the person sees them.
    * @param storage Where the app keeps the access and the choice.
    */
   constructor(
-    listed: readonly ListedProvider[],
+    private readonly listed: readonly ListedProvider[],
     private readonly storage: ProviderStorage
   ) {
+    this.person = storage.person();
     const all = listed.map(
       (each): ProviderStanding => ({
         listed: each,
         didNotLoad: false,
-        ...(each.session ? signInStanding(each.session, {}) : { access: storage.load(each.id) }),
+        ...(each.session ? signInStanding(each.session, {}) : this.kept(each.id)),
       })
     );
     const choice = storage.loadChoice();
@@ -184,7 +214,7 @@ export class Providers {
       if (first !== undefined) this.choose(first);
     }
     this.state = this.stateOver(all);
-    for (const { id, session } of listed) session?.access.subscribe(() => this.followSignIn(id));
+    for (const { session } of listed) session?.access.subscribe(() => this.followSignIns());
     storage.subscribe((news) => this.hear(news));
   }
 
@@ -213,6 +243,22 @@ export class Providers {
     const standing = this.state.all.find(({ listed }) => listed.id === id);
     if (!standing) throw new Error(`no provider ${id} is listed`);
     return standing;
+  }
+
+  /** Whose the access of `standing` is; `undefined` in an app without a sign-in. */
+  ownerOf({ isShared }: ProviderStanding): AccessOwner | undefined {
+    return isShared ? "everyone" : this.ownerOfNew();
+  }
+
+  /** Whose access given now will be; `undefined` in an app without a sign-in. */
+  ownerOfNew(): AccessOwner | undefined {
+    if (this.person !== undefined) return "person";
+    return this.storage.savesShared() ? "everyone" : undefined;
+  }
+
+  /** Names who is signed in, the same for as long as they are; `undefined` while nobody is. */
+  signedInAs(): string | undefined {
+    return this.person;
   }
 
   /**
@@ -270,18 +316,27 @@ export class Providers {
 
   /**
    * Sign in to the provider `id`, or ask for the permission it lacks, in place of
-   * a sign-in begun here before. Call it directly from a click.
+   * a sign-in begun here before. Call it directly from a click. With `use`, or when
+   * the provider is the one in use, it is in use for whoever signs in, in place of
+   * what they chose before.
    */
-  async signIn(id: string): Promise<SignInResult> {
+  async signIn(id: string, use = false): Promise<SignInResult> {
     const { session } = this.standing(id).listed;
     if (!session) throw new Error(`the provider ${id} is not reached with a sign-in`);
     this.attempt?.stopper.abort();
-    const attempt = { id, stopper: new AbortController() };
+    const attempt: SignInAttempt = {
+      id,
+      stopper: new AbortController(),
+      use: use || this.state.inUse?.listed.id === id,
+      chosenId: this.chosenId,
+    };
     this.attempt = attempt;
     const asked = session.access.request(attempt.stopper.signal);
     this.change(id, { signIn: "waiting" });
     const result = await asked;
     if (this.attempt !== attempt) return "cancelled";
+    // Signing in again after the provider refused the sign-in changes nothing the session tells of.
+    if (result === "signed-in" && session.access.state() === "ready" && this.isToBeUsed(attempt)) this.use(id);
     this.attempt = undefined;
     for (const listener of this.signInListeners) listener(result);
     const { access, trouble } = this.standing(id);
@@ -304,7 +359,7 @@ export class Providers {
 
   /**
    * Whether the person is to be told now that the provider `id` spends what is in
-   * their account. Answers `true` once on a device, and takes it as told.
+   * their account. Answers `true` once for a person on a device, and takes it as told.
    */
   takeSpendingNote(id: string): boolean {
     if (this.spendingTold.has(id) || this.storage.wasSpendingTold(id)) return false;
@@ -316,10 +371,12 @@ export class Providers {
   /**
    * Check `connection` with the provider `id`, and keep it unless the check speaks
    * against it: a key whose account cannot pay yet is kept. Any outcome but
-   * `connected` leaves everything as it was.
+   * `connected` leaves everything as it was. A change of person before it is over
+   * abandons it.
    */
   async connect(id: string, connection: KeptConnection, options: ConnectOptions): Promise<CheckOutcome> {
     const { signal } = options;
+    const { person } = this;
     const provider = await this.load(id);
     if (!provider) return ProviderErrorCode.Unreachable;
     if (connection.kind === "key" && provider.access.kind === "key" && !provider.access.looksValid(connection.key)) {
@@ -327,11 +384,12 @@ export class Providers {
     }
     const outcome = await this.check(provider, connection, signal);
     if (outcome !== "connected") return outcome;
+    if (this.person !== person) return "abandoned";
     this.storage.save(id, { connection, remembered: options.remembered });
     // A browser that refuses the page its storage leaves the access to this tab alone.
     const remembered = this.storage.load(id)?.remembered === true;
     if (options.use || !this.state.inUse?.access) this.choose(id);
-    this.change(id, { access: { connection, remembered }, trouble: undefined });
+    this.change(id, { access: { connection, remembered }, isShared: false, trouble: undefined });
     return outcome;
   }
 
@@ -362,11 +420,19 @@ export class Providers {
     if (standing.trouble !== failure) this.change(id, { trouble: failure });
   }
 
-  /** Forget the access to the provider `id` and delete this device's copy of it. No other provider takes its place. */
+  /**
+   * Forget the access to the provider `id`, delete this device's copy of it, and
+   * take the provider out of use. No other takes its place. Shared access that
+   * stood behind the person's own is ready from then on.
+   */
   remove(id: string): void {
     if (!this.standing(id).access) return;
     this.storage.clear(id);
-    this.change(id, { access: undefined, trouble: undefined });
+    if (this.chosenId === id) {
+      this.chosenId = undefined;
+      this.storage.clearChoice(id);
+    }
+    this.readAgain(id, false);
   }
 
   private async check(provider: ModelProvider, connection: KeptConnection, signal: AbortSignal): Promise<CheckOutcome> {
@@ -381,7 +447,12 @@ export class Providers {
   }
 
   /** Take up what another tab did. Access this tab alone holds outlasts access saved elsewhere. */
-  private hear({ change, providerId }: ProviderNews): void {
+  private hear(news: ProviderNews): void {
+    if (news.change === "person") {
+      this.followSignIns();
+      return;
+    }
+    const { change, providerId } = news;
     const standing = this.state.all.find(({ listed }) => listed.id === providerId);
     if (!standing) return;
     if (change === "stopped") {
@@ -397,41 +468,95 @@ export class Providers {
       this.become(this.state.all);
       return;
     }
-    if (standing.listed.session) return;
-    const access = keptAccess(standing);
-    if (change === "saved" && access && !access.remembered) return;
-    const next = change === "cleared" ? undefined : this.storage.load(providerId);
-    const isKnown = access && next ? isSame(access.connection, next.connection) && !standing.trouble : access === next;
-    if (!isKnown) this.change(providerId, { access: next, trouble: undefined });
+    if (!standing.listed.session) this.readAgain(providerId, change === "saved");
+  }
+
+  /** The access the storage has for the provider `id`, and whether it is shared. */
+  private kept(id: string): { readonly access: StoredAccess | undefined; readonly isShared: boolean } {
+    return { access: this.storage.load(id), isShared: this.storage.isShared(id) };
   }
 
   /**
-   * Take up what became of the sign-in of the provider `id`. The moment it comes
-   * to be ready puts it in use where no other is.
+   * Take up the access the storage has for the provider `id` since it changed
+   * there. Access given again, as `isGivenAgain` says, is no longer in trouble. A
+   * person's own that gave way to shared access is gone, and the shared is not in
+   * use until they choose it.
    */
-  private followSignIn(id: string): void {
+  private readAgain(id: string, isGivenAgain: boolean): void {
     const before = this.standing(id);
-    const { session } = before.listed;
-    if (!session) return;
-    const now = signInStanding(session, before);
-    const isSignedIn = session.access.state() === "ready";
-    const wasSignedIn = before.access && before.trouble !== "expired" && before.trouble !== "needs-permission";
-    const isUnderWay = this.attempt?.id === id && !isSignedIn;
-    const signIn = isUnderWay
-      ? session.access.isWaiting()
-        ? "waiting"
-        : "left"
-      : isSignedIn
-        ? undefined
-        : before.signIn;
-    if (isSignedIn && !wasSignedIn && !this.state.inUse) this.choose(id);
-    if (now.access === before.access && now.trouble === before.trouble && signIn === before.signIn) return;
-    this.change(id, { ...now, signIn });
+    const access = keptAccess(before);
+    const next = this.kept(id);
+    const gaveWay = access !== undefined && next.isShared && !before.isShared;
+    if (gaveWay && this.chosenId === id) this.chosenId = undefined;
+    const isRenewed = isGivenAgain && access?.remembered === true && before.trouble !== undefined;
+    const stands = isSameAccess(access, next.access) && !isRenewed;
+    this.change(id, stands ? { isShared: next.isShared } : { ...next, trouble: undefined });
+    if (gaveWay) for (const listener of this.goneListeners) listener(id);
+  }
+
+  /** Whether the provider of `attempt` is to be put in use as the person is signed in. */
+  private isToBeUsed(attempt: SignInAttempt): boolean {
+    return attempt.use && attempt.chosenId === this.chosenId;
+  }
+
+  /**
+   * Take up what became of the sign-ins and of who is signed in, in one step.
+   * Another person brings their own access and choice. A provider signed in to in
+   * order to use it is then put in use, and so is one that comes to be ready where
+   * no other is in use, unless the person stopped using theirs.
+   */
+  private followSignIns(): void {
+    const before = this.state.all;
+    const person = this.storage.person();
+    const isOther = person !== this.person;
+    const { attempt } = this;
+    const isAsked = attempt !== undefined && this.isToBeUsed(attempt);
+    const all = before.map((standing) => {
+      if (standing.listed.session) return this.signedInNow(standing, standing.listed.session, isOther);
+      return isOther ? this.keptByNow(standing) : standing;
+    });
+    if (!isOther && all.every((standing, at) => standing === before[at])) return;
+    if (isOther) {
+      this.person = person;
+      this.spendingTold.clear();
+      this.chosenId = this.storage.loadChoice() ?? undefined;
+    }
+    for (const [at, { access, listed }] of all.entries()) {
+      if (!listed.session || !access) continue;
+      const isNew = listed.session.access.state() === "ready" && !isSignedIn(before[at]!);
+      const isWanted = isAsked && attempt.id === listed.id && (isNew || isOther);
+      if (isWanted || (isNew && !this.stateOver(all).inUse && !this.storage.hasStopped())) this.choose(listed.id);
+    }
+    this.become(all);
+    for (const [at, { access, listed }] of all.entries()) {
+      if (before[at]!.access && !access) for (const listener of this.goneListeners) listener(listed.id);
+    }
+  }
+
+  /** `standing` with the sign-in `session` as it is now: the same object where nothing changed. */
+  private signedInNow(standing: ProviderStanding, session: ListedSession, isOther: boolean): ProviderStanding {
+    const { access, trouble } = signInStanding(session, isOther ? {} : standing);
+    const state = session.access.state();
+    const isUnderWay = this.attempt?.id === standing.listed.id && state !== "ready";
+    const shown = isUnderWay ? (session.access.isWaiting() ? "waiting" : "left") : standing.signIn;
+    const signIn = state === "ready" ? undefined : shown;
+    if (access === standing.access && trouble === standing.trouble && signIn === standing.signIn) return standing;
+    return { ...standing, access, trouble, signIn };
+  }
+
+  /** `standing` with the access the storage has for whoever is signed in now. Access that is the same stays the same object. */
+  private keptByNow(standing: ProviderStanding): ProviderStanding {
+    const { access, isShared } = this.kept(standing.listed.id);
+    if (isSameAccess(keptAccess(standing), access)) return { ...standing, isShared };
+    return { ...standing, access, isShared, trouble: undefined };
   }
 
   private choose(id: string): void {
     this.chosenId = id;
-    this.storage.saveChoice(id);
+    this.storage.saveChoice(
+      id,
+      this.listed.some((each) => each.id === id && each.session !== undefined)
+    );
   }
 
   private change(id: string, change: Partial<ProviderStanding>): void {

@@ -555,6 +555,33 @@ the same thing again cannot go better, as with `refused` and `context-full`.
   reload, from their next turn. A tab that holds a key only for itself keeps
   using its own.
 
+#### Whose a key is
+
+- A key given while someone is signed in is **theirs**. It is used only while they are the
+  app's identity, goes out of use when they sign out, and is there again when they sign in.
+  An expired sign-in is not a sign-out.
+- A key given while nobody is signed in is **shared**: it belongs to the browser and serves
+  everyone who uses the app there, signed in or not. Signing in neither moves nor clears it,
+  since nobody can tell whose it was.
+- Where a person has a key of their own for a provider, it is used in place of the shared
+  one, which stays as it is.
+- A signed-in person sees which are shared: the list and the provider's view say so.
+  Removing a shared key removes it for everyone, and the view says that too. Pasting a key
+  over a shared one gives the person their own and leaves the shared one.
+- Removing their own key leaves the shared one ready, but not in use, since it is someone's
+  money.
+- With nobody signed in, in an app that has a sign-in, the setup says that anyone who uses
+  this browser can use the key, and that signing in first keeps it to them.
+- A person's key is kept under an entry that carries their provider id and user id. That
+  keeps people out of each other's way; it does not protect a key from someone who opens the
+  browser's own tools.
+
+The same holds for the connection to a server of the person's own. Which provider is in use
+is kept in the same way: each person has their own choice, and the browser has one for when
+nobody is signed in. Until a person first chooses, the browser's choice counts for them. A
+provider reached with a sign-in that is chosen where the browser never had a choice becomes
+the browser's too, so that signed out it is still there, asking for the sign-in.
+
 Any script that runs in the page can read a stored key. Library code is not
 such a script: it runs as Wendoo bytecode in the VM. Markdown from libraries is
 drawn in the page, so its renderer must not pass raw HTML through.
@@ -752,9 +779,9 @@ that.
 | What happens | Identity | Assistant | Projects |
 | --- | --- | --- | --- |
 | Signs in with Hugging Face, no provider chosen before | Hugging Face | Hugging Face | theirs; the open project comes along |
-| Signs in with Hugging Face while using a pasted key | Hugging Face | unchanged, unless they signed in from the panel's switcher to use it | theirs; the open project comes along |
+| Signs in with Hugging Face while using a shared key | Hugging Face | unchanged, unless they chose another provider before, or signed in from the panel to use Hugging Face | theirs; the open project comes along |
 | Hugging Face refuses to renew the sign-in | unchanged | asks for a new sign-in | unchanged |
-| Signs out | none | a running turn stops; landed edits stay; conversations and what is typed go; a pasted key stays | the shared ones on this computer |
+| Signs out | none | a running turn stops; landed edits stay; conversations and what is typed go; their own keys go out of use, shared ones stay | the shared ones on this computer |
 | Refuses in the popup, or cancels the wait | unchanged | unchanged; the request stays in the box | unchanged |
 
 With Hugging Face in use, a request sent while signed out, or once the sign-in has
@@ -764,8 +791,8 @@ the wait puts it back in the box: signing in from the chip, which did not ask to
 anything, cancelling, or choosing another provider. Signed out, Hugging Face stays the
 provider in use until another is chosen or connected.
 
-The first time the assistant uses a Hugging Face sign-in, the panel says once
-that it spends the person's Hugging Face credit.
+The first time the assistant uses a person's Hugging Face sign-in, the panel says once
+that it spends their Hugging Face credit.
 
 ## The panel
 
@@ -873,15 +900,21 @@ one ready it opens the dialog directly.
 - A switch takes effect from the next turn. A running turn finishes where it began,
   and the conversation carries on: the messages go along, the reasoning of the
   provider before does not.
-- The choice is kept on the device, and the app's other open tabs follow it, except
-  a tab without access to that provider.
+- The choice is kept on the device, for the person or for the browser, and the app's other
+  open tabs of the same person follow it, except a tab without access to that provider.
+- When someone signs in or out, the access and the choice become theirs or the browser's.
+  A turn under way at sign-in finishes on the key it began with; sign-out stops it.
+- A sign-in begun in the panel puts its provider in use for that person, whatever they had
+  chosen before, since the request that waits is to run on it.
 - When the access of the provider in use is removed, or it fails, no other takes its
   place by itself, since that could spend money the person did not mean to. The panel
   offers the choice.
 
 **A sign-in as access.** The sign-in is ready whenever the person is signed in, from wherever
 they did it. It comes into use by itself only at the moment of signing in, and only when no
-provider is in use. After "stop using it" it stays in the list, ready.
+provider is in use. After "stop using it" it stays in the list, ready, also when the person
+signs in again: that they stopped is a choice of theirs. Only a sign-in begun in the panel to
+use it brings it back.
 
 **Setting up.** With no provider in use, the panel says what is needed in a line or
 two, with a button that opens the dialog.
@@ -1026,6 +1059,8 @@ holds.
 - People bring their own key; the provider documents how to get one.
 - A pasted key is remembered on the device until removed, with a visible
   opt-out.
+- A key pasted while signed in is that person's. One pasted while signed out is shared by
+  everyone who uses the browser, stays so when someone signs in, and is labelled.
 - An app has at most one current identity. Hugging Face is the first identity
   provider, and the only one until the Wendoo account joins it; Google, Microsoft and GitHub are choices on the account
   site. Connecting Hugging Face only for the assistant does not change the
