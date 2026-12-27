@@ -176,18 +176,25 @@ case of a `switch`; and as a part of a template literal. That holds for a value 
 of several enums of one kind, and of an enum together with a literal. `typeof` of a member
 is `"number"` or `"string"`, as its value is.
 
+A member is its number or string also under a cast to that type: `e as number` gives the
+number of a member of a number-valued enum, and `s as string` the string of a member of a
+string-valued enum, for a cast of any expression whose type admits the enum. A cast to a
+type that names an enum, that names both `number` and `string`, or that names neither,
+gives the member as it is; `E | number`, for a number-valued enum `E`, is `number`.
+
 A member is its number or string also where it is stored: as an element of a list (a list
 literal, `push`, `unshift`, `splice`, `concat`, a store to an element), as an entry of a
 map or a record (`set`, the entries of `new Map`, a record literal, a store to an entry),
-as a property of an object literal, in a field (a store to it, also through a setter, and
-the initializer of a class field), and as the default of a destructuring pattern, where
-the place is of type `number` or `string` and names none of the enums the stored value's
-type admits. A place that names the member's own enum holds the member. Where such a store
-is used as an expression, its value is the member. A number or a string that such a place
-holds, taken again for a value of the enum, is the member it is the value of: a comparison
-with a member, a `switch`, a search of the list by the member, its conversion to a string,
-and its use as the key of an object keyed by the enum give what they give for the member
-(`docs/specs/contracts/vm-contract.md` defines the enum operators and conversions).
+as a property of an object literal, in a field (a store to it, also through a setter of an
+instance or a static one, and the initializer of a class field), and as the default of a
+destructuring pattern, where the place is of type `number` or `string` and names none of
+the enums the stored value's type admits. A place that names the member's own enum holds
+the member. Where such a store is used as an expression, its value is the member. A number
+or a string that such a place holds, taken again for a value of the enum, is the member it
+is the value of: a comparison with a member, a `switch`, a search of the list by the
+member, its conversion to a string, and its use as the key of an object keyed by the enum
+give what they give for the member (`docs/specs/contracts/vm-contract.md` defines the enum
+operators and conversions).
 
 ## A hand-written annotation
 
@@ -244,13 +251,16 @@ declarations alone.
   type `number` or `string`, is the member's number or string or the literal, for a
   number-valued and a string-valued enum. They pin that a member, alone and together with a
   literal, computes as its number or string under an arithmetic operator, a comparison, a
-  `switch`, `-`, `~`, and a template literal, and that `typeof` of it is that of its value.
-  They pin that a member stored into a list, a map, a record, a field, and the default of a
-  pattern of type `number` or `string` is its number or string, for a number-valued and a
-  string-valued enum, and that a member stored where its own enum is named stays a member.
-  They pin that the stored value compared with a member, searched for by the member, cast
-  back to the enum, and used as the key of an object keyed by the enum gives TypeScript's
-  result.
+  `switch`, `-`, `~`, and a template literal, and that `typeof` of it is that of its
+  value. They pin that a member cast to `number` or `string` is its number or string, for
+  a cast of a variable, a field, a call, an element, and a value of an enum together with
+  a literal, and that a cast to a type that names an enum, or both `number` and `string`,
+  gives the member. They pin that a member stored into a list, a map, a record, a field,
+  through a setter of an instance and a static one, and the default of a pattern of type
+  `number` or `string` is its number or string, for a number-valued and a string-valued
+  enum, and that a member stored where its own enum is named stays a member. They pin that
+  the stored value compared with a member, searched for by the member, cast back to the
+  enum, and used as the key of an object keyed by the enum gives TypeScript's result.
 - **Name agreement.** One test declares an argument list holding every slot kind and pins
   that the derived type's property names are the compiler's slot names, in slot order.
 - **User docs.** The docs for TypeScript authors state that `args` is typed from the
@@ -276,8 +286,9 @@ enum, and for a type that admits one of those beside a present value of another 
 test of the value among the kinds the type admits, which for `unknown` is every kind. It
 is also in the compiler's conversion of a member of an enum to its number or string where
 `&&`, `||`, `??`, or `?:` gives it, a store puts it, or a value of the enum together with a
-literal is given, in a place of type `number` or `string`, and where it is an operand of an
-operator, of a `switch`, of a template literal, or of `typeof`. The `Shaper({...})` surface
-(`docs/specs/shapers.md`) declares `onSignal` under the same rule, and the annotation
-tests cover it with the sensor and actuator configs. The falsiness of not-a-number is VM
-behavior, specified and carried out under `docs/specs/absent-values.md`.
+literal is given, in a place of type `number` or `string`, and where it is an operand of
+an operator, of a `switch`, of a template literal, or of `typeof`, and where it is cast to
+`number` or `string`. The `Shaper({...})` surface (`docs/specs/shapers.md`) declares
+`onSignal` under the same rule, and the annotation tests cover it with the sensor and
+actuator configs. The falsiness of not-a-number is VM behavior, specified and carried out
+under `docs/specs/absent-values.md`.

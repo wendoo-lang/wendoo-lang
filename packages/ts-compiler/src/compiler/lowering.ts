@@ -581,9 +581,10 @@ function resolveEnumMemberOwnerTypeId(
 }
 
 /**
- * Strips the parentheses, `as` casts, and non-null assertions around `expr`,
- * each of which evaluates to the value of the expression it wraps, and returns
- * the expression they wrap; `expr` itself when it has none.
+ * Strips the parentheses, `as` casts, and non-null assertions around `expr` and
+ * returns the expression they wrap; `expr` itself when it has none. A cast can
+ * convert a member of an enum in its operand ({@link castMemberView}), so the
+ * value of `expr` is not always that of the expression returned.
  */
 function unwrapTransparentExpression(expr: ts.Expression): ts.Expression {
   let current = expr;
@@ -1366,9 +1367,10 @@ function emitMemberToOwnValue(ctx: LowerContext): void {
 }
 
 /**
- * Converts the value on top of the stack, an operand with the view `view`
- * ({@link enumOperandView}), where it is a member of an enum, of any enum: to the text of
- * its value for the view `string`, and to its own value for `number`.
+ * Converts the value on top of the stack, a value with the view `view`
+ * ({@link enumOperandView}, {@link castMemberView}), where it is a member of an enum, of
+ * any enum: to the text of its value for the view `string`, and to its own value for
+ * `number`.
  */
 function emitMemberForView(view: TypeId, ctx: LowerContext): void {
   if (view === CoreTypeIds.String) {
@@ -1376,6 +1378,24 @@ function emitMemberForView(view: TypeId, ctx: LowerContext): void {
   } else {
     emitMemberToOwnValue(ctx);
   }
+}
+
+/**
+ * The view a member of an enum in the operand of `cast` is converted to
+ * ({@link emitMemberForView}): `number`, for the member's own value, where the type of the
+ * cast names a number and no text, and `string`, for the text of that value, where it names
+ * a text and no number. Undefined where the cast converts nothing: the type of its operand
+ * admits no enum, or the type of the cast names an enum, both a number and a text, or
+ * neither.
+ */
+function castMemberView(cast: ts.AsExpression, ctx: LowerContext): TypeId | undefined {
+  if (!admitsEnumType(resolveExpressionTypeId(cast.expression, ctx), ctx)) return undefined;
+  const target = ctx.checker.getTypeAtLocation(cast);
+  if (admitsEnum(target)) return undefined;
+  const toNumber = namesTypeOf(target, ts.TypeFlags.NumberLike);
+  const toText = namesTypeOf(target, ts.TypeFlags.StringLike);
+  if (toNumber === toText) return undefined;
+  return toNumber ? CoreTypeIds.Number : CoreTypeIds.String;
 }
 
 /**
@@ -5807,6 +5827,8 @@ function lowerExpression(expr: ts.Expression, ctx: LowerContext): void {
     lowerExpression(expr.expression, ctx);
   } else if (ts.isAsExpression(expr)) {
     lowerExpression(expr.expression, ctx);
+    const view = castMemberView(expr, ctx);
+    if (view) emitMemberForView(view, ctx);
   } else if (ts.isAwaitExpression(expr)) {
     lowerAwaitExpression(expr, ctx);
   } else if (expr.kind === ts.SyntaxKind.ThisKeyword) {
@@ -8997,6 +9019,20 @@ function lowerThisFieldAssignment(expr: ts.BinaryExpression, fieldName: string, 
   ctx.ir.push({ kind: "StoreLocal", index: thisLocal });
 }
 
+/**
+ * Calls the static setter `setterFuncId` with a copy of the value on top of the stack. The
+ * value itself stays there, as the value of the assignment. `stored` is the expression that
+ * gave the value of a plain store: a member of an enum in the copy is converted by it
+ * ({@link storedEnumConversion}). It is undefined for a compound store, whose value is
+ * passed as it is.
+ */
+function emitStaticSetterCall(setterFuncId: number, stored: ts.Expression | undefined, ctx: LowerContext): void {
+  ctx.ir.push({ kind: "Dup" });
+  if (stored) emitEnumResultConversion(storedEnumConversion(stored, ctx), ctx);
+  ctx.ir.push({ kind: "Call", funcIndex: setterFuncId, argc: 1 });
+  ctx.ir.push({ kind: "Pop" });
+}
+
 function lowerStaticFieldAssignment(
   expr: ts.BinaryExpression,
   target: ts.AccessExpression,
@@ -9059,12 +9095,11 @@ function lowerStaticFieldAssignment(
         lowerExpression(expr.right, ctx);
         emitHandOverAll([lhsTypeId, rhsTypeId], [undefined, expr.right], ctx);
         ctx.ir.push({ kind: "HostCall", fnName: opFnName, argc: 2 });
+        emitStaticSetterCall(setterFuncId, undefined, ctx);
       } else {
         lowerExpression(expr.right, ctx);
+        emitStaticSetterCall(setterFuncId, expr.right, ctx);
       }
-      ctx.ir.push({ kind: "Dup" });
-      ctx.ir.push({ kind: "Call", funcIndex: setterFuncId, argc: 1 });
-      ctx.ir.push({ kind: "Pop" });
       return;
     }
     const lhsText = ts.isIdentifier(target.expression) ? target.expression.text : "this";
@@ -9089,9 +9124,7 @@ function lowerStaticFieldAssignment(
       return;
     }
     lowerExpression(expr.right, ctx);
-    ctx.ir.push({ kind: "Dup" });
-    ctx.ir.push({ kind: "Call", funcIndex: staticAccess.setterFuncId, argc: 1 });
-    ctx.ir.push({ kind: "Pop" });
+    emitStaticSetterCall(staticAccess.setterFuncId, expr.right, ctx);
     return;
   }
   if (staticAccess.kind === "no-such-member") {

@@ -1,11 +1,12 @@
 /**
- * Members of an enum, by where the member comes from and how it is used, and a
- * string literal cast to an enum. The enums are three the source declares and
- * three of the host (`HOST_ENUMS` in `../host.js`): values that are the keys
- * (`UK`, `HK`), values that are other texts (`US`, `HX`) and values that are
- * numbers (`UN`, `HN`).
+ * Members of an enum, by where the member comes from and how it is used, a string
+ * literal cast to an enum, and a value of an enum cast to its number or text type or
+ * stored to a static setter. The enums are three the source declares and three of
+ * the host (`HOST_ENUMS` in `../host.js`): values that are the keys (`UK`, `HK`),
+ * values that are other texts (`US`, `HX`) and values that are numbers (`UN`, `HN`).
  *
- * The item `family` names the family, and every row has a `use`:
+ * The item `family` names the family, and every row but those of
+ * `staticSetter` has a `use`:
  *
  * - `member`: a member, by its `source`.
  * - `operand`: a member of an `enum` computed with, by how it is `held`: alone, or in a
@@ -16,6 +17,10 @@
  *   its text or a member whose value is 1 (`UN.B`, `HN.b`), used under a `key`
  *   whose value is 1.
  * - `cast`: a string `cast` to an enum.
+ * - `castToValue`: a value of an `enum` cast to its number or text type, by the `operand`
+ *   of the cast.
+ * - `staticSetter`: a value of an `enum` stored to a static setter of its number or text
+ *   type, by the `accessor` and by what is `stored`.
  * - `noMember`: a `literal` cast to an enum that is the value of no member, by its
  *   `form`.
  * - `noMemberKey`: such a `literal` as a key and as a separator, held under the type of
@@ -288,6 +293,95 @@ const joinedCasts = Object.entries(JOINED_CASTS).map(
   })
 );
 
+/**
+ * The operand of a cast of a value of the enum `e` to its number or text type: the
+ * statements before the use, and the operand. `field` is the field of the host's `Widget`
+ * that has the enum; an operand that is `ofHost` is left out for an enum without one.
+ */
+const CAST_OPERANDS: Record<
+  string,
+  {
+    bind?: (e: string, member: string, other: string) => string;
+    operand: (literal: string, field: string) => string;
+    ofHost?: true;
+  }
+> = {
+  variable: { bind: (e, member) => `const k = same<${e}>(${member});`, operand: () => "k" },
+  field: { bind: (e, member) => `const o = { k: same<${e}>(${member}) };`, operand: () => "o.k" },
+  otherField: { bind: (e, _member, other) => `const o = { k: same<${e}>(${other}) };`, operand: () => "o.k" },
+  element: { bind: (_e, member) => `const ks = [${member}];`, operand: () => "ks[0]" },
+  withLiteral: { bind: (e, member) => `const k = same<${e}>(${member});`, operand: (literal) => `(k || ${literal})` },
+  conditional: {
+    bind: (e, member, other) =>
+      `const k = same<${e}>(${member}); const j = same<${e}>(${other}); const yes = same<boolean>(true);`,
+    operand: () => "(yes ? k : j)",
+  },
+  hostField: { operand: (_literal, field) => `args.w!.${field}`, ofHost: true },
+};
+const HOST_ENUM_FIELDS: Record<string, string> = { HX: "mode", HN: "level" };
+/** What is done with the cast `v`. `only` marks a use of a number or of a text alone. */
+const CAST_TO_VALUE_USES: Record<
+  string,
+  { use: (v: string, e: string, member: string) => string; returns?: string; only?: "numbers" | "texts" }
+> = {
+  plus: { use: (v) => `return ${v} + 1;`, only: "numbers" },
+  floor: { use: (v) => `return Math.floor(${v});`, only: "numbers" },
+  index: { use: (v) => `return [10, 20][${v}];`, only: "numbers" },
+  plusText: { use: (v) => `return ${v} + "!";`, returns: "string", only: "texts" },
+  upperCase: { use: (v) => `return ${v}.toUpperCase();`, returns: "string", only: "texts" },
+  listIncludes: { use: (v) => `return ["y", "a"].includes(${v}) ? 1 : 0;`, only: "texts" },
+  condition: { use: (v) => `return ${v} ? 1 : 0;` },
+  backToEnum: { use: (v, e, member) => `return (${v} as ${e}) === ${member} ? 1 : 0;` },
+};
+const castsToValue = Object.entries(OPERAND_ENUMS).flatMap(([name, { member, other, literal, values }]) =>
+  Object.entries(CAST_OPERANDS)
+    .filter(([, { ofHost }]) => !ofHost || HOST_ENUM_FIELDS[name] !== undefined)
+    .flatMap(([operand, { bind, operand: write, ofHost }]) =>
+      Object.entries(CAST_TO_VALUE_USES)
+        .filter(([, { only }]) => only === undefined || only === values)
+        .map(([use, u]): Row => {
+          const cast = `(${write(literal, HOST_ENUM_FIELDS[name])} as ${values === "numbers" ? "number" : "string"})`;
+          return {
+            title: `castToValue ${name} ${operand} ${use}`,
+            items: { family: "castToValue", enum: name, operand, use },
+            above: ENUMS,
+            returns: u.returns ?? "number",
+            ...(ofHost && { hostValues: WIDGET }),
+            body: `${bind?.(name, member, other) ?? ""} ${u.use(cast, name, member)}`,
+          };
+        })
+    )
+);
+
+/** The accessors of the class `Held`, whose static field `held` has the type `type`. */
+const STATIC_ACCESSORS: Record<string, (type: string) => string> = {
+  getterAndSetter: (type) =>
+    `static set v(x: ${type}) { Held.held = x; } static get v(): ${type} { return Held.held; }`,
+  setterAlone: (type) => `static set v(x: ${type}) { Held.held = x; }`,
+};
+/** What is stored: the member, or a value of the enum with a literal, which holds the one or the other. */
+const STATIC_STORES: Record<string, (literal: string) => string> = {
+  member: () => "k",
+  withLiteral: (literal) => `yes ? k : ${literal}`,
+  literalTaken: (literal) => `yes ? ${literal} : k`,
+};
+const staticSetters = ["US", "UN"].flatMap((name) =>
+  Object.entries(STATIC_ACCESSORS).flatMap(([accessor, accessors]) =>
+    Object.entries(STATIC_STORES).map(([stored, store]): Row => {
+      const { member, literal, values } = OPERAND_ENUMS[name];
+      const [type, start, use] =
+        values === "numbers" ? ["number", "50", "Held.held + 1"] : ["string", '"start"', 'Held.held + "!"'];
+      return {
+        title: `staticSetter ${name} ${accessor} ${stored}`,
+        items: { family: "staticSetter", enum: name, accessor, stored },
+        above: `${ENUMS}\nclass Held { static held: ${type} = ${start}; ${accessors(type)} }`,
+        returns: type,
+        body: `const k = same<${name}>(${member}); const yes = same<boolean>(true); Held.v = ${store(literal)}; return ${use};`,
+      };
+    })
+  )
+);
+
 /** A string literal cast to an enum none of whose members has that value, and a member to compare it with. `keyOfText` is the key of that member. */
 const NO_MEMBER: Record<string, { cast: string; member: string }> = {
   otherText: { cast: '"q" as US', member: "US.A" },
@@ -462,6 +556,8 @@ export const rows: Row[] = [
   ...numberEntries,
   ...casts,
   ...joinedCasts,
+  ...castsToValue,
+  ...staticSetters,
   ...noMember,
   ...noMemberKeys,
   ...fallbacks,

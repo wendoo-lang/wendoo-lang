@@ -392,7 +392,7 @@ The corpus is fifteen sets:
 | `constructors`      | a parameter property, and the order in which a constructor runs its parts   |
 | `early-returns`     | a `return;` with no expression, by function kind and place, taken or not    |
 | `enum-as-primitive` | a member of an enum at a place typed `number` or `string`, by way and use   |
-| `enums`             | a member of an enum by its source and use, and a string cast to an enum     |
+| `enums`             | an enum member by source and use, casts to and from an enum, static setters |
 | `handed-to-host`    | a struct given to a host function, by what it is and the way it is given    |
 | `hooked-chains`     | a nested store into a host or plain object, by type, site, value and way    |
 | `method-values`     | a method read as a value, and the object each call passes as `this`         |

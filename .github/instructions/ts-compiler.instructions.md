@@ -118,10 +118,10 @@ nullable type and a union taken apart, and `emitJumpOnTruthiness` emits the test
     given to it;
   - a store to an element of a list or to an entry of a map or a record; the value of `set`
     and of each entry of `new Map([...])`;
-  - a property of an object literal, shorthand included, as a struct and as a record; a
-    store to a field (`o.v = e`, `o["v"] = e`, `o[key] = e`), also through a setter and
-    through `this`; the initializer of an instance field of a class; the default of a
-    pattern.
+  - a property of an object literal, shorthand included, as a struct and as a record; a store
+    to a field (`o.v = e`, `o["v"] = e`, `o[key] = e`), also through a setter, of an instance
+    or a static one (`emitStaticSetterCall`), and through `this`; the initializer of an
+    instance field of a class; the default of a pattern.
 - The place is the type TypeScript expects of the stored expression (its contextual type).
   One that names an enum the value's type admits keeps the member: `E[]`, and `string | E`
   for an enum `E` of numbers. An enum, or a member of one, in the place does not count as a
@@ -186,6 +186,28 @@ nullable type and a union taken apart, and `emitJumpOnTruthiness` emits the test
   - `typeof x === "number"` and `typeof x === "string"`, also with `!==`, `==`, `!=` and the
     literal on the left: a member is converted before the test where the static type of `x`
     admits an enum, beside whatever else.
+- A cast converts a member where it takes a value of an enum to a number or to a text
+  (`castMemberView`): the type of the operand admits an enum, and the type of the cast names
+  no enum and exactly one of a number and a text. Under a number the member becomes its own
+  value, and under a text the text of its value (`emitMemberForView`), by a test of the value,
+  so a value that is no member stays as it is. The operand is any expression: a field
+  (`o.m as number`), a call, an element, a member by its name, a `?:`, a value of an enum with
+  a literal (`(e || 1) as number`), a field of a host. So `(o.m as number) + 1`,
+  `Math.floor(f() as number)`, `xs[es[0] as number]` and `(o.s as string).length` compute as
+  in TypeScript, and a declaration, an argument, a `return` and a store hold the number or the
+  text.
+  - A cast converts nothing where its type names an enum (`e as E`, `e as E.O`,
+    `E.O as const`, and `e as E | string` for an enum `E` of numbers), both a number and a
+    text (`e as number | string`), or neither (`e as unknown`), and where the type of its
+    operand admits no enum. TypeScript takes `E | number` for `number`, for an enum `E` of
+    numbers, so a cast to it converts.
+  - The cast of a variable or a parameter typed as the enum keeps the enum's type for the code
+    that computes with it (`resolveDeclaredEnumTypeId` reads the declared type through the
+    cast). An operator on it converts a second time, which changes no value.
+  - The cast taken back as the enum (`(e as number) as E`) is the number or the text under the
+    enum's type, with the results the bullet on a stored number or text states (above).
+  - The conversion is 4 instructions in the program, and 4 in a run on a member or 3 on any
+    other value.
 - The conversion at an operand is 4 instructions in the program, and 4 in a run on a member or
   3 on any other value. The left operand of a binary operator takes 2 more, in the program and
   in a run. A `switch` on a value that is converted converts it again for each case it
@@ -244,7 +266,10 @@ nullable type and a union taken apart, and `emitJumpOnTruthiness` emits the test
   `switch` finds no case of its value, `typeof` of it is not `"number"` or `"string"`, a
   template literal of it does not have its value, and `!` and every test take it for truthy
   whatever its value is. A member in a value of an enum with a literal (`sum(e || 1)`) stays
-  one by each of these ways. No diagnostic reports it.
+  one by each of these ways. A cast of a member held in one of these ways to `number` or
+  `string` converts nothing, because the type of its operand admits no enum: with `t` of a
+  type parameter `T extends number`, `(t as number) + 1` gives nothing. No diagnostic reports
+  it.
 - Limit: `typeof` of a member held under a type that admits no enum, such as `unknown` or a
   type parameter without a constraint, is not `"number"` or `"string"`. A `typeof` can narrow
   a type to such a one: with a member of an enum of texts under `string | E`, by the ways
@@ -273,9 +298,6 @@ nullable type and a union taken apart, and `emitJumpOnTruthiness` emits the test
   (`const h: number | string = e`), is refused with `NoConversionToTargetType`, where
   TypeScript accepts it. A value of an enum of texts is converted there, and so is
   `e || 1`.
-- Limit: a store to a static setter (`static set v(n: number)`, with `W.v = e` or
-  `W.v = e || 1`) keeps the member, where a store to an instance setter converts it. No
-  diagnostic reports it.
 - Limit: a member of another enum can stand under an enum's type, by the ways a member stays
   a member under `number` or `string` (above): in `const xs: E[] = [wide(f)]`, with
   `wide<T extends number>(v: T): number`, and for an enum of texts where a list of it is
@@ -294,12 +316,13 @@ nullable type and a union taken apart, and `emitJumpOnTruthiness` emits the test
     `q || 5`, give nothing; `q < e`, the other orders with a member, and `(q || 5) === 5` are
     false, and so is `(q || 5) !== 5`. TypeScript computes with the value, reading the text
     `"5"` or `true` as a number, and joins a text and a number under `+`. A template literal
-    of `q || 5` has the value.
+    of `q || 5` has the value. A cast of such a `q` to `number` changes no text and gives the
+    text of a member of an enum of texts, so `((q as number) || 5) + 1` gives nothing.
   - A conversion of such a `q` to a number faults, where TypeScript goes on with the value:
     `const h: number = q`, `q + 1`, and `q < 9` with a literal.
   - Under an enum of texts, with `t` a member of an enum of numbers (`ss[0] ?? e`): text `+`,
     a template literal, and `===`, `!==` and a `switch` of `t || "d"` compute with the text of
-    its number, as TypeScript's template literal does, and its `+` with a text. Three results
+    its number, as TypeScript's template literal does, and its `+` with a text. Four results
     differ:
     - The member equals the text that spells its number: for a member whose value is 3,
       `(t || "3") === "3"` is true, `(t || "3") !== "3"` is false and a `switch` takes
@@ -310,6 +333,9 @@ nullable type and a union taken apart, and `emitJumpOnTruthiness` emits the test
     - `||` takes a member whose value is 0 for truthy (the limit above): `(t || "d") + "!"`
       gives `"0!"`, where TypeScript gives `"d!"`, a template literal and `===` see the text
       `"0"` too, and a `switch` does not take `case "d"`.
+    - A cast `t as string` is the text of its number: `typeof (t as string)` is `"string"`,
+      `["3"].includes(t as string)` finds it for a value of 3, and `(t as string).length` is
+      1, where TypeScript has the number.
   - Under an enum of texts, with `t` a number (`ss[0] ?? 5`) or a boolean (`ss[0] ?? true`):
     text `+` of `t` with a member, and text `+` and a template literal of `t || "d"`, give
     nothing, and `(t || "d") !== "d"` is false. Text `+` with a literal and a template literal
@@ -354,11 +380,15 @@ nullable type and a union taken apart, and `emitJumpOnTruthiness` emits the test
   where the stored number or text of the member works as the key: after
   `m.set(xs[0] as E, 5)`, `m.get(xs[0] as E)` gives 5 and `m.get(E.O)` faults. No diagnostic
   reports it.
-- Limit: a number or a text stored into a host's enum field, or given to a host function
-  under an enum type (`args.m!.mode = xs[0] as HX`), reaches the host as it is, and a host
-  that takes only a member rejects it. It gets there with no cast where a list of the enum is
+- Limit: a number or a text stored into a host's enum field, or given to a host function under
+  an enum type (`args.m!.mode = xs[0] as HX`), reaches the host as it is, and a host that
+  takes only a member rejects it. It gets there with no cast where a list of the enum is
   written through a list of texts (`const ps: string[] = es; ps[0] = HX.b`, then
-  `args.m!.mode = es[0]`). No diagnostic reports it.
+  `args.m!.mode = es[0]`). A member that a cast or a store converted gets there cast back to
+  the enum: `args.m!.mode = (x as string) as HX`, and `args.m!.mode = W.held as HX` after a
+  store of the member through a setter of type `string`, of an instance or a static one, into
+  `W.held`. In the same way a tile whose result is of the enum's type and that returns
+  `(x as string) as HX` gives the brain the text. No diagnostic reports it.
 - Limit: where a whole `||` or `??` has no contextual type of its own, that of its right
   operand is the type of the left one. With an enum on the left, an operator on the right
   keeps its member, and the outer operator sees a `number`. With `e` of value 0 and `n` 0,
@@ -369,25 +399,14 @@ nullable type and a union taken apart, and `emitJumpOnTruthiness` emits the test
   expression is used as a number: the value of an assignment expression
   (`const r = (q[0] = n || E.O)`, `const r = (q ||= n || E.O)`), and a default in a list
   pattern over a list of the enum (`const [r = n || E.O] = es`). No diagnostic reports it.
-- Limit: a cast of a member to its number or string type (`e as number`, `s as string`)
-  converts nothing by itself. What is computed with it depends on the operand of the cast:
-  - A variable or a parameter typed as the enum: arithmetic, text `+`, a comparison, a
-    `switch`, unary `-` and `~`, `typeof`, a template literal and a test compute with its
-    value, and a variable initialized with the cast (`const n = e as number`) holds the value.
-    `Math.floor` and `Math.max` of the cast give not-a-number, `includes` and `indexOf` do not
-    find it in a list, and `length`, `toUpperCase` and `indexOf` of it read the member's key.
-  - Any other operand, such as a call (`f() as number`), a field (`o.m as number`), an element
-    (`es[0] as number`), a member by its name (`E.O as number`) or a `?:`, and a variable typed
-    `E | undefined`: the cast is the member under `number` or `string`, with the results the
-    limit on such a member states (above), also where a variable is initialized with it.
-
-  No diagnostic reports it.
-- Limit: a cast of a value of an enum with a literal (`(e || 1) as number`, `q as number`)
-  keeps the member at every place: a declaration, an argument, a `return` and a store hold it.
-  Arithmetic, text `+`, unary `-` and `~` on the cast give nothing, a comparison is false, a
-  `switch` finds no case of its value, `typeof` of it is not `"number"` or `"string"`, a
-  template literal does not have its value, and `!` and every test take it for truthy whatever
-  its value is. No diagnostic reports it.
+- Limit: a cast keeps the member where its type names both a number and a text
+  (`o.m as number | string`) or neither, as `unknown`, `{}`, a type parameter that is not
+  constrained to the enum and an intersection with a number
+  (`number & { readonly brand?: 1 }`). `typeof` of it is not `"number"` or `"string"`. A
+  further cast to one kind converts nothing, because the type of its operand names no enum:
+  `((o.s as number | string) as string) + "!"` gives nothing, where TypeScript gives the text.
+  With a variable typed as the enum in place of `o.s`, the second cast converts. A key and the
+  separator of a `join` take the member's text all the same. No diagnostic reports it.
 - Limit: a number put where an enum is declared stays a number. It gets there in a list, a
   field or a map, also as a member an operator or a call has turned into a number
   (`[id<number>(n || E.O)]` under `E[]`), where TypeScript infers the number type of a
@@ -533,10 +552,12 @@ TypeScript checks the form of an assertion and not its truth: a cast it accepts 
 number` on a `number | string`, `i as K` on an interface, `k as "a"`, also through a union
 of both types, `(x as X | T) as T`), a type predicate, an assertion function, `x!` and
 `let x!: T`. The compiler takes each at its word. The code it chooses is the code for the
-asserted type, and an assertion emits no test of the value.
+asserted type, and an assertion emits no test of whether it is true. A cast of a value of
+an enum to a number or a text converts a member ("Truthiness").
 
 - Where the assertion is true, the program behaves as TypeScript's does, but for the
-  limits this file states, such as the one on a member cast to its number type.
+  limits this file states, such as the one on a member cast to a type that names both a
+  number and a text.
 - Where it is false, the program computes with a value of another kind than the code was
   chosen for, and what an operation gives is whatever that code gives for such a value:
   most often nothing or a fault, and in places another value. What the program computes
