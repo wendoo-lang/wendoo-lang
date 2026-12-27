@@ -19,6 +19,7 @@ import type { BrainServices, IBrainTileDef } from "@wendoo/core/brain";
 import {
   CoreVariableFactoryId,
   isPageTileId,
+  mkPageTileId,
   mkVariableFactoryTileId,
   RuleSide,
   RuleTriggerMode,
@@ -33,6 +34,7 @@ import {
   BrainCommandHistory,
   BrainDef,
   BrainEditOrigin,
+  type BrainJson,
   type BrainPageDef,
   BrainRuleDef,
   DeleteRuleCommand,
@@ -208,6 +210,53 @@ function assertCommandRoundTrip(brain: BrainDef, command: BrainCommand): void {
   assert.deepEqual(documentShape(brain), afterShape, "redo must reapply the change");
   assert.equal(history.canUndo(), true);
   assert.equal(history.canRedo(), false);
+}
+
+// ---- Stories over a history -------------------------------------------------
+// A command holds the page, rule and tile objects it works on, so a history
+// replays only while the objects an undo or a redo puts back are the ones the
+// commands around it hold.
+
+/** Undo all of `history` and redo all of it, twice, checking the document against `states` at every step. */
+function assertReplays(brain: BrainDef, history: BrainCommandHistory, states: readonly unknown[]): void {
+  const last = states.length - 1;
+  for (let round = 0; round < 2; round++) {
+    for (let at = last - 1; at >= 0; at--) {
+      history.undo();
+      assert.deepEqual(documentShape(brain), states[at], `round ${round}, undone to ${at}`);
+    }
+    assert.equal(history.canUndo(), false);
+    for (let at = 1; at <= last; at++) {
+      history.redo();
+      assert.deepEqual(documentShape(brain), states[at], `round ${round}, redone to ${at}`);
+    }
+    assert.equal(history.canRedo(), false);
+  }
+}
+
+/** Run `commands` on a history of their own, each made once those before it ran, and replay them. */
+function assertStoryReplays(brain: BrainDef, ...commands: readonly (() => BrainCommand)[]): void {
+  const history = new BrainCommandHistory();
+  const states = [documentShape(brain)];
+  for (const command of commands) {
+    history.executeCommand(command());
+    states.push(documentShape(brain));
+  }
+  assertReplays(brain, history, states);
+}
+
+const placeTile = (rule: BrainRuleDef) => () => new AddTileCommand(rule, RuleSide.Do, actuatorTile());
+
+/** What `page` reports changed within the time a debounced report takes to climb from a nested rule. */
+async function heardWhile(page: BrainPageDef, act: () => void): Promise<string[]> {
+  const heard: string[] = [];
+  const stop = page.events().on("page_changed", ({ what }) => {
+    heard.push(what);
+  });
+  act();
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  stop();
+  return heard;
 }
 
 // ---- History behavior ------------------------------------------------------
@@ -894,6 +943,182 @@ describe("ReplaceBrainCommand", () => {
   });
 });
 
+describe("a brain's content that is replaced and comes back is the content the other edits hold", () => {
+  /** A saved brain of `names.length` pages so named, each with a rule holding a variable of the page's name. */
+  function savedBrain(...names: readonly string[]): BrainJson {
+    const saved = newBrain();
+    saved.setName(`Brain of ${names.join(" and ")}`);
+    for (let i = 1; i < names.length; i++) saved.appendNewPage();
+    for (const [i, name] of names.entries()) {
+      const page = saved.pages().get(i) as BrainPageDef;
+      page.setName(name);
+      (page.children().get(0) as BrainRuleDef).do().appendTile(numberVariableTile(saved, name));
+    }
+    return saved.toJson();
+  }
+
+  const load =
+    (brain: BrainDef, json: BrainJson = savedBrain("loaded")) =>
+    () =>
+      new ReplaceBrainCommand(brain, json);
+
+  /** Place a tile on the first rule of the page standing at `pageIndex` when the command is made. */
+  const placeOnPage =
+    (brain: BrainDef, pageIndex = 0) =>
+    () =>
+      placeTile(brain.pages().get(pageIndex).children().get(0) as BrainRuleDef)();
+
+  /** Rename the variable the first rule holds when the command is made. */
+  const renameVariable = (brain: BrainDef, newName: string) => () =>
+    new RenameVariableCommand(brain, firstRule(brain).do().tiles().get(0) as BrainTileVariableDef, newName);
+
+  test("a tile placed, then a brain loaded", () => {
+    const brain = newBrain();
+    assertStoryReplays(brain, placeOnPage(brain), load(brain));
+  });
+
+  test("a brain loaded, then a tile placed", () => {
+    const brain = newBrain();
+    assertStoryReplays(brain, load(brain), placeOnPage(brain));
+  });
+
+  test("a tile placed, two brains loaded in a row, then a tile placed", () => {
+    const brain = newBrain();
+    assertStoryReplays(brain, placeOnPage(brain), load(brain), load(brain, savedBrain("again")), placeOnPage(brain));
+  });
+
+  test("a brain of two pages loaded over one of one, then its second page edited", () => {
+    const brain = newBrain();
+    assertStoryReplays(brain, placeOnPage(brain), load(brain, savedBrain("day", "night")), placeOnPage(brain, 1));
+  });
+
+  test("a variable renamed, a brain loaded, and a variable of that renamed", () => {
+    const brain = newBrain();
+    firstRule(brain).do().appendTile(numberVariableTile(brain, "score"));
+    const nameNow = () => (firstRule(brain).do().tiles().get(0) as BrainTileVariableDef).varName;
+    const history = new BrainCommandHistory();
+    const names = [nameNow()];
+    for (const command of [renameVariable(brain, "points"), load(brain), renameVariable(brain, "lives")]) {
+      history.executeCommand(command());
+      names.push(nameNow());
+    }
+    assert.deepEqual(names, ["score", "points", "loaded", "lives"]);
+
+    for (let round = 0; round < 2; round++) {
+      for (const name of names.slice(0, -1).reverse()) {
+        history.undo();
+        assert.equal(nameNow(), name);
+      }
+      for (const name of names.slice(1)) {
+        history.redo();
+        assert.equal(nameNow(), name);
+      }
+    }
+  });
+
+  test("a literal's value edited, then a brain loaded", () => {
+    const brain = newBrain();
+    const literal = uniqueLiteralTile(brain, "litIdentityLoad", 1, "rock") as BrainTileLiteralDef;
+    firstRule(brain).do().appendTile(literal);
+    const valueNow = () => (firstRule(brain).do().tiles().get(0) as BrainTileLiteralDef).value;
+    const history = new BrainCommandHistory();
+
+    history.executeCommand(new EditLiteralCommand(brain, literal, { value: 2, displayName: "rock" }));
+    history.executeCommand(load(brain)());
+    history.undo();
+    assert.equal(valueNow(), 2);
+    history.undo();
+    assert.equal(valueNow(), 1);
+    assert.equal(brain.catalog().get(literal.tileId), literal);
+  });
+
+  test("the brain stays the same catalog, holding the tiles of the content that stands", () => {
+    const brain = newBrain();
+    const catalog = brain.catalog();
+    const own = numberVariableTile(brain, "score");
+    const history = new BrainCommandHistory();
+    const varNames = () =>
+      catalog
+        .getAll()
+        .toArray()
+        .flatMap((tile) => (tile.kind === "variable" ? [(tile as BrainTileVariableDef).varName] : []));
+
+    history.executeCommand(load(brain)());
+    assert.equal(brain.catalog(), catalog);
+    assert.deepEqual(varNames(), ["loaded"]);
+    history.undo();
+    assert.deepEqual(varNames(), ["score"]);
+    assert.equal(catalog.get(own.tileId), own);
+  });
+
+  test("page tiles follow the pages, when both contents hold a page of the same id", () => {
+    const brain = newBrain();
+    const saved = brain.toJson();
+    firstPage(brain).setName("mine");
+    const night = brain.appendNewPage();
+    assert.ok(night.success);
+    const nightId = night.value.page.pageId();
+    const pageTiles = () =>
+      brain
+        .catalog()
+        .getAll()
+        .toArray()
+        .filter((tile) => tile.kind === "page" && !tile.hidden)
+        .map((tile) => [tile.tileId, tile.metadata?.label]);
+    const before = pageTiles();
+    assert.equal(before.length, 2);
+
+    const history = new BrainCommandHistory();
+    history.executeCommand(load(brain, saved)());
+    assert.deepEqual(pageTiles(), [[mkPageTileId(firstPage(brain).pageId()), firstPage(brain).name()]]);
+    assert.notEqual(firstPage(brain).name(), "mine");
+    history.undo();
+    assert.deepEqual(pageTiles(), before);
+    assert.equal(brain.catalog().get(mkPageTileId(nightId))?.hidden, false);
+  });
+
+  test("each load, undo and redo is one replacement to a listener", () => {
+    const brain = newBrain();
+    const history = new BrainCommandHistory();
+    const heard: string[] = [];
+    brain.events().on("brain_changed", ({ what }) => {
+      heard.push(what);
+    });
+
+    history.executeCommand(load(brain)());
+    history.undo();
+    history.redo();
+
+    assert.deepEqual(heard, ["brain_replaced", "brain_replaced", "brain_replaced"]);
+  });
+
+  test("the page that left is silent, and the brain hears an edit of the page that came back", async () => {
+    const brain = newBrain();
+    const page = firstPage(brain);
+    const history = new BrainCommandHistory();
+    const heard: string[] = [];
+    brain.events().on("brain_changed", ({ what }) => {
+      heard.push(what);
+    });
+
+    // The load comes while the placed tile is still to be reported.
+    const whileLeaving = await heardWhile(page, () => {
+      history.executeCommand(placeOnPage(brain)());
+      history.executeCommand(load(brain)());
+    });
+    assert.deepEqual(whileLeaving, []);
+    assert.equal(page.brain(), undefined);
+
+    history.undo();
+    assert.equal(page.brain(), brain);
+    assert.equal((page.children().get(0) as BrainRuleDef).isDirty(), false, "it is checked as it comes back");
+    await heardWhile(page, () => {});
+    heard.length = 0;
+    await heardWhile(page, () => history.executeCommand(placeOnPage(brain)()));
+    assert.ok(heard.includes("page_changed"));
+  });
+});
+
 // ---- Rule commands ---------------------------------------------------------
 
 /** A page with two root rules; the first carries a tile so ordering is visible in the shape. */
@@ -1119,11 +1344,6 @@ describe("rule commands round-trip the document", () => {
   });
 });
 
-/**
- * A command holds the rule and tile objects it works on, so a history replays
- * only while the objects an undo or a redo puts back are the ones the commands
- * around it hold.
- */
 describe("a rule that leaves the page and comes back is the rule the other edits hold", () => {
   /** Two rules, the first with a child, each carrying a tile. */
   function brainWithNestedRule() {
@@ -1132,36 +1352,6 @@ describe("a rule that leaves the page and comes back is the rule the other edits
     child.when().appendTile(sensorTile());
     return { brain, page, ruleA, ruleB, child };
   }
-
-  /** Undo all of `history` and redo all of it, twice, checking the document against `states` at every step. */
-  function assertReplays(brain: BrainDef, history: BrainCommandHistory, states: readonly unknown[]): void {
-    const last = states.length - 1;
-    for (let round = 0; round < 2; round++) {
-      for (let at = last - 1; at >= 0; at--) {
-        history.undo();
-        assert.deepEqual(documentShape(brain), states[at], `round ${round}, undone to ${at}`);
-      }
-      assert.equal(history.canUndo(), false);
-      for (let at = 1; at <= last; at++) {
-        history.redo();
-        assert.deepEqual(documentShape(brain), states[at], `round ${round}, redone to ${at}`);
-      }
-      assert.equal(history.canRedo(), false);
-    }
-  }
-
-  /** Run `commands` on a history of their own, each made once those before it ran, and replay them. */
-  function assertStoryReplays(brain: BrainDef, ...commands: readonly (() => BrainCommand)[]): void {
-    const history = new BrainCommandHistory();
-    const states = [documentShape(brain)];
-    for (const command of commands) {
-      history.executeCommand(command());
-      states.push(documentShape(brain));
-    }
-    assertReplays(brain, history, states);
-  }
-
-  const placeTile = (rule: BrainRuleDef) => () => new AddTileCommand(rule, RuleSide.Do, actuatorTile());
 
   test("a tile placed on a rule, then the rule deleted", () => {
     const { brain, ruleA } = brainWithNestedRule();
@@ -1249,18 +1439,6 @@ describe("a rule that leaves the page and comes back is the rule the other edits
       () => new RenameVariableCommand(brain, pasted as BrainTileVariableDef, "points")
     );
   });
-
-  /** What `page` reports changed within the time a debounced report takes to climb from a nested rule. */
-  async function heardWhile(page: BrainPageDef, act: () => void): Promise<string[]> {
-    const heard: string[] = [];
-    const stop = page.events().on("page_changed", ({ what }) => {
-      heard.push(what);
-    });
-    act();
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    stop();
-    return heard;
-  }
 
   for (const name of ["ruleA", "child"] as const) {
     const which = name === "ruleA" ? "a rule of the page" : "a nested rule";

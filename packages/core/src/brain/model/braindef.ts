@@ -12,6 +12,7 @@ import {
   getPageIdFromTileId,
   type IBrainDef,
   type IBrainPageDef,
+  type IBrainTileDef,
   type ITileCatalog,
   isPageTileId,
   mkPageTileId,
@@ -35,6 +36,21 @@ export interface BrainJson {
   name: string;
   catalog: ReadonlyList<CatalogTileJson>;
   pages: ReadonlyList<PageJson>;
+}
+
+/**
+ * Everything a brain holds but its id, standing in no brain. Get one from
+ * {@link BrainDef.contentFromJson} or {@link BrainDef.swapContent}, and give it
+ * to `swapContent` of the brain it came from. It is put in as it is, not
+ * copied, so it stands in the brain from then on.
+ */
+export interface BrainContent {
+  readonly name: string;
+  readonly pages: ReadonlyList<BrainPageDef>;
+  /** The tiles of the brain's own catalog. */
+  readonly tiles: ReadonlyList<IBrainTileDef>;
+  /** Catalogs the pages resolve tiles against beside the brain's own. */
+  readonly extraCatalogs?: ReadonlyList<ITileCatalog>;
 }
 
 // Maximum allowed length for brain names.
@@ -269,7 +285,7 @@ export class BrainDef implements IBrainDef {
     const page = this.pages_.get(index);
     if (page) {
       this.unsubscribeFromPage_(page);
-      page.setBrain(undefined);
+      page.leaveBrain_();
       this.pages_.remove(index);
       this.syncPageTiles_();
       this.emitter_.emit("brain_changed", { what: "page_removed" });
@@ -378,9 +394,6 @@ export class BrainDef implements IBrainDef {
    * Replace all content of this brain in-place with the content of the source
    * brain. The replacement is performed via a JSON round-trip so the resulting
    * data is fully independent of the source.
-   *
-   * Emits a single "brain_changed" event with what="brain_replaced" rather
-   * than per-page events, so callers can update UI state in one shot.
    */
   replaceContentFrom(source: BrainDef, extraCatalogs?: ReadonlyList<ITileCatalog>): void {
     this.copyPersistedIdRefsFrom_(source);
@@ -390,44 +403,70 @@ export class BrainDef implements IBrainDef {
   /**
    * Replace all content of this brain in-place using the provided JSON
    * snapshot. Equivalent to replaceContentFrom but avoids an extra toJson()
-   * call when the caller already holds a BrainJson (e.g. undo/redo commands).
+   * call when the caller already holds a BrainJson.
    */
   replaceContentFromJson(json: BrainJson, extraCatalogs?: ReadonlyList<ITileCatalog>): void {
-    if (extraCatalogs) {
-      this.extraCatalogs_ = extraCatalogs;
-    }
+    this.swapContent(this.contentFromJson(json, extraCatalogs));
+  }
 
-    // Unsubscribe and detach all existing pages.
-    const pageCount = this.pages_.size();
-    for (let i = 0; i < pageCount; i++) {
-      const page = this.pages_.get(i);
-      this.unsubscribeFromPage_(page);
-      page.setBrain(undefined);
-    }
-    this.pages_.clear();
-
-    // Clear catalog (page tiles, literals, variables, etc.).
-    this.catalog_.clear();
-
-    this.setName(json.name);
-    this.catalog_.deserializeJson(json.catalog, this.services_);
-
-    const catalogs = buildDeserializationCatalogs(this.catalog_, this.servicesTiles(), this.extraCatalogs_);
-
+  /**
+   * Build from `json` a content that {@link swapContent} can put into this
+   * brain. The brain itself is left as it is.
+   *
+   * @param extraCatalogs Catalogs the content resolves tiles against; this
+   * brain's own extra catalogs when omitted.
+   */
+  contentFromJson(json: BrainJson, extraCatalogs?: ReadonlyList<ITileCatalog>): BrainContent {
+    const catalog = new TileCatalog();
+    catalog.deserializeJson(json.catalog, this.services_);
+    const extras = extraCatalogs ?? this.extraCatalogs_;
+    const catalogs = buildDeserializationCatalogs(catalog, this.servicesTiles(), extras);
+    const pages = new List<BrainPageDef>();
     for (let i = 0; i < json.pages.size(); i++) {
       const pageJson = json.pages.get(i);
       const page = new BrainPageDef(this.services_.app.rng, pageJson.pageId);
+      page.deserializeJson(pageJson, catalogs);
+      pages.push(page);
+    }
+    return { name: json.name, pages, tiles: catalog.getAll(), extraCatalogs: extras };
+  }
+
+  /**
+   * Put `content` into this brain in place of what it holds, and return what it
+   * held. Swapping that back in restores the very pages, rules and tiles that
+   * stood before, so an edit that holds one of them still applies. The brain
+   * keeps its id and its catalog object.
+   *
+   * Emits a single "brain_changed" event with what="brain_replaced".
+   */
+  swapContent(content: BrainContent): BrainContent {
+    const held: BrainContent = {
+      name: this.name_,
+      pages: List.from(this.pages_.toArray()),
+      tiles: this.catalog_.getAll(),
+      extraCatalogs: this.extraCatalogs_,
+    };
+    held.pages.forEach((page) => {
+      this.unsubscribeFromPage_(page);
+      page.leaveBrain_();
+    });
+    this.pages_.clear();
+    this.catalog_.clear();
+
+    this.setName(content.name);
+    this.extraCatalogs_ = content.extraCatalogs;
+    content.tiles.forEach((tile) => {
+      this.catalog_.registerTileDef(tile);
+    });
+    content.pages.forEach((page) => {
       this.pages_.push(page);
       page.setBrain(this);
       this.subscribeToPage_(page);
-      page.deserializeJson(pageJson, catalogs);
-    }
-
-    this.syncPageTiles_();
-    this.pages_.forEach((page) => {
-      page.typecheck();
     });
+    this.syncPageTiles_();
+    this.typecheck();
     this.emitter_.emit("brain_changed", { what: "brain_replaced" });
+    return held;
   }
 
   toJson(): BrainJson {

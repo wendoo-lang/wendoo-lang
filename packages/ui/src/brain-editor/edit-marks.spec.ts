@@ -451,7 +451,7 @@ describe("marks still waiting to show", () => {
     assert.deepEqual(holding(), [true, true, false]);
     ruleDef.when().insertTileAtIndex(0, see);
     assert.deepEqual(holding(), [false, false, false]);
-    ruleDef.delete();
+    new DeleteRuleCommand(ruleDef).execute();
     assert.deepEqual(holding(), [false, false, true]);
   });
 });
