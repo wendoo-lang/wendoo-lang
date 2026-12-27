@@ -31,6 +31,8 @@ export interface AppChrome {
   readonly showBridgePanel: boolean;
   /** Global app settings button. */
   readonly showSettings: boolean;
+  /** Profile chip: signing in and out. */
+  readonly showProfile: boolean;
   /** Docs panel links to the app's standalone docs pages. */
   readonly showDocsPageLinks: boolean;
 }
@@ -45,12 +47,14 @@ export function appChromeForMode(folderHostMode: boolean): AppChrome {
         showProjectMenu: false,
         showBridgePanel: false,
         showSettings: false,
+        showProfile: false,
         showDocsPageLinks: false,
       }
     : {
         showProjectMenu: true,
         showBridgePanel: true,
         showSettings: true,
+        showProfile: true,
         showDocsPageLinks: true,
       };
 }

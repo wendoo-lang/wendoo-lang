@@ -17,6 +17,7 @@ import { BrainDiagnosticsList, BrainErrorBadge, toggledBrainKey } from "@/compon
 import { BridgeConnectionStatus } from "@/components/BridgeConnectionStatus";
 import { CompileDiagnosticsConsole } from "@/components/CompileDiagnosticsConsole";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { ProfileMenu } from "@/components/ProfileMenu";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { UninstallImpactMessage } from "@/components/UninstallImpactMessage";
 import { useEcosimEnvironment } from "@/contexts/ecosim-environment";
@@ -33,6 +34,7 @@ import {
   uninstallEcosimExtension,
 } from "@/services/ecosim-extension-browser";
 import { collectSimLibraryUninstallImpact } from "@/services/library-uninstall-guard";
+import { pageIdentity } from "@/services/page-identity";
 
 const ARCHETYPE_COLORS: Record<string, string> = {
   carnivore: "#e63946",
@@ -98,6 +100,8 @@ export interface SidebarProps {
   isPlaying: boolean;
   onTogglePlay: (playing: boolean) => void;
   onEditBrain: (archetype: Archetype) => void;
+  /** Whether a brain editor is open, over which nobody signs in or out from here. */
+  isBrainEditorOpen: boolean;
   /**
    * Whether an archetype's brain can be resolved right now. False until the
    * simulation has finished starting up, after a brain load has failed, and
@@ -127,6 +131,7 @@ export function Sidebar({
   isPlaying,
   onTogglePlay,
   onEditBrain,
+  isBrainEditorOpen,
   brainsReady,
   brainLoadFailure,
   onDesiredCountChange,
@@ -322,6 +327,7 @@ export function Sidebar({
     >
       {/* Toolbar */}
       <div className="flex items-center justify-end gap-1 px-2 py-1.5 border-b border-border shrink-0">
+        {chrome.showProfile && pageIdentity && <ProfileMenu identity={pageIdentity} disabled={isBrainEditorOpen} />}
         <Button
           onClick={openAbout}
           variant="ghost"

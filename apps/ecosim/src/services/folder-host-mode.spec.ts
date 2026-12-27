@@ -37,15 +37,17 @@ describe("appChromeForMode", () => {
       showProjectMenu: true,
       showBridgePanel: true,
       showSettings: true,
+      showProfile: true,
       showDocsPageLinks: true,
     });
   });
 
-  it("hides project-management, bridge, and settings chrome in folder host mode", () => {
+  it("hides project-management, bridge, settings and profile chrome in folder host mode", () => {
     assert.deepStrictEqual(appChromeForMode(true), {
       showProjectMenu: false,
       showBridgePanel: false,
       showSettings: false,
+      showProfile: false,
       showDocsPageLinks: false,
     });
   });

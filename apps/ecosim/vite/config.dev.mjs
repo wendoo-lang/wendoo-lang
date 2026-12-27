@@ -11,7 +11,7 @@ const assetsRoot = path.resolve(appDir, "assets") + path.sep;
 export default defineConfig({
   base: "/",
   appType: "spa",
-  plugins: [react(), uiPlugin(), embeddedExtensions()],
+  plugins: [react(), uiPlugin({ pagesWithoutFont: ["/sign-in.html"] }), embeddedExtensions()],
   resolve: {
     alias: {
       "@": path.resolve(appDir, "./src"),

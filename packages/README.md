@@ -17,6 +17,7 @@
 | [conformance](conformance/)               | Cross-VM conformance corpus: the shared host profile, trace grammar, and goldens every Wendoo VM is verified against            |
 | [core](core/)                             | Core implementation of the Wendoo language -- tile types, brain runtime, language service, and compiler                         |
 | [docs](docs/)                             | Shared documentation sidebar and rendering components for Wendoo web applications                                               |
+| [identity](identity/)                     | Who is signed in to an app: what an identity provider is, the current identity, and sign-in with Hugging Face                      |
 | [join-codes](join-codes/)                 | Generator of the three-word join codes people type to join a Wendoo session                                                     |
 | [service-api](service-api/)               | Request/response schemas, shared enums, error shapes, and serialization formats for the Wendoo backend service API              |
 | [ts-compiler](ts-compiler/)               | TypeScript-to-Wendoo bytecode compiler for sensors and actuators implemented in TypeScript                                      |

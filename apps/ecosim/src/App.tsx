@@ -617,6 +617,7 @@ function App() {
           isPlaying={isPlaying}
           onTogglePlay={handleTogglePlay}
           onEditBrain={handleEditBrain}
+          isBrainEditorOpen={isBrainEditorOpen}
           brainsReady={scene !== null && brainsLoaded}
           brainLoadFailure={brainLoadFailure}
           onDesiredCountChange={handleDesiredCountChange}

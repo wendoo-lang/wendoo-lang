@@ -339,8 +339,8 @@ interface SessionAccess {
   readonly kind: "session";
   /** Whether the sign-in can serve the assistant now, and what is missing if not. */
   state(): "ready" | "signed-out" | "needs-permission";
-  /** Sign in, or ask for the missing permission. Call it directly from a click. */
-  request(): Promise<void>;
+  /** Sign in, or ask for the missing permission. Call it directly from a click. `signal` ends the wait. */
+  request(signal: AbortSignal): Promise<void>;
   /** The "stay signed in" setting; absent where the person is not offered it. */
   readonly staySignedIn?: StaySignedIn;
   subscribe(listener: () => void): () => void;
@@ -404,8 +404,8 @@ The harness is given a transport, not a connection. That is what keeps a key
 out of prompts, records and exports: the code that builds them cannot reach
 it.
 
-A session provider's transport asks its session for the current token at the
-start of each model call, so a renewed token is picked up mid-turn.
+A session provider's transport asks its session for a token at the start of each
+model call. The session renews one that is about to expire, so a long turn carries on.
 
 ### The first providers
 
@@ -554,8 +554,13 @@ interface IdentityProvider {
   readonly displayName: string;
   /** Who is signed in here. Stays through an expired credential, until sign-out. */
   profile(): Profile | undefined;
-  /** Sign in with a popup. Call it directly from a click. */
-  signIn(): Promise<SignInResult>;
+  /** Sign in with a popup. Call it directly from a click. `signal` ends the wait for its answer. */
+  signIn(signal: AbortSignal): Promise<SignInResult>;
+  /**
+   * Whether to show a sign-in as under way. False once the person seems to have left its
+   * popup, though it can still be finished there.
+   */
+  isWaiting(): boolean;
   signOut(): Promise<void>;
   /** Called when anything this provider reports changes. */
   subscribe(listener: () => void): () => void;
@@ -570,13 +575,14 @@ interface Profile {
   readonly pictureUrl?: string;
 }
 
+/** `cancelled` when the person refused, ended the wait, or began another sign-in. */
 type SignInResult = "signed-in" | "cancelled" | "failed";
 
 /** Who the app shows as signed in: one person, or nobody. */
 interface CurrentIdentity {
   profile(): Profile | undefined;
   /** Sign in with `provider` and make it the identity. */
-  signInWith(provider: IdentityProvider): Promise<SignInResult>;
+  signInWith(provider: IdentityProvider, signal: AbortSignal): Promise<SignInResult>;
   /** Sign out of every provider. */
   signOut(): Promise<void>;
   subscribe(listener: () => void): () => void;
@@ -626,10 +632,17 @@ treats that as the first signing out and the second signing in.
 
 ```ts
 interface HuggingFaceSession extends IdentityProvider {
-  /** The usable token; undefined when signed out or expired. */
-  token(): HuggingFaceToken | undefined;
-  /** Sign in, or ask for scopes the current sign-in lacks. Call it directly from a click. */
-  request(scopes: readonly string[]): Promise<SignInResult>;
+  /** Whether a token can be had without the person. */
+  state(): "signed-out" | "signed-in" | "expired";
+  /** Scopes the sign-in was granted. */
+  scopes(): readonly string[];
+  /**
+   * A token that is good for a while yet, renewed first when it is not. Undefined
+   * when signed out or expired. Rejects when Hugging Face cannot be reached.
+   */
+  token(): Promise<HuggingFaceToken | undefined>;
+  /** Ask for scopes the current sign-in lacks, or sign in with them. Call it directly from a click. */
+  request(scopes: readonly string[], signal: AbortSignal): Promise<SignInResult>;
   readonly staySignedIn: StaySignedIn;
 }
 
@@ -646,24 +659,39 @@ and to `huggingFaceProvider({ session })`, so the chip and the assistant cannot
 disagree. An app whose own sign-in is Hugging Face gets a ready assistant with no
 second sign-in, provided its sign-in asked for the scope below.
 
-- **No server.** The app registers with Hugging Face as a public app and uses
-  the authorization-code flow with PKCE. The client id is not a secret and
-  ships in the page.
+- **No server.** The app is registered with Hugging Face as a public app and uses the
+  authorization-code flow with PKCE. The client id is not a secret and ships in the page.
 - **Always a popup.** Sign-in can happen while a brain is open, and a full-page
   redirect would discard unsaved work. The popup opens directly from the click,
   since browsers may block it otherwise.
+- **The answer comes over a broadcast channel.** Hugging Face's pages cut the popup off
+  from the page that opened it: the popup has no `window.opener`, and `popup.closed`
+  reads true at once. It returns to a small page of the app's own, `sign-in.html`, which
+  posts the answer and closes. The answer is taken only with the `state` of the sign-in
+  that waits, and the id token's `nonce` has to match.
+- **A closed popup cannot be seen.** While a sign-in waits, what started it says so and
+  offers Cancel. When the page gets the focus back and no answer follows within a moment,
+  the popup was most likely closed, so the waiting is no longer shown. The attempt still
+  counts: finishing in a popup that is open after all signs the person in. Starting again
+  replaces the attempt before. Nothing else in the app is held up.
 - **One set of scopes.** The app creates the session with `openid`, `profile` and
   `inference-api`, and `signIn` asks for all of them, so signing in from the chip
   leaves the assistant ready.
-- **Expiry.** `token()` becomes undefined and `profile()` stays. An expired token
-  ends the current turn as `credential-rejected`, with landed edits kept and the
-  request returned to the box. The person's projects stay open, and only the
-  assistant asks for a new sign-in.
+- **Renewing.** A token lasts eight hours and comes with a refresh token, which works from
+  the page without a secret and is replaced each time it is used. The session renews when
+  a token is asked for and little time is left, so nothing runs on a timer. Tabs that share
+  a remembered sign-in renew one at a time, and a tab that finds it already renewed takes
+  that.
+- **Expiry.** A sign-in has expired when Hugging Face refuses to renew it: `state()` says so
+  and `profile()` stays. A turn that meets it ends as `credential-rejected`, with landed
+  edits kept and the request returned to the box. The person's projects stay open, and only
+  the assistant asks for a new sign-in. A network failure is not expiry.
+- **Signing out** forgets the sign-in here and revokes it at Hugging Face, without waiting
+  for the answer. The app keeps its approval there, so signing in again takes one click.
 - **Remembering.** With "stay signed in" off, the sign-in is kept in
   `sessionStorage` and lasts until the tab closes. On, it is kept in
-  `localStorage`: the token until it expires, the profile until the person signs
-  out. Changing the setting while signed in moves the sign-in to the other
-  store. An app may instead fix the setting and show no switch.
+  `localStorage` until the person signs out. Changing the setting while signed in moves
+  the sign-in to the other store. An app may instead fix the setting and show no switch.
 
 In ecosim a "Stay signed in on this device" switch stands beside the Hugging
 Face sign-in in both the chip's menu and the providers dialog, off by default.
@@ -688,9 +716,9 @@ that.
 | --- | --- | --- | --- |
 | Signs in with Hugging Face, no provider chosen before | Hugging Face | Hugging Face | theirs; the open project comes along |
 | Signs in with Hugging Face while using a pasted key | Hugging Face | unchanged | theirs; the open project comes along |
-| The Hugging Face token expires | unchanged | asks for a new sign-in | unchanged |
+| Hugging Face refuses to renew the sign-in | unchanged | asks for a new sign-in | unchanged |
 | Signs out | none | a running turn stops; landed edits stay; a pasted key stays | the shared ones on this computer |
-| Closes or cancels the popup | unchanged | unchanged; the request stays in the box | unchanged |
+| Refuses in the popup, or cancels the wait | unchanged | unchanged; the request stays in the box | unchanged |
 
 A request sent while signed out is held. If the person signs in from the
 panel, the open project moves to their own projects, the brain editor stays
@@ -848,7 +876,8 @@ The **profile chip** is the app's sign-in control, a component of `packages/ui`.
 It takes the name, picture, sign-in choices and actions as props, so `ui` depends
 on no identity code. Signed out, it opens a menu of the sign-in choices the app
 offers, which is Hugging Face alone at first. Signed in, it shows the person's name or picture, and its menu offers
-sign out. The menu says that projects stay on this computer, and is unavailable
+sign out. While a sign-in waits, the chip shows that, with a way to cancel. The menu says
+that projects stay on this computer, once a profile has projects of its own, and is unavailable
 while a brain editor is open. On a narrow screen the chip moves with the sidebar. The chip does not stand in folder mode.
 
 **Folder mode.** Inside VS Code, ecosim runs in a webview and hides Settings.
@@ -995,13 +1024,9 @@ holds.
 
 ### Unverified
 
-- How long a Hugging Face token given to a browser app lasts, and whether it
-  can be renewed without the person.
-- Hugging Face sign-in without a secret. Its documentation describes it; its
-  published metadata lists only token methods that use a secret.
-- Real model calls from a page to Hugging Face. Its model endpoint answers a browser's
-  preflight request; it has not been called with real access. Anthropic's and OpenAI's
-  work from a page with a key.
+- How long a Hugging Face refresh token stays good unused.
+- What Hugging Face answers a model call when the account has no credit.
+- Hugging Face sign-in in Safari and Firefox. It was tried in Chrome.
 - How well Hugging Face's models follow the prompt and use the tools. A first try of a 9B
   local model explained a brain but could not add a rule.
 - Reaching a local server from the published page once the person allows it, and a
@@ -1033,12 +1058,13 @@ holds.
 
    Done when a person can switch between a Claude key and a local model in ecosim, and
    nothing in ecosim uses `assistant-relay` or loads the rehearsal world.
-3. **Hugging Face.** First a throwaway page that settles the unverified sign-in
-   points with a registered test app. Then `identity` with Hugging Face as its
-   only provider, the model provider, the profile chip and the profile's own
-   projects. The simplification in `docs/specs/profile-workspaces.md` comes
-   before this step. Done when one
-   sign-in from the chip leaves the assistant ready with the open project kept.
+3. **Hugging Face.** In this order:
+   - `identity` with Hugging Face as its only provider, and the profile chip;
+   - the model provider, with its model chosen by trial runs;
+   - the profile's own projects, as `docs/specs/profile-workspaces.md` describes.
+
+   Done when one sign-in from the chip leaves the assistant ready with the open project
+   kept.
 4. **Hosted for partners.** First the service: the account contract, sign-in,
    accounts, the wallet, invites, then the model proxy. Then the app's side:
    `identity/wendoo-account` and the hosted provider. Done when an invited
@@ -1058,7 +1084,6 @@ result, and cost.
 
 | Question | Recommendation |
 | --- | --- |
-| What if a Hugging Face token cannot be renewed silently? | Accept signing in again when it expires. A turn that meets an expired token keeps its edits and returns the request to the box. |
 | Should the page restrict where it may connect? | Yes: a content security policy naming the providers' addresses, added with step 2, since the page begins to hold keys there. A local server's address is the person's to give, so the policy has to leave room for one, which weakens it; settle with the local model. |
 | What exactly does the message for someone in danger say? | The owner develops the wording for this platform from published best practice and other products' examples. |
 | Does hosted access widen beyond partners? | Not in this design. A younger audience or school programs would first need the hosted service's terms revisited and legal advice. |

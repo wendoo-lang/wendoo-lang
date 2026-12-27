@@ -104,6 +104,8 @@
         "../../packages/bridge-app/dist/**",
         "../../packages/docs/package.json",
         "../../packages/docs/src/**",
+        "../../packages/identity/package.json",
+        "../../packages/identity/dist/**",
         "../../packages/cli/package.json",
         "../../packages/cli/dist/**"
       ],
@@ -120,6 +122,7 @@
     "@wendoo/bridge-app": "file:../../packages/bridge-app",
     "@wendoo/core": "file:../../packages/core",
     "@wendoo/docs": "file:../../packages/docs",
+    "@wendoo/identity": "file:../../packages/identity",
     "@wendoo/ts-compiler": "file:../../packages/ts-compiler",
     "@wendoo/ui": "file:../../packages/ui",
     "lucide-react": "^0.561.0",

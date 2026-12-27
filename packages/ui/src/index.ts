@@ -12,6 +12,8 @@ export * from "./lib";
 export * from "./markdown";
 // Self-contained print document builder and transport
 export * from "./print/standalone-print-document";
+// Profile chip
+export * from "./profile-chip";
 // Project picker
 export * from "./project-picker";
 // Package-level runtime settings

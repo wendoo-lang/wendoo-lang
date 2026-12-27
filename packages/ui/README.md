@@ -8,6 +8,7 @@ Shared React UI components for **Wendoo** web applications. This package provide
 
 - **UI primitives** (`ui/`) -- shadcn/ui components: Button, Card, Dialog, DropdownMenu, Input, Slider
 - **Brain editor** (`brain-editor/`) -- complete visual brain editor with undo/redo, tile picker, print preview
+- **Profile chip** (`profile-chip/`) -- the button and menu to sign in and out with; the host supplies the person, the choices and the actions
 - **Utility library** (`lib/`) -- `cn()` class merge, color manipulation
 
 ## Usage

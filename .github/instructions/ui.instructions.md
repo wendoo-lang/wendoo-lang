@@ -36,6 +36,9 @@ src/
   ui/                       shadcn/ui primitives
     button.tsx, card.tsx, context-menu.tsx, dialog.tsx, dropdown-menu.tsx, input.tsx, slider.tsx
     index.ts                Barrel
+  profile-chip/             The app's sign-in control
+    ProfileChip.tsx         Button and menu to sign in and out; the host passes the person, choices and actions
+    initials.ts             The letters that stand for a person with no picture
   brain-editor/             Brain editor components
     index.ts                Barrel
     types.ts                TileVisual, TileColorDef

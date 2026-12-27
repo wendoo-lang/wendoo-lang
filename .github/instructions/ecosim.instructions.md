@@ -115,7 +115,7 @@ const target = getTargetActor(ctx);
 - Brain persistence: brains live in the project document, managed by the `ProjectManager` from
   `@wendoo/app-host` over an IndexedDB store in the browser, or over the folder session's
   workspace-folder store in folder host mode (below); `localStorage` holds only app settings,
-  UI preferences, and the bridge's and the assistant's credentials, each under an entry of its own
+  UI preferences, and the bridge's, the assistant's and the sign-in's credentials, each under an entry of its own
 - Population counts: `services/desired-counts.ts` holds the open project's counts and saves a change
   after a short delay. It saves a pending change to the project it was made in when that project is
   about to close (`onProjectUnloading`), and at `store.flushPendingSaves()`, which `main.tsx` calls
@@ -137,6 +137,14 @@ const target = getTargetActor(ctx);
   access saved or cleared and of a provider chosen through a `localStorage` entry that names the
   provider and never holds a credential. Never read a key or a token anywhere else, and never put one
   in `AppSettings`, a log, an export, or a usage event
+- Identity: `services/page-identity.ts` creates the page's one Hugging Face session and its
+  `CurrentIdentity` (`@wendoo/identity`); take both from there and create no other.
+  `services/hugging-face-app.ts` holds the public client id. Without one the app offers no sign-in
+  and shows no profile chip. `components/ProfileMenu.tsx` puts the identity on `ProfileChip` from
+  `@wendoo/ui`, at the left of the sidebar toolbar; its menu is unavailable while a brain editor is
+  open. `sign-in.html`, the second page of the build, is where a sign-in window comes back to; it
+  loads `sign-in-page.ts` alone. The sign-in is kept under one storage entry the session reads and
+  writes. Tokens go nowhere else: not in `AppSettings`, a log, an export or a usage event
 - Target facts: `services/ecosim-target-facts.ts` holds what an assistant is told of this app: the
   manifest, the module and the tile docs. The page, the rehearsal adapter and
   `scripts/assistant-runs` all take them from `ecosimTargetFacts(content)`. The page hands it
@@ -185,7 +193,7 @@ session contract is in `bridge-app.instructions.md` and the host end in
 - Printing routes to the host (`store.printTransport`), which opens the document in the system
   browser; the webview sandbox blocks `window.print()`.
 - `store.chrome` (`appChromeForMode`) gates the chrome: folder mode hides the project menu,
-  the Settings button and dialog, the Dev Panel (VS Code bridge and
+  the profile chip, the Settings button and dialog, the Dev Panel (VS Code bridge and
   build-issues console), and the docs panel's links to standalone docs pages. The Libraries
   button, the project rename, and the simulation panels stay.
 

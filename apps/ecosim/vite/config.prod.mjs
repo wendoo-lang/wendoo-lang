@@ -22,7 +22,13 @@ const phasermsg = () => {
 
 export default defineConfig({
   base: "./",
-  plugins: [react(), uiPlugin(), sitemapPlugin(), phasermsg(), embeddedExtensions()],
+  plugins: [
+    react(),
+    uiPlugin({ pagesWithoutFont: ["/sign-in.html"] }),
+    sitemapPlugin(),
+    phasermsg(),
+    embeddedExtensions(),
+  ],
   resolve: {
     dedupe: ["sonner"],
     alias: {
@@ -48,6 +54,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: path.resolve(appDir, "index.html"),
+        "sign-in": path.resolve(appDir, "sign-in.html"),
       },
       external: [],
       plugins: [
