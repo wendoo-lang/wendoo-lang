@@ -13,8 +13,8 @@ export interface HuggingFaceProviderOptions {
   readonly fetch?: typeof fetch;
 }
 
-/** Milliseconds a company may take before its first word. The router's own signs of life do not reach the transport. */
-const silenceMs = 180_000;
+/** Milliseconds a company may go without a word. The router's own signs of life do not reach the transport. */
+export const huggingFaceSilenceMs = 180_000;
 
 /** An open model, served through Hugging Face and paid for by the person's account there. */
 export function huggingFaceProvider({ session, fetch }: HuggingFaceProviderOptions): ModelProvider {
@@ -24,7 +24,7 @@ export function huggingFaceProvider({ session, fetch }: HuggingFaceProviderOptio
     displayName: "Hugging Face",
     guide: huggingFaceGuide,
     access: huggingFaceAccess(session),
-    silenceMs,
+    silenceMs: huggingFaceSilenceMs,
     check: (_connection, signal) =>
       checkTurn(createHuggingFaceTransport({ ...over, maxOutputTokens: checkOutputTokens }), signal),
     createTransport: () => createHuggingFaceTransport(over),

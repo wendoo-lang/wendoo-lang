@@ -23,5 +23,7 @@ export function refusalOf(tool: string, result: ToolResultBlock): string | undef
   if (proposal.ok) return undefined;
   if ("code" in proposal) return `${codeName(proposal.code)} ${JSON.stringify(proposal.params)}`;
   const command = proposal.commandIndex === undefined ? "" : ` in command #${proposal.commandIndex}`;
-  return `${proposal.error}: ${proposal.named}${command}`;
+  const detail = proposal.detail === undefined ? "" : `, ${proposal.detail}`;
+  const available = proposal.available === undefined ? "" : `, available: ${proposal.available.join(", ") || "none"}`;
+  return `${proposal.error}: ${proposal.named}${command}${detail}${available}`;
 }

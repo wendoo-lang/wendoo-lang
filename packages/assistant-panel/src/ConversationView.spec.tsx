@@ -596,6 +596,34 @@ describe("the edits a turn landed", () => {
     assert.deepEqual(valuesOf(markup, "data-assistant-step"), ["placeTiles", "addRule"]);
   });
 
+  test("tells each command of a batch sent without its op, and nests the rule one of them made", () => {
+    const batch: ConversationToolCall = {
+      name: "propose_edit",
+      input: {
+        commands: [
+          { op: "placeTiles", ruleId: "rule-1", side: "do", tileIds: [moveTile.tileId] },
+          { op: "addChildRule", parentRuleId: "rule-1" },
+        ],
+      },
+      outcome: {
+        kind: "ok",
+        payload: {
+          ok: true,
+          historyDepth: 1,
+          results: [
+            { onPage: wandering, rule: { ruleId: "rule-1", when: [], do: [moveTile], children: [] } },
+            { onPage: wandering, rule: { ruleId: "rule-2", when: [], do: [seeTile], children: [] } },
+          ],
+        },
+      },
+    };
+
+    const markup = render({ record: record([{ kind: "assistant", steps: [{ kind: "toolCall", call: batch }] }]) });
+
+    assert.deepEqual(valuesOf(markup, "data-assistant-step"), ["placeTiles", "addChildRule"]);
+    assert.deepEqual(valuesOf(markup, "data-assistant-rule-depth"), ["0", "1"]);
+  });
+
   test("stops showing a rule the turn took back out, and still tells that it went", () => {
     const removed: ConversationToolCall = {
       name: "propose_edit",
@@ -645,6 +673,20 @@ describe("the edits a turn landed", () => {
 });
 
 describe("the edits the editor refused", () => {
+  test("counts a refused edit sent again in another packaging as the same snag", () => {
+    const command = refusedEdit.input;
+    const calls = [command, { op: "batch", commands: [command] }, { commands: [command] }].map((input) => ({
+      ...refusedEdit,
+      input,
+    }));
+
+    const markup = render({
+      record: record([{ kind: "assistant", steps: calls.map((call) => ({ kind: "toolCall", call })) }]),
+    });
+
+    assert.deepEqual(valuesOf(markup, "data-assistant-snag-repeats"), ["3"]);
+  });
+
   test("stands one snag naming the code it was refused under and the tile it was about", () => {
     const markup = render({
       record: record([{ kind: "assistant", steps: [{ kind: "toolCall", call: refusedEdit }] }]),

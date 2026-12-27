@@ -17,7 +17,7 @@ import { runAgentLoop } from "./agent-loop.js";
 
 const intent: ConversationMessage = { role: "user", content: [{ type: "text", text: "make it run away" }] };
 
-const limits: TurnLimits = { maxModelCalls: 8, silenceMs: 1_000, retryMs: 50, maxRetryMs: 400 };
+const limits: TurnLimits = { maxModelCalls: 8, maxToolCalls: 4, silenceMs: 1_000, retryMs: 50, maxRetryMs: 400 };
 
 /** Run `script`, serving each tool call with what `serve` answers. */
 function run(
@@ -203,6 +203,78 @@ describe("a model call that ends with nothing to act on", () => {
   });
 });
 
+describe("an answer that holds too many tool calls", () => {
+  /** An answer of `count` calls, all of the same tool. */
+  const holding = (count: number, more: ScriptedCall = {}): ScriptedCall => ({
+    toolCalls: Array.from({ length: count }, (_, index) => ({ id: `c${index}`, name: "read_project", input: {} })),
+    ...more,
+  });
+
+  test("is served up to the limit", async () => {
+    const { outcome, served } = run([holding(limits.maxToolCalls), answer]);
+
+    assert.deepEqual((await outcome).ending, finished);
+    assert.equal(served.length, limits.maxToolCalls);
+  });
+
+  test("runs none of them over it, leaves nothing of itself behind, and is recovered from once", async () => {
+    const { outcome, served, messages, transport } = run([
+      holding(limits.maxToolCalls + 1, { text: ["Reading."] }),
+      answer,
+    ]);
+
+    assert.deepEqual((await outcome).ending, finished);
+    assert.deepEqual(served, []);
+    assert.deepEqual(notices(messages), ["cut-short"]);
+    assert.deepEqual(
+      transport.requests[1]!.messages.map(({ role }) => role),
+      ["user", "user"],
+      "a provider is sent no call that has no result"
+    );
+  });
+
+  test("ends the turn the second time, and after another answer that came to nothing", async () => {
+    const over = holding(limits.maxToolCalls + 1);
+    for (const first of [over, { text: [" "] }]) {
+      const { outcome, transport } = run([first, over, answer]);
+
+      assert.deepEqual((await outcome).ending, { kind: "gave-up" });
+      assert.equal(transport.requests.length, 2);
+    }
+  });
+
+  test("counts among the model calls of the turn", async () => {
+    const { outcome, transport } = run([holding(limits.maxToolCalls + 1), reading, answer], {
+      limits: { maxModelCalls: 2 },
+    });
+
+    assert.deepEqual((await outcome).ending, { kind: "gave-up" });
+    assert.equal(transport.requests.length, 2);
+  });
+
+  test("is stopped as the first call too many begins, while the model is still writing", async () => {
+    let signalled: AbortSignal | undefined;
+    let read = 0;
+    const { outcome } = run([], {
+      transport: {
+        async *streamTurn(_request, signal) {
+          signalled = signal;
+          read = 0;
+          for (let call = 0; ; call++) {
+            read++;
+            yield { type: "tool_write", tool: "read_project", call };
+            yield { type: "tool_write", tool: "read_project", call };
+          }
+        },
+      },
+    });
+
+    assert.deepEqual((await outcome).ending, { kind: "gave-up" });
+    assert.equal(read, limits.maxToolCalls + 1, "events of one call count once");
+    assert.equal(signalled?.aborted, true, "the transport is told to stop");
+  });
+});
+
 describe("a call that keeps failing the same way", () => {
   const proposal = (input: unknown): ScriptedCall => ({ toolCalls: [{ id: "p", name: "propose_edit", input }] });
   const refused: ToolCallOutcome = { payload: { ok: false, code: 1021, params: {} } };
@@ -224,6 +296,15 @@ describe("a call that keeps failing the same way", () => {
     const one = proposal({ op: "deleteRule", ruleId: "x" });
     const other = proposal({ ruleId: "x", op: "deleteRule" });
     const { outcome, messages } = run([one, other, one, answer], { serve: () => refused });
+    await outcome;
+
+    assert.deepEqual(notices(messages), ["repeat"]);
+  });
+
+  test("is the same proposal however the model packaged its one command", async () => {
+    const command = { op: "deleteRule", ruleId: "x" };
+    const script = [command, { op: "batch", commands: [command] }, { commands: [command] }].map(proposal);
+    const { outcome, messages } = run([...script, answer], { serve: () => refused });
     await outcome;
 
     assert.deepEqual(notices(messages), ["repeat"]);

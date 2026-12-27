@@ -238,8 +238,28 @@ describe("a batch command that cannot apply names its own index", () => {
       ],
     });
 
-    assert.deepEqual(result, { ok: false, error: "unknown_batch_reference", named: "#0", commandIndex: 1 });
+    assert.deepEqual(result, {
+      ok: false,
+      error: "unknown_batch_reference",
+      named: "#0",
+      available: [],
+      commandIndex: 1,
+    });
     assert.equal(ws.history.undoDepth(), 0);
+  });
+
+  test("names the references that stood, for one counted from the wrong end", async () => {
+    const ws = workspace();
+
+    const result = await proposeEditBatch(ws, {
+      op: "batch",
+      commands: [
+        { op: "addRule", pageIndex: 0 },
+        { op: "placeTiles", ruleId: "#1", side: "do", tileIds: [tiles.actuator] },
+      ],
+    });
+
+    assert.deepEqual((result as ProposalUnresolved).available, ["#0"]);
   });
 
   test("reports a position past the end of a side", async () => {

@@ -96,8 +96,12 @@ export type ModelStreamEvent =
   | { readonly type: "text_delta"; readonly text: string }
   /** The model is reasoning. Send one for every sign of life that produces nothing else. */
   | { readonly type: "thinking" }
-  /** The model began writing a call of `tool`, or wrote more of it. */
-  | { readonly type: "tool_write"; readonly tool: string }
+  /**
+   * The model began writing a call of `tool`, or wrote more of it. Sent for every
+   * call before it is reported whole or abandoned. `call` tells the calls of one
+   * answer apart: any number, the same in every event of a call.
+   */
+  | { readonly type: "tool_write"; readonly tool: string; readonly call: number }
   /** The call ended in the middle of writing a call of `tool`, which has no whole input. */
   | { readonly type: "tool_write_abandoned"; readonly tool: string }
   /** One tool call, whole. */

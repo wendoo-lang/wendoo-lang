@@ -180,7 +180,7 @@ describe("what a turn reports", () => {
     const reported: unknown[] = [];
     for (const _ of sent) reported.push((await events.next()).value);
     const alive = { type: "thinking" };
-    const write = { type: "tool_write", tool: "propose_edit" };
+    const write = { type: "tool_write", tool: "propose_edit", call: 1 };
     assert.deepEqual(reported, [alive, alive, alive, alive, write, write]);
     stop.abort();
     await assert.rejects(events.next());

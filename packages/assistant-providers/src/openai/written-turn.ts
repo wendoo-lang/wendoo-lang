@@ -54,14 +54,14 @@ export class WrittenTurn {
         if (event.item.type === "function_call") {
           this.wroteCall = true;
           this.openCalls.set(event.output_index, event.item.name);
-          yield { type: "tool_write", tool: event.item.name };
+          yield { type: "tool_write", tool: event.item.name, call: event.output_index };
           return;
         }
         break;
       case "response.function_call_arguments.delta": {
         const tool = this.openCalls.get(event.output_index);
         if (tool !== undefined) {
-          yield { type: "tool_write", tool };
+          yield { type: "tool_write", tool, call: event.output_index };
           return;
         }
         break;

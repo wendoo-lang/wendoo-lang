@@ -15,7 +15,7 @@ export interface StreamWatch {
  * The events of one model call, given up on as soon as the caller aborts or the
  * call goes silent, whether or not the transport reacts to its signal. Throws
  * the signal's reason for an abort, and an `unreachable` {@link ProviderError}
- * for a silence.
+ * for a silence. A reader that leaves before the end stops the call.
  */
 export async function* watchedStream(
   transport: ModelTransport,
@@ -50,6 +50,7 @@ export async function* watchedStream(
     }
   } finally {
     watch.signal.removeEventListener("abort", stop);
+    controller.abort();
     // Not awaited: a transport stuck on its request would hold the turn open.
     events.return?.().catch(() => {});
   }

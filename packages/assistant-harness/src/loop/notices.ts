@@ -22,6 +22,14 @@ export function cutShortNotice(): string {
   return "[cut-short] Your last call ended without a tool call or a finished message. Think briefly, then take the next step.";
 }
 
+/** Answers a model call that was stopped for writing more than `maxToolCalls` tool calls. */
+export function tooManyCallsNotice(maxToolCalls: number): string {
+  return (
+    `[cut-short] Your last answer held more than ${maxToolCalls} tool calls, so it was stopped and none of them ran. ` +
+    "Send only the calls you need next, each of them once."
+  );
+}
+
 /** Answers a call of `tool` that has failed `repeats` times with the same input. */
 export function churnNotice(tool: string, repeats: number): string {
   return (

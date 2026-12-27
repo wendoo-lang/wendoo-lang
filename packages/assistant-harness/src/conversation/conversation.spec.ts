@@ -20,7 +20,7 @@ import type { ConversationMessage, ModelTransport, ModelTurnRequest, ToolCall } 
 import { ProviderError, ProviderErrorCode } from "../transport/provider-error.js";
 import type { ConversationOptions } from "./conversation.js";
 import { Conversation } from "./conversation.js";
-import type { TurnEnding, TurnEvent } from "./turn-events.js";
+import type { LandedCommand, TurnEnding, TurnEvent } from "./turn-events.js";
 
 const signalTile = `tile.sensor->${FakeActionKeys.Signal}`;
 const emitTile = `tile.actuator->${FakeActionKeys.Emit}`;
@@ -181,6 +181,69 @@ describe("a turn that edits a brain", () => {
     assert.equal(first, ruleId);
     assert.notEqual(added, ruleId);
     assert.equal(filled, added, "the third command filled the rule the second one made");
+  });
+
+  test("pairs commands sent without the op of a batch with what each left", async () => {
+    const { ruleId, ask } = stand();
+    const commands = [
+      { op: "addRule", pageIndex: 0 },
+      { op: "placeTile", ruleId, side: "do", tileId: emitTile },
+    ];
+    const transport = new ScriptedTransport([
+      { toolCalls: [{ id: "a", name: "propose_edit", input: { commands } }] },
+      done,
+    ]);
+
+    const { events } = await ask("emit", transport);
+
+    const landed = events.filter((event) => event.kind === "landed");
+    assert.equal(landed.length, 1);
+    assert.deepEqual(
+      landed[0]!.edits.map((edit) => edit.command),
+      commands
+    );
+    const [added, filled] = landed[0]!.edits.map((edit) => edit.outcome.rule?.ruleId);
+    assert.equal(filled, ruleId);
+    assert.notEqual(added, ruleId);
+  });
+
+  for (const [form, packaging] of Object.entries({ "with its op": { op: "batch" }, "without its op": {} })) {
+    test(`reports the one command of a batch of one, sent ${form}`, async () => {
+      const { workspace, ruleId, ask } = stand();
+      const command = { op: "placeTile", ruleId, side: "do", tileId: emitTile };
+      const transport = new ScriptedTransport([
+        { toolCalls: [{ id: "a", name: "propose_edit", input: { ...packaging, commands: [command] } }] },
+        done,
+      ]);
+
+      const { events } = await ask("emit", transport);
+
+      const landed = events.filter((event) => event.kind === "landed");
+      assert.equal(landed.length, 1);
+      assert.equal(landed[0]!.edits.length, 1);
+      const [{ command: reported, outcome }] = landed[0]!.edits as [LandedCommand];
+      assert.deepEqual(reported, command);
+      assert.deepEqual(outcome.rule, readProject(workspace).pages[0]!.rules[0]);
+      assert.deepEqual(firstRule(workspace), { when: [], do: [emitTile] });
+    });
+  }
+
+  test("reports a tile sent under another command's property as the command that ran", async () => {
+    const { ruleId, ask } = stand();
+    const input = { op: "placeTile", ruleId, side: "do", tileIds: [emitTile, loudlyTile] };
+    const transport = new ScriptedTransport([{ toolCalls: [{ id: "a", name: "propose_edit", input }] }, done]);
+
+    const { events } = await ask("emit loudly", transport);
+
+    const edits = events.flatMap((event) => (event.kind === "landed" ? event.edits : []));
+    assert.deepEqual(
+      edits.map(({ command }) => command),
+      [{ ...input, op: "placeTiles" }]
+    );
+    assert.deepEqual(
+      edits[0]!.outcome.rule?.do.map((tile) => tile.tileId),
+      [emitTile, loudlyTile]
+    );
   });
 
   test("carries on from a proposal the editor refuses", async () => {

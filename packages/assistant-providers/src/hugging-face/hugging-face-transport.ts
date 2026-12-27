@@ -2,7 +2,7 @@ import type { ModelStreamEvent, ModelTransport, ModelTurnRequest } from "@wendoo
 import { ProviderError, ProviderErrorCode } from "@wendoo/assistant-harness";
 import type { HuggingFaceSession } from "@wendoo/identity/hugging-face";
 import { OpenAI } from "openai/client";
-import { toProviderError } from "./failures.js";
+import { isOfCompany, toProviderError } from "./failures.js";
 import type { RouterModel } from "./model.js";
 import { huggingFaceModel } from "./model.js";
 import type { RouterAssistantMessage } from "./request.js";
@@ -20,7 +20,7 @@ const defaultMaxOutputTokens = 32_000;
 export interface HuggingFaceTransportOptions {
   /** Gives the token of each call, and is asked for it as the call starts. */
   readonly session: Pick<HuggingFaceSession, "token">;
-  /** Defaults to the provider's own model. */
+  /** Defaults to the provider's own model, at its companies. */
   readonly model?: RouterModel;
   /** Output tokens one call may write, reasoning included. Defaults to 32,000. */
   readonly maxOutputTokens?: number;
@@ -35,30 +35,82 @@ export interface HuggingFaceTransportOptions {
 
 class HuggingFaceTransport implements ModelTransport {
   private readonly recorded = new Map<string, RouterAssistantMessage>();
+  /** The company that last completed a call. */
+  private answeredBy: string | undefined;
 
   constructor(private readonly options: HuggingFaceTransportOptions) {}
 
   async *streamTurn(request: ModelTurnRequest, signal: AbortSignal): AsyncIterable<ModelStreamEvent> {
-    const { maxOutputTokens = defaultMaxOutputTokens, model = huggingFaceModel, onReasoning, session } = this.options;
     let token: string | undefined;
     try {
-      token = (await session.token())?.accessToken;
+      token = (await this.options.session.token())?.accessToken;
       if (token === undefined) {
         throw new ProviderError(ProviderErrorCode.CredentialRejected, { detail: "nobody is signed in" });
       }
-      const turn = new WrittenTurn();
-      const body = toRouterRequest(request, model, this.recorded, maxOutputTokens);
-      const chunks = await this.client(token).chat.completions.create(body, { signal, maxRetries: 0 });
-      for await (const chunk of chunks) yield* turn.read(chunk as RouterChunk);
-      const end = turn.end();
-      this.recorded.set(request.turnId, turn.message());
-      const reasoning = turn.reasoning();
-      if (reasoning) onReasoning?.(request.turnId, reasoning);
-      yield* end;
+      yield* this.askCompanies(request, this.client(token), signal);
     } catch (cause) {
       if (signal.aborted) throw signal.reason;
       throw toProviderError(cause, token);
     }
+  }
+
+  /**
+   * The call as the first company that can serve it answers it. It moves on for a
+   * failure of the company's, until one has written text or begun a tool call.
+   * Throws the first company's failure when every one failed so.
+   */
+  private async *askCompanies(
+    request: ModelTurnRequest,
+    client: OpenAI,
+    signal: AbortSignal
+  ): AsyncIterable<ModelStreamEvent> {
+    let firstFailure: { readonly cause: unknown } | undefined;
+    for (const company of this.companiesInOrder()) {
+      let hasWritten = false;
+      try {
+        for await (const event of this.ask(company, request, client, signal)) {
+          if (event.type !== "thinking") hasWritten = true;
+          yield event;
+        }
+        return;
+      } catch (cause) {
+        if (signal.aborted || hasWritten || !isOfCompany(cause)) throw cause;
+        firstFailure ??= { cause };
+      }
+      // The company answered, if only to turn the call away, so the next one has the whole time of a silence.
+      yield { type: "thinking" };
+    }
+    throw firstFailure?.cause;
+  }
+
+  /**
+   * The companies to ask, the one that holds the conversation in its cache first.
+   * Holds `undefined` alone for a model that is asked for by its id.
+   */
+  private companiesInOrder(): ReadonlySet<string | undefined> {
+    const { companies } = this.options.model ?? huggingFaceModel;
+    if (!companies) return new Set([undefined]);
+    return new Set(this.answeredBy === undefined ? companies : [this.answeredBy, ...companies]);
+  }
+
+  /** The call as `company` answers it, kept for later requests once it is complete. */
+  private async *ask(
+    company: string | undefined,
+    request: ModelTurnRequest,
+    client: OpenAI,
+    signal: AbortSignal
+  ): AsyncIterable<ModelStreamEvent> {
+    const { maxOutputTokens = defaultMaxOutputTokens, model = huggingFaceModel, onReasoning } = this.options;
+    const turn = new WrittenTurn();
+    const body = toRouterRequest(request, model, company, this.recorded, maxOutputTokens);
+    const chunks = await client.chat.completions.create(body, { signal, maxRetries: 0 });
+    for await (const chunk of chunks) yield* turn.read(chunk as RouterChunk);
+    const end = turn.end();
+    this.answeredBy = company;
+    this.recorded.set(request.turnId, turn.message());
+    const reasoning = turn.reasoning();
+    if (reasoning) onReasoning?.(request.turnId, reasoning);
+    yield* end;
   }
 
   /** A client for one call. It takes nothing from an OpenAI account set up in the surroundings. */

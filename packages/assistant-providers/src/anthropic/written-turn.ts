@@ -60,7 +60,7 @@ export class WrittenTurn {
         this.blocks[event.index] = block;
         if (block.type === "tool_use") {
           this.openCall = { block, json: "" };
-          yield { type: "tool_write", tool: block.name };
+          yield { type: "tool_write", tool: block.name, call: event.index };
           return;
         }
         break;
@@ -121,7 +121,7 @@ export class WrittenTurn {
     }
     if (delta.type === "input_json_delta" && this.openCall && this.openCall.block === block) {
       this.openCall.json += delta.partial_json;
-      return { type: "tool_write", tool: this.openCall.block.name };
+      return { type: "tool_write", tool: this.openCall.block.name, call: index };
     }
     if (delta.type === "thinking_delta" && block?.type === "thinking") block.thinking += delta.thinking;
     if (delta.type === "signature_delta" && block?.type === "thinking") block.signature = delta.signature;

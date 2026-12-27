@@ -1,4 +1,5 @@
 import type { ProjectPageRef, ProjectRule } from "@wendoo/assistant-bridge";
+import { toolCallIdentity } from "@wendoo/assistant-bridge";
 import type {
   ConversationRecord,
   ConversationToolCall,
@@ -7,7 +8,6 @@ import type {
   NarrationRole,
 } from "@wendoo/assistant-relay";
 import { NarrationRole as RoleCode } from "@wendoo/assistant-relay";
-import { callIdentity } from "./call-identity";
 import type { DrawnRule } from "./drawn-rule";
 import { drawnRule } from "./drawn-rule";
 import type { EditStoryRow } from "./edit-story";
@@ -611,7 +611,7 @@ export function conversationBlocks(
 
     const refused = refusedProposal(call);
     if (refused) {
-      const identity = callIdentity(call.name, call.input);
+      const identity = toolCallIdentity(call.name, call.input);
       const seen = snags.get(identity);
       if (seen) {
         seen.repeats++;

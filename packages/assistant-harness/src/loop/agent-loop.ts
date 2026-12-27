@@ -21,7 +21,7 @@ import { watchedStream } from "../transport/watched-stream.js";
 import type { ServedCall } from "./failure-runs.js";
 import { FailureRuns } from "./failure-runs.js";
 import { landedCommands, offeredLibraries } from "./landed-commands.js";
-import { budgetNotice, churnNotice, cutShortNotice, overflowNotice } from "./notices.js";
+import { budgetNotice, churnNotice, cutShortNotice, overflowNotice, tooManyCallsNotice } from "./notices.js";
 
 /** The conversation as the loop reads it and adds to it. */
 export interface LoopConversation {
@@ -37,8 +37,10 @@ export interface LoopConversation {
 
 /** What bounds a turn. */
 export interface TurnLimits {
-  /** Model calls one turn may complete. */
+  /** Model calls one turn may make, those that failed aside. */
   readonly maxModelCalls: number;
+  /** Tool calls one answer may hold. An answer that begins another is stopped, and none of its calls run. */
+  readonly maxToolCalls: number;
   /** Milliseconds a model call may go without an event before it is abandoned. */
   readonly silenceMs: number;
   /** Milliseconds to hold before calling a busy provider again, when the provider names no time. */
@@ -61,7 +63,7 @@ export interface AgentLoopOptions {
   readonly emit: (event: Exclude<TurnEvent, { kind: "started" | "ended" }>) => void;
 }
 
-/** How a loop run ended, and what the provider or the tool client said of a failure. */
+/** How a loop run ended, and for diagnosis what the provider or the tool client said of a failure, or what was given up on. */
 export interface LoopOutcome {
   readonly ending: TurnEnding;
   readonly detail?: string;
@@ -85,6 +87,9 @@ interface CompletedCall {
   readonly stopReason: ModelStopReason;
   readonly usage: ModelUsage;
 }
+
+/** An answer stopped for holding too many tool calls. Nothing of it is kept. */
+const tooManyCalls = "too-many-calls";
 
 const stopped: LoopOutcome = { ending: { kind: "stopped" } };
 const gaveUp: LoopOutcome = { ending: { kind: "gave-up" } };
@@ -138,8 +143,16 @@ class AgentLoop {
     while (this.completed < limits.maxModelCalls) {
       this.setActivity("thinking");
       const answered = await this.callModel();
-      if ("ending" in answered) return answered;
+      if (answered !== tooManyCalls && "ending" in answered) return answered;
       this.completed++;
+      if (answered === tooManyCalls) {
+        if (this.recoveredCutShort) {
+          return { ...gaveUp, detail: `an answer held more than ${limits.maxToolCalls} tool calls` };
+        }
+        this.recoveredCutShort = true;
+        this.tell([tooManyCallsNotice(limits.maxToolCalls), ...this.dueBudgetNotice()]);
+        continue;
+      }
       conversation.noteCall(answered.stopReason, answered.usage);
       if (answered.content.length > 0) {
         conversation.append({ role: "assistant", turnId: answered.turnId, content: answered.content });
@@ -165,7 +178,7 @@ class AgentLoop {
    * provider is called once more after a hold, and a full context once more
    * without the oldest turns.
    */
-  private async callModel(): Promise<CompletedCall | LoopOutcome> {
+  private async callModel(): Promise<CompletedCall | typeof tooManyCalls | LoopOutcome> {
     const { conversation, limits, signal, timer } = this.options;
     let held = false;
     let dropped = false;
@@ -193,10 +206,14 @@ class AgentLoop {
     }
   }
 
-  /** Read one model call to its end. Throws what the transport throws, and for a stream that never ended its turn. */
-  private async stream(request: ModelTurnRequest): Promise<CompletedCall> {
+  /**
+   * Read one model call to its end, or until it holds too many tool calls. Throws
+   * what the transport throws, and for a stream that never ended its turn.
+   */
+  private async stream(request: ModelTurnRequest): Promise<CompletedCall | typeof tooManyCalls> {
     const { limits, signal, timer, transport } = this.options;
     const content: (TextBlock | ToolUseBlock)[] = [];
+    const begun = new Set<number>();
     let abandoned: string | undefined;
     let end: { readonly stopReason: ModelStopReason; readonly usage: ModelUsage } | undefined;
     for await (const event of watchedStream(transport, request, { signal, timer, silenceMs: limits.silenceMs })) {
@@ -207,6 +224,8 @@ class AgentLoop {
         case "thinking":
           break;
         case "tool_write":
+          begun.add(event.call);
+          if (begun.size > limits.maxToolCalls) return tooManyCalls;
           this.setActivity(activityOf(event.tool));
           break;
         case "tool_write_abandoned":
@@ -234,7 +253,6 @@ class AgentLoop {
 
   /** Act on one completed call: end the turn on it, or append what the next call has to read. */
   private async answer(answered: CompletedCall): Promise<LoopOutcome | undefined> {
-    const { conversation } = this.options;
     const calls = answered.content.filter((block) => block.type === "tool_use");
     const notices: string[] = [];
 
@@ -258,11 +276,16 @@ class AgentLoop {
     }
     const ending = outcome ?? (churned ? gaveUp : undefined);
     if (!ending) notices.push(...this.dueBudgetNotice());
-    conversation.append({
+    this.tell(notices, results);
+    return ending;
+  }
+
+  /** Append `results` and the notices beside them for the next call to read. */
+  private tell(notices: readonly string[], results: readonly ToolResultBlock[] = []): void {
+    this.options.conversation.append({
       role: "user",
       content: [...results, ...notices.map((text): TextBlock => ({ type: "text", text }))],
     });
-    return ending;
   }
 
   /** End the turn with none of `calls` run. */
@@ -342,9 +365,10 @@ class AgentLoop {
  * hand the results back, and repeat until a call asks for none. Never rejects
  * for a failure of the transport or the tool client; the outcome names it.
  *
- * One tool call cut off mid-write and one call that ended with nothing to act
- * on are each answered with a notice and carried on from; a second of the same
- * kind ends the turn as `gave-up`.
+ * One tool call cut off mid-write and one call that came to nothing are each
+ * answered with a notice and carried on from; a second of the same kind ends the
+ * turn as `gave-up`. A call comes to nothing when it ends with nothing to act
+ * on, or is stopped for holding too many tool calls.
  */
 export function runAgentLoop(options: AgentLoopOptions): Promise<LoopOutcome> {
   return new AgentLoop(options).run();

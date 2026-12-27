@@ -3,6 +3,15 @@ import type { ProviderGuide } from "../contract/model-provider.js";
 const billingPage = "https://huggingface.co/settings/billing";
 const appsPage = "https://huggingface.co/settings/connected-applications";
 
+/** Where Hugging Face, and each company that runs the model, says what it does with requests. */
+const privacyPages = {
+  huggingFace: "https://huggingface.co/docs/inference-providers/security",
+  fireworks: "https://docs.fireworks.ai/guides/security_compliance/data_handling",
+  baseten: "https://docs.baseten.co/security.md",
+  parasail: "https://www.parasail.io/legal/privacy-policy",
+  deepInfra: "https://docs.deepinfra.com/account/data-privacy",
+};
+
 const english = `
 Hugging Face is a site where people share AI models. When you sign in with your
 Hugging Face account, the assistant can use one of those models. There is no key to
@@ -18,9 +27,14 @@ Face account.
 
 The billing page also shows what you have spent.
 
-**Where your requests go.** Hugging Face passes each request to a company that runs
-the model. A request holds what you write and the brain you are working on. We ask
-for companies that do not keep requests or train on them.
+**Where your requests go.** A request holds what you write and the brain you are
+working on. Hugging Face passes it, through a routing service named OpenRouter, to
+one of four companies that run the model: Fireworks, Baseten, Parasail or DeepInfra.
+
+[Hugging Face](${privacyPages.huggingFace}) says that it does not store requests or
+answers. The companies say that they do not keep them:
+[Fireworks](${privacyPages.fireworks}), [Baseten](${privacyPages.baseten}),
+[Parasail](${privacyPages.parasail}), [DeepInfra](${privacyPages.deepInfra}).
 
 **Stopping.** You can sign out here at any time. To take back the permission you
 gave this app, remove it on your

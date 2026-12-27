@@ -21,16 +21,6 @@ export type RouterAssistantMessage = OpenAI.Chat.Completions.ChatCompletionAssis
 /** What the model wrote in earlier turns, by turn id. */
 export type RecordedTurns = ReadonlyMap<string, RouterAssistantMessage>;
 
-/** What the router is told of the companies it may choose from. */
-interface RouterBody extends StreamingBody {
-  readonly provider: {
-    /** Whether a company has to support everything the request uses. */
-    readonly require_parameters: boolean;
-    /** `deny` leaves out companies that store requests or train on them. */
-    readonly data_collection: "allow" | "deny";
-  };
-}
-
 /** A tool result has no error flag of its own: the payload of a call that was not served names its error. */
 function toUserMessage(block: UserMessage["content"][number]): Message {
   return block.type === "text"
@@ -74,22 +64,23 @@ function toMessages(message: ConversationMessage, recorded: RecordedTurns): read
 }
 
 /**
- * The router request for one model call. An assistant turn `recorded` holds is
+ * The router request for one model call of `model`, served by `company` where one
+ * is given. An assistant turn `recorded` holds is
  * sent as it was written; any other is rendered from its blocks.
  */
 export function toRouterRequest(
   request: ModelTurnRequest,
   model: RouterModel,
+  company: string | undefined,
   recorded: RecordedTurns,
   maxOutputTokens: number
-): RouterBody {
+): StreamingBody {
   return {
-    model: model.id,
+    model: company === undefined ? model.id : `${model.id}:${company}`,
     max_tokens: maxOutputTokens,
     stream: true,
     stream_options: { include_usage: true },
     reasoning_effort: model.efforts[request.effort] as StreamingBody["reasoning_effort"],
-    provider: { require_parameters: true, data_collection: "deny" },
     tools: request.tools.map((tool) => ({
       type: "function",
       function: { name: tool.name, description: tool.description, parameters: tool.inputSchema },

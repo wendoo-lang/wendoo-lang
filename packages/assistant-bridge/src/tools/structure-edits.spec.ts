@@ -373,7 +373,13 @@ describe("a batch builds a page and fills it as one thing", () => {
       ],
     });
 
-    assert.deepEqual(result, { ok: false, error: "unknown_batch_reference", named: "#0.page", commandIndex: 1 });
+    assert.deepEqual(result, {
+      ok: false,
+      error: "unknown_batch_reference",
+      named: "#0.page",
+      available: [],
+      commandIndex: 1,
+    });
     assert.equal(readProject(ws).pages.length, 1);
   });
 

@@ -97,7 +97,9 @@ export class WrittenTurn {
       this.text += content;
       yield { type: "text_delta", text: content };
     }
-    for (const piece of pieces ?? []) yield { type: "tool_write", tool: this.addPiece(piece).name };
+    for (const piece of pieces ?? []) {
+      yield { type: "tool_write", tool: this.addPiece(piece).name, call: piece.index };
+    }
     if (!content && !pieces?.length) yield alive;
   }
 

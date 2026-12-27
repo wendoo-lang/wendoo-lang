@@ -1,4 +1,5 @@
 import type { ToolCallOutcome } from "@wendoo/assistant-bridge";
+import { toolCallIdentity } from "@wendoo/assistant-bridge";
 import type { ToolCall } from "../transport/model-transport.js";
 
 /** One call of a batch and what came of it. */
@@ -11,14 +12,6 @@ export interface ServedCall {
 export interface FailureRun {
   readonly tool: string;
   readonly repeats: number;
-}
-
-/** `value` as JSON with object keys sorted, so two equal inputs render alike. */
-function stableJson(value: unknown): string {
-  return JSON.stringify(value, (_key, raw: unknown) => {
-    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return raw;
-    return Object.fromEntries(Object.entries(raw).sort(([a], [b]) => (a < b ? -1 : 1)));
-  });
 }
 
 /**
@@ -43,7 +36,7 @@ export class FailureRuns {
   add(batch: readonly ServedCall[]): readonly FailureRun[] {
     const identities = new Map<string, { readonly tool: string; failed: boolean }>();
     for (const served of batch) {
-      const identity = `${served.call.name} ${stableJson(served.call.input)}`;
+      const identity = toolCallIdentity(served.call.name, served.call.input);
       const seen = identities.get(identity);
       if (seen) seen.failed ||= failed(served);
       else identities.set(identity, { tool: served.call.name, failed: failed(served) });

@@ -16,15 +16,26 @@ import type {
 import { ProviderError } from "@wendoo/assistant-harness";
 import type { Answer, StreamEvent } from "../common/test-only-written-api.js";
 import { hangingAfter, streaming, WrittenApi } from "../common/test-only-written-api.js";
+import type { RouterModel } from "./index.js";
 import { createHuggingFaceTransport, huggingFaceModel } from "./index.js";
 import { brokenBy, call, callMore, chunk, failing, reasoning, sessionWith, stopped, text } from "./test-only-router.js";
 
 const token = "hf_oauth_abc.DEF-123";
 
-function stand(...answers: readonly Answer[]): { api: WrittenApi; transport: ModelTransport } {
+/** A model asked for by its id alone, so that a call is one request whatever comes of it. */
+const oneModel: RouterModel = { id: "someone/model:company", efforts: huggingFaceModel.efforts };
+
+function stand(...answers: readonly Answer[]) {
+  return standOn(oneModel, ...answers);
+}
+
+function standOn(
+  model: RouterModel | undefined,
+  ...answers: readonly Answer[]
+): { api: WrittenApi; transport: ModelTransport } {
   const api = new WrittenApi(...answers);
   const session = sessionWith(...answers.map(() => token));
-  return { api, transport: createHuggingFaceTransport({ session, fetch: api.fetch }) };
+  return { api, transport: createHuggingFaceTransport({ session, fetch: api.fetch, ...(model ? { model } : {}) }) };
 }
 
 const asked: ConversationMessage = { role: "user", content: [{ type: "text", text: "beep on signal" }] };
@@ -72,16 +83,15 @@ const answered = streaming(text("Done."), ...stopped("stop"));
 const readCall = { type: "tool_use", id: "call_a", name: "read_project", input: { page: 1 } } as const;
 const withCall: AssistantMessage = { role: "assistant", turnId: "t1", content: [readCall] };
 
-// A request without these would be served all the same, by a company that ignores
-// the tools or keeps what the person wrote.
-test("a request asks for a company that supports all of it and keeps none of it", async () => {
-  const { api, transport } = stand(answered);
+// The router ignores a `provider` object, so the company has to be in the model's name.
+test("a request names the company that is to serve the model", async () => {
+  const { api, transport } = standOn(undefined, answered);
   await eventsOf(transport, requestFor("t1"));
 
   const body = api.body(0);
-  assert.equal(body.model, huggingFaceModel.id);
-  assert.deepEqual(body.provider, { require_parameters: true, data_collection: "deny" });
-  assert.ok(["low", "high", "max"].includes(body.reasoning_effort), "an effort the model knows");
+  assert.equal(body.model, "moonshotai/Kimi-K3.1-Pro:fireworks-ai");
+  assert.equal("provider" in body, false);
+  assert.ok(["none", "low", "high", "max"].includes(body.reasoning_effort), "an effort the model knows");
   assert.deepEqual(body.messages, [
     { role: "system", content: "You edit brains." },
     { role: "user", content: "beep on signal" },
@@ -89,7 +99,7 @@ test("a request asks for a company that supports all of it and keeps none of it"
   assert.equal(body.tools[0].function.name, "read_project");
 });
 
-test("a script's own model, efforts and output ceiling are sent, and the reasoning is handed over", async () => {
+test("a script's own model is sent as given, with its efforts and output ceiling, and the reasoning is handed over", async () => {
   const api = new WrittenApi(
     streaming(
       reasoning("Two rules "),
@@ -155,7 +165,7 @@ describe("what a turn reports", () => {
     for (const _ of sent) reported.push((await reader.next()).value);
 
     const alive = { type: "thinking" };
-    const write = { type: "tool_write", tool: "propose_edit" };
+    const write = { type: "tool_write", tool: "propose_edit", call: 0 };
     assert.deepEqual(reported, [alive, alive, alive, write, write, { type: "text_delta", text: "So" }]);
   });
 
@@ -284,6 +294,7 @@ describe("a call the router does not serve", () => {
     [typed(403, "content_policy_violation"), "refused"],
     [typed(403, "refusal"), "refused"],
     [untyped(404), "model-unavailable"],
+    [typed(502, "refusal"), "refused"],
     [untyped(503, "There is no available model provider that meets your routing requirements"), "model-unavailable"],
     [typed(400, "invalid_request"), "unreachable"],
     [untyped(500), "unreachable"],
@@ -306,6 +317,11 @@ describe("a call the router does not serve", () => {
       assert.equal(failure.code, "credential-rejected");
       assert.match(failure.message, /not allowed/);
     }
+  });
+
+  test("fails as model-unavailable for a company that does not serve the model, or that the person has switched off", async () => {
+    const error = { code: "model_not_supported", type: "invalid_request_error", message: "no" };
+    assert.equal((await failureOf(stand(failing(400, error)).transport)).code, "model-unavailable");
   });
 
   test("fails by the error a choice holds where the chunk has none of its own", async () => {
@@ -333,6 +349,81 @@ describe("a call the router does not serve", () => {
     const next = reader.next();
     stop.abort(reason);
     await assert.rejects(next, reason);
+  });
+});
+
+describe("the companies that serve the model", () => {
+  const companies: RouterModel = { ...oneModel, id: "someone/model", companies: ["first", "second", "third"] };
+  const asked = (api: WrittenApi): string[] =>
+    api.sent.map((_, at) => api.body(at).model.replace("someone/model:", ""));
+  const failingWith = (code: number): Answer => failing(code, { code, message: `no ${code}` });
+  const noConnection: Answer = () => Promise.reject(new TypeError("fetch failed"));
+
+  const ofCompany: readonly (readonly [string, Answer])[] = [
+    ["429", failingWith(429)],
+    ["404", failingWith(404)],
+    ["500", failingWith(500)],
+    ["503", failingWith(503)],
+    ["a model it does not serve", failing(400, { code: "model_not_supported", message: "no" })],
+    ["503 after reasoning alone", streaming(reasoning("Hm."), brokenBy({ code: 503, message: "no" }))],
+  ];
+  for (const [name, failure] of ofCompany) {
+    test(`are tried in turn, and the one that answers is kept, after ${name}`, async () => {
+      const { api, transport } = standOn(companies, failure, answered, answered);
+      const events = await eventsOf(transport, requestFor("t1"));
+      // The harness gives a silent call up, so each company's failure counts as a sign of life.
+      assert.equal(events[0]?.type, "thinking");
+      assert.ok(events.some((event) => event.type === "text_delta" && event.text === "Done."));
+      await eventsOf(transport, requestFor("t2"));
+      assert.deepEqual(asked(api), ["first", "second", "second"]);
+    });
+  }
+
+  test("are tried from the first again when the one that was kept fails", async () => {
+    const { api, transport } = standOn(companies, failingWith(503), answered, failingWith(503), answered);
+    await eventsOf(transport, requestFor("t1"));
+    await eventsOf(transport, requestFor("t2"));
+    assert.deepEqual(asked(api), ["first", "second", "second", "first"]);
+  });
+
+  const begun = (...written: readonly StreamEvent[]): Answer =>
+    streaming(...written, brokenBy({ code: 503, message: "no" }));
+  const notMoved: readonly (readonly [string, Answer, ProviderErrorCode])[] = [
+    ["a refused credential", failingWith(401), "credential-rejected"],
+    ["no credit", failingWith(402), "out-of-credit"],
+    ["a full context", failingWith(413), "context-full"],
+    ["a refused request", failing(403, { code: 403, metadata: { error_type: "refusal" } }), "refused"],
+    ["no connection", noConnection, "unreachable"],
+    ["a failure once text was written", begun(text("So")), "overloaded"],
+    ["a failure once a tool call was begun", begun(call(0, "a", "propose_edit")), "overloaded"],
+  ];
+  for (const [name, failure, expected] of notMoved) {
+    test(`are left at the first by ${name}`, async () => {
+      const { api, transport } = standOn(companies, failure);
+      assert.equal((await failureOf(transport)).code, expected);
+      assert.deepEqual(asked(api), ["first"]);
+    });
+  }
+
+  test("fail as the first did when every one fails", async () => {
+    const busy: Answer = () =>
+      Response.json({ error: { code: 429, message: "no" } }, { status: 429, headers: { "retry-after": "12" } });
+    const { api, transport } = standOn(companies, busy, failingWith(503), failingWith(404));
+    const failure = await failureOf(transport);
+    assert.deepEqual([failure.code, failure.retryAfterMs], ["rate-limited", 12_000]);
+    assert.deepEqual(asked(api), ["first", "second", "third"]);
+  });
+
+  test("are no longer tried once the call is aborted", async () => {
+    const stop = new AbortController();
+    const reason = new Error("stopped by the person");
+    const { api, transport } = standOn(companies, () => {
+      stop.abort(reason);
+      return Response.json({ error: { code: 503, message: "no" } }, { status: 503 });
+    });
+    const events = transport.streamTurn(requestFor("t1"), stop.signal)[Symbol.asyncIterator]();
+    await assert.rejects(events.next(), reason);
+    assert.equal(api.sent.length, 1);
   });
 });
 

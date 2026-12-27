@@ -18,10 +18,12 @@ import {
 } from "@wendoo/core/brain/model";
 import type { BrainTileFactoryDef } from "@wendoo/core/brain/tiles";
 import { manufactureLiteralTile, manufactureVariableTile } from "@wendoo/core/brain/tiles";
+import { CoreTypeIds } from "@wendoo/core/runtime";
 import type { SerializedDiagParams, ToolDiagnostic } from "./diagnostics.js";
 import { toToolDiagnostic } from "./diagnostics.js";
 import type { ProjectPageRef, ProjectRule } from "./read-project.js";
 import { readRule, rulePlaces } from "./read-project.js";
+import { refusalDetail } from "./refusal-detail.js";
 import { decideProposal, rejectionParams } from "./rejection-policy.js";
 import type { ProposeEditBatchInput, ProposeEditInput, RuleTriggerName, TileRunEntry } from "./tool-schemas.js";
 import { batchPageTileIndex, batchRuleIndex } from "./tool-schemas.js";
@@ -125,6 +127,10 @@ export interface ProposalUnresolved {
   readonly named: string;
   /** Durable ids of the rules still naming what the request asked to remove. */
   readonly referencedBy?: readonly string[];
+  /** What is wrong with the mint input, by property, for `invalid_mint_input`. */
+  readonly detail?: string;
+  /** Every reference the command could have named instead, for `unknown_batch_reference`. */
+  readonly available?: readonly string[];
   /** Index in the batch of the command that named it; absent outside a batch. */
   readonly commandIndex?: number;
 }
@@ -594,7 +600,10 @@ export function resolveRunEntry(
   const madeIndex = batchPageTileIndex(mint.tileId);
   if (madeIndex !== undefined) {
     const pageId = madePages?.get(madeIndex);
-    if (pageId === undefined) return { ok: false, error: "unknown_batch_reference", named: mint.tileId };
+    if (pageId === undefined) {
+      const available = [...(madePages?.keys() ?? [])].map((index) => `#${index}.page`);
+      return { ok: false, error: "unknown_batch_reference", named: mint.tileId, available };
+    }
     const pageTile = findTile(tileCatalogsOf(workspace.catalogs), mkPageTileId(pageId));
     if (!pageTile) return { ok: false, error: "unknown_tile", named: mkPageTileId(pageId) };
     return pageTile;
@@ -605,17 +614,33 @@ export function resolveRunEntry(
 
   const factoryTileDef = tile as BrainTileFactoryDef;
   const catalog = workspace.brainDef.catalog();
-  const minted = isVariableFactoryTileId(mint.tileId)
-    ? manufactureVariableTile(factoryTileDef, catalog, mint.name ?? "")
-    : mintLiteral(factoryTileDef, catalog, mint);
-  if (!minted) return { ok: false, error: "invalid_mint_input", named: mint.tileId };
-  return minted;
+  if (!isVariableFactoryTileId(mint.tileId)) return mintLiteral(factoryTileDef, catalog, mint);
+  const variable = manufactureVariableTile(factoryTileDef, catalog, mint.name ?? "");
+  return variable ?? invalidMint(mint, "name", "invalid_type", ["missing", "expected string"]);
 }
+
+/** The refusal of `mint` for what its `property` holds, or does not. */
+function invalidMint(
+  mint: TileMint,
+  property: "name" | "value",
+  code: string,
+  facts: readonly string[]
+): ProposalUnresolved {
+  return { ok: false, error: "invalid_mint_input", named: mint.tileId, detail: refusalDetail(property, code, facts) };
+}
+
+/** The JavaScript type of the value a literal of each plain type holds. */
+const literalValueTypes: ReadonlyMap<string, string> = new Map([
+  [CoreTypeIds.Number, "number"],
+  [CoreTypeIds.String, "string"],
+  [CoreTypeIds.Boolean, "boolean"],
+]);
 
 /**
  * The literal `factoryTileDef` mints from `mint`, registered in `catalog` under
- * the name the entry gives it. Returns `undefined` when the entry carries no
- * value or the factory makes no tile of it, `invalid_display_format` for a
+ * the name the entry gives it. Returns `invalid_mint_input` when the entry
+ * carries no value, a value of another type than the literal holds, or one the
+ * factory makes no tile of, `invalid_display_format` for a
  * format outside the grammar, and `unnamed_literal` for a literal minted with an
  * identity of its own but no name, which would read by its raw identity.
  */
@@ -623,13 +648,17 @@ function mintLiteral(
   factoryTileDef: BrainTileFactoryDef,
   catalog: ITileCatalog,
   mint: TileMint
-): IBrainTileDef | ProposalUnresolved | undefined {
-  if (mint.value === undefined) return undefined;
+): IBrainTileDef | ProposalUnresolved {
+  const type = literalValueTypes.get(factoryTileDef.producedDataType);
+  const expected = type === undefined ? [] : [`expected ${type}`];
+  if (mint.value === undefined) return invalidMint(mint, "value", "invalid_type", ["missing", ...expected]);
+  if (type !== undefined && typeof mint.value !== type) return invalidMint(mint, "value", "invalid_type", expected);
   if (mint.displayFormat !== undefined && !isDisplayFormat(mint.displayFormat)) {
     return { ok: false, error: "invalid_display_format", named: mint.displayFormat };
   }
   const minted = manufactureLiteralTile(factoryTileDef, catalog, mint.value, mint.displayFormat, mint.name);
-  if (minted && minted.uniqueId !== undefined && minted.displayName === undefined) {
+  if (!minted) return invalidMint(mint, "value", "invalid_value", []);
+  if (minted.uniqueId !== undefined && minted.displayName === undefined) {
     return { ok: false, error: "unnamed_literal", named: mint.tileId };
   }
   return minted;
@@ -916,7 +945,8 @@ function batchTarget(
   const named = input.op === "addChildRule" ? input.parentRuleId : input.ruleId;
   const index = batchRuleIndex(named);
   if (index === undefined) return editTarget(workspace, input);
-  return made.get(index) ?? { ok: false, error: "unknown_batch_reference", named };
+  const available = [...made.keys()].map((at) => `#${at}`);
+  return made.get(index) ?? { ok: false, error: "unknown_batch_reference", named, available };
 }
 
 /** Every rule the batch's commands name that the document already holds. */

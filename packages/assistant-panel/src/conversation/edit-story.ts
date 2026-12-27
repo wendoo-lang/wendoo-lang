@@ -1,4 +1,5 @@
 import type { EditOutcome, ProjectTile, RuleSideName } from "@wendoo/assistant-bridge";
+import { toolInputSchemas } from "@wendoo/assistant-bridge";
 
 /** One editor command of an accepted proposal, as the receipt's fold tells it. */
 export interface EditStoryRow {
@@ -10,12 +11,14 @@ export interface EditStoryRow {
   readonly side?: RuleSideName;
 }
 
-/** The editor commands one `propose_edit` input carries, in the order they run. */
+/**
+ * The editor commands one `propose_edit` input carries, in the order they run.
+ * An input the tool's schema refuses is returned as the one command, unread.
+ */
 export function editCommands(input: unknown): readonly unknown[] {
-  if (typeof input !== "object" || input === null) return [];
-  const held = input as { op?: unknown; commands?: unknown };
-  if (held.op === "batch") return Array.isArray(held.commands) ? held.commands : [];
-  return [input];
+  const parsed = toolInputSchemas.propose_edit.safeParse(input);
+  if (parsed.success) return parsed.data.op === "batch" ? parsed.data.commands : [parsed.data];
+  return typeof input === "object" && input !== null ? [input] : [];
 }
 
 /** The `op` a command named, or `undefined` when it named none. */

@@ -260,11 +260,133 @@ describe("tool input validation", () => {
     assert.ok((properties?.commands?.description ?? "").includes("#N"));
   });
 
-  test("accepts a batch of two commands and refuses one carrying a single command", () => {
+  test("reads each way of packaging the same commands as one proposal", () => {
     const command = { op: "addRule", pageIndex: 0 };
+    const batch = { op: "batch", commands: [command, command] };
+    const read = (input: unknown) => toolInputSchemas.propose_edit.parse(input);
 
-    assert.equal(toolInputSchemas.propose_edit.safeParse({ op: "batch", commands: [command, command] }).success, true);
-    assert.equal(toolInputSchemas.propose_edit.safeParse({ op: "batch", commands: [command] }).success, false);
+    assert.deepEqual(read(batch), batch);
+    assert.deepEqual(read({ commands: [command, command] }), batch);
+    assert.deepEqual(read({ op: "batch", commands: [command] }), command);
+    assert.deepEqual(read({ commands: [command] }), command);
+  });
+
+  test("reads a call with commands and no command's op as the batch it holds, whatever stands beside", () => {
+    const commands = [
+      { op: "addPage", name: "Resting" },
+      { op: "addRule", pageIndex: 1 },
+    ];
+
+    for (const beside of [{ name: "" }, { name: "Resting" }, { pageIndex: 0, trigger: "when" }]) {
+      for (const packaging of [{}, { op: "batch" }]) {
+        assert.deepEqual(toolInputSchemas.propose_edit.parse({ ...packaging, ...beside, commands }), {
+          op: "batch",
+          commands,
+        });
+      }
+    }
+  });
+
+  test("reads a command whose commands are empty or just itself as that command", () => {
+    const command = { op: "placeTile", ruleId: "rule-1", side: "do", tileId: "tile.a" };
+    const sameInOtherWords = { op: "placeTile", side: "do", ruleId: "rule-1", tileIds: ["tile.a"] };
+
+    for (const commands of [[], [command], [sameInOtherWords]]) {
+      const sent = { ...command, commands };
+      assert.deepEqual(toolInputSchemas.propose_edit.parse(sent), command);
+      assert.deepEqual(toolInputSchemas.propose_edit.parse({ commands: [{ op: "addPage" }, sent] }), {
+        op: "batch",
+        commands: [{ op: "addPage" }, command],
+      });
+    }
+  });
+
+  /** A place on a rule side, for the commands that put tiles there. */
+  const place = { ruleId: "rule-1", side: "do", position: 1 };
+  const factory = "tile.lit.factory->number";
+
+  test("reads a tile under the property its command takes, wherever it was sent", () => {
+    const read = (input: unknown) => toolInputSchemas.propose_edit.parse(input);
+    const two = { ...place, tileIds: ["tile.a", "tile.b"] };
+
+    for (const op of ["placeTile", "replaceTile"]) {
+      const single = { op, ...place, tileId: "tile.a" };
+      assert.deepEqual(read({ op, ...place, tileIds: ["tile.a"] }), single);
+      assert.deepEqual(read({ op, ...place, tileId: "tile.a", tileIds: ["tile.a"] }), single);
+      assert.deepEqual(read({ op, ...place, tileId: "tile.a", tileIds: [{ tileId: "tile.a" }] }), single);
+      assert.deepEqual(read({ op, ...place, tileId: "tile.a", tileIds: [] }), single);
+    }
+    assert.deepEqual(read({ op: "placeTiles", ...place, tileId: "tile.a" }), {
+      op: "placeTiles",
+      ...place,
+      tileIds: ["tile.a"],
+    });
+    assert.deepEqual(read({ op: "placeTile", ...two }), { op: "placeTiles", ...two });
+    assert.deepEqual(read({ commands: [{ op: "addPage" }, { op: "replaceTile", ...place, tileIds: ["tile.a"] }] }), {
+      op: "batch",
+      commands: [{ op: "addPage" }, { op: "replaceTile", ...place, tileId: "tile.a" }],
+    });
+  });
+
+  test("refuses a command whose tiles do not come to what its op takes", () => {
+    for (const tiles of [
+      { op: "replaceTile", tileIds: ["tile.a", "tile.b"] },
+      { op: "replaceTile", tileIds: [] },
+      { op: "replaceTile", tileId: "tile.a", tileIds: ["tile.b"] },
+      { op: "placeTile", tileId: "tile.a", tileIds: ["tile.a", "tile.b"] },
+      { op: "placeTile", tileId: factory, tileIds: [{ tileId: factory, value: 3 }] },
+      { op: "placeTiles", tileId: "tile.a", tileIds: ["tile.b", "tile.c"] },
+      { op: "placeTiles" },
+    ]) {
+      const command = { ...place, ...tiles };
+      assert.equal(toolInputSchemas.propose_edit.safeParse(command).success, false, JSON.stringify(tiles));
+      assert.equal(
+        toolInputSchemas.propose_edit.safeParse({ commands: [command] }).success,
+        false,
+        `in a batch: ${JSON.stringify(tiles)}`
+      );
+    }
+  });
+
+  test("reads a plain decimal number out of a string for the number factory alone", () => {
+    const mintedFrom = (tileId: string, value: unknown) => {
+      const read = toolInputSchemas.propose_edit.parse({ op: "placeTiles", ...place, tileIds: [{ tileId, value }] });
+      return read.op === "placeTiles" ? read.tileIds[0] : undefined;
+    };
+
+    for (const [sent, value] of [
+      ["30", 30],
+      ["0.3", 0.3],
+      ["-2", -2],
+      ["30s", "30s"],
+      ["1e3", "1e3"],
+      ["", ""],
+    ] as const) {
+      assert.deepEqual(mintedFrom(factory, sent), { tileId: factory, value });
+    }
+    const text = "tile.lit.factory->string";
+    assert.deepEqual(mintedFrom(text, "30"), { tileId: text, value: "30" });
+  });
+
+  test("refuses a call that is not plainly one command or a list of them", () => {
+    const command = { op: "addRule", pageIndex: 0 };
+    for (const input of [
+      { ...command, commands: [{ op: "addRule", pageIndex: 1 }] },
+      { ...command, commands: [command, command] },
+      { op: "addRule", commands: [command] },
+      { commands: [{ ...command, commands: [command, command] }, command] },
+      { commands: [{ commands: [command] }, command] },
+      { op: "batch", commands: [] },
+      { commands: [] },
+      { commands: command },
+      { commands: [{ pageIndex: 0 }] },
+      { op: null, commands: [command] },
+      { op: "rewriteEverything", commands: [command] },
+      { pageIndex: 0 },
+      {},
+    ]) {
+      assert.equal(toolInputSchemas.propose_edit.safeParse(input).success, false, JSON.stringify(input));
+    }
   });
 
   test("accepts a batch at the command cap and refuses one over it", () => {

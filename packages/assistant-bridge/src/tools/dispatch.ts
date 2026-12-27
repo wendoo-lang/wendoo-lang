@@ -1,4 +1,3 @@
-import type { z } from "zod";
 import type { TargetAdapter } from "../target/adapter.js";
 import { compileBrain } from "./compile.js";
 import { LibraryOfferVerdict, type LibraryOfferView, offerLibraries } from "./offer-libraries.js";
@@ -6,6 +5,7 @@ import { proposeEdit, proposeEditBatch } from "./propose-edit.js";
 import { readCatalog } from "./read-catalog.js";
 import { readLibraries } from "./read-libraries.js";
 import { readProject } from "./read-project.js";
+import { issueDetail } from "./refusal-detail.js";
 import { simulate } from "./simulate.js";
 import { suggestTiles } from "./suggest-tiles.js";
 import type { ToolName } from "./tool-schemas.js";
@@ -43,19 +43,6 @@ export interface ToolCallOutcome {
 /** True when `name` is one of the bridge tools. */
 export function isToolName(name: string): name is ToolName {
   return Object.hasOwn(toolInputSchemas, name);
-}
-
-/**
- * One schema failure as the `detail` of a {@link ToolCallError} reports it:
- * the path that failed and the issue's code, followed by the bound it ran into
- * when the issue names one, so a call refused for being too large reads back
- * the size it may take.
- */
-function issueDetail(issue: z.core.$ZodIssue): string {
-  const at = issue.path.join(".") || "<root>";
-  if (issue.code === "too_big") return `${at}: ${issue.code} (maximum ${String(issue.maximum)})`;
-  if (issue.code === "too_small") return `${at}: ${issue.code} (minimum ${String(issue.minimum)})`;
-  return `${at}: ${issue.code}`;
 }
 
 /** The outcome of a call that reached no tool. */
@@ -108,7 +95,7 @@ export async function executeToolCall(
   if (!isToolName(name)) {
     return unserved(ToolCallErrorCode.UnknownTool, name);
   }
-  const parsed = toolInputSchemas[name].safeParse(input);
+  const parsed = toolInputSchemas[name].safeParse(input, { reportInput: true });
   if (!parsed.success) {
     return unserved(ToolCallErrorCode.InvalidInput, parsed.error.issues.map(issueDetail).join("; "));
   }

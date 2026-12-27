@@ -160,6 +160,10 @@ produced nothing, and ends a turn whose identical failing call keeps
 repeating. A model call that goes silent is abandoned after a set
 time and ends the turn as `unreachable`, as does an answer that breaks off.
 
+One answer may hold at most 24 tool calls; a sound one holds a few. An answer that begins
+another is stopped there, none of its calls run and nothing of it is kept, and it counts as
+one that produced nothing.
+
 ### When the person edits during a turn
 
 The person's edit wins. Before each tool call the harness checks the count of
@@ -217,6 +221,8 @@ An `EditOutcome` does not say which command produced it, so `landed` pairs the
 two. The harness holds the proposal it sent: a single command pairs with the
 accepted result itself, and a batch's `commands[i]` pairs with `results[i]`,
 since `BatchAccepted.results` holds one outcome per command in command order.
+Both sides read a proposal through the tool's schema, which takes a list of one command as
+that command, and a list whose `op` is missing as a batch.
 
 `landed` is emitted from the return value of an accepted proposal, after its
 commands are in the document. That is why the change list cannot name an edit
@@ -423,14 +429,20 @@ tuned on it. OpenAI's is GPT-6.2 Sol, at the same effort. In the runs described 
 of work" it did about as well as Claude Sonnet, at a somewhat lower cost and the same
 speed. GPT-6.1 Terra costs a little over half as much and is right on small edits, but
 asks or declines where Sol acts. GPT-6 Luna costs about a seventh, and too often leaves a
-brain that does not do what was asked. Hugging Face's model is chosen by such runs when it is built.
+brain that does not do what was asked.
+
+Hugging Face's is Kimi-K3.1-Pro, at the effort it calls high. In such runs every turn
+finished, nearly every edit was accepted, and its messages were short and plain. It costs
+about what Claude Sonnet does and takes a little longer. GLM-5.4 also gets most
+requests right, but has more edits refused and writes longer messages with tile ids in them.
+DeepSeek-V4.1-Flash costs a tenth as much and is right on small edits, but not on harder
+ones.
 
 Each is its own entry of `assistant-providers`. Hosted joins them later, as
 "Hosted, in outline" describes; until then it has no row.
 
 Hugging Face's model list marks which models support tools (`supports_tools`
-per serving provider); its model has to be one of those. Hugging Face adds
-no included credit for free accounts, and its guide says so before sign-in.
+per serving provider); its model has to be one of those.
 
 ### OpenAI
 
@@ -459,9 +471,14 @@ Hugging Face sends a request on to one of the companies that serve the model, an
 person's Hugging Face account. It is reached through its router, with the token of the
 person's sign-in, asked for at the start of each model call.
 
-- **Who serves it.** The router chooses, and goes to another company when one is down, so no
-  company is named. Every request asks for ones that support all it uses, tools first of all,
-  and that do not store what they are sent or train on it.
+- **Who serves it.** Companies we name, in order: Fireworks, Baseten, Parasail, DeepInfra.
+  Each was tried with the model, and says that it does not keep what it is sent. Left to
+  choose, the router may pick any company, a request cannot narrow its choice, and the same
+  model does much worse at some of them. A call names one company, as a suffix of the model's id.
+- **When a company cannot serve.** The router does not replace a company that is named, so the
+  transport tries the next one, within the call. It does so for a failure of the company's own,
+  such as being overloaded, and only while the model has written nothing yet. A conversation
+  stays with the company that last answered, whose cache holds it.
 - **What is replayed.** The model's reasoning goes back as the router returned it, for the
   length of the conversation, as models that reason between tool calls need.
 - **The effort** is given in the names the chosen model knows.
@@ -1053,8 +1070,10 @@ holds.
 - How long a Hugging Face refresh token stays good unused.
 - What Hugging Face answers a model call when the account has no credit.
 - Hugging Face sign-in in Safari and Firefox. It was tried in Chrome.
-- How well Hugging Face's models follow the prompt and use the tools. A first try of a 9B
-  local model explained a brain but could not add a rule.
+- What the router answers when a company it was named is down, or is one the person has
+  turned off in their Hugging Face settings.
+- How well small local models follow the prompt and use the tools. A first try of a 9B
+  model explained a brain but could not add a rule.
 - Reaching a local server from the published page once the person allows it, and a
   server on another computer. LM Studio with CORS on answers a page's preflight for
   every header; requests from Node work.

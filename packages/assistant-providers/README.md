@@ -48,9 +48,10 @@ const transport = provider.createTransport({ kind: "session" });
 ```
 
 The transport asks the session for a token at the start of each call and keeps
-none. Requests go to Hugging Face's router, which chooses a company that serves the
-model. Each one asks for a company that supports all it uses, and that does not
-store requests or train on them.
+none. Requests go to Hugging Face's router, and each names the company that is to
+serve the model. When that company cannot serve a call, the next of the model's
+`companies` is tried, unless text or a tool call was already written. A
+conversation stays with the company that last answered it.
 
 A page that has to know whether the person is signed in before the provider is
 loaded takes `huggingFaceAccess(session)` from the `/access` entry.
@@ -88,7 +89,8 @@ and `createOpenAITransport`, over a client that looks up `OPENAI_API_KEY`.
 
 `@wendoo/assistant-providers/hugging-face` has `createHuggingFaceTransport`. Hand it
 a `session` with a `token()` of its own, and a `model` to try another one: its id,
-and its name for each effort level.
+and its name for each effort level. Without `companies`, the model is asked for by
+exactly that id, which may name a company itself: `maker/model:company`.
 
 Import `Anthropic` and `OpenAI` from these entries, not from the SDKs. Failures are
 recognized by an SDK's error classes, and a second installed copy has its own.

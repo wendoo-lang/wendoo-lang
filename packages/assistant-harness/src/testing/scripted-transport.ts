@@ -52,12 +52,12 @@ export class ScriptedTransport implements ModelTransport {
 
     if (call.thinks) yield { type: "thinking" };
     for (const text of call.text ?? []) yield { type: "text_delta", text };
-    for (const toolCall of call.toolCalls ?? []) {
-      yield { type: "tool_write", tool: toolCall.name };
+    for (const [index, toolCall] of (call.toolCalls ?? []).entries()) {
+      yield { type: "tool_write", tool: toolCall.name, call: index };
       yield { type: "tool_use", call: toolCall };
     }
     if (call.abandons !== undefined) {
-      yield { type: "tool_write", tool: call.abandons };
+      yield { type: "tool_write", tool: call.abandons, call: call.toolCalls?.length ?? 0 };
       yield { type: "tool_write_abandoned", tool: call.abandons };
     }
     if (call.fails) throw call.fails;

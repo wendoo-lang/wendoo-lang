@@ -38,7 +38,7 @@ export interface TranscriptTurn {
   readonly calls: readonly TranscriptCall[];
   /** Absent while the turn runs. */
   readonly ending?: TurnEnding;
-  /** What the provider or the tool client said of a failure. For diagnosis, never for the person. */
+  /** What the provider or the tool client said of a failure, or what was given up on. For diagnosis, never for the person. */
   readonly detail?: string;
 }
 
@@ -56,7 +56,10 @@ export interface ConversationOptions {
   readonly personChanges?: () => number;
   /** Effort of every model call. Defaults to `medium`. */
   readonly effort?: ModelEffort;
-  /** Limits to use in place of the defaults: 24 model calls, 90 s of silence, a 5 s hold, a 60 s longest hold. */
+  /**
+   * Limits to use in place of the defaults: 24 model calls, 24 tool calls in one
+   * answer, 90 s of silence, a 5 s hold, a 60 s longest hold.
+   */
   readonly limits?: Partial<TurnLimits>;
 }
 
@@ -81,7 +84,13 @@ export const neededContextLength = 48_000;
 
 const defaultEffort: ModelEffort = "medium";
 
-const defaultLimits: TurnLimits = { maxModelCalls: 24, silenceMs: 90_000, retryMs: 5_000, maxRetryMs: 60_000 };
+const defaultLimits: TurnLimits = {
+  maxModelCalls: 24,
+  maxToolCalls: 24,
+  silenceMs: 90_000,
+  retryMs: 5_000,
+  maxRetryMs: 60_000,
+};
 
 /** One turn as the conversation keeps it. */
 interface Turn {

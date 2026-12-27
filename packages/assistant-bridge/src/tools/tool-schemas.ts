@@ -1,4 +1,6 @@
+import { CoreLiteralFactoryId, mkLiteralFactoryTileId } from "@wendoo/core/brain";
 import { z } from "zod";
+import { stableJson } from "./stable-json.js";
 
 /**
  * The rule side a tile sits on, in the spelling the model reads and writes.
@@ -257,20 +259,127 @@ const editCommandBranches = [
 /** One editor command of `propose_edit`, discriminated by `op`. */
 const editCommandSchema = z.discriminatedUnion("op", editCommandBranches);
 
-/** Input of `propose_edit`: one editor command, or a batch of them, discriminated by `op`. */
-const proposeEditInputSchema = z.discriminatedUnion("op", [
+/** Every `op` that names one editor command. */
+const editCommandOps: ReadonlySet<unknown> = new Set(editCommandBranches.map((branch) => branch.shape.op.value));
+
+/** `value` as an object with named properties, or `undefined` for anything else. */
+function asRecord(value: unknown): Readonly<Record<string, unknown>> | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  return value as Readonly<Record<string, unknown>>;
+}
+
+/** The factory that mints a number. */
+const numberFactoryTileId = mkLiteralFactoryTileId(CoreLiteralFactoryId.Number);
+
+/** A decimal number written out plainly, such as `30` or `-0.5`. */
+const plainNumberPattern = /^-?\d+(\.\d+)?$/;
+
+/** `entry` with the number a number factory mints from read out of a string that spells one. */
+function tileAsRead(entry: unknown): unknown {
+  const mint = asRecord(entry);
+  if (mint?.tileId !== numberFactoryTileId) return entry;
+  if (typeof mint.value !== "string" || !plainNumberPattern.test(mint.value)) return entry;
+  return { ...mint, value: Number(mint.value) };
+}
+
+/** Whether two tile entries name the same tile with the same mint input. */
+function sameTile(one: unknown, other: unknown): boolean {
+  const [a, b] = [one, other].map((entry) => (typeof entry === "string" ? { tileId: entry } : asRecord(entry)));
+  if (!a || !b) return false;
+  return ["tileId", "value", "displayFormat", "name"].every((key) => a[key] === b[key]);
+}
+
+/**
+ * `command` with the tiles it places under the property its `op` takes: a list
+ * of one and a single tile stand for each other, and `placeTile` with a longer
+ * list is `placeTiles`. `refuse` is given the property to blame when `tileId`
+ * and `tileIds` name different tiles. Any other command comes back as sent.
+ */
+function commandAsRead(
+  command: Readonly<Record<string, unknown>>,
+  refuse: (keys: string[]) => void
+): Readonly<Record<string, unknown>> {
+  const { op, tileId: sentTile, tileIds: sentTiles, ...rest } = command;
+  if (op !== "placeTile" && op !== "placeTiles" && op !== "replaceTile") return command;
+  const tileId = sentTile === null || sentTile === "" ? undefined : tileAsRead(sentTile);
+  const tileIds = Array.isArray(sentTiles) ? sentTiles.map(tileAsRead) : undefined;
+
+  if (tileId !== undefined && tileIds !== undefined && tileIds.length > 0) {
+    if (tileIds.length > 1 || !sameTile(tileId, tileIds[0])) refuse([op === "placeTiles" ? "tileId" : "tileIds"]);
+  }
+  if (op === "placeTiles") {
+    if (tileIds) return { op, ...rest, tileIds };
+    return sentTiles === undefined && tileId !== undefined ? { op, ...rest, tileIds: [tileId] } : command;
+  }
+  if (tileId !== undefined) return { op, ...rest, tileId };
+  if (tileIds?.length === 1) return { op, ...rest, tileId: tileIds[0] };
+  return op === "placeTile" && tileIds && tileIds.length > 1 ? { op: "placeTiles", ...rest, tileIds } : command;
+}
+
+/** Whether `commands` holds nothing, or just `command` once more, both as they are read. */
+function addsNothing(commands: unknown, command: Readonly<Record<string, unknown>>): boolean {
+  if (commands === null) return true;
+  if (!Array.isArray(commands) || commands.length > 1) return false;
+  if (commands.length === 0) return true;
+  const [own, listed] = [command, asRecord(commands[0])].map((held) =>
+    editCommandSchema.safeParse(held && commandAsRead(held, () => {}))
+  );
+  return own!.success && listed!.success && stableJson(own!.data) === stableJson(listed!.data);
+}
+
+/**
+ * `sent` in the form {@link proposalSchema} takes: the `op` of a batch filled in
+ * where a call carries `commands` and no `op`, and every command read by
+ * {@link commandAsRead}. Refuses a single command, on its own or inside a batch,
+ * whose `commands` hold anything but that command.
+ */
+function proposalAsRead(sent: unknown, ctx: z.RefinementCtx): unknown {
+  const read = (held: unknown, path: (string | number)[]): unknown => {
+    const command = asRecord(held);
+    if (!command || !editCommandOps.has(command.op)) return held;
+    const refuse = (keys: string[]): void => {
+      ctx.addIssue({ code: "unrecognized_keys", keys, path, input: command });
+    };
+    const { commands, ...own } = command;
+    if (commands !== undefined && !addsNothing(commands, own)) refuse(["commands"]);
+    return commandAsRead(own, refuse);
+  };
+  const call = asRecord(read(sent, []));
+  if (!call || !("commands" in call)) return call ?? sent;
+  const commands = Array.isArray(call.commands)
+    ? call.commands.map((command, index) => read(command, ["commands", index]))
+    : call.commands;
+  return { ...call, commands, op: call.op === undefined ? "batch" : call.op };
+}
+
+/** One editor command, or a batch of them, discriminated by `op`. */
+const proposalSchema = z.discriminatedUnion("op", [
   ...editCommandBranches,
   z.object({
     op: z.literal("batch"),
     commands: z
       .array(editCommandSchema)
-      .min(2)
+      .min(1)
       .max(maxBatchCommands)
       .describe(
         `Commands to apply in order, judged as one end state; every one lands or none does. A command may name a rule an earlier command created, as "#N" for that command's index. A batch carries at most ${maxBatchCommands} commands; a larger change takes more than one.`
       ),
   }),
 ]);
+
+/**
+ * Input of `propose_edit`. Parsing it is what turns a call as the model wrote
+ * it into the proposal every reader works from: `commands` without an `op` is a
+ * batch, a batch of one command is that command, and a tile stands under the
+ * property its command takes. Read a call's input through this schema before
+ * pairing its commands with their outcomes.
+ */
+const proposeEditInputSchema = z.preprocess(
+  proposalAsRead,
+  proposalSchema.overwrite((proposal) =>
+    proposal.op === "batch" && proposal.commands.length === 1 ? proposal.commands[0]! : proposal
+  )
+);
 
 /** Input of `compile`: the whole brain, with nothing to select. */
 const compileInputSchema = z.object({});
