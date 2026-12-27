@@ -18,8 +18,8 @@ export function outcomeOf(record: RunRecord): string {
   return record.cutOff ? cutOffWords[record.cutOff] : endingWords(record.turns[record.turns.length - 1]!.ending);
 }
 
-export function dollars(amount: number): string {
-  return `$${amount.toFixed(4)}`;
+export function dollars(amount: number, digits = 4): string {
+  return `$${amount.toFixed(digits)}`;
 }
 
 const count = (tokens: number): string => tokens.toLocaleString("en-US");
@@ -97,11 +97,14 @@ function turnSection(turn: TurnRecord, index: number): string[] {
     if (step.tools.length > 0) parts.push(fenced(step.tools.map(toolCallText).join("\n")));
   }
 
+  const isReported = calls.some(({ company, cost }) => company !== undefined || cost !== undefined);
+  const heads = ["Call", "Stopped", "In, uncached", "In, cache read", "In, cache write", "Out", "Time"];
+  if (isReported) heads.push("Served by", "Cost");
   parts.push(
     [
-      row("Call", "Stopped", "In, uncached", "In, cache read", "In, cache write", "Out", "Time"),
-      row("---", "---", "---", "---", "---", "---", "---"),
-      ...calls.map(({ ms, stopReason, usage }, call) =>
+      row(...heads),
+      row(...heads.map(() => "---")),
+      ...calls.map(({ company, cost, ms, stopReason, usage }, call) =>
         row(
           call + 1,
           stopReason,
@@ -109,7 +112,8 @@ function turnSection(turn: TurnRecord, index: number): string[] {
           count(usage.cacheReadInputTokens),
           count(usage.cacheWriteInputTokens),
           count(usage.outputTokens),
-          seconds(ms)
+          seconds(ms),
+          ...(isReported ? [company ?? "not told", cost === undefined ? "not told" : dollars(cost, 6)] : [])
         )
       ),
     ].join("\n")
@@ -127,7 +131,7 @@ export function runPage(record: RunRecord): string {
     `- Outcome: ${outcomeOf(record)}`,
     cost === undefined
       ? "- Run on a local model server"
-      : `- Cost: ${dollars(cost)}${estimatedCost > 0 ? `, of which ${dollars(estimatedCost)} is estimated for calls that reported no tokens` : ""}`,
+      : `- Cost: ${dollars(cost)}${estimatedCost > 0 ? `, of which ${dollars(estimatedCost)} is the most that calls of unknown cost can have come to` : ""}`,
     `- ${calls} model calls in ${seconds(wallMs)}`,
     ...(checks ?? []).map(({ found, held, name }) => `- ${held ? "[x]" : "[ ]"} ${name}${found ? `: ${found}` : ""}`),
   ];
@@ -159,6 +163,69 @@ function totals(records: readonly RunRecord[]) {
   };
 }
 
+/** How one company served one model. */
+interface CompanyFacts {
+  readonly model: string;
+  /** Absent for calls whose answer named no company. */
+  readonly company?: string;
+  /** Whether it is the one the model is pinned to. Absent where any company may serve it. */
+  readonly allowed?: boolean;
+  /** Completed calls. */
+  readonly calls: number;
+  /** Calls it took on that did not complete. */
+  readonly brokenOff: number;
+  readonly refusedProposals: number;
+  /** The most tool calls in one answer. */
+  readonly mostToolCalls: number;
+  /** Answers that ended because they reached the output ceiling. */
+  readonly cutByLength: number;
+  /** Milliseconds a completed call took on average. Absent when none completed. */
+  readonly meanMs?: number;
+}
+
+/** How each company served each model. Empty where no answer named a company. */
+function companiesOf(records: readonly RunRecord[]): readonly CompanyFacts[] {
+  const calls = records.flatMap(({ plan, turns }) =>
+    turns.flatMap((turn) =>
+      turn.calls.map((call, index) => {
+        const tools = turn.steps.flatMap((step) => (step.kind === "model" && step.call === index ? step.tools : []));
+        const refused = tools.filter(({ refused, tool }) => tool === "propose_edit" && refused).length;
+        return { ...call, model: plan.model, refused };
+      })
+    )
+  );
+  const brokenOff = records.flatMap(({ brokenOff = [], plan }) =>
+    brokenOff.map((report) => ({ ...report, model: plan.model }))
+  );
+  if (![...calls, ...brokenOff].some(({ company }) => company !== undefined)) return [];
+  const pairs = new Map([...calls, ...brokenOff].map((call) => [`${call.model} ${call.company}`, call]));
+  return [...pairs.values()].map(({ allowed, company, model }) => {
+    const isOfIt = (call: { readonly model: string; readonly company?: string }): boolean =>
+      call.model === model && call.company === company;
+    const served = calls.filter(isOfIt);
+    const ms = served.reduce((sum, call) => sum + call.ms, 0);
+    return {
+      model,
+      ...(company === undefined ? {} : { company }),
+      ...(allowed === undefined ? {} : { allowed }),
+      calls: served.length,
+      brokenOff: brokenOff.filter(isOfIt).length,
+      refusedProposals: served.reduce((sum, { refused }) => sum + refused, 0),
+      mostToolCalls: Math.max(0, ...served.map(({ toolCalls }) => toolCalls)),
+      cutByLength: served.filter(({ stopReason }) => stopReason === "max_tokens").length,
+      ...(served.length > 0 ? { meanMs: Math.round(ms / served.length) } : {}),
+    };
+  });
+}
+
+/** Says which companies served calls of a model pinned to another; `undefined` when none is known to have. */
+export function strayedWords(records: readonly RunRecord[]): string | undefined {
+  const strayed = companiesOf(records).filter(({ allowed }) => allowed === false);
+  if (strayed.length === 0) return undefined;
+  const each = strayed.map(({ brokenOff, calls, company, model }) => `${company} (${calls + brokenOff}, ${model})`);
+  return `SERVED BY A COMPANY THAT WAS NOT ALLOWED: ${each.join(", ")}`;
+}
+
 /** Everything on the summary of one invocation, for its JSON file. */
 export function summaryOf(records: readonly RunRecord[]) {
   const groups = new Map<string, RunRecord[]>();
@@ -175,6 +242,7 @@ export function summaryOf(records: readonly RunRecord[]) {
       ...totals([record]),
     })),
     groups: [...groups].map(([group, members]) => ({ group, ...totals(members) })),
+    companies: companiesOf(records),
   };
 }
 
@@ -183,7 +251,7 @@ export function summaryPage(
   records: readonly RunRecord[],
   spending?: { readonly spent: number; readonly limit: number }
 ): string {
-  const { groups, runs } = summaryOf(records);
+  const { companies, groups, runs } = summaryOf(records);
   const tokenHeads = ["Calls", "In, uncached", "Cache read", "Cache write", "Out", ...(spending ? ["Cost"] : [])];
   const tokenCells = (total: Omit<ReturnType<typeof totals>, "runs">): (string | number)[] => [
     total.calls,
@@ -195,8 +263,28 @@ export function summaryPage(
   ];
   const table = (heads: readonly string[], rows: readonly string[]): string =>
     [row(...heads), row(...heads.map(() => "---")), ...rows].join("\n");
+  const companyTable = table(
+    [
+      ...["Model", "Company", "Calls", "Broken off", "Refused proposals", "Most tool calls in one answer"],
+      ...["Ended by the length limit", "Mean time per call"],
+    ],
+    companies.map(({ allowed, company = "not told", meanMs, ...facts }) =>
+      row(
+        facts.model,
+        allowed === false ? `${company}, NOT ALLOWED` : company,
+        facts.calls,
+        facts.brokenOff,
+        facts.refusedProposals,
+        facts.mostToolCalls,
+        facts.cutByLength,
+        meanMs === undefined ? "-" : seconds(meanMs)
+      )
+    )
+  );
+  const strayed = strayedWords(records);
   return `${[
     "# Assistant runs",
+    ...(strayed ? [`**${strayed}.**`] : []),
     spending
       ? `Spent over all invocations: ${dollars(spending.spent)} of ${dollars(spending.limit)}.`
       : "Run on a local model server.",
@@ -214,6 +302,7 @@ export function summaryPage(
         )
       )
     ),
+    ...(companies.length > 0 ? [companyTable] : []),
     table(
       ["Run", "Kind", "Outcome", "Checks not held", ...tokenHeads, "Time"],
       runs.map((run) =>

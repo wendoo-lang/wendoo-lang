@@ -1,6 +1,6 @@
 import type { ModelEffort, ModelTransport } from "@wendoo/assistant-harness";
 import { promptBytes } from "./metered-transport";
-import { costOf } from "./prices";
+import type { ModelPricing } from "./prices";
 import type { RunPlan } from "./run";
 
 /**
@@ -30,18 +30,26 @@ export class DryTransport implements ModelTransport {
 
 /**
  * Dollars `plan` is guessed to cost, from the sizes of the first request of each
- * of its turns. Every conversation finds the system prompt in the vendor's cache,
- * where the first run of the model left it.
+ * of its turns. A later call finds the prompt of the one before it in the cache,
+ * and so does the first call of a run where the vendor `sharesCache` between runs.
  */
-export function estimatedCost(plan: RunPlan, promptBytes: readonly number[]): number {
+export function estimatedCost(
+  plan: RunPlan,
+  promptBytes: readonly number[],
+  pricing: ModelPricing,
+  sharesCache: boolean
+): number {
   const outputTokens = guess.outputPerCall[plan.effort];
-  return promptBytes.reduce((sum, bytes) => {
+  return promptBytes.reduce((sum, bytes, turn) => {
+    const promptTokens = Math.round(bytes / guess.bytesPerToken);
     const call = {
       inputTokens: 0,
-      cacheReadInputTokens: Math.round(bytes / guess.bytesPerToken),
+      cacheReadInputTokens: promptTokens,
       cacheWriteInputTokens: guess.addedPerCall,
       outputTokens,
     };
-    return sum + guess.callsPerTurn * costOf(plan.model, call);
+    const isUncached = turn === 0 && !sharesCache;
+    const first = isUncached ? { ...call, inputTokens: promptTokens, cacheReadInputTokens: 0 } : call;
+    return sum + pricing.guess(first) + (guess.callsPerTurn - 1) * pricing.guess(call);
   }, 0);
 }

@@ -1,5 +1,6 @@
 /** The key page's own script: draws the state of a {@link KeyHolder} and hands it what the person does. */
 
+import { credentials } from "./credentials";
 import type { HolderState } from "./key-holder";
 import { KeyHolder } from "./key-holder";
 
@@ -11,12 +12,13 @@ const use = byId<HTMLButtonElement>("use");
 const forget = byId<HTMLButtonElement>("forget");
 const problem = byId("problem");
 
-const standing = ({ connection, holdsKey }: HolderState): string => {
+const standing = ({ connection, holds }: HolderState): string => {
   if (connection === "gone") {
     return "Disconnected, and the key is forgotten. Close this tab. To go on, use the address the terminal printed last.";
   }
   if (connection === "opening") return "Connecting to the terminal...";
-  return holdsKey ? "This page holds a key. Leave the tab open while the runner is used." : "This page holds no key.";
+  if (!holds) return "This page holds no key.";
+  return `This page holds ${credentials[holds].name}. Leave the tab open while the runner is used.`;
 };
 
 function draw(state: HolderState): void {
@@ -24,7 +26,7 @@ function draw(state: HolderState): void {
   byId("made").textContent = String(state.made);
   byId("under-way").textContent = String(state.underWay);
   byId("failure").textContent = state.lastFailure ?? "none";
-  forget.disabled = !state.holdsKey;
+  forget.disabled = !state.holds;
   use.disabled = field.disabled = state.connection !== "open";
 }
 
@@ -39,7 +41,9 @@ form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const taken = await holder.give(field.value);
   if (taken) field.value = "";
-  problem.textContent = taken ? "" : "That does not look like an OpenAI key. Check that you copied all of it.";
+  problem.textContent = taken
+    ? ""
+    : "That is neither an OpenAI key nor a Hugging Face token. Check that you copied all of it.";
 });
 field.addEventListener("input", () => {
   problem.textContent = "";

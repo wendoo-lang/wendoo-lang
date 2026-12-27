@@ -96,6 +96,7 @@ function surroundings(context: TestContext, more: Partial<Surroundings> = {}): S
     resultsDir: resultsFolder(context),
     print: () => {},
     connect: async () => assert.fail("a vendor was reached for"),
+    readRouterModels: async () => assert.fail("the router's list was read"),
     onStop: () => {},
     ...more,
   };
@@ -299,6 +300,6 @@ test("the options of a local run and of one that is paid for do not lend each ot
 
   assert.throws(() => readOptions(["--server", "http://192.168.1.20:1234"]));
   assert.throws(() => readOptions(["--server", "192.168.1.20:1234", "--models", "maker/small"]));
-  // An id that has no price is refused where runs are paid for.
-  assert.throws(() => readOptions(["--models", "maker/small"]));
+  // An id that has no price is refused where runs are paid for: here, or by the router's list for one with a slash.
+  assert.throws(() => readOptions(["--models", "maker-small"]));
 });

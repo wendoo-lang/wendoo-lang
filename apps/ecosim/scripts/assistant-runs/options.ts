@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
 import type { ModelEffort } from "@wendoo/assistant-harness";
 import { anthropicModelId } from "@wendoo/assistant-providers/anthropic";
-import { modelsOf, pricedModels, vendorOf } from "./prices";
+import { modelsOf, vendorOf } from "./prices";
 import type { RequestSet, TrialRequest } from "./requests";
 import { allRequests, requestKinds, requestSets } from "./requests";
 import type { RunPlan } from "./run";
@@ -25,17 +25,25 @@ Without --live it only checks them and estimates the cost.
   --models a,b      default ${anthropicModelId}; the models of one vendor at a time:
                     ${modelsOf("anthropic").join(", ")}
                     ${modelsOf("openai").join(", ")}
-  --efforts a,b     default medium; also low, high, xhigh, max
+                    any model of Hugging Face's router that supports tools, by its id there: zai-org/GLM-5.4
+                    and with :company after it, served by that company alone: zai-org/GLM-5.4:fireworks-ai
+  --efforts a,b     default medium; also low, high, xhigh, max. A model on Hugging Face runs only at efforts it lists itself
   --repeats n       runs of each request, model and effort; default 1
-  --parallel n      runs at the same time; default ${vendors.anthropic.parallel}, and ${vendors.openai.parallel} on OpenAI, which allows about 45 calls a minute on a model
+  --parallel n      runs at the same time; default ${vendors.anthropic.parallel}, ${vendors.huggingface.parallel} on Hugging Face, and ${vendors.openai.parallel} on OpenAI, which allows
+                    about 45 calls a minute on a model
   --run-limit n     dollars one run may cost; default 1
   --reasoning       record summaries of the model's reasoning
   --live            call the models, which costs money; needs --limit
   --limit n         dollars all live invocations on the vendor may cost together, earlier ones included;
-                    at most ${vendors.anthropic.approvedTotal} for Claude and ${vendors.openai.approvedTotal} for OpenAI
+                    at most ${vendors.anthropic.approvedTotal} for Claude, ${vendors.openai.approvedTotal} for OpenAI and ${vendors.huggingface.approvedTotal} for Hugging Face
 
-Live runs on OpenAI go through a page in your browser, which alone holds your key. Start it in another terminal
-with \`npm run assistant:key-page\`, open the address it prints, paste the key and leave the tab open.
+Live runs on OpenAI and Hugging Face go through a page in your browser, which alone holds your key or token. Start it
+in another terminal with \`npm run assistant:key-page\`, open the address it prints, paste the key and leave the tab
+open. The page holds one at a time.
+
+On Hugging Face the prices are read from the router's public list each time. The companies that serve a model ask
+different ones: the estimate takes the middle price, a call sets aside the dearest, and what counts is what the router
+says it charged. A rate limit stops the runs, and the command line for those that are left is printed.
 
 On a model of your own, served by LM Studio on this network, runs cost nothing:
 
@@ -146,7 +154,7 @@ export function readOptions(argv: readonly string[]): RunnerOptions {
   const server = values.server === undefined ? undefined : serverOf(values.server);
   const models = server
     ? entriesOf(values.models ?? "").filter((model) => model !== "")
-    : listOf("models", values.models ?? anthropicModelId, pricedModels);
+    : entriesOf(values.models ?? anthropicModelId);
   if (models.length === 0) throw new Error("--server needs --models, the ids of the models it has");
   const repeats = numberOf("repeats", values.repeats, true);
   const plans = models.flatMap((model) =>

@@ -1,6 +1,16 @@
 import type { ModelUsage } from "@wendoo/assistant-harness";
 import type { Vendor } from "./vendors";
 
+/** What the calls of one model cost, in dollars. */
+export interface ModelPricing {
+  /** The most a call of at most `promptTokens` in and `outputTokens` out can cost. */
+  most(promptTokens: number, outputTokens: number): number;
+  /** What a call that uses `usage` is likely to cost. */
+  guess(usage: ModelUsage): number;
+  /** What a completed call that used `usage` cost. Absent where the vendor reports the cost of each call. */
+  cost?(usage: ModelUsage): number;
+}
+
 /** Dollars per million tokens. */
 interface Rates {
   readonly input: number;
@@ -20,7 +30,7 @@ interface ModelPrice extends Rates {
  * What each model costs at standard processing. Claude's prices are from
  * https://platform.claude.com/docs/en/about-claude/pricing as read on
  * 2026-12-25, OpenAI's from https://developers.openai.com/api/docs/pricing.md as
- * read on 2026-12-26. A run is refused for a model that is not here.
+ * read on 2026-12-26. Those of Hugging Face come from its router's list.
  */
 const prices: Readonly<Record<string, ModelPrice>> = {
   "claude-opus-5-6": { vendor: "anthropic", input: 4, cacheRead: 0.2, cacheWrite: 5, output: 20 },
@@ -67,17 +77,29 @@ const prices: Readonly<Record<string, ModelPrice>> = {
   },
 };
 
-/** The models a run can use. */
+/** The models of Claude and OpenAI a run can use. */
 export const pricedModels: readonly string[] = Object.keys(prices);
 
-/** The models of `vendor` a run can use. */
+/** The models of `vendor` that have a price here. */
 export function modelsOf(vendor: Vendor): readonly string[] {
   return pricedModels.filter((model) => prices[model]!.vendor === vendor);
 }
 
-/** The vendor of `models`, which must be priced. Throws, in words for the person, when they are not all of one. */
+/**
+ * The vendor of `models`. An id with a slash is one of Hugging Face's, which the
+ * router's list has yet to confirm. Throws, in words for the person, for an
+ * unknown id and when they are not all of one vendor.
+ */
 export function vendorOf(models: readonly string[]): Vendor {
-  const [vendor, ...others] = new Set(models.map((model) => prices[model]!.vendor));
+  const [vendor, ...others] = new Set(
+    models.map((model): Vendor => {
+      const known = prices[model]?.vendor ?? (model.includes("/") ? "huggingface" : undefined);
+      if (known) return known;
+      throw new Error(
+        `--models: unknown ${model}. Known: ${pricedModels.join(", ")}, and Hugging Face's, such as zai-org/GLM-5.4`
+      );
+    })
+  );
   if (!vendor || others.length > 0) throw new Error("--models: choose models of one vendor at a time");
   return vendor;
 }
@@ -100,7 +122,13 @@ export function costOf(model: string, usage: ModelUsage): number {
   return millionths / 1_000_000;
 }
 
-/** The most a call of at most `promptTokens` in and `outputTokens` out can cost: all of its prompt written to the cache. */
-export function mostACallCosts(model: string, promptTokens: number, outputTokens: number): number {
-  return costOf(model, { inputTokens: 0, cacheReadInputTokens: 0, cacheWriteInputTokens: promptTokens, outputTokens });
+/** The pricing of a model of Claude or OpenAI, by the prices written here. A call costs the most with all of its prompt written to the cache. */
+export function writtenPricing(model: string): ModelPricing {
+  const cost = (usage: ModelUsage): number => costOf(model, usage);
+  return {
+    most: (promptTokens, outputTokens) =>
+      cost({ inputTokens: 0, cacheReadInputTokens: 0, cacheWriteInputTokens: promptTokens, outputTokens }),
+    guess: cost,
+    cost,
+  };
 }

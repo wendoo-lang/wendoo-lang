@@ -1,100 +1,39 @@
-/**
- * The key page over its real server and its real script, with written answers in
- * OpenAI's place. The script's `fetch` keeps what goes to the server and hands
- * what goes to OpenAI to the test, so nothing leaves this computer.
- */
+/** The key page and its server, and invocations on OpenAI through them. */
 
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { join } from "node:path";
-import type { TestContext } from "node:test";
 import { describe, test } from "node:test";
 import { openaiProvider } from "@wendoo/assistant-providers/openai";
 import { MeteredTransport } from "../metered-transport";
 import { openaiAccess } from "../model-access";
 import { readOptions } from "../options";
+import { writtenPricing } from "../prices";
 import type { RunRecord } from "../run";
 import { runInvocation } from "../runner";
 import { readSpent, Spending } from "../spending";
 import { resultsFolder } from "../test-only-results-folder";
 import { readAddress, writeAddress } from "./address-file";
-import type { HolderState } from "./key-holder";
-import { isAllowed, KeyHolder, looksLikeKey } from "./key-holder";
+import type { CredentialKind } from "./credentials";
+import { credentials, kindOf } from "./credentials";
+import type { KeyHolder } from "./key-holder";
 import { tokenHeader } from "./protocol";
 import { keyPageFetch } from "./runner-side";
 import { startKeyPage } from "./server";
+import { never, stand, streamed, until } from "./test-only-stand";
 
 const key = "sk-proj-madeupmadeupmadeupmadeup";
+const token = "hf_madeupmadeupmadeupmadeupmadeup";
 const responses = "https://api.openai.com/v1/responses";
-
-/** Answers a call the page makes to OpenAI. */
-type OpenAIStand = (url: string, init: RequestInit) => Response | Promise<Response>;
-
-const until = async (isSo: () => boolean): Promise<void> => {
-  while (!isSo()) await new Promise((resolve) => setTimeout(resolve, 1));
-};
-
-/** A server, and one page open on it over `openai`. */
-async function stand(context: TestContext, openai: OpenAIStand = () => assert.fail("OpenAI was called")) {
-  const resultsDir = resultsFolder(context);
-  const server = await startKeyPage(resultsDir);
-  context.after(() => server.stop());
-  const { hash, origin } = new URL(server.pageAddress);
-
-  /** Everything the page sent to the server: addresses, headers and bodies. */
-  const toServer: string[] = [];
-  const toOpenAI: { readonly url: string; readonly init: RequestInit }[] = [];
-  const openPage = async () => {
-    const leaving = new AbortController();
-    let state: HolderState | undefined;
-    const holder = new KeyHolder({
-      server: origin,
-      token: hash.slice(1),
-      onChange: (next) => {
-        state = next;
-      },
-      fetch: async (input, init = {}) => {
-        const url = String(input);
-        if (url.startsWith("https:")) {
-          toOpenAI.push({ url, init });
-          return openai(url, init);
-        }
-        const body = init.body instanceof Uint8Array ? Buffer.from(init.body).toString() : String(init.body);
-        toServer.push([url, JSON.stringify(init.headers), body].join("\n"));
-        return fetch(url, { ...init, signal: leaving.signal });
-      },
-    });
-    const served = holder.serve();
-    await until(() => state?.connection === "open");
-    return { holder, served, state: () => state!, close: () => leaving.abort() };
-  };
-  return { origin, pageToken: hash.slice(1), resultsDir, server, toOpenAI, toServer, openPage };
-}
-
-const never = (init: RequestInit): Promise<never> =>
-  new Promise((_resolve, reject) => init.signal!.addEventListener("abort", () => reject(new Error("aborted"))));
-
-/** An answer that streams `pieces`, and then stays open until its call is aborted unless `ends`. */
-function streamed(pieces: readonly Uint8Array[], init: RequestInit, ends: boolean): Response {
-  return new Response(
-    new ReadableStream({
-      start: (controller) => {
-        for (const piece of pieces) controller.enqueue(piece);
-        if (ends) controller.close();
-        else init.signal!.addEventListener("abort", () => controller.error(new Error("aborted")));
-      },
-    }),
-    { headers: { "content-type": "text/event-stream" } }
-  );
-}
+const completions = "https://router.huggingface.co/v1/chat/completions";
 
 describe("a call through the page", () => {
   test("reaches OpenAI with the page's key and the runner's body, and none of the runner's headers", async (context) => {
-    const { openPage, resultsDir, toOpenAI } = await stand(context, () => Response.json({ ok: true }));
+    const { openPage, resultsDir, toOutside } = await stand(context, () => Response.json({ ok: true }));
     const { holder } = await openPage();
     await holder.give(` ${key}\n`);
-    const send = await keyPageFetch(resultsDir);
+    const send = await keyPageFetch(resultsDir, "openai");
 
     const answer = await send(responses, {
       method: "POST",
@@ -103,15 +42,15 @@ describe("a call through the page", () => {
     });
 
     assert.deepEqual(await answer.json(), { ok: true });
-    assert.equal(toOpenAI.length, 1);
-    assert.equal(toOpenAI[0]!.url, responses);
-    assert.equal(toOpenAI[0]!.init.body, '{"a":1}');
-    assert.deepEqual(toOpenAI[0]!.init.headers, {
+    assert.equal(toOutside.length, 1);
+    assert.equal(toOutside[0]!.url, responses);
+    assert.equal(toOutside[0]!.init.body, '{"a":1}');
+    assert.deepEqual(toOutside[0]!.init.headers, {
       authorization: `Bearer ${key}`,
       "content-type": "application/json",
     });
     // A redirect would carry the key elsewhere.
-    assert.equal(toOpenAI[0]!.init.redirect, "error");
+    assert.equal(toOutside[0]!.init.redirect, "error");
   });
 
   test("is answered with every byte OpenAI sent, in order, as it comes", async (context) => {
@@ -122,7 +61,7 @@ describe("a call through the page", () => {
     const { holder, state } = await openPage();
     await holder.give(key);
 
-    const answer = await (await keyPageFetch(resultsDir))(responses, { method: "POST", body: "{}" });
+    const answer = await (await keyPageFetch(resultsDir, "openai"))(responses, { method: "POST", body: "{}" });
     const reader = answer.body!.getReader();
     const got: number[] = [];
     while (got.length < bytes.length) got.push(...(await reader.read()).value!);
@@ -139,19 +78,23 @@ describe("a call through the page", () => {
       (_url: string, init: RequestInit) => never(init),
       (_url: string, init: RequestInit) => streamed([piece], init, false),
     ]) {
-      const { openPage, resultsDir, toOpenAI } = await stand(context, openai);
+      const { openPage, resultsDir, toOutside } = await stand(context, openai);
       const { holder, state } = await openPage();
       await holder.give(key);
       const stop = new AbortController();
-      const answered = (await keyPageFetch(resultsDir))(responses, { method: "POST", body: "{}", signal: stop.signal })
+      const answered = (await keyPageFetch(resultsDir, "openai"))(responses, {
+        method: "POST",
+        body: "{}",
+        signal: stop.signal,
+      })
         .then((answer) => answer.text())
         .catch(() => "broken off");
-      await until(() => toOpenAI.length === 1);
+      await until(() => toOutside.length === 1);
       stop.abort();
 
       assert.equal(await answered, "broken off");
       await until(() => state().underWay === 0);
-      assert.ok(toOpenAI[0]!.init.signal!.aborted);
+      assert.ok(toOutside[0]!.init.signal!.aborted);
       assert.equal(state().lastFailure, undefined, "a stop is no failure");
     }
   });
@@ -163,25 +106,25 @@ describe("a call through the page", () => {
   for (const [name, end] of Object.entries(endings)) {
     test(`breaks off at once when the page ${name}`, async (context) => {
       const piece = new TextEncoder().encode("data: {}\n\n");
-      const { openPage, resultsDir, toOpenAI } = await stand(context, (url, init) =>
+      const { openPage, resultsDir, toOutside } = await stand(context, (url, init) =>
         url === responses ? streamed([piece], init, false) : never(init)
       );
       const page = await openPage();
       await page.holder.give(key);
-      const send = await keyPageFetch(resultsDir);
+      const send = await keyPageFetch(resultsDir, "openai");
       const begun = await send(responses, { method: "POST", body: "{}" });
       const waiting = assert.rejects(send("https://api.openai.com/v1/models/gpt-6-luna"));
-      await until(() => toOpenAI.length === 2);
+      await until(() => toOutside.length === 2);
       void end(page);
 
       await assert.rejects(begun.text());
       await waiting;
-      await until(() => !page.state().holdsKey && page.state().underWay === 0);
-      assert.ok(toOpenAI.every(({ init }) => init.signal!.aborted));
+      await until(() => !page.state().holds && page.state().underWay === 0);
+      assert.ok(toOutside.every(({ init }) => init.signal!.aborted));
       // One that comes after is refused without being made, which costs nothing.
       const refused = await send(responses, { method: "POST", body: "{}" });
       assert.equal(refused.status, 401);
-      assert.equal(toOpenAI.length, 2);
+      assert.equal(toOutside.length, 2);
     });
   }
 
@@ -194,8 +137,8 @@ describe("a call through the page", () => {
         ...(body === undefined ? {} : { body }),
       });
     const work = (await asPage("work")).body!.pipeThrough(new TextDecoderStream()).getReader();
-    await asPage("key", '{"holds":true}');
-    const send = await keyPageFetch(resultsDir);
+    await asPage("key", '{"holds":"openai"}');
+    const send = await keyPageFetch(resultsDir, "openai");
     const losses = [
       async (id: string) => (await asPage(`piece?call=${id}&at=1`, "b")).status,
       async (id: string) => (await asPage(`end?call=${id}&pieces=2`)).status,
@@ -210,52 +153,113 @@ describe("a call through the page", () => {
   });
 });
 
-test("the page calls the two addresses of the runner's work and nothing else", async (context) => {
-  const cases: readonly (readonly [string, string, boolean])[] = [
-    ["POST", responses, true],
-    ["GET", "https://api.openai.com/v1/models/gpt-6.2-sol", true],
-    ["GET", responses, false],
-    ["POST", `${responses}/`, false],
-    ["POST", `${responses}?x=1`, false],
-    ["GET", `${responses}/resp_1`, false],
-    ["GET", "https://api.openai.com/v1/models", false],
-    ["GET", "https://api.openai.com/v1/models/", false],
-    ["GET", "https://api.openai.com/v1/models/../files", false],
-    ["GET", "https://api.openai.com/v1/models/a/b", false],
-    ["GET", "https://api.openai.com/v1/models/a?x=1", false],
-    ["DELETE", "https://api.openai.com/v1/models/gpt-6.2-sol", false],
-    ["POST", "http://api.openai.com/v1/responses", false],
-    ["POST", "https://api.openai.com.example.org/v1/responses", false],
-    ["POST", "https://example.org/v1/responses", false],
+describe("a credential", () => {
+  // The key and the token are each refused at every address of the other, and at anything near their own.
+  const cases: readonly (readonly [string, string, CredentialKind | undefined])[] = [
+    ["POST", responses, "openai"],
+    ["GET", "https://api.openai.com/v1/models/gpt-6.2-sol", "openai"],
+    ["POST", completions, "huggingface"],
+    ["GET", responses, undefined],
+    ["POST", `${responses}/`, undefined],
+    ["POST", `${responses}?x=1`, undefined],
+    ["GET", `${responses}/resp_1`, undefined],
+    ["GET", "https://api.openai.com/v1/models", undefined],
+    ["GET", "https://api.openai.com/v1/models/", undefined],
+    ["GET", "https://api.openai.com/v1/models/../files", undefined],
+    ["GET", "https://api.openai.com/v1/models/a/b", undefined],
+    ["GET", "https://api.openai.com/v1/models/a?x=1", undefined],
+    ["DELETE", "https://api.openai.com/v1/models/gpt-6.2-sol", undefined],
+    ["POST", "https://api.openai.com/v1/chat/completions", undefined],
+    ["POST", "http://api.openai.com/v1/responses", undefined],
+    ["POST", "https://api.openai.com.example.org/v1/responses", undefined],
+    ["POST", "https://example.org/v1/responses", undefined],
+    ["GET", completions, undefined],
+    ["POST", `${completions}/`, undefined],
+    ["POST", `${completions}?x=1`, undefined],
+    ["GET", "https://router.huggingface.co/v1/models", undefined],
+    ["POST", "https://router.huggingface.co/v1/responses", undefined],
+    ["POST", "https://huggingface.co/v1/chat/completions", undefined],
+    ["POST", "http://router.huggingface.co/v1/chat/completions", undefined],
+    ["POST", "https://router.huggingface.co.example.org/v1/chat/completions", undefined],
   ];
-  for (const [method, url, allowed] of cases) assert.equal(isAllowed(method, url), allowed, `${method} ${url}`);
+  test("may go to the addresses of its own vendor's work and nowhere else", () => {
+    for (const [method, url, allowed] of cases) {
+      for (const kind of ["openai", "huggingface"] as const) {
+        assert.equal(credentials[kind].allows(method, url), kind === allowed, `${kind}: ${method} ${url}`);
+      }
+    }
+  });
 
-  const { openPage, resultsDir, toOpenAI } = await stand(context);
-  const { holder, state } = await openPage();
-  await holder.give(key);
-  const refused = await (await keyPageFetch(resultsDir))("https://example.org/v1/responses", { method: "POST" });
-  assert.equal(refused.status, 502);
-  assert.equal(toOpenAI.length, 0);
-  assert.equal(state().made, 0);
-  assert.notEqual(state().lastFailure, undefined);
-});
+  for (const [kind, held, url] of [
+    ["openai", key, completions],
+    ["huggingface", token, responses],
+  ] as const) {
+    test(`of ${kind} stays in the page when its server asks for a call to ${url}`, async (context) => {
+      const { openPage, resultsDir, toOutside } = await stand(context);
+      const { holder, state } = await openPage();
+      await holder.give(held);
+      const refused = await (await keyPageFetch(resultsDir, kind))(url, { method: "POST", body: "{}" });
+      // A status no vendor turns a call away with, so that the meter does not take it for a free one.
+      assert.equal(refused.status, 500);
+      assert.equal(toOutside.length, 0);
+      assert.equal(state().made, 0);
+      assert.notEqual(state().lastFailure, undefined);
+    });
 
-test("a key is told from other things as the app tells it", () => {
-  const { access } = openaiProvider();
-  assert.ok(access.kind === "key");
-  for (const text of [
-    key,
-    ` ${key}\n`,
-    "sk-abcdefghijklmnopqrstuvwxyz",
-    "",
-    "sk-short",
-    "sk-admin-abcdefghijklmnopqrstuvwxyz",
-    "sk-ant-api03-abcdefghijklmnopqrstuvwxyz",
-    `KEY=${key}`,
-    `${key} ${key}`,
-  ]) {
-    assert.equal(looksLikeKey(text), access.looksValid(text), text);
+    test(`of ${kind} serves no run that needs the other, from the start or once it was put in its place`, async (context) => {
+      const { openPage, resultsDir, toOutside } = await stand(context);
+      const { holder, state } = await openPage();
+      const [other, otherKind] = kind === "openai" ? [token, "huggingface" as const] : [key, "openai" as const];
+      await holder.give(other);
+      const send = await keyPageFetch(resultsDir, otherKind);
+      await holder.give(held);
+      assert.equal(state().holds, kind);
+
+      await assert.rejects(keyPageFetch(resultsDir, otherKind));
+      assert.equal((await send(url, { method: "POST", body: "{}" })).status, 401);
+      assert.equal(toOutside.length, 0);
+    });
   }
+
+  test("is told by its form, an OpenAI key as the app tells it", () => {
+    const { access } = openaiProvider();
+    assert.ok(access.kind === "key");
+    for (const text of [
+      key,
+      ` ${key}\n`,
+      "sk-abcdefghijklmnopqrstuvwxyz",
+      "",
+      "sk-short",
+      "sk-admin-abcdefghijklmnopqrstuvwxyz",
+      "sk-ant-api03-abcdefghijklmnopqrstuvwxyz",
+      `KEY=${key}`,
+      `${key} ${key}`,
+    ]) {
+      assert.equal(kindOf(text) === "openai", access.looksValid(text), text);
+    }
+    assert.equal(kindOf(` ${token}\n`), "huggingface");
+    for (const text of ["hf_", "hf_short", `${token} ${key}`, `TOKEN=${token}`]) assert.equal(kindOf(text), undefined);
+  });
+
+  test("that an answer quotes does not reach the server, in a refusal or cut in two in a stream", async (context) => {
+    for (const held of [key, token]) {
+      const url = held === key ? responses : completions;
+      const quoting = `data: {"error":"no use for ${held}"}\n\ndata: ${held}`;
+      const pieces = [quoting.slice(0, 40), quoting.slice(40)].map((piece) => new TextEncoder().encode(piece));
+      const answers = [
+        (init: RequestInit) => streamed(pieces, init, true),
+        () => Response.json({ error: `no use for ${held}` }, { status: 401 }),
+      ];
+      const { openPage, resultsDir, toServer } = await stand(context, (_url, init) => answers.shift()!(init));
+      const { holder, state } = await openPage();
+      await holder.give(held);
+      const send = await keyPageFetch(resultsDir, held === key ? "openai" : "huggingface");
+      for (let at = 0; at < 2; at++) {
+        assert.match(await (await send(url, { method: "POST", body: "{}" })).text(), /no use for/);
+      }
+      assert.doesNotMatch(toServer.join("\n") + state().lastFailure, /madeup/);
+    }
+  });
 });
 
 describe("the server", () => {
@@ -294,7 +298,7 @@ describe("the server", () => {
     }
   });
 
-  test("lets no other site read it or frame it, and lets the page reach OpenAI alone", async (context) => {
+  test("lets no other site read it or frame it, and lets the page reach the two vendors alone", async (context) => {
     const { origin } = await stand(context);
     const { headers } = await ask(origin, "/", { host: new URL(origin).host, origin: "https://example.org" });
 
@@ -306,7 +310,7 @@ describe("the server", () => {
         .map((rule) => [rule.split(" ")[0], rule.split(" ").slice(1)])
     );
     assert.deepEqual(policy.get("default-src"), ["'none'"]);
-    assert.deepEqual(policy.get("connect-src"), ["'self'", "https://api.openai.com"]);
+    assert.deepEqual(policy.get("connect-src"), ["'self'", "https://api.openai.com", completions]);
     assert.deepEqual(policy.get("script-src"), ["'self'"]);
     assert.deepEqual(policy.get("frame-ancestors"), ["'none'"]);
   });
@@ -327,7 +331,7 @@ describe("the server", () => {
       const imported = [...(await answer.text()).matchAll(/from "\.(\/[^"]+)"/g)].map(([, name]) => name!);
       wanted.push(...imported.filter((name) => !wanted.includes(name)));
     }
-    assert.deepEqual(wanted, ["/page", "/key-holder", "/protocol"]);
+    assert.deepEqual(wanted, ["/page", "/credentials", "/key-holder", "/protocol"]);
   });
 
   test("leaves its address for the owner of the files alone, and takes it away when it stops", async (context) => {
@@ -350,17 +354,17 @@ describe("the server", () => {
   });
 
   test("hands its work to the page opened last, and the one before forgets its key", async (context) => {
-    const { openPage, resultsDir, toOpenAI } = await stand(context, () => Response.json({}));
+    const { openPage, resultsDir, toOutside } = await stand(context, () => Response.json({}));
     const first = await openPage();
     await first.holder.give(key);
     const second = await openPage();
     await first.served;
-    assert.deepEqual([first.state().connection, first.state().holdsKey], ["gone", false]);
+    assert.deepEqual([first.state().connection, first.state().holds], ["gone", undefined]);
     assert.equal(await first.holder.give(key), false);
 
     await second.holder.give(key);
-    await (await keyPageFetch(resultsDir))(responses, { method: "POST", body: "{}" });
-    assert.equal(toOpenAI.length, 1);
+    await (await keyPageFetch(resultsDir, "openai"))(responses, { method: "POST", body: "{}" });
+    assert.equal(toOutside.length, 1);
     assert.equal(second.state().made, 1);
   });
 
@@ -370,7 +374,7 @@ describe("the server", () => {
     await holder.give(key);
     await server.stop();
     await served;
-    assert.deepEqual([state().connection, state().holdsKey], ["gone", false]);
+    assert.deepEqual([state().connection, state().holds], ["gone", undefined]);
   });
 });
 
@@ -402,13 +406,14 @@ describe("an invocation on OpenAI", () => {
       resultsDir,
       print: (line) => printed.push(line),
       connect: () => openaiAccess(resultsDir),
+      readRouterModels: async () => assert.fail("the router's list was read"),
       onStop: () => {},
     });
     return printed;
   }
 
   test("runs through the page, counts in OpenAI's file alone, and leaves the key in the page", async (context) => {
-    const { openPage, resultsDir, toOpenAI, toServer } = await stand(context, (url) =>
+    const { openPage, resultsDir, toOutside, toServer } = await stand(context, (url) =>
       url === responses ? explaining() : Response.json({ id: "gpt-6.2-sol" })
     );
     const { holder } = await openPage();
@@ -416,10 +421,10 @@ describe("an invocation on OpenAI", () => {
     const printed = await invoke(resultsDir);
 
     assert.deepEqual(
-      toOpenAI.map(({ url }) => url),
+      toOutside.map(({ url }) => url),
       ["https://api.openai.com/v1/models/gpt-6.2-sol", responses]
     );
-    const body = JSON.parse(String(toOpenAI[1]!.init.body));
+    const body = JSON.parse(String(toOutside[1]!.init.body));
     assert.equal(body.model, "gpt-6.2-sol");
     // 20,000 at $2.50 and 100 at $10, each a million.
     assert.ok(Math.abs(readSpent(join(resultsDir, "spending-openai.jsonl")) - 0.051) < 1e-9);
@@ -434,17 +439,17 @@ describe("an invocation on OpenAI", () => {
 
   test("counts a call in full when the page is lost before its tokens are told", async (context) => {
     const begun = new TextEncoder().encode(event({ type: "response.created" }));
-    const { openPage, resultsDir, toOpenAI } = await stand(context, (url, init) =>
+    const { openPage, resultsDir, toOutside } = await stand(context, (url, init) =>
       url === responses ? streamed([begun], init, false) : Response.json({})
     );
     const page = await openPage();
     await page.holder.give(key);
     const over = invoke(resultsDir);
-    await until(() => toOpenAI.length === 2);
+    await until(() => toOutside.length === 2);
     page.close();
     await over;
 
-    const { max_output_tokens: ceiling } = JSON.parse(String(toOpenAI[1]!.init.body));
+    const { max_output_tokens: ceiling } = JSON.parse(String(toOutside[1]!.init.body));
     assert.ok(readSpent(join(resultsDir, "spending-openai.jsonl")) > (ceiling * 10) / 1_000_000);
   });
 
@@ -480,7 +485,7 @@ describe("an invocation on OpenAI", () => {
       const spending = new Spending(join(resultsDir, "spending-openai.jsonl"), 20);
       const transport = new MeteredTransport({
         transport: access.transport({ model: "gpt-6.2-sol", maxOutputTokens: 16_000 }),
-        model: "gpt-6.2-sol",
+        pricing: writtenPricing("gpt-6.2-sol"),
         maxOutputTokens: 16_000,
         spending,
         runLimit: 1,
@@ -534,7 +539,7 @@ describe("an invocation on OpenAI", () => {
 
   test("starts nothing without a server, a page, a key, or a model the account has", async (context) => {
     const alone = resultsFolder(context);
-    const { openPage, resultsDir, toOpenAI } = await stand(context, () =>
+    const { openPage, resultsDir, toOutside } = await stand(context, () =>
       Response.json({ error: { message: "no such model", code: "model_not_found" } }, { status: 404 })
     );
     const words: string[] = [];
@@ -546,12 +551,12 @@ describe("an invocation on OpenAI", () => {
     await refused(resultsDir);
     const { holder } = await openPage();
     await refused(resultsDir);
-    assert.equal(toOpenAI.length, 0);
+    assert.equal(toOutside.length, 0);
     await holder.give(key);
     await refused(resultsDir);
 
     assert.equal(new Set(words).size, 4, "a server that is not there reads the same whether or not it left a file");
-    assert.ok(toOpenAI.every(({ init }) => init.method === "GET"));
+    assert.ok(toOutside.every(({ init }) => init.method === "GET"));
     for (const dir of [alone, resultsDir]) assert.deepEqual(readdirSync(dir), ["key-page.json"]);
   });
 });

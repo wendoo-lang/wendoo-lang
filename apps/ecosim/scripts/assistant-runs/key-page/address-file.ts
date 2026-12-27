@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-/** Where the runner finds the key page's server. The token opens that server alone; it is no credential of OpenAI's. */
+/** Where the runner finds the key page's server. The token opens that server alone; it is no credential of a vendor's. */
 export interface ServerAddress {
   readonly address: string;
   readonly token: string;

@@ -6,7 +6,8 @@ import type { AddressInfo } from "node:net";
 import { buffer, text } from "node:stream/consumers";
 import ts from "typescript";
 import { readAddress, removeAddress, writeAddress } from "./address-file";
-import type { AnswerHead, AskedCall, CallFailure, PageState, Work } from "./protocol";
+import type { CredentialKind } from "./credentials";
+import type { AnswerHead, AskedCall, CallFailure, HeldNote, PageState, Work } from "./protocol";
 import { tokenHeader } from "./protocol";
 import { pageState } from "./runner-side";
 
@@ -20,7 +21,8 @@ export interface KeyPageServer {
 
 const securityHeaders = {
   "content-security-policy":
-    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.openai.com; " +
+    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.openai.com " +
+    "https://router.huggingface.co/v1/chat/completions; " +
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
@@ -48,6 +50,7 @@ function assetsOfThePage(): ReadonlyMap<string, { readonly type: string; readonl
     ["/page.css", { type: "text/css; charset=utf-8", content: sourceOf("page.css") }],
     ["/page", script("page.ts")],
     ["/key-holder", script("key-holder.ts")],
+    ["/credentials", script("credentials.ts")],
     ["/protocol", script("protocol.ts")],
   ]);
 }
@@ -65,12 +68,12 @@ function finish(response: ServerResponse, status: number, body?: object): void {
 /** Hands the runner's calls to the page and the page's answers to the runner. One page at a time serves, the one opened last. */
 class Relay {
   private page?: ServerResponse;
-  private holdsKey = false;
+  private holds?: CredentialKind;
   /** The runner's requests that wait for an answer, each with the number of pieces it got. */
   private readonly calls = new Map<string, { readonly answer: ServerResponse; pieces: number }>();
 
   get state(): PageState {
-    return { isOpen: this.page !== undefined, holdsKey: this.holdsKey };
+    return { isOpen: this.page !== undefined, ...(this.holds ? { holds: this.holds } : {}) };
   }
 
   /** Take `response` as the way to the page, until it closes. */
@@ -78,30 +81,31 @@ class Relay {
     const before = this.page;
     this.breakOff();
     this.page = response;
-    this.holdsKey = false;
+    this.holds = undefined;
     before?.destroy();
     response.on("close", () => {
       if (this.page !== response) return;
       this.page = undefined;
-      this.holdsKey = false;
+      this.holds = undefined;
       this.breakOff();
     });
     response.writeHead(200, { "content-type": "application/x-ndjson" });
     response.flushHeaders();
   }
 
-  /** Note whether the page holds a key. Without one no call can go on. */
-  noteKey(holds: boolean): void {
-    this.holdsKey = holds;
+  /** Note whose credential the page holds. Without one no call can go on. */
+  noteKey({ holds }: HeldNote): void {
+    this.holds = holds;
     if (!holds) this.breakOff();
   }
 
   /** Have the page make `call` and `answer` the runner. */
-  ask(call: AskedCall, answer: ServerResponse): void {
+  ask({ credential, ...call }: AskedCall, answer: ServerResponse): void {
     if (answer.destroyed) return;
-    if (!this.holdsKey) {
-      // In OpenAI's own form, so that the runner reads it as the refusal it is: no call was made.
-      finish(answer, 401, { error: { message: "The key page holds no key.", code: "no_key_held" } });
+    if (this.holds !== credential) {
+      // In the vendors' own form, so that the runner reads it as the refusal it is: no call was made.
+      const message = "The key page does not hold the key this call needs.";
+      finish(answer, 401, { error: { message, code: "no_key_held" } });
       return;
     }
     const id = randomUUID();
@@ -146,13 +150,15 @@ class Relay {
 
   /**
    * Fail call `id`: with the page's `words` while its answer has not begun, and
-   * otherwise by breaking the runner's connection, as a lost network would.
+   * otherwise by breaking the runner's connection, as a lost network would. The
+   * call may have reached the model, so the status is one that no vendor turns a
+   * call away with.
    */
   fail(id: string, words?: string): boolean {
     const call = this.calls.get(id);
     this.calls.delete(id);
     if (call && words !== undefined && !call.answer.headersSent) {
-      finish(call.answer, 502, { error: { message: words, code: "page_call_failed" } });
+      finish(call.answer, 500, { error: { message: words, code: "page_call_failed" } });
     } else {
       call?.answer.destroy();
     }
@@ -200,7 +206,7 @@ export async function startKeyPage(resultsDir: string, port = 0): Promise<KeyPag
       case "GET work":
         return relay.open(response);
       case "POST key":
-        relay.noteKey((told() as { readonly holds: boolean }).holds);
+        relay.noteKey(told() as HeldNote);
         return finish(response, 204);
       case "POST head":
         return isKnown(relay.begin(id, told() as AnswerHead));

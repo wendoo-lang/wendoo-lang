@@ -1,12 +1,15 @@
-import type { AnswerHead, CallFailure, Work } from "./protocol";
+import type { CredentialKind } from "./credentials";
+import { credentials, kindOf, withoutCredential } from "./credentials";
+import type { AnswerHead, CallFailure, HeldNote, Work } from "./protocol";
 import { tokenHeader } from "./protocol";
 
 /** What the page shows. */
 export interface HolderState {
   /** Whether the page is still connected to the server that opened it. Once it is not, it never is again. */
   readonly connection: "opening" | "open" | "gone";
-  readonly holdsKey: boolean;
-  /** Calls sent to OpenAI. */
+  /** Whose credential the page holds. Absent when it holds none. */
+  readonly holds?: CredentialKind;
+  /** Calls sent with it. */
   readonly made: number;
   readonly underWay: number;
   readonly lastFailure?: string;
@@ -23,23 +26,19 @@ export interface HolderSurroundings {
   readonly onChange: (state: HolderState) => void;
 }
 
-/** Whether `text` has the form of an OpenAI key that serves models. */
-export function looksLikeKey(text: string): boolean {
-  return /^sk-(?!admin-|ant-)[\w-]{20,}$/.test(text.trim());
-}
-
-/** Whether the page makes this call. It makes no other, whatever its server asks. */
-export function isAllowed(method: string, url: string): boolean {
-  if (method === "POST") return url === "https://api.openai.com/v1/responses";
-  return method === "GET" && /^https:\/\/api\.openai\.com\/v1\/models\/\w[\w.-]*$/.test(url);
+/** A credential and whose it is, which decides where it may go. */
+interface Held {
+  readonly kind: CredentialKind;
+  readonly key: string;
 }
 
 /**
- * Holds a key in memory and makes the calls its server asks for with it. The key
- * goes to OpenAI and nowhere else: what is sent to the server never holds it.
+ * Holds one credential in memory and makes the calls its server asks for with
+ * it. It goes to the addresses {@link credentials} allows its kind and nowhere
+ * else, whatever the server asks: what is sent to the server never holds it.
  */
 export class KeyHolder {
-  private key: string | undefined;
+  private held: Held | undefined;
   private connection: HolderState["connection"] = "opening";
   private made = 0;
   private lastFailure: string | undefined;
@@ -47,7 +46,7 @@ export class KeyHolder {
 
   constructor(private readonly around: HolderSurroundings) {}
 
-  /** Make the calls the server asks for, until it is gone. The key goes with it. */
+  /** Make the calls the server asks for, until it is gone. The credential goes with it. */
   async serve(): Promise<void> {
     try {
       const work = await this.toServer("work", { method: "GET" });
@@ -67,24 +66,25 @@ export class KeyHolder {
     this.drop();
   }
 
-  /** Hold `text` as the key. Returns `false`, holding what it held, when it cannot be one. */
+  /** Hold `text` in place of what is held. Returns `false`, changing nothing, when it is no credential of a known kind. */
   async give(text: string): Promise<boolean> {
-    if (this.connection !== "open" || !looksLikeKey(text)) return false;
-    this.key = text.trim();
+    const kind = kindOf(text);
+    if (this.connection !== "open" || !kind) return false;
+    this.held = { kind, key: text.trim() };
     this.lastFailure = undefined;
     this.changed();
-    await this.tell("key", { holds: true });
+    await this.tell("key", { holds: kind } satisfies HeldNote);
     return true;
   }
 
-  /** Forget the key and stop every call under way. */
+  /** Forget the credential and stop every call under way. */
   async forget(): Promise<void> {
     this.drop();
-    await this.tell("key", { holds: false });
+    await this.tell("key", {} satisfies HeldNote);
   }
 
   private drop(): void {
-    this.key = undefined;
+    this.held = undefined;
     for (const call of this.calls.values()) call.abort();
     this.changed();
   }
@@ -96,17 +96,20 @@ export class KeyHolder {
 
   private async call({ body, id, method, url }: Extract<Work, { kind: "call" }>): Promise<void> {
     const stop = new AbortController();
+    const { held } = this;
     try {
-      if (!isAllowed(method, url)) throw new Error(`The page was asked to call ${method} ${url}, and refused.`);
-      const { key } = this;
-      if (key === undefined) throw new Error("The page was asked to make a call while it held no key.");
+      if (!held) throw new Error("The page was asked to make a call while it held no key.");
+      const { allows, name, vendor } = credentials[held.kind];
+      if (!allows(method, url)) {
+        throw new Error(`The page was asked to call ${method} ${url} with ${name}, and refused.`);
+      }
       this.calls.set(id, stop);
       this.made++;
       this.changed();
       const asked = this.around.fetch(url, {
         method,
         headers: {
-          authorization: `Bearer ${key}`,
+          authorization: `Bearer ${held.key}`,
           ...(body === undefined ? {} : { "content-type": "application/json" }),
         },
         ...(body === undefined ? {} : { body }),
@@ -116,9 +119,9 @@ export class KeyHolder {
         redirect: "error",
         referrerPolicy: "no-referrer",
       });
-      await this.passOn(id, await orSay("OpenAI could not be reached", asked), key);
+      await this.passOn(id, await orSay(`${vendor} could not be reached`, asked), held);
     } catch (cause) {
-      const words = this.withoutKey(wordsOf(cause));
+      const words = withoutCredential(wordsOf(cause), held?.key);
       if (!stop.signal.aborted) this.failed(words);
       await this.tell(`fail?call=${id}`, { words } satisfies CallFailure);
     } finally {
@@ -128,8 +131,9 @@ export class KeyHolder {
     }
   }
 
-  /** Hand `answer` to the server, each piece once the one before it has arrived. */
-  private async passOn(id: string, answer: Response, key: string): Promise<void> {
+  /** Hand `answer` to the server line by line, each piece once the one before it has arrived. */
+  private async passOn(id: string, answer: Response, { key, kind }: Held): Promise<void> {
+    const { vendor } = credentials[kind];
     const head: AnswerHead = { status: answer.status, contentType: answer.headers.get("content-type") ?? "" };
     await this.toServer(`head?call=${id}`, { body: JSON.stringify(head) });
     let sent = 0;
@@ -137,13 +141,21 @@ export class KeyHolder {
       this.toServer(`piece?call=${id}&at=${sent++}`, { body: piece });
     if (!answer.ok) {
       // An error can quote the key it was sent, in whole or in part.
-      const words = withoutKey(await orSay("OpenAI's answer broke off", answer.text()), key);
-      this.failed(`OpenAI answered ${answer.status}: ${messageIn(words)}`);
+      const words = withoutCredential(await orSay(`${vendor}'s answer broke off`, answer.text()), key);
+      this.failed(`${vendor} answered ${answer.status}: ${messageIn(words)}`);
       await send(words);
     } else if (answer.body) {
-      const reader = answer.body.getReader();
-      const next = () => orSay("OpenAI's answer broke off", reader.read());
-      for (let read = await next(); !read.done; read = await next()) await send(read.value);
+      const reader = answer.body.pipeThrough(new TextDecoderStream("utf-8", { ignoreBOM: true })).getReader();
+      const next = () => orSay(`${vendor}'s answer broke off`, reader.read());
+      let rest = "";
+      for (let read = await next(); !read.done; read = await next()) {
+        // Only in a whole line is a quoted key sure to be found.
+        const text = rest + read.value;
+        const end = text.lastIndexOf("\n") + 1;
+        rest = text.slice(end);
+        if (end > 0) await send(text.slice(0, end).split(key).join("[key]"));
+      }
+      if (rest) await send(rest.split(key).join("[key]"));
     }
     await this.toServer(`end?call=${id}&pieces=${sent}`);
   }
@@ -168,18 +180,14 @@ export class KeyHolder {
   }
 
   private failed(words: string): void {
-    this.lastFailure = this.withoutKey(words);
+    this.lastFailure = words;
     this.changed();
-  }
-
-  private withoutKey(text: string): string {
-    return this.key === undefined ? text : withoutKey(text, this.key);
   }
 
   private changed(): void {
     this.around.onChange({
       connection: this.connection,
-      holdsKey: this.key !== undefined,
+      ...(this.held ? { holds: this.held.kind } : {}),
       made: this.made,
       underWay: this.calls.size,
       ...(this.lastFailure === undefined ? {} : { lastFailure: this.lastFailure }),
@@ -200,18 +208,11 @@ async function orSay<T>(what: string, asked: Promise<T>): Promise<T> {
   }
 }
 
-/** `text` without `key`, and without anything shaped like a key, the partly masked form OpenAI quotes included. */
-function withoutKey(text: string, key: string): string {
-  return text
-    .split(key)
-    .join("[key]")
-    .replace(/\bsk-[\w*-]+/g, "[key]");
-}
-
-/** The message of an error in OpenAI's form, or all of `body` when it is in another. */
+/** The message of an error, which Hugging Face may give as a plain string, or all of `body` when it is in no known form. */
 function messageIn(body: string): string {
   try {
-    const message: unknown = JSON.parse(body).error.message;
+    const { error } = JSON.parse(body);
+    const message: unknown = typeof error === "string" ? error : error.message;
     return typeof message === "string" ? message : body;
   } catch {
     return body;

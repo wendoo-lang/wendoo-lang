@@ -1,7 +1,9 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import type { ModelStreamEvent, ModelTransport, ModelTurnRequest } from "@wendoo/assistant-harness";
+import type { ModelStreamEvent, ModelTransport, ModelTurnRequest, ModelUsage } from "@wendoo/assistant-harness";
 import { ProviderError, ProviderErrorCode } from "@wendoo/assistant-harness";
-import { costOf, mostACallCosts, promptTokensOf } from "./prices";
+import type { ReportingTransport } from "./model-access";
+import type { ModelPricing } from "./prices";
+import { promptTokensOf } from "./prices";
 import type { Reservation, Spending } from "./spending";
 
 /** Why a run was ended by the runner and not by the model. */
@@ -9,8 +11,8 @@ export type CutOff = "total-limit" | "run-limit" | "stopped";
 
 /** What one conversation is metered with. */
 export interface MeterOptions {
-  readonly transport: ModelTransport;
-  readonly model: string;
+  readonly transport: ReportingTransport;
+  readonly pricing: ModelPricing;
   /** The output ceiling `transport` sends, which bounds what a call can cost. */
   readonly maxOutputTokens: number;
   readonly spending: Spending;
@@ -22,7 +24,7 @@ export interface MeterOptions {
 
 /**
  * Tokens an API adds to a prompt of its own, which no request shows. Anthropic
- * documents fewer than 300, for tool use. OpenAI documents no number; that a
+ * documents fewer than 300, for tool use. The others document no number; that a
  * token is counted for every byte of the request leaves far more room than this.
  */
 const addedPromptTokens = 1_000;
@@ -46,22 +48,23 @@ const turnedAway: readonly ProviderErrorCode[] = [
 ];
 
 /** The most the first call of a conversation can cost, whose prompt is `bytes` long: a token stands for at least one byte. */
-export function mostAFirstCallCosts(model: string, bytes: number, maxOutputTokens: number): number {
-  return mostACallCosts(model, bytes + addedPromptTokens, maxOutputTokens);
+export function mostAFirstCallCosts(pricing: ModelPricing, bytes: number, maxOutputTokens: number): number {
+  return pricing.most(bytes + addedPromptTokens, maxOutputTokens);
 }
 
 /**
  * A transport for one conversation that makes no call it has not set money
- * aside for. A call that reports its tokens counts at their price. One that
- * fails, is aborted or breaks off counts at the most it could have cost, unless
- * the API turned it away before the model started.
+ * aside for. A call counts at what the vendor reports it cost, or else at the
+ * price of the tokens it used. One that ends with neither known counts at the
+ * most it could have cost, unless the API turned it away before the model
+ * started.
  */
 export class MeteredTransport implements ModelTransport {
   /** Set once a call was not made because of a limit, or because the runner was stopped. */
   cutOff?: CutOff;
   /** Dollars counted so far. */
   spent = 0;
-  /** The part of {@link MeteredTransport.spent} that stands for calls that reported no tokens. */
+  /** The part of {@link MeteredTransport.spent} that stands for calls whose cost is not known. */
   estimated = 0;
 
   /** The last completed call: the size of its request, and the tokens the next one repeats of it. */
@@ -70,9 +73,10 @@ export class MeteredTransport implements ModelTransport {
   constructor(private readonly options: MeterOptions) {}
 
   async *streamTurn(request: ModelTurnRequest, signal: AbortSignal): AsyncIterable<ModelStreamEvent> {
-    const { model, transport } = this.options;
+    const { maxOutputTokens, pricing, transport } = this.options;
     const bytes = promptBytes(request);
-    const most = this.mostNextCallCosts(bytes);
+    const mostPromptTokens = this.mostPromptTokens(bytes);
+    const most = pricing.most(mostPromptTokens, maxOutputTokens);
     const reservation = yield* this.setAside(most, signal);
 
     let settled = false;
@@ -83,17 +87,26 @@ export class MeteredTransport implements ModelTransport {
       this.spent += cost;
       this.estimated += estimated;
     };
-    const settleInFull = (): void => settle(most, most);
+    const settleBy = (usage?: ModelUsage): void => {
+      const cost = transport.report?.cost ?? (usage && pricing.cost?.(usage));
+      if (cost === undefined) settle(most, most);
+      else settle(cost, 0);
+    };
+    const settleUnfinished = (): void => settleBy();
 
     let began = false;
     // At once, since a transport may take its time to notice the abort.
-    signal.addEventListener("abort", settleInFull, { once: true });
+    signal.addEventListener("abort", settleUnfinished, { once: true });
     try {
       for await (const event of transport.streamTurn(request, signal)) {
         began = true;
         if (event.type === "turn_end") {
-          settle(costOf(model, event.usage), 0);
-          this.last = { bytes, tokens: promptTokensOf(event.usage) + event.usage.outputTokens };
+          settleBy(event.usage);
+          const promptTokens = promptTokensOf(event.usage);
+          // An answer without a count reads as one of no tokens.
+          const tokens =
+            promptTokens > 0 ? promptTokens + event.usage.outputTokens : mostPromptTokens + maxOutputTokens;
+          this.last = { bytes, tokens };
         }
         yield event;
       }
@@ -101,21 +114,19 @@ export class MeteredTransport implements ModelTransport {
       if (!began && cause instanceof ProviderError && turnedAway.includes(cause.code)) settle(0, 0);
       throw cause;
     } finally {
-      signal.removeEventListener("abort", settleInFull);
-      settleInFull();
+      signal.removeEventListener("abort", settleUnfinished);
+      settleUnfinished();
     }
   }
 
   /**
-   * The most a call whose prompt is `bytes` long can cost. A later request
-   * repeats the one before it, whose tokens the API counted, and adds what the
-   * model wrote, reasoning included, and the bytes that are new.
+   * The most tokens a prompt `bytes` long can have. A later request repeats the
+   * one before it, whose tokens the API counted, and adds what the model wrote,
+   * reasoning included, and the bytes that are new.
    */
-  private mostNextCallCosts(bytes: number): number {
-    const { maxOutputTokens, model } = this.options;
-    if (!this.last) return mostAFirstCallCosts(model, bytes, maxOutputTokens);
-    const promptTokens = this.last.tokens + Math.max(0, bytes - this.last.bytes) + addedPromptTokens;
-    return mostACallCosts(model, promptTokens, maxOutputTokens);
+  private mostPromptTokens(bytes: number): number {
+    const { bytes: repeated, tokens } = this.last ?? { bytes: 0, tokens: 0 };
+    return tokens + Math.max(0, bytes - repeated) + addedPromptTokens;
   }
 
   /** Set `most` aside, waiting for other runs' calls to settle while it could still fit. */

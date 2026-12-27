@@ -34,6 +34,7 @@ function surroundings(
     print: (line) => printed.push(line),
     printed,
     connect,
+    readRouterModels: async () => assert.fail("the router's list was read"),
     onStop: () => {},
   };
 }
@@ -68,6 +69,7 @@ test("one invocation runs the models of one vendor, within the total approved fo
   for (const [models, vendor, approved] of [
     ["claude-opus-5-6,claude-sonnet-5-6", "anthropic", 50],
     ["gpt-6.3-astra,gpt-6.2-sol,gpt-6.1-terra,gpt-6-luna", "openai", 20],
+    ["zai-org/GLM-5.4,moonshotai/Kimi-K3.1-Pro", "huggingface", 10],
   ] as const) {
     const options = limited(models, String(approved));
     assert.ok("vendor" in options);
@@ -75,6 +77,8 @@ test("one invocation runs the models of one vendor, within the total approved fo
     assert.throws(() => limited(models, String(approved + 0.01)));
   }
   assert.throws(() => readOptions(["--models", "claude-sonnet-5-6,gpt-6-luna"]));
+  assert.throws(() => readOptions(["--models", "gpt-6-luna,zai-org/GLM-5.4"]));
+  assert.throws(() => readOptions(["--models", "gpt-unknown"]));
 
   // OpenAI's limit is on tokens a minute, which runs side by side pass.
   const parallel = (...argv: string[]): number => readOptions(argv).parallel;

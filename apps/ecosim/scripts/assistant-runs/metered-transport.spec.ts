@@ -14,10 +14,13 @@ import { ProviderError, ProviderErrorCode } from "@wendoo/assistant-harness";
 import type { ScriptedCall } from "@wendoo/assistant-harness/testing";
 import { ScriptedTransport } from "@wendoo/assistant-harness/testing";
 import { MeteredTransport } from "./metered-transport";
+import type { CallReport } from "./model-access";
+import type { ModelPricing } from "./prices";
+import { writtenPricing } from "./prices";
 import { Spending } from "./spending";
 import { resultsFolder } from "./test-only-results-folder";
 
-const model = "claude-opus-5-6";
+const pricing = writtenPricing("claude-opus-5-6");
 const maxOutputTokens = 50_000;
 
 function spendingOf(context: TestContext, limit: number): Spending {
@@ -27,9 +30,17 @@ function spendingOf(context: TestContext, limit: number): Spending {
 function metered(
   spending: Spending,
   transport: ModelTransport,
-  options: { readonly runLimit?: number } = {}
+  options: { readonly runLimit?: number; readonly pricing?: ModelPricing } = {}
 ): MeteredTransport {
-  return new MeteredTransport({ transport, model, maxOutputTokens, spending, runLimit: 100, run: "test", ...options });
+  return new MeteredTransport({
+    transport,
+    pricing,
+    maxOutputTokens,
+    spending,
+    runLimit: 100,
+    run: "test",
+    ...options,
+  });
 }
 
 const asked: ConversationMessage = { role: "user", content: [{ type: "text", text: "beep" }] };
@@ -162,6 +173,46 @@ describe("a call that does not fit", () => {
     await assert.rejects(waiting);
     assert.equal(transport.cutOff, "total-limit");
   });
+});
+
+describe("where the vendor reports what a call cost", () => {
+  /** The dearest a call can be is what it is for Opus; no price stands for the tokens of one. */
+  const reported = { most: pricing.most, guess: pricing.guess };
+  const run = async (context: TestContext, report: CallReport, script: readonly ScriptedCall[]) => {
+    const spending = spendingOf(context, 50);
+    const inner = Object.assign(new ScriptedTransport(script), { report });
+    const transport = metered(spending, inner, { pricing: reported });
+    await call(transport).catch(() => {});
+    return { spending, transport };
+  };
+
+  test("a call counts at that, whatever its tokens, and also when it fails after the report", async (context) => {
+    const usage = costing(0.5);
+    const failure = { text: ["So"], fails: new ProviderError(ProviderErrorCode.Unreachable) };
+    for (const script of [{ text: ["ok"], usage }, failure]) {
+      const { spending, transport } = await run(context, { cost: 0.125 }, [script]);
+      assert.deepEqual([spending.spent, transport.estimated], [0.125, 0]);
+    }
+  });
+
+  test("a call without a report counts at the most, though it told its tokens", async (context) => {
+    const { spending, transport } = await run(context, {}, [{ text: ["ok"], usage: costing(0.5) }]);
+    assert.ok(isTheMost(spending.spent), `${spending.spent}`);
+    assert.equal(transport.estimated, spending.spent);
+  });
+});
+
+// Such a call may have written its whole ceiling of reasoning, which the next prompt repeats unseen.
+test("what is set aside after a call that told no tokens covers all it could have written", async (context) => {
+  const spending = spendingOf(context, 50);
+  const failure = new ProviderError(ProviderErrorCode.Unreachable);
+  const none = { inputTokens: 0, cacheReadInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 0 };
+  const transport = metered(spending, new ScriptedTransport([{ text: ["ok"], usage: none }, { fails: failure }]));
+  await call(transport);
+  await assert.rejects(call(transport));
+
+  // The $1 of a full output, and its 50,000 tokens written to the cache at $5 a million.
+  assert.ok(transport.estimated > 1.25 && transport.estimated < 1.28, `${transport.estimated}`);
 });
 
 // A later prompt holds the reasoning of the calls before it, which the request the harness writes does not show.

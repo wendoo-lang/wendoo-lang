@@ -66,7 +66,14 @@ export async function runLocal(options: LocalOptions, shelf: BrainShelf, around:
         })
       );
       const transport = new StoppableTransport(timed, () => stopped);
-      return runRequest(plan, { shelf, transport, callMs: timed.callMs, reasoning, silenceMs: options.silenceMs });
+      return runRequest(plan, {
+        shelf,
+        transport,
+        calls: timed.calls,
+        brokenOff: timed.brokenOff,
+        reasoning,
+        silenceMs: options.silenceMs,
+      });
     },
     summary: (records) => summaryPage(records),
     tookOf: ({ wallMs }) => seconds(wallMs),

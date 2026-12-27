@@ -2,6 +2,23 @@ import type { ModelStreamEvent, ModelTransport, ModelTurnRequest } from "@wendoo
 import { Anthropic, createAnthropicTransport } from "@wendoo/assistant-providers/anthropic";
 import { createOpenAITransport, OpenAI, openaiProvider } from "@wendoo/assistant-providers/openai";
 import { keyPageFetch } from "./key-page/runner-side";
+import { watchedFetch } from "./watched-fetch";
+
+/** What a vendor says of one call beside its answer. */
+export interface CallReport {
+  /** The company that served it, where the vendor sends calls on to others. */
+  readonly company?: string;
+  /** Whether that is the company the model is pinned to. Absent where any company may serve it. */
+  readonly allowed?: boolean;
+  /** Dollars it cost. */
+  readonly cost?: number;
+}
+
+/** A transport for one conversation that may pass on what the vendor says of its calls. */
+export interface ReportingTransport extends ModelTransport {
+  /** What was said so far of the call made last. Absent for a vendor that says nothing. */
+  readonly report?: CallReport;
+}
 
 /** How a live run reaches the models. */
 export interface ModelAccess {
@@ -10,12 +27,14 @@ export interface ModelAccess {
   /** Milliseconds a call may go without a sign of life. Absent, the harness's own limit holds. */
   readonly silenceMs?: number;
   /** A transport for one conversation. */
-  transport(options: TransportWishes): ModelTransport;
+  transport(options: TransportWishes): ReportingTransport;
 }
 
 /** What a run asks of its transport. */
 export interface TransportWishes {
   readonly model: string;
+  /** The names an answer may give the company that `model` is pinned to. Absent where any company may serve it. */
+  readonly pinnedTo?: readonly string[];
   readonly maxOutputTokens: number;
   /** Given the reasoning summary of each call, by turn id. Absent, none is asked for. */
   readonly onReasoning?: (turnId: string, summary: string) => void;
@@ -75,22 +94,6 @@ function isCharged(event: {
   return (event.type !== "response.failed" && event.type !== "error") || !!event.response?.usage;
 }
 
-/** Passes an event stream on, and calls `onCharged` before it passes on what a charge may be made for. */
-function watching(onCharged: () => void): TransformStream<Uint8Array, Uint8Array> {
-  const decoder = new TextDecoder();
-  let rest = "";
-  return new TransformStream({
-    transform: (piece, passOn) => {
-      const lines = (rest + decoder.decode(piece, { stream: true })).split("\n");
-      rest = lines.pop()!;
-      for (const line of lines) {
-        if (line.startsWith("data: {") && isCharged(JSON.parse(line.slice("data: ".length)))) onCharged();
-      }
-      passOn.enqueue(piece);
-    },
-  });
-}
-
 /**
  * A transport over `client` for one conversation. OpenAI can turn a call away
  * after it began the stream. Such a call fails here without an event before it,
@@ -102,16 +105,9 @@ class OpenAIRunTransport implements ModelTransport {
   private readonly inner: ModelTransport;
 
   constructor(client: OpenAI, send: typeof fetch, { model, ...wishes }: TransportWishes) {
-    const watched: typeof fetch = async (input, init) => {
-      const answer = await send(input, init);
-      if (!answer.ok || !answer.body) return answer;
-      const body = answer.body.pipeThrough(
-        watching(() => {
-          this.charged = true;
-        })
-      );
-      return new Response(body, answer);
-    };
+    const watched = watchedFetch(send, (event) => {
+      if (isCharged(event as Parameters<typeof isCharged>[0])) this.charged = true;
+    });
     this.inner = createOpenAITransport({ client: client.withOptions({ fetch: watched }), modelId: model, ...wishes });
   }
 
@@ -129,7 +125,7 @@ class OpenAIRunTransport implements ModelTransport {
  * and nothing from the environment.
  */
 export async function openaiAccess(resultsDir: string): Promise<ModelAccess> {
-  const send = await keyPageFetch(resultsDir);
+  const send = await keyPageFetch(resultsDir, "openai");
   const client = new OpenAI({
     apiKey: "held-by-the-key-page",
     adminAPIKey: null,

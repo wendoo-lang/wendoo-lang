@@ -10,17 +10,26 @@ export interface BatchOptions {
   readonly onRecord: (record: RunRecord) => void;
 }
 
-/** Failures that lie with the account, whichever run meets them. */
+/** Why a batch ended early. */
+export interface BatchStop {
+  /** The run the others would fail as. */
+  readonly by: RunRecord;
+  /** The runs that were not started, were cut off, or failed in the same way. */
+  readonly left: readonly RunPlan[];
+}
+
+/** Failures that lie with the account, whichever run meets them. The harness has waited out a rate limit once already. */
 const ofTheAccount: readonly ProviderErrorCode[] = [
   ProviderErrorCode.CredentialRejected,
   ProviderErrorCode.ModelUnavailable,
   ProviderErrorCode.OutOfCredit,
+  ProviderErrorCode.RateLimited,
 ];
 
 /**
  * Whether the runs after `record` would fail as it did: the account cannot
- * pay, is not signed in or may not use the model, or the provider failed the
- * run before the model answered once.
+ * pay, is not signed in, may not use the model or has reached a rate limit, or
+ * the provider failed the run before the model answered once.
  */
 function dooms(record: RunRecord): boolean {
   const { ending } = record.turns[record.turns.length - 1]!;
@@ -34,11 +43,12 @@ function dooms(record: RunRecord): boolean {
  * leaves the system prompt in the provider's cache for the others, and a model
  * that cannot be reached costs one run's reservation, not several.
  *
- * @returns The run that ended the batch early, if one did.
+ * @returns What ended the batch early, if anything did.
  */
-export async function runBatch(plans: readonly RunPlan[], options: BatchOptions): Promise<RunRecord | undefined> {
+export async function runBatch(plans: readonly RunPlan[], options: BatchOptions): Promise<BatchStop | undefined> {
   const { execute, onRecord, parallel } = options;
   let doomed: RunRecord | undefined;
+  const made = new Set<RunPlan>();
   const carryOut = async (waiting: RunPlan[], workers: number): Promise<void> => {
     const work = async (): Promise<void> => {
       while (!doomed) {
@@ -47,6 +57,7 @@ export async function runBatch(plans: readonly RunPlan[], options: BatchOptions)
         const record = await execute(plan);
         onRecord(record);
         if (dooms(record)) doomed ??= record;
+        else if (!record.cutOff) made.add(plan);
       }
     };
     await Promise.all(Array.from({ length: workers }, work));
@@ -56,5 +67,5 @@ export async function runBatch(plans: readonly RunPlan[], options: BatchOptions)
     await carryOut([first!], 1);
     await carryOut(others, parallel);
   }
-  return doomed;
+  return doomed && { by: doomed, left: plans.filter((plan) => !made.has(plan)) };
 }

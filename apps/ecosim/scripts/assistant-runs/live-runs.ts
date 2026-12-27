@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { runBatch } from "./batch";
 import type { ModelAccess } from "./model-access";
 import type { BatchChoice } from "./options";
-import { outcomeOf, runPage, summaryOf } from "./pages";
+import { outcomeOf, runPage, strayedWords, summaryOf } from "./pages";
+import type { RouterListing } from "./router-models";
 import type { RunPlan, RunRecord } from "./run";
 import { runName } from "./run";
 import type { Vendor } from "./vendors";
@@ -22,6 +23,8 @@ export interface Surroundings {
   readonly print: (line: string) => void;
   /** Makes the access to the models of `vendor`. Called in a live invocation on them alone. Rejects, in words for the person, when there is none. */
   readonly connect: (vendor: Vendor) => Promise<ModelAccess>;
+  /** Reads models from the list of Hugging Face's router. Called in every invocation on them, a dry one too. Rejects, in words for the person, when it cannot. */
+  readonly readRouterModels: (ids: readonly string[]) => Promise<readonly RouterListing[]>;
   /** The token of the server `--server` names. It goes to that server alone. */
   readonly serverToken?: string;
   /** Hands over what stops the runner: no further model call starts, and the ones under way finish. */
@@ -37,6 +40,22 @@ export interface LiveMeans {
   readonly tookOf: (record: RunRecord) => string;
 }
 
+/** Command lines that make `plans`, of one model: one for each effort and number of repeats among them. */
+function argumentsFor(plans: readonly RunPlan[]): readonly string[] {
+  const repeats = new Map<string, Map<string, number>>();
+  for (const { effort, request } of plans) {
+    const ofEffort = repeats.get(effort) ?? new Map<string, number>();
+    repeats.set(effort, ofEffort.set(request.name, (ofEffort.get(request.name) ?? 0) + 1));
+  }
+  return [...repeats].flatMap(([effort, ofEffort]) =>
+    [...new Set(ofEffort.values())].map((times) => {
+      const names = [...ofEffort].filter(([, count]) => count === times).map(([name]) => name);
+      const tail = times > 1 ? ` --repeats ${times}` : "";
+      return `--models ${plans[0]!.model} --efforts ${effort} --requests ${names.join(",")}${tail}`;
+    })
+  );
+}
+
 /**
  * Make the runs, writing each one's page as it ends and the summary after every one.
  *
@@ -49,7 +68,7 @@ export async function carryOut(choice: BatchChoice, around: Surroundings, means:
   mkdirSync(folder);
   const summaryPath = join(folder, "summary.md");
   const records: RunRecord[] = [];
-  const failed = await runBatch(choice.plans, {
+  const stop = await runBatch(choice.plans, {
     parallel: choice.parallel,
     execute: means.execute,
     onRecord: (record) => {
@@ -59,9 +78,23 @@ export async function carryOut(choice: BatchChoice, around: Surroundings, means:
       writeFileSync(`${file}.json`, `${JSON.stringify(record, undefined, 2)}\n`);
       writeFileSync(summaryPath, means.summary(records));
       writeFileSync(join(folder, "summary.json"), `${JSON.stringify(summaryOf(records), undefined, 2)}\n`);
-      print(`  ${runName(record.plan)}: ${outcomeOf(record)}, ${means.tookOf(record)}`);
+      const strayed = strayedWords([record]);
+      print(`  ${runName(record.plan)}: ${outcomeOf(record)}, ${means.tookOf(record)}${strayed ? `. ${strayed}` : ""}`);
     },
   });
-  if (failed) print(`The other runs were not started: they would fail as ${runName(failed.plan)} did.`);
+  const strayed = strayedWords(records);
+  if (strayed) print(strayed);
+  if (stop) {
+    const { by, left } = stop;
+    const { detail } = by.turns[by.turns.length - 1]!;
+    print(
+      `The other runs were not started: they would fail as ${runName(by.plan)} did${detail ? ` (${detail})` : ""}.`
+    );
+    const { model } = by.plan;
+    print(`Left to run on ${model}:`);
+    for (const argv of argumentsFor(left.filter((plan) => plan.model === model))) print(`  ${argv}`);
+    const others = new Set(left.map((plan) => plan.model).filter((other) => other !== model));
+    if (others.size > 0) print(`Runs are left on ${[...others].join(", ")} too.`);
+  }
   return summaryPath;
 }

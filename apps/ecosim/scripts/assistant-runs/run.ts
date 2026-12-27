@@ -12,8 +12,10 @@ import { Conversation, createWorkspaceToolClient, refusalOf } from "@wendoo/assi
 import type { Check } from "./expectations";
 import { checkExpectations } from "./expectations";
 import type { CutOff } from "./metered-transport";
+import type { CallReport } from "./model-access";
 import type { TrialRequest } from "./requests";
 import type { BrainShelf } from "./starting-brains";
+import type { CallFacts, TimedCall } from "./timed-transport";
 
 /** One run to make: a request on a model at an effort. */
 export interface RunPlan {
@@ -41,6 +43,8 @@ export interface ToolCallRecord {
 export type TurnStep =
   | {
       readonly kind: "model";
+      /** Which of the turn's calls wrote it, counted from 0. A call that wrote nothing has no step. */
+      readonly call: number;
       readonly reasoning?: string;
       readonly text?: string;
       readonly tools: readonly ToolCallRecord[];
@@ -48,10 +52,7 @@ export type TurnStep =
   | { readonly kind: "notice"; readonly text: string };
 
 /** One completed model call. */
-export interface CallRecord extends TranscriptCall {
-  /** Milliseconds it took. */
-  readonly ms: number;
-}
+export interface CallRecord extends TranscriptCall, CallFacts {}
 
 /** One turn of a run. */
 export interface TurnRecord {
@@ -76,8 +77,10 @@ export interface RunRecord {
   readonly checks?: readonly Check[];
   /** Dollars. Absent for a run on a local server. */
   readonly cost?: number;
-  /** The part of `cost` that stands for calls that reported no tokens, each at the most it could cost. */
+  /** The part of `cost` that stands for calls whose cost is not known, each at the most it could cost. */
   readonly estimatedCost?: number;
+  /** What was said of each call a company took on and did not complete. Absent when there was none. */
+  readonly brokenOff?: readonly CallReport[];
   readonly wallMs: number;
 }
 
@@ -87,7 +90,7 @@ export interface RunTransport extends ModelTransport {
   readonly cutOff?: CutOff;
   /** Dollars counted so far. Absent where calls cost nothing. */
   readonly spent?: number;
-  /** The part of `spent` that stands for calls that reported no tokens. */
+  /** The part of `spent` that stands for calls whose cost is not known. */
   readonly estimated?: number;
 }
 
@@ -95,8 +98,10 @@ export interface RunTransport extends ModelTransport {
 export interface RunMeans {
   readonly shelf: BrainShelf;
   readonly transport: RunTransport;
-  /** Milliseconds of each completed call, as the transport collects them. */
-  readonly callMs: readonly number[];
+  /** The facts of each completed call, as the transport collects them. */
+  readonly calls: readonly TimedCall[];
+  /** What was said of the calls that did not complete, as the transport collects it. */
+  readonly brokenOff: readonly CallReport[];
   /** Reasoning summaries by the turn id of the call that wrote them, as the transport collects them. */
   readonly reasoning: ReadonlyMap<string, string>;
   /** Milliseconds a call may go without a sign of life. Absent, the harness's own limit holds. */
@@ -108,8 +113,8 @@ const timer: Timer = (ms, callback) => {
   return { cancel: () => clearTimeout(handle) };
 };
 
-/** The steps of `turn` in order: each model call with the results of its tools, and each notice. */
-function stepsOf(turn: TranscriptTurn, reasoning: ReadonlyMap<string, string>): TurnStep[] {
+/** The steps of `turn` in order: each model call with the results of its tools, and each notice. `callIds` are the turn ids of its calls. */
+function stepsOf(turn: TranscriptTurn, callIds: readonly string[], reasoning: ReadonlyMap<string, string>): TurnStep[] {
   const results = new Map(
     turn.messages.flatMap(({ role, content }) =>
       role === "user"
@@ -134,6 +139,7 @@ function stepsOf(turn: TranscriptTurn, reasoning: ReadonlyMap<string, string>): 
     const summary = reasoning.get(message.turnId);
     steps.push({
       kind: "model",
+      call: callIds.indexOf(message.turnId),
       ...(summary ? { reasoning: summary } : {}),
       ...(texts.length > 0 ? { text: texts.join("") } : {}),
       tools,
@@ -149,7 +155,7 @@ function stepsOf(turn: TranscriptTurn, reasoning: ReadonlyMap<string, string>): 
  */
 export async function runRequest(plan: RunPlan, means: RunMeans): Promise<RunRecord> {
   const { effort, request } = plan;
-  const { callMs, reasoning, shelf, silenceMs, transport } = means;
+  const { brokenOff, calls, reasoning, shelf, silenceMs, transport } = means;
   const workspace = shelf.open(request.brain);
   const before = readProject(workspace);
   const conversation = new Conversation({
@@ -166,12 +172,20 @@ export async function runRequest(plan: RunPlan, means: RunMeans): Promise<RunRec
   for (const says of request.says) {
     const ending = await conversation.send({ kind: "text", text: says }, { transport });
     const turn = conversation.transcript()[turns.length]!;
+    const facts = calls.slice(callsBefore, callsBefore + turn.calls.length);
     turns.push({
       says,
       ending,
       ...(turn.detail === undefined ? {} : { detail: turn.detail }),
-      steps: stepsOf(turn, reasoning),
-      calls: turn.calls.map((call, index) => ({ ...call, ms: callMs[callsBefore + index]! })),
+      steps: stepsOf(
+        turn,
+        facts.map(({ turnId }) => turnId),
+        reasoning
+      ),
+      calls: turn.calls.map((call, index) => {
+        const { turnId: _, ...known } = facts[index]!;
+        return { ...call, ...known };
+      }),
       after: readProject(workspace),
     });
     callsBefore += turn.calls.length;
@@ -187,6 +201,7 @@ export async function runRequest(plan: RunPlan, means: RunMeans): Promise<RunRec
     ...(cutOff ? { cutOff } : {}),
     ...(judged ? { checks: checkExpectations(request.expect ?? {}, before, readProject(workspace)) } : {}),
     ...(spent === undefined ? {} : { cost: spent, estimatedCost: estimated }),
+    ...(brokenOff.length > 0 ? { brokenOff } : {}),
     wallMs: Math.round(performance.now() - startedAt),
   };
 }

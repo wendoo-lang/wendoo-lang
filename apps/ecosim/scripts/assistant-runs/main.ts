@@ -1,7 +1,17 @@
+import { huggingFaceAccess } from "./hugging-face-access";
+import type { ModelAccess } from "./model-access";
 import { anthropicAccess, openaiAccess } from "./model-access";
 import { readOptions, usage } from "./options";
 import { resultsDir } from "./results-dir";
+import { readRouterModels } from "./router-models";
 import { runInvocation } from "./runner";
+import type { Vendor } from "./vendors";
+
+const access: Readonly<Record<Vendor, () => Promise<ModelAccess>>> = {
+  anthropic: async () => anthropicAccess(),
+  openai: () => openaiAccess(resultsDir),
+  huggingface: () => huggingFaceAccess(resultsDir),
+};
 
 async function main(argv: readonly string[]): Promise<void> {
   if (argv.includes("--help")) {
@@ -11,7 +21,8 @@ async function main(argv: readonly string[]): Promise<void> {
   await runInvocation(readOptions(argv), {
     resultsDir,
     print: (line) => console.log(line),
-    connect: async (vendor) => (vendor === "openai" ? openaiAccess(resultsDir) : anthropicAccess()),
+    connect: (vendor) => access[vendor](),
+    readRouterModels: (ids) => readRouterModels(ids),
     serverToken: process.env.LOCAL_MODEL_TOKEN?.trim() || undefined,
     onStop: (stop) => {
       process.once("SIGINT", () => {
