@@ -67,7 +67,6 @@ export class BrainRuleDef implements IBrainRuleDef {
   private do_: BrainTileSet;
   private comment_?: string;
   private trigger_: RuleTriggerMode = RuleTriggerMode.When;
-  private readonly tileSetSubscriptions_ = new Dict<BrainTileSet, () => void>();
   private readonly childRuleSubscriptions_ = new Dict<BrainRuleDef, () => void>();
   private dirtyChangedDebounceThread_?: thread;
   /**
@@ -117,24 +116,6 @@ export class BrainRuleDef implements IBrainRuleDef {
     this.ruleId_ = mintDocumentId(this.rng_);
     this.children_.forEach((child) => {
       child.mintNewRuleIds();
-    });
-  }
-
-  /**
-   * Clean up all subscriptions. Called when rule is being destroyed.
-   */
-  private dispose_(): void {
-    // Cancel any pending debounced emissions
-    if (this.dirtyChangedDebounceThread_) {
-      task.cancel(this.dirtyChangedDebounceThread_);
-      this.dirtyChangedDebounceThread_ = undefined;
-    }
-    // Unsubscribe from tilesets
-    this.unsubscribeFromTileSet_(this.when_);
-    this.unsubscribeFromTileSet_(this.do_);
-    // Unsubscribe from all children
-    this.children_.forEach((child) => {
-      this.unsubscribeFromChildRule_(child);
     });
   }
 
@@ -610,41 +591,6 @@ export class BrainRuleDef implements IBrainRuleDef {
     return true;
   }
 
-  delete(): boolean {
-    const parent = this.ancestor_;
-    if (parent) {
-      const index = parent.children_.indexOf(this);
-      if (index >= 0) {
-        parent.children_.remove(index);
-        parent.unsubscribeFromChildRule_(this);
-      }
-      // Signal structural change so it propagates up to the page
-      parent.emitDirtyChangedDebounced_();
-    } else {
-      // We're at page level
-      const page = this.page();
-      if (!page) return false;
-      const index = page.children().indexOf(this);
-      if (index >= 0) {
-        page.children().remove(index);
-      }
-    }
-
-    // Clean up this rule's state
-    this.ancestor_ = undefined;
-    this.emitter_.emit("rule_deleted", {});
-
-    // Dispose of all subscriptions
-    this.dispose_();
-
-    // Delete children recursively after cleanup (to help GC)
-    this.children_.forEach((child) => {
-      child.delete();
-    });
-
-    return true;
-  }
-
   appendNewRule(): BrainRuleDef {
     const rule = new BrainRuleDef(this.rng_);
     this.children_.push(rule);
@@ -661,16 +607,54 @@ export class BrainRuleDef implements IBrainRuleDef {
     rule.markDirty();
   }
 
+  /**
+   * Take the child at `index` out from under this rule, with every rule nested
+   * under it, and return it. {@link addRuleAtIndex} puts it back as it was.
+   */
   removeRuleAtIndex(index: number): BrainRuleDef | undefined {
     const rule = this.children_.get(index);
     if (rule) {
       this.children_.remove(index);
       this.unsubscribeFromChildRule_(rule);
-      rule.ancestor_ = undefined;
-      rule.markDirty();
+      rule.leaveDocument_();
+      this.emitDirtyChangedDebounced_();
       return rule;
     }
     return undefined;
+  }
+
+  /**
+   * Detach this rule from what held it, once that no longer lists it. The rule
+   * and every rule nested under it are laid aside and each emits `rule_deleted`.
+   */
+  leaveDocument_(): void {
+    this.ancestor_ = undefined;
+    this.page_ = undefined;
+    this.layAside_();
+    this.announceDeleted_();
+  }
+
+  /**
+   * Leave this rule, and every rule nested under it, needing a typecheck and
+   * with no report still to come, for the time it is out of the document.
+   */
+  layAside_(): void {
+    this.markDirty();
+    this.cancelReports_();
+  }
+
+  private cancelReports_(): void {
+    this.cancelDirtyChanged_();
+    this.children_.forEach((child) => {
+      child.cancelReports_();
+    });
+  }
+
+  private announceDeleted_(): void {
+    this.emitter_.emit("rule_deleted", {});
+    this.children_.forEach((child) => {
+      child.announceDeleted_();
+    });
   }
 
   containsTileId(tileId: string): boolean {
@@ -770,10 +754,7 @@ export class BrainRuleDef implements IBrainRuleDef {
    * Cancels any pending emission and schedules a new one.
    */
   private emitDirtyChangedDebounced_(): void {
-    // Cancel any pending emission
-    if (this.dirtyChangedDebounceThread_) {
-      task.cancel(this.dirtyChangedDebounceThread_);
-    }
+    this.cancelDirtyChanged_();
     // Schedule new emission with a small delay (0.05 seconds / 50ms)
     this.dirtyChangedDebounceThread_ = task.delay(0.05, () => {
       this.dirtyChangedDebounceThread_ = undefined;
@@ -781,11 +762,16 @@ export class BrainRuleDef implements IBrainRuleDef {
     });
   }
 
-  private subscribeToTileSet_(tileSet: BrainTileSet): void {
-    // Unsubscribe first if already subscribed (safety)
-    this.unsubscribeFromTileSet_(tileSet);
+  /** Drop the scheduled rule_dirtyChanged event, if there is one. */
+  private cancelDirtyChanged_(): void {
+    if (this.dirtyChangedDebounceThread_) {
+      task.cancel(this.dirtyChangedDebounceThread_);
+      this.dirtyChangedDebounceThread_ = undefined;
+    }
+  }
 
-    const unsubTileSetChanged = tileSet.events().on("tileSet_dirtyChanged", (data) => {
+  private subscribeToTileSet_(tileSet: BrainTileSet): void {
+    tileSet.events().on("tileSet_dirtyChanged", (data) => {
       // A mark travels WHEN -> own DO -> each child's WHEN, so marking one side
       // marks, once each, the tile sets that read from it: the DO side after
       // the WHEN side, and both sides of every rule nested under the rule.
@@ -800,45 +786,17 @@ export class BrainRuleDef implements IBrainRuleDef {
       }
       this.emitDirtyChangedDebounced_();
     });
-    const unsubTileSetTypechecked = tileSet.events().on("tileSet_typechecked", (data) => {
-      // Don't emit anything here for now
-    });
-
-    const unsubscribeAll = () => {
-      unsubTileSetChanged();
-      unsubTileSetTypechecked();
-    };
-
-    this.tileSetSubscriptions_.set(tileSet, unsubscribeAll);
-  }
-
-  private unsubscribeFromTileSet_(tileSet: BrainTileSet): void {
-    const unsubscribe = this.tileSetSubscriptions_.get(tileSet);
-    if (unsubscribe) {
-      unsubscribe();
-      this.tileSetSubscriptions_.delete(tileSet);
-    }
   }
 
   private subscribeToChildRule_(childRule: BrainRuleDef): void {
     // Unsubscribe first if already subscribed (safety)
     this.unsubscribeFromChildRule_(childRule);
 
-    const unsubRuleDeleted = childRule.events().on("rule_deleted", () => {
-      // Child rule deleted event can be used to clean up or propagate
-      // For now, we just listen to it
-    });
-    const unsubRuleMarkedDirty = childRule.events().on("rule_dirtyChanged", ({ isDirty }) => {
+    const unsubscribe = childRule.events().on("rule_dirtyChanged", () => {
       // Propagate dirty state up to parent
       this.emitDirtyChangedDebounced_();
     });
-
-    const unsubscribeAll = () => {
-      unsubRuleDeleted();
-      unsubRuleMarkedDirty();
-    };
-
-    this.childRuleSubscriptions_.set(childRule, unsubscribeAll);
+    this.childRuleSubscriptions_.set(childRule, unsubscribe);
   }
 
   private unsubscribeFromChildRule_(childRule: BrainRuleDef): void {

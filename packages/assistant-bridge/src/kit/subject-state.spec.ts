@@ -6,7 +6,7 @@
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { SimulationRun } from "../target/adapter.js";
+import type { SimulationRun, TargetAdapter } from "../target/adapter.js";
 import {
   createTargetAdapter,
   FAKE_BELL_CHANNEL,
@@ -26,9 +26,13 @@ const kFirstRulePath = "0/0";
 /** Seed every rehearsal here draws from. */
 const kSeed = 20260812;
 
-/** Rehearse `workspace` with the signal held on for the whole run. */
-function rehearse(workspace: AuthoringWorkspace, thinks: number): Promise<SimulationRun> {
-  return workspace.adapter.run({
+/** Rehearse `workspace` in `adapter`, a fresh one when not given, with the signal held on for the whole run. */
+function rehearse(
+  workspace: AuthoringWorkspace,
+  thinks: number,
+  adapter: TargetAdapter = createTargetAdapter()
+): Promise<SimulationRun> {
+  return adapter.run({
     brainDef: workspace.brainDef,
     scenario: { seed: kSeed, subject: FAKE_SUBJECT, inputs: [{ kind: FAKE_INPUT_KIND, at: 0, value: true }] },
     thinks,
@@ -70,8 +74,7 @@ describe("subject state channels", () => {
   });
 
   test("records a channel again on the think its value changed", async () => {
-    const adapter = createTargetAdapter();
-    const workspace = createAuthoringWorkspace(adapter, "ringing brain");
+    const workspace = createAuthoringWorkspace(createTargetAdapter(), "ringing brain");
     const ruleId = ruleIdAt(workspace.brainDef, kFirstRulePath);
     const placed = proposeEdit(workspace, {
       op: "placeTiles",
@@ -108,9 +111,9 @@ describe("subject state channels", () => {
     const adapter = createTargetAdapter();
     const workspace = createAuthoringWorkspace(adapter, "numbered brain");
 
-    const first = await rehearse(workspace, 2);
-    const second = await rehearse(workspace, 2);
-    const third = await rehearse(workspace, 2);
+    const first = await rehearse(workspace, 2, adapter);
+    const second = await rehearse(workspace, 2, adapter);
+    const third = await rehearse(workspace, 2, adapter);
 
     assert.deepEqual([first.runId, second.runId, third.runId], ["run-1", "run-2", "run-3"]);
   });

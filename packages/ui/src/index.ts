@@ -6,14 +6,18 @@ export * from "./asset-url";
 export * from "./brain-editor";
 // Extension browser dialog
 export * from "./extension-browser";
+// What a home screen says of its app
+export * from "./introduction";
 // Shared utility library
 export * from "./lib";
 // Safe-subset markdown renderer
 export * from "./markdown";
 // Self-contained print document builder and transport
 export * from "./print/standalone-print-document";
-// Project picker
-export * from "./project-picker";
+// Profile chip
+export * from "./profile-chip";
+// Projects as cards
+export * from "./project-groups";
 // Package-level runtime settings
 export * from "./settings";
 export * from "./ui";

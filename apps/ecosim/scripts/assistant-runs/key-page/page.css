@@ -1,0 +1,51 @@
+:root {
+  color-scheme: light dark;
+  font:
+    16px / 1.5 system-ui,
+    sans-serif;
+}
+
+main {
+  max-width: 38rem;
+  margin: 2rem auto;
+  padding: 0 1rem;
+}
+
+h1 {
+  font-size: 1.4rem;
+}
+
+#standing {
+  font-weight: 600;
+}
+
+#key {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0.25rem 0;
+  padding: 0.5rem;
+  font: inherit;
+  -webkit-text-security: disc;
+}
+
+#problem {
+  min-height: 1.5rem;
+  margin: 0.25rem 0;
+}
+
+button {
+  padding: 0.4rem 0.9rem;
+  font: inherit;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+}
+
+dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

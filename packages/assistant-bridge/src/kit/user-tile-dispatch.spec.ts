@@ -52,7 +52,7 @@ function workspaceDrivingUserTile(): AuthoringWorkspace {
 function rehearse(workspace: AuthoringWorkspace): Promise<SimulationRun> {
   const actionBundle = workspace.environment.appliedActionBundle();
   assert.ok(actionBundle, "the workspace environment reports the bundle it carries");
-  return workspace.adapter.run({
+  return createTargetAdapter().run({
     brainDef: workspace.brainDef,
     scenario: kScenario,
     thinks: kThinks,
@@ -98,7 +98,7 @@ describe("a rehearsal of a document naming a compiled user tile", () => {
     const workspace = workspaceDrivingUserTile();
 
     await assert.rejects(
-      workspace.adapter.run({ brainDef: workspace.brainDef, scenario: kScenario, thinks: kThinks }),
+      createTargetAdapter().run({ brainDef: workspace.brainDef, scenario: kScenario, thinks: kThinks }),
       (error: unknown) =>
         error instanceof RehearsalRejection &&
         error.code === RehearsalRejectionCode.TilesUnresolved &&
@@ -109,7 +109,7 @@ describe("a rehearsal of a document naming a compiled user tile", () => {
   test("runs a document whose only unresolvable tile stands in an excluded rule", async () => {
     const workspace = workspaceDrivingUserTile();
 
-    const run = await workspace.adapter.run({
+    const run = await createTargetAdapter().run({
       brainDef: workspace.brainDef,
       scenario: kScenario,
       thinks: kThinks,

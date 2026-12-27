@@ -14,10 +14,10 @@ import type {
   SimulationRun,
   SubjectStateChannel,
   TargetAdapter,
-  TargetManifest,
   ThinkObservation,
 } from "../target/adapter.js";
 import { ADAPTER_CONTRACT_VERSION, DispatchOutcome } from "../target/adapter.js";
+import type { TargetManifest } from "../target/target-facts.js";
 import { locateRules, ruleIdsByPath } from "../tools/workspace.js";
 import { createRehearsalEnvironment, createSeededRng } from "./environment.js";
 import type { NumberText, ValueLabel } from "./value-text.js";

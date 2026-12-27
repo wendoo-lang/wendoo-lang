@@ -1,4 +1,4 @@
-import type { AuthoringWorkspace } from "@wendoo/assistant-bridge";
+import type { AuthoringWorkspace, TargetAdapter } from "@wendoo/assistant-bridge";
 import type { ToolCallMediator } from "@wendoo/assistant-bridge/relay";
 import { serveToolCalls, unservedToolResults } from "@wendoo/assistant-bridge/relay";
 import type {
@@ -21,13 +21,13 @@ import { assertUnreachable } from "@wendoo/core";
 import type { TelemetryProvider } from "@wendoo/core/telemetry";
 import { createDefaultTelemetryProvider } from "@wendoo/core/telemetry";
 import type { PersonActivity } from "../app/person-activity";
-import type { AssistantSessionFailCode } from "../assistant-events";
-import { trackAssistantEvent } from "../assistant-events";
 import type { ConversationStore, ConversationUpdate } from "../conversation/store";
 import { emptyConversationStore, recordFor, withActiveBrain, withUpdate } from "../conversation/store";
 import type { AssistantChannel, AssistantConnect } from "./channel";
 import type { SessionPresence } from "./presence";
 import { documentPresence } from "./presence";
+import type { AssistantSessionFailCode } from "./session-events";
+import { trackSessionEvent } from "./session-events";
 import type { SessionStatuses } from "./sessions";
 import { AssistantStatus, emptySessions, sessionStatus, withSessionStatus } from "./sessions";
 
@@ -131,7 +131,7 @@ export interface AssistantMachineState {
 
 /** What one machine is built over. */
 export interface AssistantMachineOptions {
-  /** Opens one relay session. Called once per brain that opens one, never at construction. */
+  /** Opens one relay session for a brain. Called once per brain that opens one, never at construction. */
   readonly connect: AssistantConnect;
   /** What the handshake declares this client serves. */
   readonly manifest: RelayToolManifest;
@@ -144,6 +144,8 @@ export interface AssistantMachineOptions {
    * leaves the turn running.
    */
   readonly workspace: (brainId: string) => AuthoringWorkspace;
+  /** The target `simulate` calls rehearse in. Absent, each such call is answered with an error. */
+  readonly adapter?: TargetAdapter;
   /** Consulted before each call in a batch once the person has not taken the turn over; every call runs when absent. */
   readonly mediate?: ToolCallMediator;
   /**
@@ -432,10 +434,15 @@ export class AssistantMachine {
 
   /**
    * Ask every running turn to stop, whatever brain it was sent for and whether
-   * or not that brain is the active one. A turn still waiting for its session is
-   * asked as soon as the session opens. Changes nothing when no turn is running.
+   * or not that brain is the active one, and drop everything waiting to take a
+   * turn after one. A turn still waiting for its session is asked as soon as the
+   * session opens. Changes nothing when no turn is running.
    */
   stopAll(): void {
+    if (this.queued.size > 0) {
+      this.queued.clear();
+      this.commit({ pending: this.waitingAsks() });
+    }
     for (const [brainId, status] of this.current.sessions) {
       if (status === AssistantStatus.TurnActive) this.askToStop(brainId);
     }
@@ -626,7 +633,7 @@ export class AssistantMachine {
 
   /** Report a brain's session coming to stand failed for the reason `code` names. */
   private reportFailed(code: AssistantSessionFailCode): void {
-    trackAssistantEvent(this.telemetry, "assistant.session.fail", { code });
+    trackSessionEvent(this.telemetry, "assistant.session.fail", { code });
   }
 
   /**
@@ -754,7 +761,7 @@ export class AssistantMachine {
       timer = setTimeout(() => resolve(runOut), sessionOpenTimeoutMs);
     });
     try {
-      const connecting = this.options.connect();
+      const connecting = this.options.connect(brainId);
       const connected = await Promise.race([connecting, runsOut]);
       if (connected === runOut) {
         void connecting.then(
@@ -849,7 +856,10 @@ export class AssistantMachine {
           });
           let served: RelayToolResultBatch;
           try {
-            served = await serveToolCalls(this.options.workspace(brainId), message, this.mediatorFor(brainId));
+            served = await serveToolCalls(this.options.workspace(brainId), message, {
+              mediate: this.mediatorFor(brainId),
+              adapter: this.options.adapter,
+            });
           } catch {
             const unserved = unservedToolResults(message);
             this.recordBatch(brainId, message, unserved);

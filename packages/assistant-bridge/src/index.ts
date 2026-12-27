@@ -32,7 +32,6 @@ export type {
   SimulationScenario,
   SubjectStateChannel,
   TargetAdapter,
-  TargetManifest,
   ThinkObservation,
   WorldObservation,
 } from "./target/adapter.js";
@@ -57,6 +56,10 @@ export {
   declaredSurfaceSchema,
   readDeclaredSurface,
 } from "./target/declared-surface.js";
+export type { TargetFacts, TargetManifest } from "./target/target-facts.js";
+export type { TileDocContent, TileDocEntry } from "./target/tile-docs.js";
+export { pairTileDocs } from "./target/tile-docs.js";
+export { toolCallIdentity } from "./tools/call-identity.js";
 export type { CompileDiagnostic, CompileResult } from "./tools/compile.js";
 export { compileBrain } from "./tools/compile.js";
 export type {
@@ -86,8 +89,15 @@ export type { CatalogGroup, CatalogTile, CatalogView } from "./tools/read-catalo
 export { catalogTiles, catalogTilesInScope, readCatalog } from "./tools/read-catalog.js";
 export type { LibraryShelfEntry, LibraryShelfView } from "./tools/read-libraries.js";
 export { readLibraries } from "./tools/read-libraries.js";
-export type { ProjectPage, ProjectPageRef, ProjectRule, ProjectTile, ProjectView } from "./tools/read-project.js";
-export { readProject, readRule } from "./tools/read-project.js";
+export type {
+  ProjectPage,
+  ProjectPageRef,
+  ProjectRule,
+  ProjectTile,
+  ProjectView,
+  RulePlaces,
+} from "./tools/read-project.js";
+export { readProject, readRule, rulePlaces } from "./tools/read-project.js";
 export type { PolicyDecision, ProposalPolicyEntry, ProposalVerdict } from "./tools/rejection-policy.js";
 export { acceptedDiagCodes, decideProposal, proposalPolicy, proposalVerdict } from "./tools/rejection-policy.js";
 export type {
@@ -124,6 +134,7 @@ export type {
   AuthoringWorkspaceOptions,
   BrainEditHistory,
   LandedEdit,
+  LandedTiles,
   LocatedRule,
   ScopedTileCatalog,
   ScopedTiles,

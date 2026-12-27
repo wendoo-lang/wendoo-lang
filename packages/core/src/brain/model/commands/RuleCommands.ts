@@ -1,5 +1,5 @@
 import { Error } from "../../../platform/error";
-import { List, type ReadonlyList } from "../../../platform/list";
+import type { ReadonlyList } from "../../../platform/list";
 import type { BrainDef } from "../braindef";
 import type { BrainPageDef } from "../pagedef";
 import { BrainRuleDef } from "../ruledef";
@@ -84,9 +84,9 @@ export class AddRuleCommand implements BrainCommand {
  */
 export type RulePlacement = "before" | "after";
 
-/** The index in the target's own list that `placement` puts a new rule at. */
-function placementIndex(state: RuleState, placement: RulePlacement): number {
-  return placement === "after" ? state.index + 1 : state.index;
+/** The index `placement` puts a new rule at, in the list where the target stands at `targetIndex`. */
+function placementIndex(targetIndex: number, placement: RulePlacement): number {
+  return placement === "after" ? targetIndex + 1 : targetIndex;
 }
 
 /** Put `rule` into the list `location` names, at the index it names. */
@@ -99,8 +99,8 @@ function addRuleAt(location: RuleLocation, rule: BrainRuleDef): void {
 }
 
 /**
- * Take `rule` out of the list holding it, without disposing it, and report
- * where it stood so {@link addRuleAt} can put it back.
+ * Take `rule` out of the list holding it, with every rule nested under it, and
+ * report where it stood so {@link addRuleAt} can put it back.
  */
 function takeRuleOut(rule: BrainRuleDef): RuleLocation {
   const state = getRuleState(rule);
@@ -142,7 +142,7 @@ export class InsertRuleCommand implements BrainCommand {
     const state = getRuleState(this.targetRule);
     const newRule = new BrainRuleDef(brain.servicesRng());
     addRuleAt(
-      { parentRule: state.parentRule, pageDef: state.pageDef, index: placementIndex(state, this.placement) },
+      { parentRule: state.parentRule, pageDef: state.pageDef, index: placementIndex(state.index, this.placement) },
       newRule
     );
     this.insertedRule_ = newRule;
@@ -164,35 +164,22 @@ export class InsertRuleCommand implements BrainCommand {
 }
 
 /**
- * Command to delete a rule.
+ * Command to delete a rule, with every rule nested under it.
+ *
+ * Undo puts the rule itself back where it stood, so the commands that worked on
+ * it before still hold the rule the document holds.
  */
 export class DeleteRuleCommand implements BrainCommand {
-  private savedState?: RuleState;
-  private clonedRule?: BrainRuleDef;
-  private ruleToDelete: BrainRuleDef;
+  private removedFrom?: RuleLocation;
 
-  constructor(rule: BrainRuleDef) {
-    this.ruleToDelete = rule;
-  }
+  constructor(private readonly rule: BrainRuleDef) {}
 
   execute(): void {
-    this.savedState = getRuleState(this.ruleToDelete);
-    this.clonedRule = this.ruleToDelete.clone();
-    this.ruleToDelete.delete();
+    this.removedFrom = takeRuleOut(this.rule);
   }
 
   undo(): void {
-    if (!this.savedState || !this.clonedRule) return;
-
-    const { parentRule, pageDef, index } = this.savedState;
-
-    if (parentRule) {
-      parentRule.addRuleAtIndex(index, this.clonedRule);
-    } else if (pageDef) {
-      pageDef.addRuleAtIndex(index, this.clonedRule);
-    }
-
-    this.ruleToDelete = this.clonedRule;
+    if (this.removedFrom) addRuleAt(this.removedFrom, this.rule);
   }
 
   getDescription(): string {
@@ -336,17 +323,15 @@ export class OutdentRuleCommand implements BrainCommand {
  * Command to paste rules beside an existing rule, on the side `placement`
  * names.
  *
- * The rules are produced by `deserializeRules`, which is invoked with the
- * destination brain on every execute (including redo) so the paste reflects
- * its source at execution time. The caller's producer is expected to import
- * any missing catalog entries (literals, variables) into the destination
- * brain as part of deserialization.
- *
- * Supports multi-rule producers: all rules are inserted sequentially, keeping
- * the order they were copied in.
+ * The first execute asks `deserializeRules` for the rules, giving it the
+ * destination brain, and inserts them all in the order it returns them. It is
+ * expected to import any missing catalog entries (literals, variables) into
+ * that brain. Every later execute puts those same rules back where they stood,
+ * so an edit made to them survives an undo/redo round trip.
  */
 export class PasteRulesCommand implements BrainCommand {
-  private pastedRules: ReadonlyList<BrainRuleDef> = List.empty<BrainRuleDef>();
+  private pastedRules?: ReadonlyList<BrainRuleDef>;
+  private pastedAt?: RuleLocation;
 
   constructor(
     private targetRule: BrainRuleDef,
@@ -355,36 +340,29 @@ export class PasteRulesCommand implements BrainCommand {
   ) {}
 
   execute(): void {
-    const brain = this.targetRule.brain() as BrainDef | undefined;
-    if (!brain) return;
-
-    const newRules = this.deserializeRules(brain);
-    if (newRules.size() === 0) return;
-
-    const state = getRuleState(this.targetRule);
-    const base = placementIndex(state, this.placement);
-
-    for (let i = 0; i < newRules.size(); i++) {
-      if (state.parentRule) {
-        state.parentRule.addRuleAtIndex(base + i, newRules.get(i));
-      } else if (state.pageDef) {
-        state.pageDef.addRuleAtIndex(base + i, newRules.get(i));
-      }
+    if (!this.pastedRules || !this.pastedAt) {
+      const brain = this.targetRule.brain() as BrainDef | undefined;
+      if (!brain) return;
+      this.pastedRules = this.deserializeRules(brain);
+      const { parentRule, pageDef, index } = getRuleState(this.targetRule);
+      this.pastedAt = { parentRule, pageDef, index: placementIndex(index, this.placement) };
     }
 
-    this.pastedRules = newRules;
+    const { parentRule, pageDef, index } = this.pastedAt;
+    for (let i = 0; i < this.pastedRules.size(); i++) {
+      addRuleAt({ parentRule, pageDef, index: index + i }, this.pastedRules.get(i));
+    }
   }
 
   undo(): void {
-    // Delete in reverse order to maintain stable indices
+    if (!this.pastedRules) return;
     for (let i = this.pastedRules.size() - 1; i >= 0; i--) {
-      this.pastedRules.get(i).delete();
+      takeRuleOut(this.pastedRules.get(i));
     }
-    this.pastedRules = List.empty<BrainRuleDef>();
   }
 
   getDescription(): string {
-    const count = this.pastedRules.size();
+    const count = this.pastedRules ? this.pastedRules.size() : 0;
     const where = this.placement === "after" ? "below" : "above";
     return count <= 1 ? `Paste rule ${where}` : `Paste ${count} rules ${where}`;
   }

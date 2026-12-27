@@ -65,6 +65,8 @@ export function asProjectRule(value: unknown): ProjectRule | undefined {
   }
   const trigger = asTriggerMode(rule.trigger);
   return {
+    ...(typeof rule.line === "number" ? { line: rule.line } : {}),
+    ...(typeof rule.under === "number" ? { under: rule.under } : {}),
     ruleId: rule.ruleId,
     ...(trigger === undefined ? {} : { trigger }),
     when: asTiles(rule.when),

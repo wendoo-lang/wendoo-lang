@@ -1,3 +1,12 @@
+---
+title: LLM-Powered Brain Code Generation
+status: Superseded
+superseded-by: docs/specs/assistant.md
+# Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
+# Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
+updated: 2026-12-25
+---
+
 # LLM-Powered Brain Code Generation
 
 ## Overview

@@ -13,10 +13,14 @@ import {
 } from "@wendoo/core/brain/model";
 import { Plus } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { scrollIntoScroller } from "../scroll-into-scroller";
 import { keyboardIsUnheld, kStripPopupAttribute } from "./BrainCandidateStrip";
 import { useLocalizer } from "./BrainEditorContext";
 import { BrainRuleEditor, kAddButtonClasses } from "./BrainRuleEditor";
+import { endEditMark, showEditMarks } from "./edit-mark-display";
+import { type EditMarks, editMarkHolds } from "./edit-marks";
 import { kOfferingLayer, kRuleContentLayer } from "./editor-layers";
+import { flattenRules } from "./flatten-rules";
 import { useRuleDrag } from "./hooks/useRuleDrag";
 import { PageGridProvider } from "./PageGridContext";
 import {
@@ -38,17 +42,12 @@ import { pageGridSelectionProps, ruleSelectionCell } from "./page-grid-selection
 import { RuleDragProvider } from "./RuleDragContext";
 import { useRulePickup } from "./RulePickupContext";
 import { RuleSelectionProvider } from "./RuleSelectionContext";
+import { kRulesEndAttribute } from "./rule-elements";
 import { releaseHeldRule } from "./rule-pickup-release";
+import { type RuleReveal, showReveal } from "./rule-reveal";
 import { type RevisionRuleNode, ruleRevisions } from "./rule-revision";
+import { keyboardIsInSidePanel } from "./side-panel";
 import { nextTriggerMode, triggerModeAnnouncement, triggerSwitchState } from "./trigger-mode";
-
-/**
- * One ask to bring a rule into view. Each ask is its own object, so asking for
- * the same rule again brings it into view again.
- */
-export interface RuleReveal {
-  readonly ruleId: string;
-}
 
 interface BrainPageEditorProps {
   pageDef: BrainPageDef;
@@ -56,37 +55,8 @@ interface BrainPageEditorProps {
   zoom?: number;
   /** The rule to bring into view; absent while nothing has been asked for. */
   revealRule?: RuleReveal | undefined;
-}
-
-type FlattenedRule = {
-  ruleDef: BrainRuleDef;
-  depth: number;
-  lineNumber: number;
-};
-
-/**
- * Flatten a hierarchical rule structure into a linear list with depth information.
- */
-function flattenRules(rules: BrainRuleDef[], depth: number = 0, startLineNumber: number = 1): FlattenedRule[] {
-  const result: FlattenedRule[] = [];
-  let currentLineNumber = startLineNumber;
-
-  rules.forEach((ruleDef) => {
-    result.push({
-      ruleDef,
-      depth,
-      lineNumber: currentLineNumber,
-    });
-    currentLineNumber++;
-
-    if (ruleDef.children().size() > 0) {
-      const childRules = flattenRules(ruleDef.children().toArray() as BrainRuleDef[], depth + 1, currentLineNumber);
-      result.push(...childRules);
-      currentLineNumber += childRules.length;
-    }
-  });
-
-  return result;
+  /** What the latest edits placed and removed, each shown by a mark that fades. */
+  editMarks?: readonly EditMarks[] | undefined;
 }
 
 /** The ids of `tiles`, in the order they stand. */
@@ -191,7 +161,7 @@ function restingPlace(ruleDef: BrainRuleDef, direction: RuleMoveDirection, pageD
 }
 
 /** Renders the rules of a single brain page as a flattened, indented list of {@link BrainRuleEditor} rows. */
-export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule }: BrainPageEditorProps) {
+export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule, editMarks }: BrainPageEditorProps) {
   const localizer = useLocalizer();
   // Bumped by every change the page can see, which re-reads the rules the page
   // holds and the revision each of them stands at. The count itself is read for
@@ -342,11 +312,12 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule 
   // The page lands the keyboard on the cell its selection opens on -- the first
   // rule's handle -- as soon as that selection has a cell to rest on, and one
   // time only. The page is rendered afresh for every page the editor moves to,
-  // so the landing takes the keyboard from the control that moved here.
-  const hasTakenKeyboardRef = useRef(false);
+  // so the landing takes the keyboard from the control that moved here. A page
+  // shown or rebuilt while the keyboard rests in the side region leaves it there.
+  const hasLandedRef = useRef(false);
   useEffect(() => {
-    if (hasTakenKeyboardRef.current || cursor === undefined) return;
-    hasTakenKeyboardRef.current = focusCellRef.current(cursor.cell, "keep-scroll");
+    if (hasLandedRef.current || cursor === undefined) return;
+    hasLandedRef.current = keyboardIsInSidePanel() || focusCellRef.current(cursor.cell, "keep-scroll");
   }, [cursor]);
 
   // A press landing anywhere in the rules is the rules taking the keyboard,
@@ -414,18 +385,62 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule 
   // one step and moving nothing where the handle already stands in view.
   useLayoutEffect(() => {
     if (stepCount === 0 || steppedRuleIdRef.current === undefined) return;
-    const handle = containerRef.current?.querySelector<HTMLElement>(`[data-rule-handle="${steppedRuleIdRef.current}"]`);
-    handle?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const scroller = containerRef.current;
+    const handle = scroller?.querySelector(`[data-rule-handle="${steppedRuleIdRef.current}"]`);
+    if (scroller && handle) scrollIntoScroller(scroller, handle);
   }, [stepCount]);
 
-  // Brings the handle of the rule that was asked for into view, scrolling by the
-  // least that puts it there and leaving the keyboard and the selection where
-  // they rest.
+  // Brings what was asked for into view, scrolling the rules alone and leaving
+  // the keyboard and the selection where they rest. The latest ask ends the one
+  // before it, and the person acting on the rules ends whichever has yet to move.
+  const editMarksRef = useRef(editMarks);
+  editMarksRef.current = editMarks;
+  const endRevealRef = useRef<(() => void) | undefined>(undefined);
+  const endReveal = useCallback(() => {
+    endRevealRef.current?.();
+    endRevealRef.current = undefined;
+  }, []);
   useLayoutEffect(() => {
-    if (revealRule === undefined) return;
-    const handle = containerRef.current?.querySelector<HTMLElement>(`[data-rule-handle="${revealRule.ruleId}"]`);
-    handle?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [revealRule]);
+    const scroller = containerRef.current;
+    if (revealRule === undefined || scroller === null) return;
+    // The rule standing next to where a rule that is gone stood, as its removal marks it.
+    const neighborOf = (ruleId: string) => {
+      const marks = editMarksRef.current?.flatMap((edit) => edit.marks) ?? [];
+      for (const mark of marks.reverse()) {
+        if (mark.kind === "rule-removed" && mark.ruleId === ruleId) return mark.neighbor?.ruleId;
+      }
+      return undefined;
+    };
+    endRevealRef.current = showReveal(scroller, revealRule, neighborOf);
+    return endReveal;
+  }, [revealRule, endReveal]);
+
+  // The edits whose marks the page has taken up, each with the way to end its
+  // wait for them to come into view. Each waits on its own, and the page going
+  // away ends them all.
+  const editMarkWaitsRef = useRef(new Map<EditMarks, () => void>());
+  useEffect(() => {
+    const scroller = containerRef.current;
+    if (editMarks === undefined || scroller === null) return;
+    const waits = editMarkWaitsRef.current;
+    for (const edit of waits.keys()) {
+      if (!editMarks.includes(edit)) waits.delete(edit);
+    }
+    for (const edit of editMarks) {
+      if (!waits.has(edit))
+        waits.set(
+          edit,
+          showEditMarks(scroller, edit, (mark) => editMarkHolds(mark, ruleById))
+        );
+    }
+  }, [editMarks, ruleById]);
+  useEffect(() => {
+    const waits = editMarkWaitsRef.current;
+    return () => {
+      for (const endWait of waits.values()) endWait();
+      waits.clear();
+    };
+  }, []);
 
   /**
    * Takes `ruleId` one step in `direction` and reads out where it came to rest,
@@ -585,16 +600,22 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule 
             it wears while the rules hold the keyboard lies on its border,
             outside the box the scrolling rules are clipped to. */}
         <div className="brain-page-frame h-full">
+          {/* Positioned, so what the rules place out of flow, such as text for a
+              screen reader alone, scrolls in here and adds nothing to the
+              height of the dialog around the editor. */}
           {/* biome-ignore lint/a11y/useSemanticElements: changing to ul/li requires restructuring BrainRuleEditor */}
           <div
             ref={containerRef}
-            className="h-full overflow-auto"
+            className="relative h-full overflow-auto"
             role="list"
             aria-label="Brain rules"
+            onPointerDownCapture={endReveal}
+            onKeyDownCapture={endReveal}
             onPointerDown={handleGridPointerDown}
             onFocus={handleGridFocus}
             onBlur={handleGridBlur}
             onKeyDown={handleGridKeyDown}
+            onAnimationEnd={endEditMark}
           >
             {/* The rail the armed rule's offering stands in. It takes no space
                 and lays out at the top of the scroller's content, so an
@@ -632,7 +653,7 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule 
               {/* The box carries a rule card's own border and padding, which
                   puts the control in the column a root rule's handle stands
                   in. */}
-              <div className="w-fit border border-transparent p-2 sm:p-3">
+              <div {...{ [kRulesEndAttribute]: "" }} className="relative w-fit border border-transparent p-2 sm:p-3">
                 <button
                   type="button"
                   className={kAddButtonClasses}

@@ -85,6 +85,17 @@ export class BrainPageDef implements IBrainPageDef {
     return this.brain_;
   }
 
+  /**
+   * Detach this page from its brain, which is taking it out. Its rules are left
+   * needing a typecheck, with no report still to come.
+   */
+  leaveBrain_(): void {
+    this.brain_ = undefined;
+    this.children_.forEach((rule) => {
+      rule.layAside_();
+    });
+  }
+
   clone(): BrainPageDef {
     const json = this.toJson();
     const newPage = new BrainPageDef(this.rng_);
@@ -131,12 +142,16 @@ export class BrainPageDef implements IBrainPageDef {
     this.emitter_.emit("page_changed", { what: "rule_added" });
   }
 
+  /**
+   * Take the rule at `index` off the page, with every rule nested under it, and
+   * return it. {@link addRuleAtIndex} puts it back as it was.
+   */
   removeRuleAtIndex(index: number): BrainRuleDef | undefined {
     const rule = this.children_.get(index);
     if (rule) {
       this.unsubscribeFromRule_(rule);
       this.children_.remove(index);
-      rule.setPage(undefined);
+      rule.leaveDocument_();
       this.emitter_.emit("page_changed", { what: "rule_removed" });
       return rule;
     }
@@ -163,17 +178,9 @@ export class BrainPageDef implements IBrainPageDef {
     // Unsubscribe first if already subscribed (safety)
     this.unsubscribeFromRule_(rule);
 
-    const unsubRuleDeleted = rule.events().on("rule_deleted", (data) => {
-      this.emitter_.emit("page_changed", { what: "rule_deleted" });
-    });
-    const unsubRuleDirtyChanged = rule.events().on("rule_dirtyChanged", (data) => {
+    const unsubscribe = rule.events().on("rule_dirtyChanged", (data) => {
       this.emitter_.emit("page_changed", { what: "rule_dirtyChanged", ruleWhat: data });
     });
-
-    const unsubscribe = () => {
-      unsubRuleDeleted();
-      unsubRuleDirtyChanged();
-    };
     this.ruleSubscriptions_.set(rule, unsubscribe);
   }
 

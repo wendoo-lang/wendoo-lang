@@ -4,5 +4,10 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["../src/vite-env.d.ts", "*.ts"]
+  "include": [
+    "../src/vite-env.d.ts",
+    "../src/phaser-matter.d.ts",
+    "*.ts",
+    "assistant-runs/**/*.ts"
+  ]
 }

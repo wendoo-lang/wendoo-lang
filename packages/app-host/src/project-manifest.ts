@@ -27,6 +27,9 @@ export interface ProjectManifest {
   readonly deleted?: true;
   /** Creation timestamp, milliseconds since the Unix epoch. */
   readonly createdAt: number;
-  /** Last-modified timestamp, milliseconds since the Unix epoch. */
+  /**
+   * When the project was last written, in milliseconds since the Unix epoch.
+   * Closing it writes its files, so this is also when it was last used.
+   */
   readonly updatedAt: number;
 }

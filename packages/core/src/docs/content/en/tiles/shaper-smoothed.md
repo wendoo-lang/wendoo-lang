@@ -153,5 +153,4 @@ A longer duration makes the output change more slowly and steadily. An input tha
 - It runs on the clock, not on a count of thinks: a gap between reads counts whole, as on a DO side whose rule was quiet.
 - The first think after a reset returns the input. Entering the page from another page resets it; restart page keeps it. Each placed smoothed keeps its own.
 - After a sensor that reads a number only when it finds something: on a think it finds nothing, smoothed is not run, returns nothing, and the rule does not fire.
-- To rehearse it, stage one value, then a step to another held for many thinks: its dispatch output reaches the new value after the duration in thinks.
 ```

@@ -25,8 +25,10 @@ import {
 import type { Actor } from "@/brain/actor";
 import { TileIds } from "@/brain/tileids";
 import { mkActorRefDirect } from "@/brain/type-system";
+import { sourceTileDocContent } from "@/docs/source-tile-docs";
 import { createTargetAdapter } from "@/rehearsal/adapter";
 import { sourceRehearsalContent } from "@/rehearsal/source-content";
+import { ecosimTargetFacts } from "@/services/ecosim-target-facts";
 import shootAction, { clampShootRate, execShoot } from "./shoot";
 
 /** Tile id the shoot actuator is addressed by. */
@@ -40,7 +42,7 @@ const TURN_TILE_ID = "tile.actuator->actuator.turn";
 
 /** A fresh authoring session over the ecosim target. */
 function ecosimWorkspace(): AuthoringWorkspace {
-  return createAuthoringWorkspace(createTargetAdapter(sourceRehearsalContent()), "shoot brain");
+  return createAuthoringWorkspace(ecosimTargetFacts(sourceTileDocContent()), "shoot brain");
 }
 
 /** Every tile of a fresh ecosim session, as the catalog reports them to a model. */
@@ -133,7 +135,7 @@ describe("what shoot reports about the shot it just took", () => {
       .do()
       .appendTile(findTile(tileCatalogsOf(workspace.catalogs), mkModifierTileId(TileIds.Modifier.TurnAround))!);
 
-    const run = await workspace.adapter.run({
+    const run = await createTargetAdapter(sourceRehearsalContent()).run({
       brainDef: workspace.brainDef,
       scenario: { seed: 20260810, subject: "herbivore" },
       thinks: 60,

@@ -1,8 +1,16 @@
-/** Cross-tab messages for project collection and project changes. */
+/** Cross-tab message for a change to the projects of a project collection. */
 export type ProjectCollectionBroadcastMessage =
-  | { type: "project-collection-changed"; projectCollectionId: string }
-  | { type: "project-collection-tombstoned"; projectCollectionId: string }
-  | { type: "project-tombstoned"; projectCollectionId: string; projectId: string };
+  | {
+      /** A project was deleted. */
+      type: "project-tombstoned";
+      projectCollectionId: string;
+      projectId: string;
+    }
+  | {
+      /** The project list of a project collection changed in a way that closes no open project. */
+      type: "project-list-changed";
+      projectCollectionId: string;
+    };
 
 /** Broadcast channel used by project managers in one app namespace. */
 export interface ProjectCollectionBroadcast {
@@ -41,17 +49,14 @@ function isProjectCollectionBroadcastMessage(value: unknown): value is ProjectCo
   if (!value || typeof value !== "object") {
     return false;
   }
-  const message = value as Partial<ProjectCollectionBroadcastMessage>;
-  if (message.type === "project-collection-changed") {
-    return typeof message.projectCollectionId === "string";
+  const message = value as Record<string, unknown>;
+  if (typeof message.projectCollectionId !== "string") {
+    return false;
   }
-  if (message.type === "project-collection-tombstoned") {
-    return typeof message.projectCollectionId === "string";
-  }
-  if (message.type === "project-tombstoned") {
-    return typeof message.projectCollectionId === "string" && typeof message.projectId === "string";
-  }
-  return false;
+  return (
+    message.type === "project-list-changed" ||
+    (message.type === "project-tombstoned" && typeof message.projectId === "string")
+  );
 }
 
 class BrowserProjectCollectionBroadcast implements ProjectCollectionBroadcast {

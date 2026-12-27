@@ -56,7 +56,7 @@ describe("core's timing shapers `sustained`, `linger` and `cooldown` through the
     const placed = proposeEdit(workspace, { op: "placeTiles", ruleId, side: "do", tileIds: [kEmit] });
     assert.equal(placed.ok, true, JSON.stringify(placed));
     // A half-second press from think 10 to 39, then a press from think 50 to the end, 100 thinks long.
-    const run = await workspace.adapter.run({
+    const run = await createTargetAdapter().run({
       brainDef: workspace.brainDef,
       scenario: {
         seed: 20261217,

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, mock, test } from "node:test";
-import type { AuthoringWorkspace, ToolCallError } from "@wendoo/assistant-bridge";
+import type { AuthoringWorkspace, SimulationResult, ToolCallError } from "@wendoo/assistant-bridge";
 import { createAuthoringWorkspace, executeToolCall, ToolCallErrorCode } from "@wendoo/assistant-bridge";
-import { createTargetAdapter, FAKE_TARGET_IDENTITY, ruleIdAt } from "@wendoo/assistant-bridge/testing";
+import { createTargetAdapter, FAKE_SUBJECT, FAKE_TARGET_IDENTITY, ruleIdAt } from "@wendoo/assistant-bridge/testing";
 import type {
   ConversationEntry,
   ConversationRecord,
@@ -111,6 +111,8 @@ interface Harness {
 
 /** What a harness may vary about the machine it stands. */
 interface HarnessOptions {
+  /** The target `simulate` calls rehearse in; none when absent. */
+  readonly adapter?: AssistantMachineOptions["adapter"];
   readonly mediate?: AssistantMachineOptions["mediate"];
   /** Brains whose workspace the host cannot produce. */
   readonly workspaceless?: readonly string[];
@@ -205,6 +207,7 @@ function harness(script: ScriptedService | ((at: number) => ScriptedService), op
       manifest,
       clientBuild: __test__clientBuild,
       workspace,
+      ...(options.adapter ? { adapter: options.adapter } : {}),
       ...(options.mediate ? { mediate: options.mediate } : {}),
       ...(options.activity ? { activity: options.activity } : {}),
       ...(options.presence ? { presence: options.presence } : {}),
@@ -652,8 +655,8 @@ describe("a library the person added", () => {
     stand.machine.send("make it hide");
     await until(stand.machine, (state) => state.status === AssistantStatus.TurnActive);
     stand.machine.libraryAdded("brain-a", added);
+    stand.machine.stop();
     stand.machine.setActiveBrain("brain-b");
-    stand.machine.stopAll();
     await holds(stand.machine, "brain-a", 3);
 
     assert.deepEqual(addsIn(stand), [addOf(added)]);
@@ -853,7 +856,9 @@ describe("an ask the person typed while a turn was running", () => {
     assert.equal(stand.machine.cancelAsk(held.id), undefined, "the brain behind the one shown keeps what it holds");
     assert.deepEqual(waitingWords(stand.machine, "brain-a"), ["and jump"]);
 
-    stand.machine.stopAll();
+    stand.machine.stop();
+    stand.machine.setActiveBrain("brain-a");
+    stand.machine.stop();
     await holds(stand.machine, "brain-a", 4);
     await holds(stand.machine, "brain-b", 4);
     await settledFor(stand.machine, "brain-a");
@@ -1150,6 +1155,33 @@ describe("serving a turn's tool calls", () => {
         ending: { kind: "end", code: "complete" },
       },
     ]);
+  });
+
+  /** What the machine answers a `simulate` call with, given `options`. */
+  async function rehearsed(options: HarnessOptions) {
+    const call = { name: "simulate", input: { scenario: { seed: 20260805, subject: FAKE_SUBJECT }, thinks: 5 } };
+    const stand = harness({ turns: [{ steps: [{ kind: "toolCalls", calls: [call] }] }] }, options);
+    stand.machine.setActiveBrain("brain-a");
+    stand.machine.send("try it out");
+    await settled(stand.machine);
+    await stand.served;
+    const outcome = callsIn(conversation(stand.machine, "brain-a").entries[1]!)[0]!.outcome;
+    assert.ok(outcome.kind === "ok", "the call was served rather than mediated away");
+    return outcome;
+  }
+
+  test("rehearses in the adapter the app gives it", async () => {
+    const outcome = await rehearsed({ adapter: createTargetAdapter() });
+
+    assert.equal(outcome.isError, undefined);
+    assert.equal((outcome.payload as SimulationResult).ok, true);
+  });
+
+  test("answers a rehearsal with an error when the app gives it no adapter", async () => {
+    const outcome = await rehearsed({});
+
+    assert.equal(outcome.isError, true);
+    assert.equal((outcome.payload as ToolCallError).error, ToolCallErrorCode.ServingFailed);
   });
 
   test("ends the turn stopped when the mediator declines a call, keeping the declined outcome", async () => {
@@ -1548,6 +1580,22 @@ describe("stopping every running turn", () => {
         `${brainId}'s turn was stopped`
       );
     }
+  });
+
+  test("drops what waits on a stopped turn, so nothing starts after it", async () => {
+    const stand = harness({ turns: [{ steps: [{ kind: "awaitStop" }] }, { steps: [] }] });
+    stand.machine.setActiveBrain("brain-a");
+    stand.machine.send("make it hide");
+    await until(stand.machine, (state) => state.status === AssistantStatus.TurnActive);
+    stand.machine.send("and jump");
+    stand.machine.libraryAdded("brain-a", "example-org/lib-position");
+
+    stand.machine.stopAll();
+    await settled(stand.machine);
+    await flush();
+
+    assert.deepEqual(pendingFor(stand.machine.getState().pending, "brain-a"), []);
+    assert.deepEqual(conversation(stand.machine, "brain-a").entries.map(saidIn), ["make it hide", ""]);
   });
 
   test("stops a turn still waiting for its session", async () => {

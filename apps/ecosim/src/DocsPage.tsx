@@ -3,17 +3,14 @@ import { DocsPage as SharedDocsPage } from "@wendoo/docs";
 import { Toaster } from "@wendoo/ui";
 import { useMemo } from "react";
 import { dataTypeIconMap, dataTypeNameMap } from "./brain/editor/data-type-icons";
-import { createVfsAwareVisualProvider } from "./brain/editor/visual-provider";
+import { genVisualForTile } from "./brain/editor/visual-provider";
 import { useEcosimEnvironment } from "./contexts/ecosim-environment";
 import { createDocsRegistry } from "./docs/docs-registry";
 
+/** The standalone documentation page: the app's own documentation, with no project. */
 export default function DocsPage() {
   const store = useEcosimEnvironment();
-  const docsRegistry = useMemo(() => createDocsRegistry(store.userTileDocEntries), [store]);
-  const resolveTileVisual = useMemo(
-    () => createVfsAwareVisualProvider((url) => store.resolveVfsAssetUrl(url)),
-    [store]
-  );
+  const docsRegistry = useMemo(() => createDocsRegistry([]), []);
   const docsTileCatalog = useMemo<ITileCatalog>(() => {
     return {
       get: (tileId: string) => {
@@ -31,10 +28,9 @@ export default function DocsPage() {
       registry={docsRegistry}
       tileCatalog={docsTileCatalog}
       brainServices={store.env.brainServices}
-      libraries={store.host.installedLibraries}
       dataTypeNames={dataTypeNameMap}
       dataTypeIcons={dataTypeIconMap}
-      resolveTileVisual={resolveTileVisual}
+      resolveTileVisual={genVisualForTile}
       backLabel="Sim"
       backHref="/"
     >

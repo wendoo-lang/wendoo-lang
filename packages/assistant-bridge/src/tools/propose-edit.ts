@@ -1,7 +1,7 @@
 import type { IBrainTileDef, ITileCatalog, RuleSide, RuleTriggerMode } from "@wendoo/core/brain";
 import { isDisplayFormat, isVariableFactoryTileId, mkPageTileId } from "@wendoo/core/brain";
 import { ParseDiagCode } from "@wendoo/core/brain/compiler";
-import type { BrainCommand, BrainDef, BrainPageDef, BrainRuleDef } from "@wendoo/core/brain/model";
+import type { BrainCommand, BrainDef, BrainPageDef, BrainRuleDef, RuleLocation } from "@wendoo/core/brain/model";
 import {
   AddPageCommand,
   AddRuleCommand,
@@ -11,6 +11,8 @@ import {
   InsertRuleCommand,
   InsertTileCommand,
   kMaxBrainPageCount,
+  kMaxBrainRuleDepth,
+  MoveRuleCommand,
   RemovePageCommand,
   RemoveTileCommand,
   ReplaceTileCommand,
@@ -18,14 +20,16 @@ import {
 } from "@wendoo/core/brain/model";
 import type { BrainTileFactoryDef } from "@wendoo/core/brain/tiles";
 import { manufactureLiteralTile, manufactureVariableTile } from "@wendoo/core/brain/tiles";
+import { CoreTypeIds } from "@wendoo/core/runtime";
 import type { SerializedDiagParams, ToolDiagnostic } from "./diagnostics.js";
-import { toToolDiagnostic } from "./diagnostics.js";
+import { diagnosticName, toToolDiagnostic } from "./diagnostics.js";
 import type { ProjectPageRef, ProjectRule } from "./read-project.js";
-import { readRule } from "./read-project.js";
+import { readRule, rulePlaces } from "./read-project.js";
+import { refusalDetail } from "./refusal-detail.js";
 import { decideProposal, rejectionParams } from "./rejection-policy.js";
 import type { ProposeEditBatchInput, ProposeEditInput, RuleTriggerName, TileRunEntry } from "./tool-schemas.js";
 import { batchPageTileIndex, batchRuleIndex } from "./tool-schemas.js";
-import type { AuthoringWorkspace, LandedEdit } from "./workspace.js";
+import type { AuthoringWorkspace, LandedEdit, LandedTiles } from "./workspace.js";
 import {
   findPage,
   findPageById,
@@ -42,8 +46,8 @@ import {
  *
  * A command that added or changed a rule reports it under {@link rule}, read
  * back once the whole proposal stands in the document. A command that removed
- * something reports it as it stood the moment before it went, and says which
- * kind of thing it was under {@link removed}.
+ * something reports it as it stood the moment before it went, a rule without its
+ * place on the page, and says which kind of thing it was under {@link removed}.
  */
 export interface EditOutcome {
   /** The rule the command left standing, or the rule it removed. Absent for a command that removed a page. */
@@ -82,6 +86,8 @@ export interface ProposalRejected {
   readonly ok: false;
   /** Stable diagnostic code that rejected the edit. */
   readonly code: number;
+  /** Core's name for the code, which says what the problem is. */
+  readonly name: string;
   /**
    * Machine-readable values that place and describe the refusal: what the
    * rejecting diagnostic reports, the durable id of the rule under `ruleId`,
@@ -94,45 +100,48 @@ export interface ProposalRejected {
 /** An edit that never reached validation because the request named something absent. */
 export interface ProposalUnresolved {
   readonly ok: false;
-  /**
-   * `invalid_mint_input` reports a factory tile named without the input it
-   * mints from, or with an input the factory makes no tile of.
-   * `invalid_display_format` reports a mint whose `displayFormat` is outside the
-   * format grammar, and names the format. `unnamed_literal` reports a mint of a
-   * literal that carries an identity of its own without the name it has to read
-   * by, and names the factory tile. `rule_nesting_too_deep` reports a parent
-   * rule the document cannot nest another rule under. `unknown_batch_reference`
-   * reports a `#N` naming no command of the batch that creates a rule before
-   * this one runs. `page_limit_reached` reports a document already holding as
-   * many pages as a brain may have. `last_page` reports an attempt to remove the
-   * only page a brain has left. `page_still_referenced` reports a page other
-   * rules still switch to, and names them under {@link referencedBy}.
-   */
+  /** What the request ran into. */
   readonly error:
     | "unknown_rule"
     | "unknown_page"
     | "unknown_tile"
     | "position_out_of_range"
+    /** A factory tile named without the input it mints from, or with an input it makes no tile of. */
     | "invalid_mint_input"
+    /** A mint whose `displayFormat` is outside the format grammar; names the format. */
     | "invalid_display_format"
+    /** A mint of a literal with an identity of its own, without the name it has to read by; names the factory tile. */
     | "unnamed_literal"
+    /** A parent rule the document cannot nest the new or moved rule under, with what the moved one carries. */
     | "rule_nesting_too_deep"
+    /** A move beside or under the moved rule itself or a rule nested under it; names the target. */
+    | "target_moves_along"
+    /** A move to a rule of another page; names the target. */
+    | "target_on_other_page"
+    /** A `#N` naming no command of the batch that creates a rule before this one runs. */
     | "unknown_batch_reference"
+    /** A document already holding as many pages as a brain may have. */
     | "page_limit_reached"
+    /** The only page a brain has left, which cannot be removed. */
     | "last_page"
+    /** A page other rules still switch to; {@link referencedBy} names them. */
     | "page_still_referenced";
   /** The rule id, page id, page index, tile id, position, display format, or limit the request ran into. */
   readonly named: string;
   /** Durable ids of the rules still naming what the request asked to remove. */
   readonly referencedBy?: readonly string[];
+  /** What is wrong with the mint input, by property, for `invalid_mint_input`. */
+  readonly detail?: string;
+  /** Every reference the command could have named instead, for `unknown_batch_reference`. */
+  readonly available?: readonly string[];
   /** Index in the batch of the command that named it; absent outside a batch. */
   readonly commandIndex?: number;
 }
 
-/** Result of one `propose_edit` call carrying a single command. */
+/** Result of one editor command proposed on its own through `proposeEdit`. */
 export type ProposalResult = ProposalAccepted | ProposalRejected | ProposalUnresolved;
 
-/** Result of one `propose_edit` call carrying a batch of commands. */
+/** Result of one `propose_edit` call, whether it carries one command or several. */
 export type BatchResult = BatchAccepted | ProposalRejected | ProposalUnresolved;
 
 /** Milliseconds an accepted batch waits between replaying one command and the next. */
@@ -143,6 +152,9 @@ type PlaceTilesInput = Extract<ProposeEditInput, { op: "placeTiles" }>;
 
 /** The operation that nests a new rule under an existing one. */
 type AddChildRuleInput = Extract<ProposeEditInput, { op: "addChildRule" }>;
+
+/** The operation that puts a rule somewhere else on its page. */
+type MoveRuleInput = Extract<ProposeEditInput, { op: "moveRule" }>;
 
 /** A rule under the id every tool addresses it by. */
 interface RuleRef {
@@ -312,13 +324,19 @@ function pageOf(brainDef: BrainDef, rule: BrainRuleDef): ProjectPageRef | undefi
   return { pageId: page.pageId(), pageIndex: brainDef.pages().indexOf(page), name: page.name() };
 }
 
-/** The landing of an edit that leaves `located` standing and shows it where it is. */
-function ruleLanding(brainDef: BrainDef, located: RuleRef): EditLanding {
+/**
+ * The landing of an edit that leaves `located` standing and shows it where it
+ * is, with the `tiles` the edit placed on it or the gap it left there. An edit
+ * that places tiles runs one command per tile, in the order the tiles stand.
+ */
+function ruleLanding(brainDef: BrainDef, located: RuleRef, tiles?: LandedTiles): EditLanding {
   const onPage = pageOf(brainDef, located.rule);
   return {
     judged: located,
     outcome: onPage === undefined ? {} : { onPage },
-    ...(onPage === undefined ? {} : { landed: { pageId: onPage.pageId, ruleId: located.ruleId } }),
+    ...(onPage === undefined
+      ? {}
+      : { landed: { pageId: onPage.pageId, ruleId: located.ruleId, ...(tiles === undefined ? {} : { tiles }) } }),
   };
 }
 
@@ -355,24 +373,67 @@ function namesNoRule(input: ProposeEditInput): input is RulelessInput {
   return input.op === "addRule" || input.op === "addPage" || input.op === "deletePage";
 }
 
+/** The rule an operation runs against, as the operation names it. */
+function subjectRuleId(input: Exclude<ProposeEditInput, RulelessInput>): string {
+  return input.op === "addChildRule" ? input.parentRuleId : input.ruleId;
+}
+
+/**
+ * The rule `named` names: the document's own rule under a durable id, or the
+ * rule the batch's earlier command at `#N` made, as `made` records it. Reports
+ * `unknown_batch_reference` for an index no earlier command of the batch
+ * created a rule at. Outside a batch `made` is absent, and only durable ids
+ * name a rule.
+ */
+function resolveRule(
+  workspace: AuthoringWorkspace,
+  named: string,
+  made?: ReadonlyMap<number, RuleRef>
+): RuleRef | ProposalUnresolved {
+  const index = made && batchRuleIndex(named);
+  if (made === undefined || index === undefined) {
+    return findRule(workspace.brainDef, named) ?? { ok: false, error: "unknown_rule", named };
+  }
+  const available = [...made.keys()].map((at) => `#${at}`);
+  return made.get(index) ?? { ok: false, error: "unknown_batch_reference", named, available };
+}
+
 /** The rule an edit runs against, or `undefined` for an edit that makes its own or names none. */
-function editTarget(workspace: AuthoringWorkspace, input: ProposeEditInput): RuleRef | ProposalUnresolved | undefined {
-  if (namesNoRule(input)) return undefined;
-  const named = input.op === "addChildRule" ? input.parentRuleId : input.ruleId;
-  const located = findRule(workspace.brainDef, named);
-  return located ?? { ok: false, error: "unknown_rule", named };
+function editTarget(
+  workspace: AuthoringWorkspace,
+  input: ProposeEditInput,
+  made?: ReadonlyMap<number, RuleRef>
+): RuleRef | ProposalUnresolved | undefined {
+  return namesNoRule(input) ? undefined : resolveRule(workspace, subjectRuleId(input), made);
+}
+
+/**
+ * The rules an edit to `located` is judged on: the rule itself, and for a move
+ * also every rule nested under it, which reads what the rules above it provide.
+ */
+function subjectRules(input: ProposeEditInput, located: RuleRef): RuleRef[] {
+  return input.op === "moveRule" ? family(located.rule) : [located];
+}
+
+/** `rule` and every rule nested under it, parents ahead of their children. */
+function family(rule: BrainRuleDef): RuleRef[] {
+  const children = rule.children().toArray() as BrainRuleDef[];
+  return [{ ruleId: rule.ruleId(), rule }, ...children.flatMap(family)];
 }
 
 /**
  * Turn one proposed edit into the editor commands that apply it, resolving
  * every tile it names and minting the tiles a factory entry describes. `target`
  * is the rule the edit runs against, absent for an edit that makes its own.
- * Reports what the edit named that the document cannot supply.
+ * `made` and `madePages` hold the rules and pages the earlier commands of a
+ * batch created, by command index. Reports what the edit named that the
+ * document cannot supply.
  */
 function buildEdit(
   workspace: AuthoringWorkspace,
   input: ProposeEditInput,
   target: RuleRef | undefined,
+  made?: ReadonlyMap<number, RuleRef>,
   madePages?: ReadonlyMap<number, string>
 ): BuiltEdit | ProposalUnresolved {
   if (input.op === "addRule") {
@@ -398,6 +459,7 @@ function buildEdit(
   const located = target as RuleRef;
   if (input.op === "addChildRule") return nestedEdit(workspace, located, input);
   if (input.op === "deleteRule") return deleteRuleEdit(workspace, located);
+  if (input.op === "moveRule") return moveRuleEdit(workspace, located, input, made);
   if (input.op === "setRuleTrigger") {
     return {
       commands: [new SetRuleTriggerCommand(located.rule, input.trigger)],
@@ -407,12 +469,16 @@ function buildEdit(
 
   const side = toRuleSide(input.side);
   const tileCount = located.rule.side(side).tiles().size();
-  const land = () => ruleLanding(workspace.brainDef, located);
+  const landAt = (tileIndex: number, count: number) => () =>
+    ruleLanding(workspace.brainDef, located, { side, tileIndex, count });
 
   if (input.op === "deleteTile") {
     if (input.position >= tileCount)
       return { ok: false, error: "position_out_of_range", named: String(input.position) };
-    return { commands: [new RemoveTileCommand(located.rule, side, input.position)], land };
+    return {
+      commands: [new RemoveTileCommand(located.rule, side, input.position)],
+      land: landAt(input.position, 0),
+    };
   }
 
   if (input.op === "placeTiles") return tileRunEdit(workspace, input, located, side, tileCount, madePages);
@@ -423,12 +489,18 @@ function buildEdit(
   if (input.op === "replaceTile") {
     if (input.position >= tileCount)
       return { ok: false, error: "position_out_of_range", named: String(input.position) };
-    return { commands: [new ReplaceTileCommand(located.rule, side, input.position, tile)], land };
+    return {
+      commands: [new ReplaceTileCommand(located.rule, side, input.position, tile)],
+      land: landAt(input.position, 1),
+    };
   }
 
   const position = input.position ?? tileCount;
   if (position > tileCount) return { ok: false, error: "position_out_of_range", named: String(position) };
-  return { commands: [placementCommand(located.rule, side, position, tileCount, tile)], land };
+  return {
+    commands: [placementCommand(located.rule, side, position, tileCount, tile)],
+    land: landAt(position, 1),
+  };
 }
 
 /**
@@ -465,11 +537,11 @@ function addPageEdit(workspace: AuthoringWorkspace, name?: string): BuiltEdit | 
 
 /**
  * The edit that removes `located` and every rule nested under it. The rule is
- * read before it goes, so the edit reports what came out, and the editor is
- * shown the page it stood on.
+ * read before it goes, so the edit reports what came out, without the place it
+ * no longer has, and the editor is shown the page it stood on.
  */
 function deleteRuleEdit(workspace: AuthoringWorkspace, located: RuleRef): BuiltEdit {
-  const rule = readRule(located.rule, workspace.environment.appServices.localizer);
+  const rule = readRule(located.rule, workspace.environment.appServices.localizer, new Map());
   const onPage = pageOf(workspace.brainDef, located.rule);
   return {
     commands: [new DeleteRuleCommand(located.rule)],
@@ -480,17 +552,62 @@ function deleteRuleEdit(workspace: AuthoringWorkspace, located: RuleRef): BuiltE
   };
 }
 
+/** Where `rule` stands now, or `undefined` when the document does not hold it. */
+function placeOf(rule: BrainRuleDef): RuleLocation | undefined {
+  const pageDef = rule.page() as BrainPageDef | undefined;
+  if (!pageDef) return undefined;
+  const parentRule = rule.ancestor() as BrainRuleDef | undefined;
+  const index = (parentRule ?? pageDef).children().indexOf(rule);
+  if (index < 0) return undefined;
+  return parentRule ? { parentRule, index } : { pageDef, index };
+}
+
+/**
+ * The edit that puts `located`, with every rule nested under it, before, after
+ * or under the rule `input` names as its target. A move to where the rule
+ * already stands runs like any other. Reports a target the rule cannot go to
+ * (see {@link ProposalUnresolved.error}).
+ */
+function moveRuleEdit(
+  workspace: AuthoringWorkspace,
+  located: RuleRef,
+  input: MoveRuleInput,
+  made?: ReadonlyMap<number, RuleRef>
+): BuiltEdit | ProposalUnresolved {
+  const target = resolveRule(workspace, input.targetRuleId, made);
+  if ("ok" in target) return target;
+  const refused = (error: ProposalUnresolved["error"]): ProposalUnresolved => ({
+    ok: false,
+    error,
+    named: input.targetRuleId,
+  });
+
+  if (family(located.rule).some(({ ruleId }) => ruleId === target.ruleId)) return refused("target_moves_along");
+  const from = placeOf(located.rule);
+  const beside = placeOf(target.rule);
+  if (!from) return { ok: false, error: "unknown_rule", named: input.ruleId };
+  if (!beside) return refused("unknown_rule");
+  if (located.rule.page() !== target.rule.page()) return refused("target_on_other_page");
+  const depth = target.rule.myDepth() + (input.place === "under" ? 1 : 0);
+  if (depth + located.rule.maxDepth() > kMaxBrainRuleDepth) return refused("rule_nesting_too_deep");
+
+  const into: RuleLocation =
+    input.place === "under"
+      ? { parentRule: target.rule, index: target.rule.children().size() }
+      : { ...beside, index: beside.index + (input.place === "after" ? 1 : 0) };
+  // Taking the rule out of the list it goes back into shifts everything behind it up one.
+  const isSameList = from.parentRule === into.parentRule;
+  const to = isSameList && from.index < into.index ? { ...into, index: into.index - 1 } : into;
+  return {
+    commands: [new MoveRuleCommand(located.rule, from, to)],
+    land: () => ruleLanding(workspace.brainDef, located),
+  };
+}
+
 /** Durable ids of `page`'s rules and of every rule nested under them. */
 function ruleIdsOn(page: BrainPageDef): Set<string> {
-  const ids = new Set<string>();
-  const collect = (rule: BrainRuleDef): void => {
-    ids.add(rule.ruleId());
-    const children = rule.children();
-    for (let i = 0; i < children.size(); i++) collect(children.get(i) as BrainRuleDef);
-  };
-  const rules = page.children();
-  for (let i = 0; i < rules.size(); i++) collect(rules.get(i) as BrainRuleDef);
-  return ids;
+  const rules = page.children().toArray() as BrainRuleDef[];
+  return new Set(rules.flatMap(family).map(({ ruleId }) => ruleId));
 }
 
 /**
@@ -566,7 +683,7 @@ function tileRunEdit(
   );
   return {
     commands,
-    land: () => ruleLanding(workspace.brainDef, located),
+    land: () => ruleLanding(workspace.brainDef, located, { side, tileIndex: position, count: tiles.length }),
     historyLabel: commands.length === 1 ? "Place tile" : `Place ${commands.length} tiles`,
   };
 }
@@ -594,7 +711,10 @@ export function resolveRunEntry(
   const madeIndex = batchPageTileIndex(mint.tileId);
   if (madeIndex !== undefined) {
     const pageId = madePages?.get(madeIndex);
-    if (pageId === undefined) return { ok: false, error: "unknown_batch_reference", named: mint.tileId };
+    if (pageId === undefined) {
+      const available = [...(madePages?.keys() ?? [])].map((index) => `#${index}.page`);
+      return { ok: false, error: "unknown_batch_reference", named: mint.tileId, available };
+    }
     const pageTile = findTile(tileCatalogsOf(workspace.catalogs), mkPageTileId(pageId));
     if (!pageTile) return { ok: false, error: "unknown_tile", named: mkPageTileId(pageId) };
     return pageTile;
@@ -605,17 +725,33 @@ export function resolveRunEntry(
 
   const factoryTileDef = tile as BrainTileFactoryDef;
   const catalog = workspace.brainDef.catalog();
-  const minted = isVariableFactoryTileId(mint.tileId)
-    ? manufactureVariableTile(factoryTileDef, catalog, mint.name ?? "")
-    : mintLiteral(factoryTileDef, catalog, mint);
-  if (!minted) return { ok: false, error: "invalid_mint_input", named: mint.tileId };
-  return minted;
+  if (!isVariableFactoryTileId(mint.tileId)) return mintLiteral(factoryTileDef, catalog, mint);
+  const variable = manufactureVariableTile(factoryTileDef, catalog, mint.name ?? "");
+  return variable ?? invalidMint(mint, "name", "invalid_type", ["missing", "expected string"]);
 }
+
+/** The refusal of `mint` for what its `property` holds, or does not. */
+function invalidMint(
+  mint: TileMint,
+  property: "name" | "value",
+  code: string,
+  facts: readonly string[]
+): ProposalUnresolved {
+  return { ok: false, error: "invalid_mint_input", named: mint.tileId, detail: refusalDetail(property, code, facts) };
+}
+
+/** The JavaScript type of the value a literal of each plain type holds. */
+const literalValueTypes: ReadonlyMap<string, string> = new Map([
+  [CoreTypeIds.Number, "number"],
+  [CoreTypeIds.String, "string"],
+  [CoreTypeIds.Boolean, "boolean"],
+]);
 
 /**
  * The literal `factoryTileDef` mints from `mint`, registered in `catalog` under
- * the name the entry gives it. Returns `undefined` when the entry carries no
- * value or the factory makes no tile of it, `invalid_display_format` for a
+ * the name the entry gives it. Returns `invalid_mint_input` when the entry
+ * carries no value, a value of another type than the literal holds, or one the
+ * factory makes no tile of, `invalid_display_format` for a
  * format outside the grammar, and `unnamed_literal` for a literal minted with an
  * identity of its own but no name, which would read by its raw identity.
  */
@@ -623,13 +759,17 @@ function mintLiteral(
   factoryTileDef: BrainTileFactoryDef,
   catalog: ITileCatalog,
   mint: TileMint
-): IBrainTileDef | ProposalUnresolved | undefined {
-  if (mint.value === undefined) return undefined;
+): IBrainTileDef | ProposalUnresolved {
+  const type = literalValueTypes.get(factoryTileDef.producedDataType);
+  const expected = type === undefined ? [] : [`expected ${type}`];
+  if (mint.value === undefined) return invalidMint(mint, "value", "invalid_type", ["missing", ...expected]);
+  if (type !== undefined && typeof mint.value !== type) return invalidMint(mint, "value", "invalid_type", expected);
   if (mint.displayFormat !== undefined && !isDisplayFormat(mint.displayFormat)) {
     return { ok: false, error: "invalid_display_format", named: mint.displayFormat };
   }
   const minted = manufactureLiteralTile(factoryTileDef, catalog, mint.value, mint.displayFormat, mint.name);
-  if (minted && minted.uniqueId !== undefined && minted.displayName === undefined) {
+  if (!minted) return invalidMint(mint, "value", "invalid_value", []);
+  if (minted.uniqueId !== undefined && minted.displayName === undefined) {
     return { ok: false, error: "unnamed_literal", named: mint.tileId };
   }
   return minted;
@@ -794,6 +934,7 @@ function refusalFor(
   return {
     ok: false,
     code: rejection.code,
+    name: diagnosticName(rejection.code),
     params: rejectionParams(rejection, introduced, rules[0]?.ruleId ?? ""),
   };
 }
@@ -804,10 +945,17 @@ function reportLanded(workspace: AuthoringWorkspace, landed: LandedEdit | undefi
   workspace.onEditLanded?.(landed);
 }
 
+/** Where the `nth` command, counted from zero, of the edit that came to rest at `landed` leaves the document. */
+function stepLanded(landed: LandedEdit | undefined, nth: number): LandedEdit | undefined {
+  if (landed?.tiles === undefined || landed.tiles.count === 0) return landed;
+  return { ...landed, tiles: { ...landed.tiles, tileIndex: landed.tiles.tileIndex + nth, count: 1 } };
+}
+
 /** What an accepted landing reports back, reading its rule as the document holds it now. */
 function outcomeOf(workspace: AuthoringWorkspace, landing: EditLanding): EditOutcome {
   if (!landing.judged) return landing.outcome;
-  return { ...landing.outcome, rule: readRule(landing.judged.rule, workspace.environment.appServices.localizer) };
+  const localizer = workspace.environment.appServices.localizer;
+  return { ...landing.outcome, rule: readRule(landing.judged.rule, localizer, rulePlaces(workspace.brainDef)) };
 }
 
 /** How an applied edit is kept or taken back once the policy has judged it. */
@@ -822,16 +970,18 @@ interface EditTransaction {
  * Judge the edit now standing in the document against the proposal policy,
  * keeping it or taking it back through `transaction`. Validation reads the end
  * state, so a sequence of commands is judged once, by what it leaves behind,
- * and only against the diagnostics the edit introduced over `before`. An edit
- * that removed its subject is judged on the whole document alone.
+ * and only against the diagnostics the edit introduced over `before`. `judged`
+ * holds the rules the edit is judged on, the one it reports first; an edit that
+ * removed its subject passes none and is judged on the whole document alone.
  */
 function decideApplied(
   workspace: AuthoringWorkspace,
   landing: EditLanding,
+  judged: readonly RuleRef[],
   before: readonly JudgedDiagnostic[],
   transaction: EditTransaction
 ): ProposalResult {
-  const refusal = refusalFor(workspace, landing.judged ? [landing.judged] : [], before);
+  const refusal = refusalFor(workspace, judged, before);
   if (refusal) {
     transaction.takeBack();
     return refusal;
@@ -859,7 +1009,7 @@ export function proposeEdit(workspace: AuthoringWorkspace, input: ProposeEditInp
   if (target && "ok" in target) return target;
 
   // A rule the edit has yet to make cannot be named by any diagnostic.
-  const before = target ? proposalDiagnostics(workspace, [target]) : buildDiagnostics(workspace, new Set<string>());
+  const before = proposalDiagnostics(workspace, target ? subjectRules(input, target) : []);
 
   const catalog = workspace.brainDef.catalog();
   const registeredBefore = catalogTileIds(catalog);
@@ -885,7 +1035,8 @@ export function proposeEdit(workspace: AuthoringWorkspace, input: ProposeEditInp
     return built.absent as ProposalUnresolved;
   }
 
-  return decideApplied(workspace, landing, before, {
+  const judged = landing.judged ? subjectRules(input, landing.judged) : [];
+  return decideApplied(workspace, landing, judged, before, {
     keep: () => {
       if (runs) workspace.history.endBatch();
     },
@@ -900,35 +1051,19 @@ function pause(ms: number): Promise<void> {
   });
 }
 
-/**
- * The rule a batch command names: the document's own rule under a durable id,
- * or the rule the batch's earlier command at `#N` made. Reports
- * `unknown_batch_reference` for an index no earlier command of the batch
- * created a rule at.
- */
-function batchTarget(
-  workspace: AuthoringWorkspace,
-  input: ProposeEditInput,
-  made: ReadonlyMap<number, RuleRef>
-): RuleRef | ProposalUnresolved | undefined {
-  if (namesNoRule(input)) return undefined;
-  const named = input.op === "addChildRule" ? input.parentRuleId : input.ruleId;
-  const index = batchRuleIndex(named);
-  if (index === undefined) return editTarget(workspace, input);
-  return made.get(index) ?? { ok: false, error: "unknown_batch_reference", named };
-}
-
-/** Every rule the batch's commands name that the document already holds. */
+/** Every rule the batch's commands run against that the document already holds, with those a move takes along. */
 function standingRules(workspace: AuthoringWorkspace, input: ProposeEditBatchInput): RuleRef[] {
   const rules: RuleRef[] = [];
   const seen = new Set<string>();
   for (const command of input.commands) {
     if (namesNoRule(command)) continue;
-    const named = command.op === "addChildRule" ? command.parentRuleId : command.ruleId;
-    if (batchRuleIndex(named) !== undefined || seen.has(named)) continue;
-    seen.add(named);
-    const located = findRule(workspace.brainDef, named);
-    if (located) rules.push(located);
+    const located = findRule(workspace.brainDef, subjectRuleId(command));
+    if (!located) continue;
+    for (const subject of subjectRules(command, located)) {
+      if (seen.has(subject.ruleId)) continue;
+      seen.add(subject.ruleId);
+      rules.push(subject);
+    }
   }
   return rules;
 }
@@ -979,12 +1114,15 @@ export async function proposeEditBatch(
   const standing = standingRules(workspace, input);
   const before = proposalDiagnostics(workspace, standing);
 
-  // Each editor command, under the index of the batch command that built it, so
-  // the replay can say where the step it just took came to rest.
-  const applied: { readonly command: BrainCommand; readonly at: number }[] = [];
+  // Each editor command, under the index of the batch command that built it and
+  // its place among the commands that one built, so the replay can say where the
+  // step it just took came to rest.
+  const applied: { readonly command: BrainCommand; readonly at: number; readonly nth: number }[] = [];
   const landings: EditLanding[] = [];
   const made = new Map<number, RuleRef>();
   const madePages = new Map<number, string>();
+  // How the history entry of a lone command reads.
+  let label = "Edit";
   const undoApplied = () => {
     for (let i = applied.length - 1; i >= 0; i--) applied[i]?.command.undo();
   };
@@ -994,21 +1132,22 @@ export async function proposeEditBatch(
   };
 
   for (const [index, command] of input.commands.entries()) {
-    const target = batchTarget(workspace, command, made);
+    const target = editTarget(workspace, command, made);
     if (target && "ok" in target) {
       rollBack();
       return { ...target, commandIndex: index };
     }
 
-    const built = buildEdit(workspace, command, target, madePages);
+    const built = buildEdit(workspace, command, target, made, madePages);
     if ("ok" in built) {
       rollBack();
       return { ...built, commandIndex: index };
     }
+    label = built.historyLabel ?? built.commands[0]?.getDescription() ?? label;
 
-    for (const editorCommand of built.commands) {
+    for (const [nth, editorCommand] of built.commands.entries()) {
       editorCommand.execute();
-      applied.push({ command: editorCommand, at: index });
+      applied.push({ command: editorCommand, at: index, nth });
     }
 
     const landing = built.land();
@@ -1032,11 +1171,11 @@ export async function proposeEditBatch(
     return refusal;
   }
 
-  workspace.history.beginBatch(`Apply ${input.commands.length} edits`);
+  workspace.history.beginBatch(input.commands.length === 1 ? label : `Apply ${input.commands.length} edits`);
   for (const [index, step] of applied.entries()) {
     if (index > 0) await pause(batchReplayStepMs);
     workspace.history.executeCommand(step.command);
-    reportLanded(workspace, landings[step.at]?.landed);
+    reportLanded(workspace, stepLanded(landings[step.at]?.landed, step.nth));
   }
   workspace.history.endBatch();
 

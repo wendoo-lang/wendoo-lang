@@ -50,7 +50,7 @@ function place(workspace: AuthoringWorkspace, ruleId: string, side: "when" | "do
 
 /** Rehearse `workspace` with the signal held on for the whole run. */
 function rehearse(workspace: AuthoringWorkspace, thinks: number): Promise<SimulationRun> {
-  return workspace.adapter.run({
+  return createTargetAdapter().run({
     brainDef: workspace.brainDef,
     scenario: { seed: 20260810, subject: FAKE_SUBJECT, inputs: [{ kind: FAKE_INPUT_KIND, at: 0, value: true }] },
     thinks,

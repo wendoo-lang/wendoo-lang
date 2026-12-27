@@ -499,6 +499,8 @@ export interface ExtensionBrowserDialogProps extends Omit<ExtensionCardCallbacks
   open: boolean;
   /** Called when the dialog requests an open-state change. */
   onOpenChange: (open: boolean) => void;
+  /** Take the keyboard as the dialog goes away. Absent, nothing takes it. */
+  onReturnKeyboard?: () => void;
   /** The extensions to browse. */
   entries: readonly ExtensionBrowserEntry[];
   /**
@@ -543,6 +545,7 @@ const NONE_UPDATING: ReadonlySet<string> = new Set();
 export function ExtensionBrowserDialog({
   open,
   onOpenChange,
+  onReturnKeyboard,
   entries,
   onInstall,
   onUninstall,
@@ -689,6 +692,10 @@ export function ExtensionBrowserDialog({
           "left-0 top-0 h-[calc(100dvh-var(--keyboard-inset,0))] max-w-full translate-x-0 translate-y-0 gap-0 rounded-none p-0",
           "sm:left-[50%] sm:top-[calc(50%-var(--keyboard-inset,0)*0.5)] sm:h-150 sm:max-h-[calc(100dvh-var(--keyboard-inset,0)-2rem)] sm:w-[calc(100vw-2rem)] sm:max-w-lg sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-lg"
         )}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          onReturnKeyboard?.();
+        }}
       >
         <DialogHeader className="flex-col space-y-0.5 border-b px-4 py-3 sm:px-6 sm:py-4">
           <DialogTitle>Libraries</DialogTitle>

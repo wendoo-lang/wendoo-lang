@@ -17,12 +17,13 @@ const fontPublicPath = `/assets/fonts/${fontFileName}`;
  *   path (covers dev mode where each CSS file is a separate Vite module).
  * - configureServer: serves the font from the package source during dev.
  * - transformIndexHtml: injects a <link rel="preload"> tag so the browser
- *   fetches the font immediately, before any CSS or JS is parsed.
+ *   fetches the font immediately, before any CSS or JS is parsed. The pages
+ *   named in `pagesWithoutFont`, for example "/sign-in.html", get no such tag.
  * - generateBundle: emits the font into the build output and rewrites the font
  *   url() in all assembled CSS assets (covers production where @import
  *   inlining happens before transform runs).
  */
-export function uiPlugin() {
+export function uiPlugin({ pagesWithoutFont = [] }: { pagesWithoutFont?: readonly string[] } = {}) {
   let resolvedBase = "/";
   return {
     name: "wendoo-ui",
@@ -55,7 +56,8 @@ export function uiPlugin() {
       });
     },
 
-    transformIndexHtml() {
+    transformIndexHtml(_html: string, { path }: { path: string }) {
+      if (pagesWithoutFont.includes(path)) return [];
       const baseWithSlash = resolvedBase.endsWith("/") ? resolvedBase : `${resolvedBase}/`;
       return [
         {

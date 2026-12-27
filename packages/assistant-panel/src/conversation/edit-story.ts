@@ -1,7 +1,5 @@
-import type { EditOutcome, ProjectTile } from "@wendoo/assistant-bridge";
-
-/** The rule side an editor command worked on, in the spelling the wire uses. */
-export type EditSide = "when" | "do";
+import type { EditOutcome, ProjectTile, RuleSideName } from "@wendoo/assistant-bridge";
+import { toolInputSchemas } from "@wendoo/assistant-bridge";
 
 /** One editor command of an accepted proposal, as the receipt's fold tells it. */
 export interface EditStoryRow {
@@ -10,15 +8,17 @@ export interface EditStoryRow {
   /** What the command did, for the reader. */
   readonly text: string;
   /** The rule side the command worked on; absent for a command that names none. */
-  readonly side?: EditSide;
+  readonly side?: RuleSideName;
 }
 
-/** The editor commands one `propose_edit` input carries, in the order they run. */
+/**
+ * The editor commands one `propose_edit` input carries, in the order they run.
+ * An input the tool's schema refuses is returned as the one command, unread.
+ */
 export function editCommands(input: unknown): readonly unknown[] {
-  if (typeof input !== "object" || input === null) return [];
-  const held = input as { op?: unknown; commands?: unknown };
-  if (held.op === "batch") return Array.isArray(held.commands) ? held.commands : [];
-  return [input];
+  const parsed = toolInputSchemas.propose_edit.safeParse(input);
+  if (parsed.success) return parsed.data.commands;
+  return typeof input === "object" && input !== null ? [input] : [];
 }
 
 /** The `op` a command named, or `undefined` when it named none. */
@@ -29,7 +29,7 @@ function operation(command: unknown): string | undefined {
 }
 
 /** The rule side a command named, or `undefined` when it names none. */
-function commandSide(command: unknown): EditSide | undefined {
+function commandSide(command: unknown): RuleSideName | undefined {
   if (typeof command !== "object" || command === null) return undefined;
   const side = (command as { side?: unknown }).side;
   return side === "when" || side === "do" ? side : undefined;
@@ -82,6 +82,8 @@ function commandText(op: string, words: readonly string[], outcome: EditOutcome)
       return "took a tile out";
     case "deleteRule":
       return "took a rule out";
+    case "moveRule":
+      return "moved a rule";
     case "deletePage":
       return "took a page out";
     case "setRuleTrigger":

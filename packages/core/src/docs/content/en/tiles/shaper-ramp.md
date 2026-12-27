@@ -169,5 +169,4 @@ At the end of the **WHEN** side, the rule fires on every frame where the output 
 - It reads the truthiness of the value before it, or the presence of a sensor that reads something only when it finds it (a found 0 counts as true, nothing as false). It is run on every read, so it returns a number even when the value is nothing.
 - It runs on the clock, not on a count of thinks: a gap between reads counts whole. On a DO side it is read only on thinks its rule fires, so a fall and rise between two firings is missed and the climb goes on.
 - A value true on the first think after a reset starts the climb there. Entering the page from another page resets it; restart page keeps it. Each placed ramp keeps its own.
-- To rehearse it, stage the value true for many thinks: its dispatch output reaches 1 after the duration in thinks.
 ```

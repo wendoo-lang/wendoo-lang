@@ -2,28 +2,16 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import {
   AppHostErrorCode,
-  createProjectCollectionPinVerifier,
   DEFAULT_PROJECT_COLLECTION_ID,
   DEFAULT_PROJECT_NAME,
   diffWendooJsonToManifest,
-  normalizeProjectCollectionPin,
-  PROJECT_COLLECTION_NAME_MAX_LENGTH,
-  type ProjectCollection,
-  type ProjectCollectionEvent,
-  type ProjectCollectionReloadUnlock,
-  type ProjectCollectionState,
-  type ProjectCollectionSummaryChange,
   type ProjectCollectionTabSession,
   type ProjectFileChange,
   type ProjectFileSnapshot,
   ProjectManager,
-  type ProjectManifest,
   type ProjectPersistenceError,
-  type ProjectRef,
-  RELOAD_UNLOCK_REFRESH_INTERVAL_MS,
-  RELOAD_UNLOCK_TTL_MS,
+  type ProjectTransitionHandler,
   serializeProjectContentManifest,
-  verifyProjectCollectionPin,
 } from "@wendoo/app-host";
 import { logger } from "@wendoo/core";
 import { createProjectCollectionBroadcast } from "./project-collection-broadcast.js";
@@ -34,7 +22,6 @@ describe("ProjectManager", () => {
   let memStore: MemoryProjectStore;
   let pm: ProjectManager;
   const originalBroadcastChannel: typeof BroadcastChannel | undefined = globalThis.BroadcastChannel;
-  const originalSessionStorage: Storage | undefined = globalThis.sessionStorage;
 
   beforeEach(() => {
     installTestBroadcastChannel();
@@ -46,32 +33,28 @@ describe("ProjectManager", () => {
     await pm.close();
     pm.dispose();
     restoreBroadcastChannel(originalBroadcastChannel);
-    restoreStorage("sessionStorage", originalSessionStorage);
   });
 
-  describe("ensureDefaultProject", () => {
-    it("creates a project when none exist", async () => {
-      const active = await pm.ensureDefaultProject("Default");
-      assert.strictEqual(active.manifest.name, "Default");
-      assert.strictEqual(pm.activeProject?.manifest.id, active.manifest.id);
+  describe("init with nothing to restore", () => {
+    it("creates a project with the given name when none exist", async () => {
+      await pm.init("Default");
+      assert.strictEqual(pm.activeProject?.manifest.name, "Default");
+      assert.strictEqual((await pm.listProjects()).length, 1);
     });
 
-    it("returns existing active project if one is already open", async () => {
-      const first = await pm.ensureDefaultProject("First");
-      const second = await pm.ensureDefaultProject("Second");
-      assert.strictEqual(first.manifest.id, second.manifest.id);
-      const projects = await pm.listProjects();
-      assert.strictEqual(projects.length, 1);
+    it("keeps the project that is already open", async () => {
+      await pm.init("First");
+      const first = pm.activeProject;
+      await pm.init("Second");
+      assert.strictEqual(pm.activeProject, first);
+      assert.strictEqual((await pm.listProjects()).length, 1);
     });
 
-    it("opens first existing project when no active project", async () => {
-      await memStore.ensureDefaultProjectCollection();
-      await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "Existing");
-      const fresh = new ProjectManager(memStore);
-      const active = await fresh.ensureDefaultProject("Ignored");
-      assert.strictEqual(active.manifest.name, "Existing");
-      await fresh.close();
-      fresh.dispose();
+    it("opens the first existing project", async () => {
+      await memStore.getOrCreateProjectCollection(DEFAULT_PROJECT_COLLECTION_ID);
+      const existing = await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "Existing");
+      await pm.init("Ignored");
+      assert.strictEqual(pm.activeProject?.manifest.id, existing.id);
     });
   });
 
@@ -139,23 +122,18 @@ describe("ProjectManager", () => {
 
     it("throws when opening a project from another project collection", async () => {
       await pm.init();
-      const otherCollection = await memStore.createProjectCollection("Other");
+      const otherCollection = await memStore.getOrCreateProjectCollection("other");
       const otherProject = await memStore.createProject(otherCollection.projectCollectionId, "Other Project");
 
       await assertRejectsWithCode(() => pm.open(otherProject.id), AppHostErrorCode.PROJECT_NOT_IN_ACTIVE_COLLECTION);
     });
 
-    it("throws when opening tombstoned projects or projects in tombstoned collections", async () => {
+    it("throws when opening a tombstoned project", async () => {
       await pm.init();
       const local = await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "Local");
-      const otherCollection = await memStore.createProjectCollection("Other");
-      const otherProject = await memStore.createProject(otherCollection.projectCollectionId, "Other Project");
-
       await memStore.deleteProject(local.id);
-      await memStore.deleteProjectCollection(otherCollection.projectCollectionId);
 
       await assertRejectsWithCode(() => pm.open(local.id), AppHostErrorCode.PROJECT_NOT_FOUND);
-      await assertRejectsWithCode(() => pm.open(otherProject.id), AppHostErrorCode.PROJECT_NOT_FOUND);
     });
 
     it("fires active project listener on open and close", async () => {
@@ -166,48 +144,38 @@ describe("ProjectManager", () => {
       assert.deepStrictEqual(calls, ["Watched", undefined]);
     });
 
-    it("calls beforeActiveProjectChange after reserving the target and before replacing the current project", async () => {
+    it("saves, unloads and loads around a change, naming the outgoing project until it is replaced", async () => {
       const source = await pm.create("Source");
       const target = await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "Target");
-      let callbackCount = 0;
+      const { events, handler } = recordTransitions(pm);
+      await pm.init(undefined, handler);
 
-      await pm.open(target.id, {
-        beforeActiveProjectChange: () => {
-          callbackCount++;
-          assert.strictEqual(pm.activeProject?.manifest.id, source.id);
-        },
-      });
+      await pm.open(target.id);
 
-      assert.strictEqual(callbackCount, 1);
-      assert.strictEqual(pm.activeProject?.manifest.id, target.id);
+      assert.deepStrictEqual(events, [
+        `load:${source.id}:started`,
+        `save:${source.id}`,
+        `unload:${source.id}`,
+        `load:${target.id}:requested`,
+      ]);
     });
 
-    it("does not call beforeActiveProjectChange when target project locking fails", async () => {
+    it("keeps the project loaded when the target is open in another tab", async () => {
       const lock = new MemoryProjectLock();
       await pm.close();
       pm.dispose();
       pm = new ProjectManager(memStore, { lock });
-      const tabB = new ProjectManager(memStore.cloneForNewTab(), { lock });
       const source = await pm.create("Source");
       const target = await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "Target");
-      await tabB.init();
-      await tabB.open(target.id);
-      let callbackCount = 0;
+      const held = await lock.tryAcquire(target.id);
+      const { events, handler } = recordTransitions(pm);
+      await pm.init(undefined, handler);
 
-      await assertRejectsWithCode(
-        () =>
-          pm.open(target.id, {
-            beforeActiveProjectChange: () => {
-              callbackCount++;
-            },
-          }),
-        AppHostErrorCode.PROJECT_ALREADY_OPEN_IN_ANOTHER_TAB
-      );
+      await assertRejectsWithCode(() => pm.open(target.id), AppHostErrorCode.PROJECT_ALREADY_OPEN_IN_ANOTHER_TAB);
 
-      assert.strictEqual(callbackCount, 0);
+      assert.deepStrictEqual(events, [`load:${source.id}:started`]);
       assert.strictEqual(pm.activeProject?.manifest.id, source.id);
-      await tabB.close();
-      tabB.dispose();
+      held?.release();
     });
 
     it("close is idempotent when nothing is open", async () => {
@@ -245,7 +213,7 @@ describe("ProjectManager", () => {
 
     it("rejects deleting projects from another project collection", async () => {
       await pm.init();
-      const otherCollection = await memStore.createProjectCollection("Other");
+      const otherCollection = await memStore.getOrCreateProjectCollection("other");
       const otherProject = await memStore.createProject(otherCollection.projectCollectionId, "Other Project");
 
       await assertRejectsWithCode(() => pm.delete(otherProject.id), AppHostErrorCode.PROJECT_NOT_IN_ACTIVE_COLLECTION);
@@ -276,7 +244,7 @@ describe("ProjectManager", () => {
 
     it("rejects duplicating a project from another project collection", async () => {
       await pm.init();
-      const otherCollection = await memStore.createProjectCollection("Other");
+      const otherCollection = await memStore.getOrCreateProjectCollection("other");
       const otherProject = await memStore.createProject(otherCollection.projectCollectionId, "Other Project");
 
       await assertRejectsWithCode(
@@ -298,7 +266,7 @@ describe("ProjectManager", () => {
         new Map([["src/main.ts", { kind: "file", content: "source", etag: "etag-1", isReadonly: false }]])
       );
       await memStore.saveAppData(source.id, "brains", '{"source":true}');
-      const targetCollection = await pm.createProjectCollection("Target");
+      const targetCollection = await memStore.getOrCreateProjectCollection("target");
       const sessionBefore = memStore.getProjectSession();
 
       const copy = await pm.copyProjectToCollection(source.id, targetCollection.projectCollectionId, "Remix");
@@ -314,39 +282,14 @@ describe("ProjectManager", () => {
       assert.deepStrictEqual(memStore.getProjectSession(), sessionBefore);
       assert.strictEqual(pm.activeProject?.manifest.id, source.id);
       assert.deepStrictEqual(
-        (await pm.listProjectsForCollection(targetCollection.projectCollectionId)).map((project) => project.id),
+        (await memStore.listProjects(targetCollection.projectCollectionId)).map((project) => project.id),
         [copy.id]
       );
     });
 
-    it("requires unlocked source and target project collections", async () => {
-      await pm.init();
-      const sourceCollection = await pm.createProjectCollection("Source Protected");
-      const source = await memStore.createProject(sourceCollection.projectCollectionId, "Source");
-      const targetCollection = await pm.createProjectCollection("Target Protected");
-      await pm.setProjectCollectionPin(sourceCollection.projectCollectionId, "1234");
-      await pm.lockProjectCollection(sourceCollection.projectCollectionId);
-
-      await assertRejectsWithCode(
-        () => pm.copyProjectToCollection(source.id, targetCollection.projectCollectionId, "Copy"),
-        AppHostErrorCode.PROJECT_COLLECTION_LOCKED
-      );
-      assert.deepStrictEqual(await memStore.listProjects(targetCollection.projectCollectionId), []);
-
-      await pm.unlockProjectCollection(sourceCollection.projectCollectionId, "1234");
-      await pm.setProjectCollectionPin(targetCollection.projectCollectionId, "5678");
-      await pm.lockProjectCollection(targetCollection.projectCollectionId);
-
-      await assertRejectsWithCode(
-        () => pm.copyProjectToCollection(source.id, targetCollection.projectCollectionId, "Copy"),
-        AppHostErrorCode.PROJECT_COLLECTION_LOCKED
-      );
-      assert.deepStrictEqual(await memStore.listProjects(targetCollection.projectCollectionId), []);
-    });
-
     it("rejects missing or tombstoned source projects without writing to the target collection", async () => {
       await pm.init();
-      const targetCollection = await pm.createProjectCollection("Target");
+      const targetCollection = await memStore.getOrCreateProjectCollection("target");
       await assertRejectsWithCode(
         () => pm.copyProjectToCollection("missing", targetCollection.projectCollectionId, "Copy"),
         AppHostErrorCode.PROJECT_NOT_FOUND
@@ -361,43 +304,17 @@ describe("ProjectManager", () => {
       assert.deepStrictEqual(await memStore.listProjects(targetCollection.projectCollectionId), []);
     });
 
-    it("rejects missing or tombstoned target project collections without writing a copy", async () => {
+    it("rejects a missing target project collection without writing a copy", async () => {
       const source = await pm.create("Source");
-      const targetCollection = await pm.createProjectCollection("Target");
-      await memStore.deleteProjectCollection(targetCollection.projectCollectionId);
 
       await assertRejectsWithCode(
         () => pm.copyProjectToCollection(source.id, "missing", "Copy"),
-        AppHostErrorCode.PROJECT_COLLECTION_NOT_FOUND
-      );
-      await assertRejectsWithCode(
-        () => pm.copyProjectToCollection(source.id, targetCollection.projectCollectionId, "Copy"),
         AppHostErrorCode.PROJECT_COLLECTION_NOT_FOUND
       );
       assert.deepStrictEqual(
         (await memStore.listProjects(DEFAULT_PROJECT_COLLECTION_ID)).map((project) => project.id),
         [source.id]
       );
-    });
-
-    it("rejects unavailable source project collections without writing to the target collection", async () => {
-      await pm.close();
-      pm.dispose();
-      const store = new MissingProjectCollectionStore();
-      memStore = store;
-      pm = new ProjectManager(store);
-      await pm.init();
-      const sourceCollection = await pm.createProjectCollection("Source");
-      const source = await memStore.createProject(sourceCollection.projectCollectionId, "Source");
-      const targetCollection = await pm.createProjectCollection("Target");
-      store.unavailableProject = source;
-      store.unavailableProjectCollectionId = sourceCollection.projectCollectionId;
-
-      await assertRejectsWithCode(
-        () => pm.copyProjectToCollection(source.id, targetCollection.projectCollectionId, "Copy"),
-        AppHostErrorCode.PROJECT_COLLECTION_NOT_FOUND
-      );
-      assert.deepStrictEqual(await memStore.listProjects(targetCollection.projectCollectionId), []);
     });
   });
 
@@ -450,22 +367,39 @@ describe("ProjectManager", () => {
       assert.deepStrictEqual(listCalls, ["Y"]);
     });
 
+    it("leaves the next project alone when the active project changes during the update", async () => {
+      const first = await pm.create("First");
+      const second = await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "Second");
+      const updateProject = memStore.updateProject.bind(memStore);
+      memStore.updateProject = async (id, updates) => {
+        await updateProject(id, updates);
+        await pm.open(second.id);
+      };
+
+      await pm.updateActive({ name: "Renamed" });
+
+      assert.strictEqual(pm.activeProject?.manifest.id, second.id);
+      assert.strictEqual(pm.activeProject?.manifest.name, "Second");
+      assert.strictEqual((await memStore.getProject(first.id))?.name, "Renamed");
+    });
+
     it("throws when no active project", async () => {
       await assertRejectsWithCode(() => pm.updateActive({ name: "Nope" }), AppHostErrorCode.NO_ACTIVE_PROJECT);
     });
 
-    it("recovers active state before rethrowing stale active project write errors", async () => {
+    it("rejects and replaces the project when an update finds it deleted", async () => {
       const active = await pm.create("Active");
-      const states: ProjectCollectionState[] = [];
-      pm.onProjectCollectionStateChange((state) => states.push(state));
+      const activeIds: Array<string | undefined> = [];
+      pm.onActiveProjectChange((project) => activeIds.push(project?.manifest.id));
 
       await memStore.deleteProject(active.id);
       await assertRejectsWithCode(() => pm.updateActive({ name: "Renamed" }), AppHostErrorCode.PROJECT_NOT_FOUND);
+      await changesSettled(pm);
 
       assert.notStrictEqual(pm.activeProject?.manifest.id, active.id);
       assert.strictEqual(pm.activeProject?.manifest.name, DEFAULT_PROJECT_NAME);
       assert.strictEqual(pm.activeProjectCollection?.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
-      assert.strictEqual(states.at(-1)?.activeProjectId, pm.activeProject?.manifest.id);
+      assert.strictEqual(activeIds.at(-1), pm.activeProject?.manifest.id);
     });
   });
 
@@ -484,18 +418,30 @@ describe("ProjectManager", () => {
       await assertRejectsWithCode(() => pm.saveAppData("key1", "value1"), AppHostErrorCode.NO_ACTIVE_PROJECT);
     });
 
-    it("recovers active state before rethrowing stale active project app data write errors", async () => {
+    it("rejects and replaces the project when an app data write finds it deleted", async () => {
       const active = await pm.create("Data Project");
-      const states: ProjectCollectionState[] = [];
-      pm.onProjectCollectionStateChange((state) => states.push(state));
+      const activeIds: Array<string | undefined> = [];
+      pm.onActiveProjectChange((project) => activeIds.push(project?.manifest.id));
 
       await memStore.deleteProject(active.id);
       await assertRejectsWithCode(() => pm.saveAppData("key1", "value1"), AppHostErrorCode.PROJECT_NOT_FOUND);
+      await changesSettled(pm);
 
       assert.notStrictEqual(pm.activeProject?.manifest.id, active.id);
       assert.strictEqual(pm.activeProject?.manifest.name, DEFAULT_PROJECT_NAME);
       assert.strictEqual(pm.activeProjectCollection?.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
-      assert.strictEqual(states.at(-1)?.activeProjectId, pm.activeProject?.manifest.id);
+      assert.strictEqual(activeIds.at(-1), pm.activeProject?.manifest.id);
+    });
+
+    it("writes to the project that was open at the call when another opens right after", async () => {
+      const first = await pm.create("First");
+      const second = await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "Second");
+
+      await Promise.all([pm.saveAppData("key1", "first's"), pm.open(second.id)]);
+
+      assert.strictEqual(pm.activeProject?.manifest.id, second.id);
+      assert.strictEqual(await memStore.loadAppData(first.id, "key1"), "first's");
+      assert.strictEqual(await memStore.loadAppData(second.id, "key1"), undefined);
     });
 
     it("deletes app data", async () => {
@@ -519,7 +465,7 @@ describe("ProjectManager", () => {
 
   describe("init restores active project", () => {
     it("opens previously active project on init", async () => {
-      await memStore.ensureDefaultProjectCollection();
+      await memStore.getOrCreateProjectCollection(DEFAULT_PROJECT_COLLECTION_ID);
       const manifest = await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "Persisted");
       memStore.setProjectSession({
         projectCollectionId: DEFAULT_PROJECT_COLLECTION_ID,
@@ -546,23 +492,118 @@ describe("ProjectManager", () => {
       relaunched.dispose();
     });
 
-    it("reopens the last opened project's workspace when the tab session is gone", async () => {
+    it("keeps the last opened project of each project collection", async () => {
       await pm.init();
-      await pm.create("In Default");
-      const collection = await pm.createProjectCollection("Other");
-      await memStore.createProject(collection.projectCollectionId, "First In Other");
-      const lastOpened = await pm.switchProjectCollectionAndCreateProject(
-        collection.projectCollectionId,
-        "Last Opened"
-      );
+      await pm.create("First In Default");
+      const lastInDefault = await pm.create("Last In Default");
+      await pm.switchProjectCollection("other");
+      await pm.create("First In Other");
+      const lastInOther = await pm.create("Last In Other");
 
-      const relaunched = new ProjectManager(memStore.cloneForNewTab());
-      await relaunched.init();
+      const newTab = new ProjectManager(memStore.cloneForNewTab());
+      await newTab.init();
+      assert.strictEqual(newTab.activeProject?.manifest.id, lastInDefault.id);
 
-      assert.strictEqual(relaunched.activeProjectCollection?.projectCollectionId, collection.projectCollectionId);
-      assert.strictEqual(relaunched.activeProject?.manifest.id, lastOpened.project.id);
-      await relaunched.close();
-      relaunched.dispose();
+      await newTab.switchProjectCollection("other");
+      assert.strictEqual(newTab.activeProject?.manifest.id, lastInOther.id);
+      await newTab.close();
+      newTab.dispose();
+    });
+
+    it("prefers the tab session's project to the last opened one", async () => {
+      await pm.init();
+      const inTab = await pm.create("In Tab");
+      const lastOpened = await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "Last Opened");
+      memStore.setLastOpenedProject(DEFAULT_PROJECT_COLLECTION_ID, lastOpened.id);
+
+      const reloaded = new ProjectManager(memStore);
+      await reloaded.init();
+
+      assert.strictEqual(reloaded.activeProject?.manifest.id, inTab.id);
+      await reloaded.close();
+      reloaded.dispose();
+    });
+
+    for (const [title, sessionOf] of [
+      ["is gone", async () => ({ activeProjectId: "deleted-id" })],
+      ["names no project", async () => ({})],
+      [
+        "is open in another tab",
+        async (lock: MemoryProjectLock) => {
+          const held = await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "Held");
+          await lock.tryAcquire(held.id);
+          return { activeProjectId: held.id };
+        },
+      ],
+    ] as const) {
+      it(`opens the last opened project when the tab session's project ${title}`, async () => {
+        const lock = new MemoryProjectLock();
+        await memStore.getOrCreateProjectCollection(DEFAULT_PROJECT_COLLECTION_ID);
+        await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "First");
+        const lastOpened = await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "Last Opened");
+        memStore.setLastOpenedProject(DEFAULT_PROJECT_COLLECTION_ID, lastOpened.id);
+        memStore.setProjectSession({
+          projectCollectionId: DEFAULT_PROJECT_COLLECTION_ID,
+          ...(await sessionOf(lock)),
+        });
+
+        const restored = new ProjectManager(memStore, { lock });
+        await restored.init();
+
+        assert.strictEqual(restored.activeProject?.manifest.id, lastOpened.id);
+        await restored.close();
+        restored.dispose();
+      });
+    }
+
+    it("passes over projects open in other tabs, then creates one", async () => {
+      const lock = new MemoryProjectLock();
+      await memStore.getOrCreateProjectCollection(DEFAULT_PROJECT_COLLECTION_ID);
+      const first = await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "First");
+      const second = await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "Second");
+      memStore.setLastOpenedProject(DEFAULT_PROJECT_COLLECTION_ID, first.id);
+      const tabs = [0, 1, 2].map(() => new ProjectManager(memStore.cloneForNewTab(), { lock }));
+
+      const opened: string[] = [];
+      for (const tab of tabs) {
+        await tab.init("New");
+        opened.push(tab.activeProject!.manifest.name);
+      }
+
+      assert.deepStrictEqual(opened, [first.name, second.name, "New"]);
+      for (const tab of tabs) {
+        await tab.close();
+        tab.dispose();
+      }
+    });
+
+    it("ignores a tab session that names another project collection", async () => {
+      await pm.init();
+      const inDefault = await pm.create("In Default");
+      await pm.switchProjectCollection("other");
+      assert.strictEqual(memStore.getProjectSession()?.projectCollectionId, "other");
+
+      const reloaded = new ProjectManager(memStore);
+      await reloaded.init();
+
+      assert.strictEqual(reloaded.activeProjectCollection?.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
+      assert.strictEqual(reloaded.activeProject?.manifest.id, inDefault.id);
+      await reloaded.close();
+      reloaded.dispose();
+    });
+
+    it("opens the project collection it is given, ignoring a tab session that names another", async () => {
+      const inPersons = await projectIn("person", "In Person's");
+      await pm.init();
+      assert.strictEqual(memStore.getProjectSession()?.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
+
+      const reloaded = new ProjectManager(memStore);
+      await reloaded.init(undefined, undefined, "person");
+
+      assert.strictEqual(reloaded.activeProjectCollection?.projectCollectionId, "person");
+      assert.strictEqual(reloaded.activeProject?.manifest.id, inPersons.id);
+      await reloaded.close();
+      reloaded.dispose();
     });
 
     it("keeps the last opened project written by the most recent tab", async () => {
@@ -585,11 +626,8 @@ describe("ProjectManager", () => {
 
     it("falls back when the last opened project is gone", async () => {
       await pm.init();
-      const remaining = await pm.create("Remaining");
-      memStore.setLastOpenedProject({
-        projectCollectionId: DEFAULT_PROJECT_COLLECTION_ID,
-        projectId: "deleted-id",
-      });
+      const remaining = pm.activeProject!.manifest;
+      memStore.setLastOpenedProject(DEFAULT_PROJECT_COLLECTION_ID, "deleted-id");
 
       const relaunched = new ProjectManager(memStore.cloneForNewTab());
       await relaunched.init();
@@ -599,25 +637,10 @@ describe("ProjectManager", () => {
       relaunched.dispose();
     });
 
-    it("falls back when no project has ever been opened", async () => {
-      await memStore.ensureDefaultProjectCollection();
-      const existing = await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "Existing");
-
-      const fresh = new ProjectManager(memStore);
-      await fresh.init();
-      assert.strictEqual(fresh.activeProject, undefined);
-
-      const active = await fresh.ensureDefaultProject(DEFAULT_PROJECT_NAME);
-      assert.strictEqual(active.manifest.id, existing.id);
-      await fresh.close();
-      fresh.dispose();
-    });
-
     it("does not rewrite an unchanged tab session on re-init", async () => {
       const countingStore = new CountingProjectSessionStore();
       const manager = new ProjectManager(countingStore);
       await manager.init();
-      await manager.ensureDefaultProject(DEFAULT_PROJECT_NAME);
       const writeCount = countingStore.projectSessionWriteCount;
 
       await manager.init();
@@ -635,23 +658,6 @@ describe("ProjectManager", () => {
       const restored = new ProjectManager(memStore);
       await restored.init();
       assert.strictEqual(restored.activeProject?.manifest.name, DEFAULT_PROJECT_NAME);
-      await restored.close();
-      restored.dispose();
-    });
-
-    it("falls back when the session project collection is stale", async () => {
-      const defaultProject = await pm.create("Default Project");
-      await pm.close();
-
-      memStore.setProjectSession({
-        projectCollectionId: "deleted-collection",
-        activeProjectId: "deleted-id",
-      });
-      const restored = new ProjectManager(memStore);
-      await restored.init();
-
-      assert.strictEqual(restored.activeProjectCollection?.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
-      assert.strictEqual(restored.activeProject?.manifest.id, defaultProject.id);
       await restored.close();
       restored.dispose();
     });
@@ -800,7 +806,8 @@ describe("ProjectManager", () => {
       };
 
       try {
-        const active = await manager.ensureDefaultProject(DEFAULT_PROJECT_NAME);
+        await manager.init();
+        const active = manager.activeProject!;
         manager.onProjectPersistenceError((error) => {
           persistenceErrors.push(error);
         });
@@ -936,7 +943,8 @@ describe("ProjectManager", () => {
       const fastStore = new MemoryProjectStore();
       const manager = new ProjectManager(fastStore);
       try {
-        const active = await manager.ensureDefaultProject(DEFAULT_PROJECT_NAME);
+        await manager.init();
+        const active = manager.activeProject!;
         await fastStore.deleteProject(active.manifest.id);
         manager.activeProject?.filesystem.applyLocalChange({
           action: "write",
@@ -957,244 +965,59 @@ describe("ProjectManager", () => {
     });
   });
 
-  describe("project collection state", () => {
-    it("subscribes without replaying current state", async () => {
-      await pm.init();
-      const calls: ProjectCollectionState[] = [];
-      pm.onProjectCollectionStateChange((state) => calls.push(state));
-
-      assert.strictEqual(calls.length, 0);
-
-      const initial = await pm.getProjectCollectionState();
-      assert.strictEqual(initial.activeProjectCollection?.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
-      assert.strictEqual(initial.access, "ready");
-
-      await pm.createProjectCollection("Later");
-      assert.strictEqual(calls.length, 1);
-      assert.strictEqual(calls[0].projectCollections.length, 2);
-    });
-
-    it("keeps listeners attached across init reruns", async () => {
-      await pm.init();
-      const calls: ProjectCollectionState[] = [];
-      pm.onProjectCollectionStateChange((state) => calls.push(state));
-
-      await pm.init();
-      await pm.createProjectCollection("Still Attached");
-
-      assert.strictEqual(calls.length, 2);
-      assert.strictEqual(calls[0].activeProjectCollection?.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
-      assert.strictEqual(calls[1].projectCollections.length, 2);
-    });
-
-    it("emits state after active project open and close", async () => {
-      await pm.init();
-      const calls: ProjectCollectionState[] = [];
-      pm.onProjectCollectionStateChange((state) => calls.push(state));
-
-      const manifest = await pm.create("Tracked");
-      await pm.close();
-
-      assert.strictEqual(
-        calls.some((state) => state.activeProjectId === manifest.id),
-        true
-      );
-      assert.strictEqual(calls.at(-1)?.activeProjectId, undefined);
-    });
-  });
-
-  describe("project collection UI data APIs", () => {
-    it("watches committed project collection state with an initial value", async () => {
-      await pm.init();
-      const calls: ProjectCollectionState[] = [];
-
-      const subscription = await pm.watchProjectCollectionState((state) => calls.push(state));
-
-      assert.strictEqual(
-        subscription.initial.activeProjectCollection?.projectCollectionId,
-        DEFAULT_PROJECT_COLLECTION_ID
-      );
-      assert.strictEqual(calls.length, 0);
-
-      await pm.createProjectCollection("Later");
-      assert.strictEqual(calls.length, 1);
-      subscription.unsubscribe();
-
-      await pm.createProjectCollection("After Unsubscribe");
-      assert.strictEqual(calls.length, 1);
-    });
-
-    it("returns initial workspace summaries with project counts and emits targeted patches", async () => {
-      await pm.init();
-      await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "Default A");
-      const otherCollection = await pm.createProjectCollection("Other");
-      await memStore.createProject(otherCollection.projectCollectionId, "Other A");
-      await memStore.createProject(otherCollection.projectCollectionId, "Other B");
-      const changes: ProjectCollectionSummaryChange[] = [];
-
-      const subscription = await pm.watchProjectCollectionSummaries((change) => changes.push(change));
-      const initialSummaryCounts = subscription.initial.map((summary): [string, number] => [
-        summary.collection.projectCollectionId,
-        summary.projectCount,
-      ]);
-      const expectedSummaryCounts: Array<[string, number]> = [
-        [DEFAULT_PROJECT_COLLECTION_ID, 1],
-        [otherCollection.projectCollectionId, 2],
-      ];
-
-      assert.deepStrictEqual(
-        initialSummaryCounts.sort((left, right) => left[0].localeCompare(right[0])),
-        expectedSummaryCounts.sort((left, right) => left[0].localeCompare(right[0]))
-      );
-
-      const createdCollection = await pm.createProjectCollection("Created");
-      const createChange = changes.at(-1);
-      if (createChange?.type !== "upsert") {
-        assert.fail("Expected project collection summary upsert");
-      }
-      assert.strictEqual(createChange.summary.collection.projectCollectionId, createdCollection.projectCollectionId);
-      assert.strictEqual(createChange.summary.projectCount, 0);
-
-      await pm.deleteProjectCollection(createdCollection.projectCollectionId);
-      assert.deepStrictEqual(changes.at(-1), {
-        type: "remove",
-        projectCollectionId: createdCollection.projectCollectionId,
-      });
-      subscription.unsubscribe();
-    });
-
-    it("broadcasts project collection creates and renames to summary watchers in other managers", async () => {
-      await pm.init();
+  describe("watched project lists", () => {
+    it("refreshes in other tabs when a project is created or renamed", async () => {
+      await pm.init("First");
       const tabB = new ProjectManager(memStore.cloneForNewTab());
-      await tabB.init();
-      const changes: ProjectCollectionSummaryChange[] = [];
-      const subscription = await tabB.watchProjectCollectionSummaries((change) => changes.push(change));
+      const calls: string[][] = [];
+      await tabB.watchProjectListForCollection(DEFAULT_PROJECT_COLLECTION_ID, (projects) => {
+        calls.push(projects.map((project) => project.name));
+      });
 
-      const createdCollection = await pm.createProjectCollection("Created");
+      await pm.create("Second");
+      await waitForTimers();
+      await pm.updateActive({ name: "Renamed" });
       await waitForTimers();
 
-      const createChange = changes.at(-1);
-      if (createChange?.type !== "upsert") {
-        assert.fail("Expected cross-tab project collection create upsert");
-      }
-      assert.strictEqual(createChange.summary.collection.projectCollectionId, createdCollection.projectCollectionId);
-      assert.strictEqual(createChange.summary.collection.name, "Created");
-
-      await pm.renameProjectCollection(createdCollection.projectCollectionId, "Renamed");
-      await waitForTimers();
-
-      const renameChange = changes.at(-1);
-      if (renameChange?.type !== "upsert") {
-        assert.fail("Expected cross-tab project collection rename upsert");
-      }
-      assert.strictEqual(renameChange.summary.collection.projectCollectionId, createdCollection.projectCollectionId);
-      assert.strictEqual(renameChange.summary.collection.name, "Renamed");
-      subscription.unsubscribe();
-      await tabB.close();
+      assert.deepStrictEqual(calls, [
+        ["First", "Second"],
+        ["First", "Renamed"],
+      ]);
       tabB.dispose();
     });
 
-    it("buffers summary changes until after initial summaries resolve", async () => {
-      const store = new DelayedSummaryCountStore();
-      const manager = new ProjectManager(store);
-      await manager.init();
-      const changes: ProjectCollectionSummaryChange[] = [];
-
-      const pendingSubscription = manager.watchProjectCollectionSummaries((change) => changes.push(change));
-      await manager.create("Buffered Project");
-
-      assert.strictEqual(changes.length, 0);
-      store.resolveCountProjectsByCollection();
-      const subscription = await pendingSubscription;
-      assert.strictEqual(changes.length, 0);
-      await waitForTimers();
-
-      assert.strictEqual(
-        subscription.initial.find((summary) => summary.collection.projectCollectionId === DEFAULT_PROJECT_COLLECTION_ID)
-          ?.projectCount,
-        1
-      );
-      assert.strictEqual(changes.length, 1);
-      const change = changes[0];
-      if (change.type !== "upsert") {
-        assert.fail("Expected buffered summary upsert");
-      }
-      assert.strictEqual(change.summary.collection.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
-      assert.strictEqual(change.summary.projectCount, 1);
-      subscription.unsubscribe();
-      await manager.close();
-      manager.dispose();
-    });
-
-    it("refreshes only the affected workspace summary after project count changes", async () => {
-      const countingStore = new CountingListProjectsStore();
-      const manager = new ProjectManager(countingStore);
-      await manager.init();
-      const otherCollection = await manager.createProjectCollection("Other");
-      await countingStore.createProject(otherCollection.projectCollectionId, "Other Project");
-      const changes: ProjectCollectionSummaryChange[] = [];
-      await manager.watchProjectCollectionSummaries((change) => changes.push(change));
-      assert.strictEqual(countingStore.countProjectCalls, 1);
-      countingStore.listProjectCalls = [];
-
-      await manager.create("Default Project");
-
-      assert.deepStrictEqual(
-        countingStore.listProjectCalls.filter(
-          (projectCollectionId) => projectCollectionId === otherCollection.projectCollectionId
-        ),
-        []
-      );
-      const projectChange = changes.at(-1);
-      if (projectChange?.type !== "upsert") {
-        assert.fail("Expected project count summary upsert");
-      }
-      assert.strictEqual(projectChange.summary.collection.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
-      await manager.close();
-      manager.dispose();
-    });
-
-    it("emits one summary patch for local project delete", async () => {
-      await pm.init();
-      const active = await pm.create("Active");
-      const deleted = await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "Deleted");
-      const changes: ProjectCollectionSummaryChange[] = [];
-      await pm.watchProjectCollectionSummaries((change) => changes.push(change));
-      changes.length = 0;
-
-      await pm.delete(deleted.id);
-
-      assert.strictEqual(pm.activeProject?.manifest.id, active.id);
-      assert.strictEqual(changes.length, 1);
-      const change = changes[0];
-      if (change.type !== "upsert") {
-        assert.fail("Expected local project delete summary upsert");
-      }
-      assert.strictEqual(change.summary.collection.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
-      assert.strictEqual(change.summary.projectCount, 1);
-    });
-
-    it("lists projects for a non-active collection without changing active collection", async () => {
-      await pm.init();
-      const otherCollection = await pm.createProjectCollection("Other");
-      const otherProject = await memStore.createProject(otherCollection.projectCollectionId, "Other Project");
-
-      const projects = await pm.listProjectsForCollection(otherCollection.projectCollectionId);
-
-      assert.deepStrictEqual(
-        projects.map((project) => project.id),
-        [otherProject.id]
-      );
-      assert.strictEqual(pm.activeProjectCollection?.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
+    it("rejects a missing project collection", async () => {
       await assertRejectsWithCode(
-        () => pm.listProjectsForCollection("missing"),
+        () => pm.watchProjectListForCollection("missing", () => {}),
         AppHostErrorCode.PROJECT_COLLECTION_NOT_FOUND
       );
     });
 
+    it("sends one refreshed list for each project created, renamed, and deleted", async () => {
+      await pm.init("Active");
+      const calls: string[][] = [];
+      const subscription = await pm.watchProjectListForCollection(DEFAULT_PROJECT_COLLECTION_ID, (projects) => {
+        calls.push(projects.map((project) => project.name));
+      });
+      const active = pm.activeProject!.manifest;
+
+      await pm.create("Second");
+      await pm.updateActive({ name: "Renamed" });
+      await pm.delete(active.id);
+      subscription.unsubscribe();
+      await pm.create("After Unsubscribe");
+      await waitForTimers();
+
+      assert.deepStrictEqual(
+        subscription.initial.map((project) => project.name),
+        ["Active"]
+      );
+      assert.deepStrictEqual(calls, [["Active", "Second"], ["Active", "Renamed"], ["Renamed"]]);
+    });
+
     it("watches project lists for non-active collections and refreshes after tombstone broadcasts", async () => {
       await pm.init();
-      const otherCollection = await pm.createProjectCollection("Other");
+      const otherCollection = await memStore.getOrCreateProjectCollection("other");
       const otherProject = await memStore.createProject(otherCollection.projectCollectionId, "Other Project");
       const calls: string[][] = [];
 
@@ -1219,712 +1042,400 @@ describe("ProjectManager", () => {
       subscription.unsubscribe();
       broadcast.close();
     });
-
-    it("handles collection tombstone before stale project tombstone for watched project lists", async () => {
-      await pm.init();
-      const otherCollection = await pm.createProjectCollection("Other");
-      const otherProject = await memStore.createProject(otherCollection.projectCollectionId, "Other Project");
-      const calls: string[][] = [];
-
-      const subscription = await pm.watchProjectListForCollection(otherCollection.projectCollectionId, (projects) => {
-        calls.push(projects.map((project) => project.id));
-      });
-      await memStore.deleteProjectCollection(otherCollection.projectCollectionId);
-      const broadcast = createProjectCollectionBroadcast("test-app");
-      broadcast.post({
-        type: "project-collection-tombstoned",
-        projectCollectionId: otherCollection.projectCollectionId,
-      });
-      await waitForTimers();
-      broadcast.post({
-        type: "project-tombstoned",
-        projectCollectionId: otherCollection.projectCollectionId,
-        projectId: otherProject.id,
-      });
-      await waitForTimers();
-
-      assert.deepStrictEqual(
-        subscription.initial.map((project) => project.id),
-        [otherProject.id]
-      );
-      assert.deepStrictEqual(calls, [[]]);
-      subscription.unsubscribe();
-      broadcast.close();
-    });
-
-    it("emits low-level project collection events without replay", async () => {
-      await pm.init();
-      const events: ProjectCollectionEvent[] = [];
-      pm.onProjectCollectionEvent((event) => events.push(event));
-
-      const collection = await pm.createProjectCollection("Events");
-      await pm.renameProjectCollection(collection.projectCollectionId, "Renamed");
-      await pm.deleteProjectCollection(collection.projectCollectionId);
-
-      assert.deepStrictEqual(
-        events.map((event) => event.type),
-        ["project-collection-changed", "project-collection-changed", "project-collection-tombstoned"]
-      );
-    });
-
-    it("emits project list change and project tombstone events after local project delete", async () => {
-      await pm.init();
-      await pm.create("Active");
-      const deleted = await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "Deleted");
-      const events: ProjectCollectionEvent[] = [];
-      pm.onProjectCollectionEvent((event) => events.push(event));
-
-      await pm.delete(deleted.id);
-
-      assert.deepStrictEqual(events, [
-        {
-          type: "project-list-changed",
-          projectCollectionId: DEFAULT_PROJECT_COLLECTION_ID,
-        },
-        {
-          type: "project-tombstoned",
-          projectCollectionId: DEFAULT_PROJECT_COLLECTION_ID,
-          projectId: deleted.id,
-        },
-      ]);
-
-      const ref = events.map(tombstonedProjectRef).find((entry) => entry !== undefined);
-      assert.strictEqual(ref?.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
-      assert.strictEqual(ref?.projectId, deleted.id);
-    });
   });
 
-  describe("project collection PIN protection", () => {
-    it("validates and verifies v1 PIN verifiers without storing raw PINs", async () => {
-      const verifier = await createProjectCollectionPinVerifier("  1234  ");
+  describe("changes of project run one after another", () => {
+    /** Two tabs over one store and one lock, the second with `handler` following its open project. */
+    async function openTwoTabs(loadOf: (tab: ProjectManager) => Partial<ProjectTransitionHandler> = () => ({})) {
+      const lock = new MemoryProjectLock();
+      await pm.close();
+      pm.dispose();
+      pm = new ProjectManager(memStore, { lock });
+      await pm.init("In Tab A");
+      const tabB = new ProjectManager(memStore.cloneForNewTab(), { lock });
+      const { events, handler } = recordTransitions(tabB, loadOf(tabB));
+      await tabB.init("Open In Tab B", handler);
+      const opened = tabB.activeProject!.manifest;
+      return { lock, tabB, events, opened };
+    }
 
-      assert.strictEqual(normalizeProjectCollectionPin("  phrase with spaces  "), "phrase with spaces");
-      assert.strictEqual(verifier.scheme, "v1");
-      assert.strictEqual(typeof verifier.createdAt, "number");
-      assert.notStrictEqual(verifier.hash, "1234");
-      assert.strictEqual(await verifyProjectCollectionPin("1234", verifier), true);
-      assert.strictEqual(await verifyProjectCollectionPin(" 1234 ", verifier), true);
-      assert.strictEqual(await verifyProjectCollectionPin("9999", verifier), false);
-      assert.throws(() => normalizeProjectCollectionPin("123"), /Workspace PIN/);
-      assert.throws(() => normalizeProjectCollectionPin("ab\ncd"), /Workspace PIN/);
-    });
-
-    it("fails clearly when WebCrypto PBKDF2 is unavailable", async () => {
-      const originalCrypto = globalThis.crypto;
-      Object.defineProperty(globalThis, "crypto", {
-        configurable: true,
-        writable: true,
-        value: undefined,
+    it("replaces a project deleted while idle, without saving it", async () => {
+      const { lock, tabB, events, opened } = await openTwoTabs();
+      tabB.activeProject!.filesystem.applyLocalChange({
+        action: "write",
+        path: "src/main.ts",
+        content: "not saved yet",
+        newEtag: "etag-1",
       });
-      try {
-        await assertRejectsWithCode(
-          () => createProjectCollectionPinVerifier("1234"),
-          AppHostErrorCode.PROJECT_COLLECTION_PIN_CAPABILITY_UNAVAILABLE
-        );
-      } finally {
-        Object.defineProperty(globalThis, "crypto", {
-          configurable: true,
-          writable: true,
-          value: originalCrypto,
-        });
-      }
-    });
 
-    it("reports protected collection access per tab in summaries and state", async () => {
-      await pm.init();
-      const collection = await pm.createProjectCollection("Protected");
-      await pm.setProjectCollectionPin(collection.projectCollectionId, "1234");
-      const tabB = new ProjectManager(memStore.cloneForNewTab());
+      await pm.delete(opened.id);
+      await waitForTimers();
+      await changesSettled(tabB);
 
-      await tabB.init();
-      const tabBSummaries = await tabB.watchProjectCollectionSummaries(() => {});
-      assert.strictEqual(
-        tabBSummaries.initial.find(
-          (summary) => summary.collection.projectCollectionId === collection.projectCollectionId
-        )?.access,
-        "locked"
-      );
-
-      const changes: ProjectCollectionSummaryChange[] = [];
-      await tabB.watchProjectCollectionSummaries((change) => changes.push(change));
-      await tabB.unlockProjectCollection(collection.projectCollectionId, "1234");
-
-      const change = changes.at(-1);
-      if (change?.type !== "upsert") {
-        assert.fail("Expected unlock summary upsert");
-      }
-      assert.strictEqual(change.summary.access, "ready");
-      assert.strictEqual(tabB.isProjectCollectionUnlocked(collection.projectCollectionId), true);
+      const replacement = tabB.activeProject!.manifest;
+      assert.notStrictEqual(replacement.id, opened.id);
+      assert.ok(await memStore.getProject(replacement.id));
+      await tabB.flushAutoSave();
+      assert.strictEqual((await memStore.loadProjectFiles(replacement.id))?.has("src/main.ts") ?? false, false);
+      assert.deepStrictEqual(events.slice(1), [
+        `save:${opened.id}`,
+        `unload:${opened.id}`,
+        `load:${replacement.id}:deleted`,
+      ]);
+      assert.deepStrictEqual(lock.heldIds(), [pm.activeProject!.manifest.id, replacement.id].sort());
       await tabB.close();
       tabB.dispose();
     });
 
-    it("requires the PIN before reopening a last opened project in a protected collection", async () => {
-      await pm.init();
-      const collection = await pm.createProjectCollection("Protected");
-      await memStore.createProject(collection.projectCollectionId, "First In Protected");
-      const lastOpened = await pm.switchProjectCollectionAndCreateProject(
-        collection.projectCollectionId,
-        "Last Opened"
-      );
-      await pm.setProjectCollectionPin(collection.projectCollectionId, "1234");
+    it("replaces the target of an open that is deleted while it loads", async () => {
+      const loading = new Gate();
+      const { lock, tabB, events } = await openTwoTabs(() => ({
+        load: async (reason) => (reason === "requested" ? loading.pass() : undefined),
+      }));
+      const target = await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "Target");
 
-      const relaunched = new ProjectManager(memStore.cloneForNewTab());
-      try {
-        await relaunched.init();
-
-        const locked = await relaunched.getProjectCollectionState();
-        const lockedActiveProject = relaunched.activeProject;
-        assert.strictEqual(locked.activeProjectCollection?.projectCollectionId, collection.projectCollectionId);
-        assert.strictEqual(locked.access, "locked");
-        assert.strictEqual(lockedActiveProject, undefined);
-
-        await relaunched.unlockProjectCollection(collection.projectCollectionId, "1234");
-        assert.strictEqual(relaunched.activeProject?.manifest.id, lastOpened.project.id);
-      } finally {
-        await relaunched.close();
-        relaunched.dispose();
-      }
-    });
-
-    it("switches to a protected locked collection without opening a project", async () => {
-      const source = await pm.create("Source");
-      const collection = await pm.createProjectCollection("Protected");
-      await memStore.createProject(collection.projectCollectionId, "Hidden");
-      await pm.setProjectCollectionPin(collection.projectCollectionId, "1234");
-      await pm.lockProjectCollection(collection.projectCollectionId);
-
-      const result = await pm.switchProjectCollection(collection.projectCollectionId);
-
-      assert.strictEqual(result.access, "locked");
-      assert.strictEqual(pm.activeProject, undefined);
-      assert.strictEqual(pm.activeProjectCollection?.projectCollectionId, collection.projectCollectionId);
-      assert.strictEqual(memStore.getProjectSession()?.activeProjectId, undefined);
-      assert.strictEqual((await memStore.loadProjectFiles(source.id)) !== undefined, true);
-      await assertRejectsWithCode(() => pm.listProjects(), AppHostErrorCode.PROJECT_COLLECTION_LOCKED);
-    });
-
-    it("rejects open, create, delete, and import-target actions while protected collections are locked", async () => {
-      const active = await pm.create("Active");
-      const collection = await pm.createProjectCollection("Protected");
-      const project = await memStore.createProject(collection.projectCollectionId, "Hidden");
-      await pm.setProjectCollectionPin(collection.projectCollectionId, "1234");
-      await pm.lockProjectCollection(collection.projectCollectionId);
-
-      await assertRejectsWithCode(
-        () => pm.switchProjectCollectionAndOpenProject(collection.projectCollectionId, project.id),
-        AppHostErrorCode.PROJECT_COLLECTION_LOCKED
-      );
-      await assertRejectsWithCode(
-        () => pm.switchProjectCollectionAndCreateProject(collection.projectCollectionId, "Nope"),
-        AppHostErrorCode.PROJECT_COLLECTION_LOCKED
-      );
-      await assertRejectsWithCode(
-        () => pm.listProjectsForCollection(collection.projectCollectionId),
-        AppHostErrorCode.PROJECT_COLLECTION_LOCKED
-      );
-      await assertRejectsWithCode(
-        () => pm.deleteProjectCollection(collection.projectCollectionId),
-        AppHostErrorCode.PROJECT_COLLECTION_LOCKED
-      );
-
-      assert.strictEqual(pm.activeProjectCollection?.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
-      assert.strictEqual(pm.activeProject?.manifest.id, active.id);
-      assert.deepStrictEqual(await memStore.listProjects(collection.projectCollectionId), [project]);
-    });
-
-    it("requires unlock before changing or removing a project collection PIN", async () => {
-      await pm.init();
-      const collection = await pm.createProjectCollection("Protected");
-      await pm.setProjectCollectionPin(collection.projectCollectionId, "1234");
-      await pm.lockProjectCollection(collection.projectCollectionId);
-
-      await assertRejectsWithCode(
-        () => pm.setProjectCollectionPin(collection.projectCollectionId, "5678"),
-        AppHostErrorCode.PROJECT_COLLECTION_LOCKED
-      );
-      await assertRejectsWithCode(
-        () => pm.clearProjectCollectionPin(collection.projectCollectionId),
-        AppHostErrorCode.PROJECT_COLLECTION_LOCKED
-      );
-
-      await pm.unlockProjectCollection(collection.projectCollectionId, "1234");
-      const changed = await pm.setProjectCollectionPin(collection.projectCollectionId, "5678");
-      assert.strictEqual(await verifyProjectCollectionPin("5678", changed.pinVerifier!), true);
-      const cleared = await pm.clearProjectCollectionPin(collection.projectCollectionId);
-      assert.strictEqual(cleared.pinVerifier, undefined);
-    });
-
-    it("requires unlock before renaming a protected project collection", async () => {
-      await pm.init();
-      const collection = await pm.createProjectCollection("Protected");
-      await pm.setProjectCollectionPin(collection.projectCollectionId, "1234");
-      await pm.lockProjectCollection(collection.projectCollectionId);
-
-      await assertRejectsWithCode(
-        () => pm.renameProjectCollection(collection.projectCollectionId, "Renamed"),
-        AppHostErrorCode.PROJECT_COLLECTION_LOCKED
-      );
-      assert.strictEqual((await memStore.getProjectCollection(collection.projectCollectionId))?.name, "Protected");
-
-      await pm.unlockProjectCollection(collection.projectCollectionId, "1234");
-      await pm.renameProjectCollection(collection.projectCollectionId, "Renamed");
-      assert.strictEqual((await memStore.getProjectCollection(collection.projectCollectionId))?.name, "Renamed");
-    });
-
-    it("writes reload unlock records only for the current tab session collection", async () => {
-      installStorage("sessionStorage");
-      await pm.init();
-      const activeCollection = pm.activeProjectCollection!;
-      const otherCollection = await pm.createProjectCollection("Other");
-      await pm.setProjectCollectionPin(activeCollection.projectCollectionId, "1234");
-      await pm.setProjectCollectionPin(otherCollection.projectCollectionId, "5678");
-      await pm.lockProjectCollection(activeCollection.projectCollectionId);
-      await pm.lockProjectCollection(otherCollection.projectCollectionId);
-
-      await pm.unlockProjectCollection(otherCollection.projectCollectionId, "5678");
-      assert.strictEqual(readReloadUnlockRecord(memStore), undefined);
-
-      await pm.unlockProjectCollection(activeCollection.projectCollectionId, "1234");
-      assert.strictEqual(readReloadUnlockRecord(memStore)?.projectCollectionId, activeCollection.projectCollectionId);
-
-      await pm.lockProjectCollection(activeCollection.projectCollectionId);
-      assert.strictEqual(readReloadUnlockRecord(memStore), undefined);
-    });
-
-    it("calls beforeActiveProjectChange before closing the active project on lock", async () => {
-      const active = await pm.create("Active");
-      const activeCollection = pm.activeProjectCollection!;
-      await pm.setProjectCollectionPin(activeCollection.projectCollectionId, "1234");
-      let callbackCount = 0;
-
-      await pm.lockProjectCollection(activeCollection.projectCollectionId, {
-        beforeActiveProjectChange: () => {
-          callbackCount++;
-          assert.strictEqual(pm.activeProject?.manifest.id, active.id);
-        },
-      });
-
-      assert.strictEqual(callbackCount, 1);
-      assert.strictEqual(pm.activeProject, undefined);
-    });
-
-    it("runs one PBKDF2 pass when unlocking with a cloned matching verifier", async () => {
-      await pm.close();
-      pm.dispose();
-      const cloningStore = new CloningProjectCollectionStore();
-      memStore = cloningStore;
-      pm = new ProjectManager(cloningStore);
-      await pm.init();
-      const collection = await pm.createProjectCollection("Protected");
-      await pm.setProjectCollectionPin(collection.projectCollectionId, "1234");
-      await pm.lockProjectCollection(collection.projectCollectionId);
-      cloningStore.cloneProjectCollectionsOnRead = true;
-
-      const originalCrypto = globalThis.crypto;
-      const originalDeriveBits = originalCrypto.subtle.deriveBits.bind(originalCrypto.subtle);
-      let deriveBitsCalls = 0;
-      const subtle = {
-        importKey: originalCrypto.subtle.importKey.bind(originalCrypto.subtle),
-        deriveBits: (...args: Parameters<SubtleCrypto["deriveBits"]>): Promise<ArrayBuffer> => {
-          deriveBitsCalls += 1;
-          return originalDeriveBits(...args);
-        },
-      } as unknown as SubtleCrypto;
-      const cryptoOverride = Object.create(originalCrypto) as Crypto;
-      Object.defineProperty(cryptoOverride, "subtle", {
-        configurable: true,
-        value: subtle,
-      });
-      Object.defineProperty(globalThis, "crypto", {
-        configurable: true,
-        writable: true,
-        value: cryptoOverride,
-      });
-      try {
-        await pm.unlockProjectCollection(collection.projectCollectionId, "1234");
-        assert.strictEqual(deriveBitsCalls, 1);
-      } finally {
-        Object.defineProperty(globalThis, "crypto", {
-          configurable: true,
-          writable: true,
-          value: originalCrypto,
-        });
-      }
-    });
-
-    it("uses unexpired reload unlock records for same-tab restore and ignores expired records", async () => {
-      installStorage("sessionStorage");
-      const active = await pm.create("Active");
-      const collection = pm.activeProjectCollection!;
-      await pm.setProjectCollectionPin(collection.projectCollectionId, "1234");
-
-      assert.strictEqual(readReloadUnlockRecord(memStore)?.projectCollectionId, collection.projectCollectionId);
-      pm.dispose();
-      assert.strictEqual(readReloadUnlockRecord(memStore)?.projectCollectionId, collection.projectCollectionId);
-      const restored = new ProjectManager(memStore);
-      await restored.init();
-      assert.strictEqual(restored.activeProject?.manifest.id, active.id);
-      assert.strictEqual((await restored.getProjectCollectionState()).access, "ready");
-      await restored.close();
-      restored.dispose();
-
-      memStore.setProjectSession({
-        projectCollectionId: collection.projectCollectionId,
-        activeProjectId: active.id,
-      });
-      writeReloadUnlockRecord(memStore, {
-        projectCollectionId: collection.projectCollectionId,
-        expiresAt: Date.now() - 1,
-      });
-      const expired = new ProjectManager(memStore);
-      await expired.init();
-      assert.strictEqual(expired.activeProject, undefined);
-      assert.strictEqual((await expired.getProjectCollectionState()).access, "locked");
-      await expired.close();
-      expired.dispose();
-    });
-
-    it("ignores reload unlock records for mismatched, deleted, or unprotected collections", async () => {
-      installStorage("sessionStorage");
-      await pm.create("Active");
-      const collection = await pm.createProjectCollection("Protected");
-      const active = await memStore.createProject(collection.projectCollectionId, "Protected Active");
-      await pm.switchProjectCollectionAndOpenProject(collection.projectCollectionId, active.id);
-      await pm.setProjectCollectionPin(collection.projectCollectionId, "1234");
-
-      writeReloadUnlockRecord(memStore, {
-        projectCollectionId: "other",
-        expiresAt: Date.now() + RELOAD_UNLOCK_TTL_MS,
-      });
-      const mismatched = new ProjectManager(memStore);
-      await mismatched.init();
-      assert.strictEqual((await mismatched.getProjectCollectionState()).access, "locked");
-      await mismatched.close();
-      mismatched.dispose();
-
-      memStore.setProjectSession({
-        projectCollectionId: collection.projectCollectionId,
-        activeProjectId: active.id,
-      });
-      await memStore.updateProjectCollection(collection.projectCollectionId, { pinVerifier: undefined });
-      writeReloadUnlockRecord(memStore, {
-        projectCollectionId: collection.projectCollectionId,
-        expiresAt: Date.now() + RELOAD_UNLOCK_TTL_MS,
-      });
-      const unprotected = new ProjectManager(memStore);
-      await unprotected.init();
-      assert.strictEqual(unprotected.activeProject?.manifest.id, active.id);
-      await unprotected.close();
-      unprotected.dispose();
-
-      await memStore.updateProjectCollection(collection.projectCollectionId, {
-        pinVerifier: await createProjectCollectionPinVerifier("1234"),
-      });
-      await memStore.deleteProjectCollection(collection.projectCollectionId);
-      pm.dispose();
-      pm = new ProjectManager(new MemoryProjectStore());
-      const deleted = new ProjectManager(memStore);
-      await deleted.init();
-      assert.strictEqual(deleted.activeProjectCollection?.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
-      await deleted.close();
-      deleted.dispose();
-    });
-
-    it("clears protected unlock state and previous reload record on committed switch", async () => {
-      installStorage("sessionStorage");
-      await pm.init();
-      const defaultCollection = pm.activeProjectCollection!;
-      const pending = await pm.createProjectCollection("Pending");
-      const target = await pm.createProjectCollection("Target");
-      await pm.setProjectCollectionPin(defaultCollection.projectCollectionId, "1234");
-      await pm.setProjectCollectionPin(pending.projectCollectionId, "5678");
-      await pm.unlockProjectCollection(defaultCollection.projectCollectionId, "1234");
-      await pm.unlockProjectCollection(pending.projectCollectionId, "5678");
-      const changes: ProjectCollectionSummaryChange[] = [];
-      await pm.watchProjectCollectionSummaries((change) => changes.push(change));
-      changes.length = 0;
-
-      await pm.switchProjectCollection(target.projectCollectionId);
+      const opening = tabB.open(target.id);
+      await loading.reached;
+      await pm.delete(target.id);
       await waitForTimers();
+      assert.strictEqual(tabB.activeProject?.manifest.id, target.id);
+      loading.open();
+      await opening;
+      await changesSettled(tabB);
 
-      assert.strictEqual(pm.isProjectCollectionUnlocked(defaultCollection.projectCollectionId), false);
-      assert.strictEqual(pm.isProjectCollectionUnlocked(pending.projectCollectionId), false);
-      assert.strictEqual(readReloadUnlockRecord(memStore), undefined);
-      const accessByCollection = new Map(
-        changes
-          .filter((change) => change.type === "upsert")
-          .map((change) => [change.summary.collection.projectCollectionId, change.summary.access])
-      );
-      assert.strictEqual(accessByCollection.get(defaultCollection.projectCollectionId), "locked");
-      assert.strictEqual(accessByCollection.get(pending.projectCollectionId), "locked");
+      const replacement = tabB.activeProject!.manifest;
+      assert.ok(await memStore.getProject(replacement.id));
+      assert.deepStrictEqual(events.slice(-2), [`unload:${target.id}`, `load:${replacement.id}:deleted`]);
+      assert.deepStrictEqual(lock.heldIds(), [pm.activeProject!.manifest.id, replacement.id].sort());
+      await tabB.close();
+      tabB.dispose();
     });
 
-    it("refreshes reload unlock records for active protected collections on the refresh timer", async () => {
-      installStorage("sessionStorage");
-      const intervals = installIntervalCapture();
-      const originalDateNow = Date.now;
-      try {
-        let now = 1_000;
-        Date.now = () => now;
-        await pm.create("Active");
-        const collection = pm.activeProjectCollection!;
-        await pm.setProjectCollectionPin(collection.projectCollectionId, "1234");
-        const initialRecord = readReloadUnlockRecord(memStore);
+    it("replaces the replacement when that is deleted while it loads", async () => {
+      const loading = new Gate();
+      const { lock, tabB, events, opened } = await openTwoTabs((tab) => ({
+        load: async () => (tab.activeProject?.manifest.name === "Next" ? loading.pass() : undefined),
+      }));
+      const next = await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "Next");
 
-        now += RELOAD_UNLOCK_REFRESH_INTERVAL_MS;
-        await intervals.runForDelay(RELOAD_UNLOCK_REFRESH_INTERVAL_MS);
+      await pm.delete(opened.id);
+      await loading.reached;
+      await pm.delete(next.id);
+      await waitForTimers();
+      loading.open();
+      await changesSettled(tabB);
 
-        const refreshedRecord = readReloadUnlockRecord(memStore);
-        assert.strictEqual(initialRecord?.projectCollectionId, collection.projectCollectionId);
-        assert.strictEqual(refreshedRecord?.projectCollectionId, collection.projectCollectionId);
-        assert.strictEqual(initialRecord?.expiresAt, 1_000 + RELOAD_UNLOCK_TTL_MS);
-        assert.strictEqual(refreshedRecord?.expiresAt, now + RELOAD_UNLOCK_TTL_MS);
-        assert.strictEqual(intervals.count(), 1);
-      } finally {
-        Date.now = originalDateNow;
-        intervals.restore();
-      }
+      const replacement = tabB.activeProject!.manifest;
+      assert.ok(await memStore.getProject(replacement.id));
+      assert.deepStrictEqual(events.filter((event) => !event.startsWith("save:")).slice(1), [
+        `unload:${opened.id}`,
+        `load:${next.id}:deleted`,
+        `unload:${next.id}`,
+        `load:${replacement.id}:deleted`,
+      ]);
+      assert.deepStrictEqual(lock.heldIds(), [pm.activeProject!.manifest.id, replacement.id].sort());
+      await tabB.close();
+      tabB.dispose();
     });
 
-    it("does not refresh non-active unlocked collections and stops refresh on lock, verifier removal, and dispose", async () => {
-      installStorage("sessionStorage");
-      const intervals = installIntervalCapture();
-      try {
-        await pm.init();
-        const activeCollection = pm.activeProjectCollection!;
-        const otherCollection = await pm.createProjectCollection("Other");
-        await pm.setProjectCollectionPin(otherCollection.projectCollectionId, "5678");
-        assert.strictEqual(intervals.count(), 0);
-
-        await pm.setProjectCollectionPin(activeCollection.projectCollectionId, "1234");
-        assert.strictEqual(intervals.count(), 1);
-        await pm.lockProjectCollection(activeCollection.projectCollectionId);
-        assert.strictEqual(intervals.count(), 0);
-
-        await pm.unlockProjectCollection(activeCollection.projectCollectionId, "1234");
-        assert.strictEqual(intervals.count(), 1);
-        await pm.clearProjectCollectionPin(activeCollection.projectCollectionId);
-        assert.strictEqual(intervals.count(), 0);
-
-        await pm.setProjectCollectionPin(activeCollection.projectCollectionId, "1234");
-        assert.strictEqual(intervals.count(), 1);
-        pm.dispose();
-        assert.strictEqual(intervals.count(), 0);
-        assert.strictEqual(readReloadUnlockRecord(memStore)?.projectCollectionId, activeCollection.projectCollectionId);
-      } finally {
-        intervals.restore();
-      }
-    });
-
-    it("stops reload unlock refresh after switch away and tombstone", async () => {
-      installStorage("sessionStorage");
-      const intervals = installIntervalCapture();
-      try {
-        await pm.init();
-        const activeCollection = pm.activeProjectCollection!;
-        const otherCollection = await pm.createProjectCollection("Other");
-        await pm.setProjectCollectionPin(activeCollection.projectCollectionId, "1234");
-        await pm.switchProjectCollection(otherCollection.projectCollectionId);
-        assert.strictEqual(intervals.count(), 0);
-
-        await pm.setProjectCollectionPin(otherCollection.projectCollectionId, "5678");
-        assert.strictEqual(intervals.count(), 1);
-        await memStore.deleteProjectCollection(otherCollection.projectCollectionId);
-        await intervals.runForDelay(RELOAD_UNLOCK_REFRESH_INTERVAL_MS);
-        assert.strictEqual(intervals.count(), 0);
-        assert.strictEqual(readReloadUnlockRecord(memStore), undefined);
-      } finally {
-        intervals.restore();
-      }
-    });
-
-    it("logs reload unlock refresh failures from the interval callback", async () => {
-      installStorage("sessionStorage");
-      await pm.close();
-      pm.dispose();
-      const failingStore = new FailingProjectCollectionReadStore();
-      memStore = failingStore;
-      pm = new ProjectManager(failingStore);
-      const intervals = installIntervalCapture();
-      const loggerErrors: unknown[][] = [];
-      const originalLoggerError = logger.error.bind(logger);
-      logger.error = (message: string, data?: unknown) => {
-        loggerErrors.push([message, data]);
-      };
-      try {
-        await pm.create("Active");
-        const collection = pm.activeProjectCollection!;
-        await pm.setProjectCollectionPin(collection.projectCollectionId, "1234");
-
-        failingStore.failProjectCollectionReads = true;
-        await intervals.runForDelay(RELOAD_UNLOCK_REFRESH_INTERVAL_MS);
-
-        assert.strictEqual(loggerErrors.length, 1);
-        assert.strictEqual(loggerErrors[0][0], "[app-host] project collection reload unlock refresh failed");
-        assert.strictEqual((loggerErrors[0][1] as Error).message, "project collection read failed");
-      } finally {
-        logger.error = originalLoggerError;
-        failingStore.failProjectCollectionReads = false;
-        intervals.restore();
-      }
-    });
-
-    it("does not refresh reload unlock records during autosave or close-time project saves", async () => {
-      installStorage("sessionStorage");
-      await pm.close();
-      pm.dispose();
-      memStore = new MemoryProjectStore();
-      pm = new ProjectManager(memStore, { autoSaveDelayMs: 0 });
-      const originalDateNow = Date.now;
-      try {
-        let now = 1_000;
-        Date.now = () => now;
-        const active = await pm.create("Autosaved");
-        const collection = pm.activeProjectCollection!;
-        await pm.setProjectCollectionPin(collection.projectCollectionId, "1234");
-        const initialRecord = readReloadUnlockRecord(memStore);
-
-        now += 10_000;
-        pm.activeProject?.filesystem.applyLocalChange({
-          action: "write",
-          path: "src/main.ts",
-          content: "autosaved",
-          newEtag: "etag-1",
-        });
-        await waitForTimers();
-        const autosaveRecord = readReloadUnlockRecord(memStore);
-        assert.strictEqual(autosaveRecord?.expiresAt, initialRecord?.expiresAt);
-        const autosaved = await memStore.loadProjectFiles(active.id);
-        const autosavedEntry = autosaved?.get("src/main.ts");
-        assert.ok(autosavedEntry && autosavedEntry.kind === "file");
-        assert.strictEqual(autosavedEntry.content, "autosaved");
-
-        now += 10_000;
-        pm.activeProject?.filesystem.applyLocalChange({
-          action: "write",
-          path: "src/main.ts",
-          content: "closed",
-          newEtag: "etag-2",
-        });
-        await pm.close();
-        const closeRecord = readReloadUnlockRecord(memStore);
-        assert.strictEqual(closeRecord?.expiresAt, initialRecord?.expiresAt);
-        const closed = await memStore.loadProjectFiles(active.id);
-        const closedEntry = closed?.get("src/main.ts");
-        assert.ok(closedEntry && closedEntry.kind === "file");
-        assert.strictEqual(closedEntry.content, "closed");
-      } finally {
-        Date.now = originalDateNow;
-      }
-    });
-
-    it("leaves unlock state unchanged when PIN verification fails or collection is tombstoned", async () => {
+    it("refuses to delete the project that an open under way is opening", async () => {
+      const target = await memStore.getOrCreateProjectCollection(DEFAULT_PROJECT_COLLECTION_ID);
+      const project = await memStore.createProject(target.projectCollectionId, "Target");
       await pm.init();
-      const collection = await pm.createProjectCollection("Protected");
-      await pm.setProjectCollectionPin(collection.projectCollectionId, "1234");
-      await pm.lockProjectCollection(collection.projectCollectionId);
 
-      await assertRejectsWithCode(
-        () => pm.unlockProjectCollection(collection.projectCollectionId, "9999"),
-        AppHostErrorCode.PROJECT_COLLECTION_PIN_INVALID
-      );
-      assert.strictEqual(pm.isProjectCollectionUnlocked(collection.projectCollectionId), false);
+      const opening = pm.open(project.id);
+      await assertRejectsWithCode(() => pm.delete(project.id), AppHostErrorCode.ACTIVE_PROJECT_DELETE_BLOCKED);
 
-      await memStore.deleteProjectCollection(collection.projectCollectionId);
-      await assertRejectsWithCode(
-        () => pm.unlockProjectCollection(collection.projectCollectionId, "1234"),
-        AppHostErrorCode.PROJECT_COLLECTION_NOT_FOUND
-      );
-      assert.strictEqual(pm.isProjectCollectionUnlocked(collection.projectCollectionId), false);
+      assert.strictEqual((await opening).manifest.id, project.id);
     });
 
-    it("leaves unlock state unchanged when a collection is tombstoned while PIN verification is awaiting work", async () => {
-      await pm.init();
-      const collection = await pm.createProjectCollection("Protected");
-      await pm.setProjectCollectionPin(collection.projectCollectionId, "1234");
-      await pm.lockProjectCollection(collection.projectCollectionId);
-      const originalCrypto = globalThis.crypto;
-      const originalDeriveBits = originalCrypto.subtle.deriveBits.bind(originalCrypto.subtle);
-      let deriveBitsCalled = false;
-      const subtle = {
-        importKey: originalCrypto.subtle.importKey.bind(originalCrypto.subtle),
-        deriveBits: async (...args: Parameters<SubtleCrypto["deriveBits"]>): Promise<ArrayBuffer> => {
-          deriveBitsCalled = true;
-          const derived = originalDeriveBits(...args);
-          await memStore.deleteProjectCollection(collection.projectCollectionId);
-          return derived;
-        },
-      } as unknown as SubtleCrypto;
-      const cryptoOverride = Object.create(originalCrypto) as Crypto;
-      Object.defineProperty(cryptoOverride, "subtle", {
-        configurable: true,
-        value: subtle,
+    it("holds the project open for work that awaits, and does not run it for another project", async () => {
+      await pm.init("First");
+      const first = pm.activeProject!.manifest;
+      const second = await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "Second");
+      const working = new Gate();
+
+      const work = pm.whileOpen(first.id, async () => {
+        await working.pass();
+        return pm.activeProject?.manifest.id;
       });
-      Object.defineProperty(globalThis, "crypto", {
-        configurable: true,
-        writable: true,
-        value: cryptoOverride,
-      });
-      try {
-        await assertRejectsWithCode(
-          () => pm.unlockProjectCollection(collection.projectCollectionId, "1234"),
-          AppHostErrorCode.PROJECT_COLLECTION_NOT_FOUND
-        );
-        assert.strictEqual(deriveBitsCalled, true);
-        assert.strictEqual(pm.isProjectCollectionUnlocked(collection.projectCollectionId), false);
-      } finally {
-        Object.defineProperty(globalThis, "crypto", {
-          configurable: true,
-          writable: true,
-          value: originalCrypto,
-        });
-      }
+      await working.reached;
+      const opening = pm.open(second.id);
+      const late = pm.whileOpen(first.id, async () => "ran");
+      working.open();
+
+      assert.strictEqual(await work, first.id);
+      await opening;
+      assert.strictEqual(await late, undefined);
     });
   });
 
+  describe("taking the open project to another project collection, leaving a copy", () => {
+    /** What is stored of a project: its manifest without what tells a copy apart, its file paths and a value. */
+    async function stored(id: string) {
+      const { id: _id, projectCollectionId, ...rest } = (await memStore.getProject(id))!;
+      const files = [...((await memStore.loadProjectFiles(id))?.keys() ?? [])];
+      return { projectCollectionId, rest, files, brains: await memStore.loadAppData(id, "brains") };
+    }
+
+    it("keeps the project open with its id, lock and file system, and is no change of project", async () => {
+      const lock = new MemoryProjectLock();
+      const manager = new ProjectManager(memStore, { lock });
+      const { events, handler } = recordTransitions(manager);
+      await manager.init("Shared", handler);
+      const { filesystem, manifest } = manager.activeProject!;
+      await manager.saveAppData("brains", "{}");
+      filesystem.applyLocalChange({ action: "write", path: "main.ts", content: "not saved yet", newEtag: "1" });
+
+      assert.strictEqual(await manager.moveLeavingCopy("person"), true);
+
+      assert.strictEqual(manager.activeProject!.filesystem, filesystem);
+      assert.strictEqual(manager.activeProject!.manifest.id, manifest.id);
+      assert.strictEqual(manager.activeProjectCollection?.projectCollectionId, "person");
+      assert.deepStrictEqual(memStore.getProjectSession(), {
+        projectCollectionId: "person",
+        activeProjectId: manifest.id,
+      });
+      assert.deepStrictEqual(lock.heldIds(), [manifest.id]);
+      assert.deepStrictEqual(events, [`load:${manifest.id}:started`, `save:${manifest.id}`]);
+
+      const [copy, ...others] = await memStore.listProjects(DEFAULT_PROJECT_COLLECTION_ID);
+      assert.deepStrictEqual(others, []);
+      assert.notStrictEqual(copy.id, manifest.id);
+      const moved = await stored(manifest.id);
+      assert.deepStrictEqual([moved.projectCollectionId, moved.files, moved.brains], ["person", ["main.ts"], "{}"]);
+      assert.deepStrictEqual(await stored(copy.id), {
+        ...moved,
+        projectCollectionId: DEFAULT_PROJECT_COLLECTION_ID,
+      });
+      await manager.close();
+      manager.dispose();
+    });
+
+    it("refreshes the watched lists of both project collections, in this tab and in another", async () => {
+      await pm.init();
+      const { id } = pm.activeProject!.manifest;
+      await memStore.getOrCreateProjectCollection("person");
+      const tabB = new ProjectManager(memStore.cloneForNewTab());
+      const lists: Record<string, string[]> = {};
+      for (const [tab, manager] of [["a", pm] as const, ["b", tabB] as const]) {
+        for (const collectionId of [DEFAULT_PROJECT_COLLECTION_ID, "person"]) {
+          await manager.watchProjectListForCollection(collectionId, (projects) => {
+            lists[`${tab}:${collectionId}`] = projects.map((project) => project.id);
+          });
+        }
+      }
+
+      await pm.moveLeavingCopy("person");
+      await waitForTimers();
+
+      const [copy] = await memStore.listProjects(DEFAULT_PROJECT_COLLECTION_ID);
+      assert.deepStrictEqual(lists, {
+        "a:default": [copy.id],
+        "a:person": [id],
+        "b:default": [copy.id],
+        "b:person": [id],
+      });
+      tabB.dispose();
+    });
+
+    it("leaves everything as it was when the project cannot be saved", async () => {
+      await pm.init();
+      const active = pm.activeProject!;
+      const { handler } = recordTransitions(pm, { save: () => Promise.reject(new Error("quota")) });
+      await pm.init(undefined, handler);
+
+      await assert.rejects(pm.moveLeavingCopy("person"), /quota/);
+
+      assert.strictEqual(pm.activeProject, active);
+      assert.strictEqual(pm.activeProjectCollection?.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
+      assert.deepStrictEqual(await memStore.listProjects(DEFAULT_PROJECT_COLLECTION_ID), [active.manifest]);
+      assert.strictEqual(await memStore.getProjectCollection("person"), undefined);
+      await pm.init(undefined, recordTransitions(pm).handler);
+    });
+
+    it("opens a project of the target when the open one was deleted", async () => {
+      const theirs = await projectIn("person", "Theirs");
+      await pm.init();
+      await memStore.deleteProject(pm.activeProject!.manifest.id);
+
+      assert.strictEqual(await pm.moveLeavingCopy("person"), false);
+
+      assert.strictEqual(pm.activeProject?.manifest.id, theirs.id);
+    });
+
+    it("is not undone by an update that read the project before it moved", async () => {
+      await pm.init();
+      const { id } = pm.activeProject!.manifest;
+      const reading = new Gate();
+      const getProject = memStore.getProject.bind(memStore);
+      let isHeld = false;
+      memStore.getProject = async (projectId) => {
+        const read = await getProject(projectId);
+        if (!isHeld) {
+          isHeld = true;
+          await reading.pass();
+        }
+        return read;
+      };
+      memStore.updateProject = async () => {};
+
+      const updating = pm.updateActive({ description: "Described" });
+      await reading.reached;
+      await pm.moveLeavingCopy("person");
+      reading.open();
+      await updating;
+
+      assert.strictEqual(pm.activeProject!.manifest.id, id);
+      assert.strictEqual(pm.activeProject!.manifest.projectCollectionId, "person");
+    });
+  });
+
+  describe("an app that allows no project open", () => {
+    let lock: MemoryProjectLock;
+    let events: string[];
+
+    /** Replace `pm` with such an app's manager, as a page load in the same tab does, and initialize it. */
+    async function start(collectionId?: string, overrides: Partial<ProjectTransitionHandler> = {}): Promise<void> {
+      pm.dispose();
+      pm = new ProjectManager(memStore, { lock, allowsNoProject: true });
+      const recorded = recordTransitions(pm, overrides);
+      events = recorded.events;
+      await pm.init(undefined, recorded.handler, collectionId);
+    }
+
+    /** Assert that no project is open, and that a reload would open none. */
+    function assertNoneOpen(collectionId = DEFAULT_PROJECT_COLLECTION_ID): void {
+      assert.strictEqual(pm.activeProject, undefined);
+      assert.strictEqual(pm.activeProjectCollection?.projectCollectionId, collectionId);
+      assert.deepStrictEqual(memStore.getProjectSession(), { projectCollectionId: collectionId });
+      assert.deepStrictEqual(lock.heldIds(), []);
+    }
+
+    beforeEach(() => {
+      lock = new MemoryProjectLock();
+    });
+
+    it("starts with none open and creates none, with projects to open or without", async () => {
+      await start();
+      assertNoneOpen();
+      assert.deepStrictEqual(await pm.listProjects(), []);
+
+      const existing = await projectIn(DEFAULT_PROJECT_COLLECTION_ID, "Existing");
+      memStore.setLastOpenedProject(DEFAULT_PROJECT_COLLECTION_ID, existing.id);
+      await start();
+      assertNoneOpen();
+      assert.deepStrictEqual(events, []);
+    });
+
+    it("restores the project of the tab's session", async () => {
+      const { id } = await projectIn("person", "Theirs");
+      memStore.setProjectSession({ projectCollectionId: "person", activeProjectId: id });
+
+      await start("person");
+
+      assert.strictEqual(pm.activeProject?.manifest.id, id);
+      assert.deepStrictEqual(events, [`load:${id}:started`]);
+      assert.strictEqual(memStore.getLastOpenedProject("person"), undefined);
+    });
+
+    for (const [title, prepare] of [
+      ["is gone", async (id: string) => memStore.deleteProject(id)],
+      ["is open in another tab", async (id: string) => void (await lock.tryAcquire(id))],
+      [
+        "belongs to another collection than the session says",
+        async (id: string) => void (await memStore.moveProjectLeavingCopy(id, "person")),
+      ],
+    ] as const) {
+      it(`starts with none open when the session's project ${title}`, async () => {
+        const { id } = await projectIn(DEFAULT_PROJECT_COLLECTION_ID, "In Session");
+        memStore.setProjectSession({ projectCollectionId: DEFAULT_PROJECT_COLLECTION_ID, activeProjectId: id });
+        await prepare(id);
+
+        await start();
+
+        assert.strictEqual(pm.activeProject, undefined);
+        assert.deepStrictEqual(memStore.getProjectSession(), { projectCollectionId: DEFAULT_PROJECT_COLLECTION_ID });
+        assert.deepStrictEqual(events, []);
+      });
+    }
+
+    it("starts with none open when the session names another project collection", async () => {
+      const { id } = await projectIn("person", "Theirs");
+      memStore.setProjectSession({ projectCollectionId: "person", activeProjectId: id });
+      await start();
+      assertNoneOpen();
+    });
+
+    it("lets go of a project that does not load, at the start and later", async () => {
+      const { id } = await projectIn(DEFAULT_PROJECT_COLLECTION_ID, "Unreadable");
+      memStore.setProjectSession({ projectCollectionId: DEFAULT_PROJECT_COLLECTION_ID, activeProjectId: id });
+      const originalLoggerError = logger.error.bind(logger);
+      logger.error = () => {};
+      try {
+        await start(undefined, { load: () => Promise.reject(new Error("unreadable")) });
+      } finally {
+        logger.error = originalLoggerError;
+      }
+      assertNoneOpen();
+
+      await assert.rejects(pm.open(id), /unreadable/);
+      assertNoneOpen();
+    });
+
+    it("saves and closes the open project to none", async () => {
+      await start();
+      const { id } = await pm.create("Opened");
+      pm.activeProject!.filesystem.applyLocalChange({ action: "write", path: "a.ts", content: "a", newEtag: "1" });
+
+      await pm.close();
+
+      assertNoneOpen();
+      assert.deepStrictEqual(events.slice(1), [`save:${id}`, `unload:${id}`]);
+      assert.ok((await memStore.loadProjectFiles(id))?.has("a.ts"));
+    });
+
+    it("has none open after a switch of project collection, whatever the other holds", async () => {
+      await projectIn("person", "Theirs");
+      await start();
+      const { id } = await pm.create("Opened");
+      const lists: string[][] = [];
+      pm.onProjectListChange((projects) => lists.push(projects.map((project) => project.name)));
+
+      assert.strictEqual(await pm.switchProjectCollection("person"), undefined);
+      assertNoneOpen("person");
+      assert.deepStrictEqual(events.slice(1), [`save:${id}`, `unload:${id}`]);
+
+      await pm.switchProjectCollection("empty");
+      assertNoneOpen("empty");
+      assert.deepStrictEqual(lists, [["Theirs"], []]);
+    });
+
+    it("has none open once the open project was deleted in another tab, and says why it closed", async () => {
+      const reasons: string[] = [];
+      await start(undefined, { unload: (reason) => reasons.push(reason) });
+      const { id } = await pm.create("Opened");
+      const tabB = new ProjectManager(memStore.cloneForNewTab(), { allowsNoProject: true });
+      await tabB.init();
+
+      await tabB.delete(id);
+      await waitForTimers();
+      await changesSettled(pm);
+
+      assertNoneOpen();
+      assert.deepStrictEqual(reasons, ["deleted"]);
+      assert.deepStrictEqual(await pm.listProjects(), []);
+      tabB.dispose();
+    });
+  });
+
+  /** A project of the project collection `projectCollectionId`, open in no tab. */
+  async function projectIn(projectCollectionId: string, name: string) {
+    await memStore.getOrCreateProjectCollection(projectCollectionId);
+    return memStore.createProject(projectCollectionId, name);
+  }
+
   describe("project collection management", () => {
-    it("lists, creates, and renames project collections", async () => {
-      await pm.init();
-      const created = await pm.createProjectCollection("  Workspace A  ");
-      await pm.renameProjectCollection(created.projectCollectionId, "  Workspace B  ");
-
-      const collections = await pm.listProjectCollections();
-      assert.deepStrictEqual(collections.map((collection) => collection.name).sort(), [
-        "Default Workspace",
-        "Workspace B",
-      ]);
-    });
-
-    it("rejects invalid project collection names", async () => {
-      await pm.init();
-      const collection = await pm.createProjectCollection("Valid");
-      const tooLong = "x".repeat(PROJECT_COLLECTION_NAME_MAX_LENGTH + 1);
-
-      await assertRejectsWithCode(
-        () => pm.createProjectCollection("   "),
-        AppHostErrorCode.INVALID_PROJECT_COLLECTION_NAME
-      );
-      await assertRejectsWithCode(
-        () => pm.createProjectCollection(tooLong),
-        AppHostErrorCode.INVALID_PROJECT_COLLECTION_NAME
-      );
-      await assertRejectsWithCode(
-        () => pm.renameProjectCollection(collection.projectCollectionId, ""),
-        AppHostErrorCode.INVALID_PROJECT_COLLECTION_NAME
-      );
-      await assertRejectsWithCode(
-        () => pm.renameProjectCollection(collection.projectCollectionId, tooLong),
-        AppHostErrorCode.INVALID_PROJECT_COLLECTION_NAME
-      );
-      assert.strictEqual(
-        (await pm.listProjectCollections()).find(
-          (entry) => entry.projectCollectionId === collection.projectCollectionId
-        )?.name,
-        "Valid"
-      );
-    });
-
     it("switches project collections, flushes the current project, and opens an existing target project", async () => {
       const source = await pm.create("Source");
       pm.activeProject?.filesystem.applyLocalChange({
@@ -1933,21 +1444,19 @@ describe("ProjectManager", () => {
         content: "saved",
         newEtag: "etag-1",
       });
-      const targetCollection = await pm.createProjectCollection("Target");
+      const targetCollection = await memStore.getOrCreateProjectCollection("target");
       const targetProject = await memStore.createProject(targetCollection.projectCollectionId, "Target Project");
-      const stateCalls: ProjectCollectionState[] = [];
-      pm.onProjectCollectionStateChange((state) => stateCalls.push(state));
+      const { events, handler } = recordTransitions(pm);
+      await pm.init(undefined, handler);
 
       const result = await pm.switchProjectCollection(targetCollection.projectCollectionId);
 
-      assert.strictEqual(result.collection.projectCollectionId, targetCollection.projectCollectionId);
-      assert.strictEqual(result.access, "ready");
-      assert.strictEqual(stateCalls.length, 1);
-      assert.strictEqual(
-        stateCalls[0].activeProjectCollection?.projectCollectionId,
-        targetCollection.projectCollectionId
-      );
-      assert.strictEqual(stateCalls[0].activeProjectId, targetProject.id);
+      assert.deepStrictEqual(events.slice(1), [
+        `save:${source.id}`,
+        `unload:${source.id}`,
+        `load:${targetProject.id}:requested`,
+      ]);
+      assert.strictEqual(result, pm.activeProject);
       assert.strictEqual(pm.activeProjectCollection?.projectCollectionId, targetCollection.projectCollectionId);
       assert.strictEqual(pm.activeProject?.manifest.id, targetProject.id);
       const savedEntry = (await memStore.loadProjectFiles(source.id))?.get("src/main.ts");
@@ -1961,8 +1470,8 @@ describe("ProjectManager", () => {
       const tabB = new ProjectManager(tabBStore);
       await pm.init();
       await tabB.init();
-      const collectionA = await pm.createProjectCollection("Tab A");
-      const collectionB = await pm.createProjectCollection("Tab B");
+      const collectionA = await memStore.getOrCreateProjectCollection("tab-a");
+      const collectionB = await memStore.getOrCreateProjectCollection("tab-b");
 
       await pm.switchProjectCollection(collectionA.projectCollectionId);
       await tabB.switchProjectCollection(collectionB.projectCollectionId);
@@ -1971,24 +1480,6 @@ describe("ProjectManager", () => {
       assert.strictEqual(tabB.activeProjectCollection?.projectCollectionId, collectionB.projectCollectionId);
       assert.strictEqual(tabAStore.getProjectSession()?.projectCollectionId, collectionA.projectCollectionId);
       assert.strictEqual(tabBStore.getProjectSession()?.projectCollectionId, collectionB.projectCollectionId);
-      await tabB.close();
-      tabB.dispose();
-    });
-
-    it("broadcasts active project collection renames to state watchers in other managers", async () => {
-      const tabB = new ProjectManager(memStore.cloneForNewTab());
-      await pm.init();
-      const targetCollection = await pm.createProjectCollection("Original");
-      await tabB.init();
-      await tabB.switchProjectCollection(targetCollection.projectCollectionId);
-      const states: ProjectCollectionState[] = [];
-      tabB.onProjectCollectionStateChange((state) => states.push(state));
-
-      await pm.renameProjectCollection(targetCollection.projectCollectionId, "Renamed");
-      await waitForTimers();
-
-      assert.strictEqual(tabB.activeProjectCollection?.name, "Renamed");
-      assert.strictEqual(states.at(-1)?.activeProjectCollection?.name, "Renamed");
       await tabB.close();
       tabB.dispose();
     });
@@ -2007,134 +1498,25 @@ describe("ProjectManager", () => {
       tabB.dispose();
     });
 
-    it("creates a default project when switching to an empty project collection", async () => {
+    it("creates the project collection and a project in it when switching to one that does not exist", async () => {
       await pm.init();
-      const targetCollection = await pm.createProjectCollection("Empty");
 
-      await pm.switchProjectCollection(targetCollection.projectCollectionId);
+      await pm.switchProjectCollection("empty");
 
-      assert.strictEqual(pm.activeProject?.manifest.projectCollectionId, targetCollection.projectCollectionId);
+      assert.strictEqual((await memStore.getProjectCollection("empty"))?.projectCollectionId, "empty");
+      assert.strictEqual(pm.activeProject?.manifest.projectCollectionId, "empty");
       assert.strictEqual(pm.activeProject?.manifest.name, DEFAULT_PROJECT_NAME);
     });
 
-    it("switches and opens a selected project without creating an intermediate project", async () => {
-      await pm.create("Source");
-      const targetCollection = await pm.createProjectCollection("Target");
-      const targetProject = await memStore.createProject(targetCollection.projectCollectionId, "Target Project");
+    it("keeps the open project when switching to the active project collection", async () => {
+      const active = await pm.create("Active");
 
-      const result = await pm.switchProjectCollectionAndOpenProject(
-        targetCollection.projectCollectionId,
-        targetProject.id
-      );
+      await pm.switchProjectCollection(DEFAULT_PROJECT_COLLECTION_ID);
 
-      assert.strictEqual(result.collection.projectCollectionId, targetCollection.projectCollectionId);
-      assert.strictEqual(result.project.id, targetProject.id);
-      assert.strictEqual(result.access, "ready");
-      assert.strictEqual(pm.activeProjectCollection?.projectCollectionId, targetCollection.projectCollectionId);
-      assert.strictEqual(pm.activeProject?.manifest.id, targetProject.id);
-      assert.deepStrictEqual(
-        (await pm.listProjectsForCollection(targetCollection.projectCollectionId)).map((project) => project.id),
-        [targetProject.id]
-      );
-    });
-
-    it("writes a reload unlock record when committing a previously unlocked protected project collection", async () => {
-      installStorage("sessionStorage");
-      await pm.create("Source");
-      const targetCollection = await pm.createProjectCollection("Target");
-      const targetProject = await memStore.createProject(targetCollection.projectCollectionId, "Target Project");
-      await pm.setProjectCollectionPin(targetCollection.projectCollectionId, "1234");
-      await pm.lockProjectCollection(targetCollection.projectCollectionId);
-      await pm.unlockProjectCollection(targetCollection.projectCollectionId, "1234");
-
-      assert.strictEqual(readReloadUnlockRecord(memStore), undefined);
-
-      await pm.switchProjectCollectionAndOpenProject(targetCollection.projectCollectionId, targetProject.id);
-
-      const record = readReloadUnlockRecord(memStore);
-      assert.strictEqual(record?.projectCollectionId, targetCollection.projectCollectionId);
-      const restored = new ProjectManager(memStore);
-      await restored.init();
-      assert.strictEqual(restored.activeProject?.manifest.id, targetProject.id);
-      assert.strictEqual((await restored.getProjectCollectionState()).access, "ready");
-      await restored.close();
-      restored.dispose();
-    });
-
-    it("switches and creates a project in the target collection without restoring another project", async () => {
-      await pm.create("Source");
-      const targetCollection = await pm.createProjectCollection("Target");
-      const events: ProjectCollectionEvent[] = [];
-      pm.onProjectCollectionEvent((event) => events.push(event));
-
-      const result = await pm.switchProjectCollectionAndCreateProject(targetCollection.projectCollectionId, "Created");
-
-      assert.strictEqual(result.collection.projectCollectionId, targetCollection.projectCollectionId);
-      assert.strictEqual(result.project.name, "Created");
-      assert.strictEqual(pm.activeProjectCollection?.projectCollectionId, targetCollection.projectCollectionId);
-      assert.strictEqual(pm.activeProject?.manifest.id, result.project.id);
-      assert.deepStrictEqual(
-        (await pm.listProjectsForCollection(targetCollection.projectCollectionId)).map((project) => project.name),
-        ["Created"]
-      );
-      assert.deepStrictEqual(events, [
-        {
-          type: "project-list-changed",
-          projectCollectionId: targetCollection.projectCollectionId,
-        },
-      ]);
-    });
-
-    it("leaves active state unchanged when pending open commit validation fails", async () => {
-      const active = await pm.create("Source");
-      const targetCollection = await pm.createProjectCollection("Target");
-      const otherCollection = await pm.createProjectCollection("Other");
-      const otherProject = await memStore.createProject(otherCollection.projectCollectionId, "Other Project");
-
-      await assertRejectsWithCode(
-        () => pm.switchProjectCollectionAndOpenProject(targetCollection.projectCollectionId, otherProject.id),
-        AppHostErrorCode.PROJECT_NOT_IN_ACTIVE_COLLECTION
-      );
-
-      assert.strictEqual(pm.activeProjectCollection?.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
       assert.strictEqual(pm.activeProject?.manifest.id, active.id);
     });
 
-    it("rejects pending create commits for missing collections without creating a project", async () => {
-      const active = await pm.create("Source");
-
-      await assertRejectsWithCode(
-        () => pm.switchProjectCollectionAndCreateProject("missing", "Created"),
-        AppHostErrorCode.PROJECT_COLLECTION_NOT_FOUND
-      );
-
-      assert.strictEqual(pm.activeProjectCollection?.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
-      assert.strictEqual(pm.activeProject?.manifest.id, active.id);
-      assert.deepStrictEqual(
-        (await pm.listProjectsForCollection(DEFAULT_PROJECT_COLLECTION_ID)).map((project) => project.id),
-        [active.id]
-      );
-    });
-
-    it("tombstones the pending created project when create commit locking fails", async () => {
-      const lock = new SecondAcquireFailsProjectLock();
-      await pm.close();
-      pm.dispose();
-      pm = new ProjectManager(memStore, { lock });
-      const active = await pm.create("Source");
-      const targetCollection = await pm.createProjectCollection("Target");
-
-      await assertRejectsWithCode(
-        () => pm.switchProjectCollectionAndCreateProject(targetCollection.projectCollectionId, "Created"),
-        AppHostErrorCode.PROJECT_ALREADY_OPEN_IN_ANOTHER_TAB
-      );
-
-      assert.strictEqual(pm.activeProjectCollection?.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
-      assert.strictEqual(pm.activeProject?.manifest.id, active.id);
-      assert.deepStrictEqual(await pm.listProjectsForCollection(targetCollection.projectCollectionId), []);
-    });
-
-    it("tombstones the pending created project when create commit close fails", async () => {
+    it("keeps the open project and frees the target when closing the open project fails", async () => {
       await pm.close();
       pm.dispose();
       const lock = new MemoryProjectLock();
@@ -2142,27 +1524,24 @@ describe("ProjectManager", () => {
       memStore = failingStore;
       pm = new ProjectManager(failingStore, { lock });
       const active = await pm.create("Source");
-      const targetCollection = await pm.createProjectCollection("Target");
+      const target = await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "Target");
 
       failingStore.failProjectFileSaves = true;
       try {
-        await assert.rejects(
-          () => pm.switchProjectCollectionAndCreateProject(targetCollection.projectCollectionId, "Created"),
-          /autosave failed/
-        );
+        await assert.rejects(() => pm.open(target.id), /autosave failed/);
       } finally {
         failingStore.failProjectFileSaves = false;
       }
 
-      assert.strictEqual(pm.activeProjectCollection?.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
       assert.strictEqual(pm.activeProject?.manifest.id, active.id);
-      assert.deepStrictEqual(await pm.listProjectsForCollection(targetCollection.projectCollectionId), []);
       const tabB = new ProjectManager(failingStore.cloneForNewTab(), { lock });
       await assertRejectsWithCode(() => tabB.open(active.id), AppHostErrorCode.PROJECT_ALREADY_OPEN_IN_ANOTHER_TAB);
+      await tabB.open(target.id);
+      await tabB.close();
       tabB.dispose();
     });
 
-    it("does not fail a pending create commit when closing the previous project releases with an error", async () => {
+    it("does not fail a create when closing the previous project releases with an error", async () => {
       const lock = new FirstReleaseThrowsProjectLock();
       await pm.close();
       pm.dispose();
@@ -2171,71 +1550,11 @@ describe("ProjectManager", () => {
       logger.error = () => {};
       try {
         await pm.create("Source");
-        const targetCollection = await pm.createProjectCollection("Target");
-
-        const result = await pm.switchProjectCollectionAndCreateProject(
-          targetCollection.projectCollectionId,
-          "Created"
-        );
-
-        assert.strictEqual(result.collection.projectCollectionId, targetCollection.projectCollectionId);
-        assert.strictEqual(pm.activeProjectCollection?.projectCollectionId, targetCollection.projectCollectionId);
-        assert.strictEqual(pm.activeProject?.manifest.id, result.project.id);
-        assert.deepStrictEqual(
-          (await pm.listProjectsForCollection(targetCollection.projectCollectionId)).map((project) => project.id),
-          [result.project.id]
-        );
+        const created = await pm.create("Created");
+        assert.strictEqual(pm.activeProject?.manifest.id, created.id);
       } finally {
         logger.error = originalLoggerError;
       }
-    });
-
-    it("rejects switching to missing or tombstoned project collections without changing active collection", async () => {
-      await pm.init();
-      const targetCollection = await pm.createProjectCollection("Gone");
-      await memStore.deleteProjectCollection(targetCollection.projectCollectionId);
-
-      await assertRejectsWithCode(
-        () => pm.switchProjectCollection("missing"),
-        AppHostErrorCode.PROJECT_COLLECTION_NOT_FOUND
-      );
-      await assertRejectsWithCode(
-        () => pm.switchProjectCollection(targetCollection.projectCollectionId),
-        AppHostErrorCode.PROJECT_COLLECTION_NOT_FOUND
-      );
-      assert.strictEqual(pm.activeProjectCollection?.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
-    });
-
-    it("blocks deleting the active collection and the default collection", async () => {
-      await pm.init();
-      const targetCollection = await pm.createProjectCollection("Target");
-      await pm.switchProjectCollection(targetCollection.projectCollectionId);
-
-      await assertRejectsWithCode(
-        () => pm.deleteProjectCollection(targetCollection.projectCollectionId),
-        AppHostErrorCode.ACTIVE_PROJECT_COLLECTION_DELETE_BLOCKED
-      );
-      await assertRejectsWithCode(
-        () => pm.deleteProjectCollection(DEFAULT_PROJECT_COLLECTION_ID),
-        AppHostErrorCode.DEFAULT_PROJECT_COLLECTION_DELETE_BLOCKED
-      );
-    });
-
-    it("deletes non-active collections by tombstoning the collection and its projects", async () => {
-      await pm.init();
-      const targetCollection = await pm.createProjectCollection("Archive");
-      const project = await memStore.createProject(targetCollection.projectCollectionId, "Archived Project");
-
-      await pm.deleteProjectCollection(targetCollection.projectCollectionId);
-
-      assert.strictEqual(await memStore.getProjectCollection(targetCollection.projectCollectionId), undefined);
-      assert.strictEqual(await memStore.getProject(project.id), undefined);
-      assert.strictEqual(
-        (await pm.listProjectCollections()).some(
-          (collection) => collection.projectCollectionId === targetCollection.projectCollectionId
-        ),
-        false
-      );
     });
 
     it("broadcasts project tombstones and replaces active state in another manager", async () => {
@@ -2244,28 +1563,29 @@ describe("ProjectManager", () => {
       const second = await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "Second");
       await tabB.init();
       await tabB.open(second.id);
-      const states: ProjectCollectionState[] = [];
-      tabB.onProjectCollectionStateChange((state) => states.push(state));
+      const activeIds: Array<string | undefined> = [];
+      tabB.onActiveProjectChange((project) => activeIds.push(project?.manifest.id));
 
       await pm.delete(second.id);
       await waitForTimers();
 
       assert.notStrictEqual(tabB.activeProject?.manifest.id, second.id);
       assert.strictEqual(tabB.activeProject?.manifest.id, first.id);
-      assert.strictEqual(states.at(-1)?.activeProjectId, first.id);
+      assert.strictEqual(activeIds.at(-1), first.id);
       await tabB.close();
       tabB.dispose();
     });
 
     it("broadcasts project tombstones and creates a replacement when no project remains", async () => {
       const tabB = new ProjectManager(memStore.cloneForNewTab());
-      await memStore.ensureDefaultProjectCollection();
+      await memStore.getOrCreateProjectCollection(DEFAULT_PROJECT_COLLECTION_ID);
       const deleted = await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "Only Project");
       await pm.init();
+      await pm.close();
       await tabB.init();
       await tabB.open(deleted.id);
-      const states: ProjectCollectionState[] = [];
-      tabB.onProjectCollectionStateChange((state) => states.push(state));
+      const activeIds: Array<string | undefined> = [];
+      tabB.onActiveProjectChange((project) => activeIds.push(project?.manifest.id));
 
       await pm.delete(deleted.id);
       await waitForTimers();
@@ -2277,24 +1597,7 @@ describe("ProjectManager", () => {
         projects.map((project) => project.id),
         [tabB.activeProject?.manifest.id]
       );
-      assert.strictEqual(states.at(-1)?.activeProjectId, tabB.activeProject?.manifest.id);
-      await tabB.close();
-      tabB.dispose();
-    });
-
-    it("broadcasts project collection tombstones and falls back in another manager", async () => {
-      const tabB = new ProjectManager(memStore.cloneForNewTab());
-      const defaultProject = await pm.create("Default");
-      const targetCollection = await pm.createProjectCollection("Target");
-      await memStore.createProject(targetCollection.projectCollectionId, "Target Project");
-      await tabB.init();
-      await tabB.switchProjectCollection(targetCollection.projectCollectionId);
-
-      await pm.deleteProjectCollection(targetCollection.projectCollectionId);
-      await waitForTimers();
-
-      assert.strictEqual(tabB.activeProjectCollection?.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
-      assert.strictEqual(tabB.activeProject?.manifest.id, defaultProject.id);
+      assert.strictEqual(activeIds.at(-1), tabB.activeProject?.manifest.id);
       await tabB.close();
       tabB.dispose();
     });
@@ -2303,9 +1606,9 @@ describe("ProjectManager", () => {
       const otherStore = new MemoryProjectStore("other-app");
       const other = new ProjectManager(otherStore);
       await other.init();
-      const active = await other.ensureDefaultProject(DEFAULT_PROJECT_NAME);
-      const states: ProjectCollectionState[] = [];
-      other.onProjectCollectionStateChange((state) => states.push(state));
+      const active = other.activeProject!;
+      const activeIds: Array<string | undefined> = [];
+      other.onActiveProjectChange((project) => activeIds.push(project?.manifest.id));
 
       const broadcast = createProjectCollectionBroadcast("test-app");
       broadcast.post({
@@ -2316,13 +1619,63 @@ describe("ProjectManager", () => {
       await waitForTimers();
 
       assert.strictEqual(other.activeProject?.manifest.id, active.manifest.id);
-      assert.strictEqual(states.length, 0);
+      assert.strictEqual(activeIds.length, 0);
       broadcast.close();
       await other.close();
       other.dispose();
     });
   });
 });
+
+/** Records what a manager asks of its transition handler, then runs `overrides`. */
+function recordTransitions(manager: ProjectManager, overrides: Partial<ProjectTransitionHandler> = {}) {
+  const events: string[] = [];
+  const id = () => manager.activeProject?.manifest.id;
+  const handler: ProjectTransitionHandler = {
+    async save() {
+      events.push(`save:${id()}`);
+      await overrides.save?.();
+    },
+    unload(reason) {
+      events.push(`unload:${id()}`);
+      overrides.unload?.(reason);
+    },
+    async load(reason) {
+      events.push(`load:${id()}:${reason}`);
+      await overrides.load?.(reason);
+    },
+  };
+  return { events, handler };
+}
+
+/** Resolves once every change of project asked for so far has settled. */
+async function changesSettled(manager: ProjectManager): Promise<void> {
+  await manager.whileOpen("", async () => {});
+}
+
+/** A point one caller waits at until the test opens it. */
+class Gate {
+  /** Resolves when a caller has arrived. */
+  readonly reached: Promise<void>;
+  private arrive!: () => void;
+  private readonly opened: Promise<void>;
+  /** Let the caller through. */
+  open!: () => void;
+
+  constructor() {
+    this.reached = new Promise((resolve) => {
+      this.arrive = resolve;
+    });
+    this.opened = new Promise((resolve) => {
+      this.open = resolve;
+    });
+  }
+
+  pass(): Promise<void> {
+    this.arrive();
+    return this.opened;
+  }
+}
 
 type TestBroadcastListener = (event: MessageEvent<unknown>) => void;
 
@@ -2385,6 +1738,10 @@ class TestBroadcastChannel {
 class MemoryProjectLock {
   private readonly held = new Set<string>();
 
+  heldIds(): string[] {
+    return [...this.held].sort();
+  }
+
   async tryAcquire(projectId: string): Promise<{ release(): void } | undefined> {
     if (this.held.has(projectId)) {
       return undefined;
@@ -2394,20 +1751,6 @@ class MemoryProjectLock {
       release: () => {
         this.held.delete(projectId);
       },
-    };
-  }
-}
-
-class SecondAcquireFailsProjectLock {
-  private acquireCount = 0;
-
-  async tryAcquire(_projectId: string): Promise<{ release(): void } | undefined> {
-    this.acquireCount += 1;
-    if (this.acquireCount > 1) {
-      return undefined;
-    }
-    return {
-      release() {},
     };
   }
 }
@@ -2470,98 +1813,6 @@ class CountingProjectSessionStore extends MemoryProjectStore {
   }
 }
 
-class CountingListProjectsStore extends MemoryProjectStore {
-  listProjectCalls: string[] = [];
-  countProjectCalls = 0;
-
-  override async listProjects(projectCollectionId: string) {
-    this.listProjectCalls.push(projectCollectionId);
-    return super.listProjects(projectCollectionId);
-  }
-
-  override async countProjectsByCollection() {
-    this.countProjectCalls += 1;
-    return super.countProjectsByCollection();
-  }
-}
-
-class CloningProjectCollectionStore extends MemoryProjectStore {
-  cloneProjectCollectionsOnRead = false;
-
-  override async getProjectCollection(projectCollectionId: string): Promise<ProjectCollection | undefined> {
-    const collection = await super.getProjectCollection(projectCollectionId);
-    if (!collection || !this.cloneProjectCollectionsOnRead) {
-      return collection;
-    }
-    return {
-      ...collection,
-      pinVerifier: collection.pinVerifier ? { ...collection.pinVerifier } : undefined,
-    };
-  }
-}
-
-class MissingProjectCollectionStore extends MemoryProjectStore {
-  unavailableProject: ProjectManifest | undefined;
-  unavailableProjectCollectionId: string | undefined;
-
-  override async getProject(id: string): Promise<ProjectManifest | undefined> {
-    if (this.unavailableProject?.id === id) {
-      return this.unavailableProject;
-    }
-    return super.getProject(id);
-  }
-
-  override async getProjectCollection(projectCollectionId: string): Promise<ProjectCollection | undefined> {
-    if (this.unavailableProjectCollectionId === projectCollectionId) {
-      return undefined;
-    }
-    return super.getProjectCollection(projectCollectionId);
-  }
-}
-
-class FailingProjectCollectionReadStore extends MemoryProjectStore {
-  failProjectCollectionReads = false;
-
-  override async getProjectCollection(projectCollectionId: string): Promise<ProjectCollection | undefined> {
-    if (this.failProjectCollectionReads) {
-      throw new Error("project collection read failed");
-    }
-    return super.getProjectCollection(projectCollectionId);
-  }
-}
-
-class Deferred {
-  readonly promise: Promise<void>;
-  private resolvePromise: (() => void) | undefined;
-
-  constructor() {
-    this.promise = new Promise<void>((resolve) => {
-      this.resolvePromise = resolve;
-    });
-  }
-
-  resolve(): void {
-    this.resolvePromise?.();
-  }
-}
-
-class DelayedSummaryCountStore extends MemoryProjectStore {
-  private readonly countProjectsDelay = new Deferred();
-  private delayedCountProjects = false;
-
-  resolveCountProjectsByCollection(): void {
-    this.countProjectsDelay.resolve();
-  }
-
-  override async countProjectsByCollection() {
-    if (!this.delayedCountProjects) {
-      this.delayedCountProjects = true;
-      await this.countProjectsDelay.promise;
-    }
-    return super.countProjectsByCollection();
-  }
-}
-
 function installTestBroadcastChannel(): void {
   Object.defineProperty(globalThis, "BroadcastChannel", {
     configurable: true,
@@ -2576,121 +1827,6 @@ function restoreBroadcastChannel(original: typeof BroadcastChannel | undefined):
     writable: true,
     value: original,
   });
-}
-
-class TestStorage {
-  private readonly values = new Map<string, string>();
-
-  get length(): number {
-    return this.values.size;
-  }
-
-  clear(): void {
-    this.values.clear();
-  }
-
-  getItem(key: string): string | null {
-    return this.values.get(key) ?? null;
-  }
-
-  key(index: number): string | null {
-    return Array.from(this.values.keys())[index] ?? null;
-  }
-
-  removeItem(key: string): void {
-    this.values.delete(key);
-  }
-
-  setItem(key: string, value: string): void {
-    this.values.set(key, value);
-  }
-}
-
-function installStorage(name: "sessionStorage"): Storage {
-  const storage = new TestStorage() as Storage;
-  Object.defineProperty(globalThis, name, {
-    configurable: true,
-    writable: true,
-    value: storage,
-  });
-  return storage;
-}
-
-function restoreStorage(name: "sessionStorage", storage: Storage | undefined): void {
-  Object.defineProperty(globalThis, name, {
-    configurable: true,
-    writable: true,
-    value: storage,
-  });
-}
-
-function reloadUnlockKey(store: MemoryProjectStore): string {
-  return `${store.keyPrefix}:project-collection-reload-unlock`;
-}
-
-function readReloadUnlockRecord(store: MemoryProjectStore): ProjectCollectionReloadUnlock | undefined {
-  const raw = sessionStorage.getItem(reloadUnlockKey(store));
-  return raw ? (JSON.parse(raw) as ProjectCollectionReloadUnlock) : undefined;
-}
-
-function writeReloadUnlockRecord(store: MemoryProjectStore, record: ProjectCollectionReloadUnlock): void {
-  sessionStorage.setItem(reloadUnlockKey(store), JSON.stringify(record));
-}
-
-interface IntervalCapture {
-  count(): number;
-  restore(): void;
-  runForDelay(delay: number): Promise<void>;
-}
-
-function installIntervalCapture(): IntervalCapture {
-  const originalSetInterval = globalThis.setInterval;
-  const originalClearInterval = globalThis.clearInterval;
-  let nextId = 1;
-  const callbacks = new Map<number, { callback: () => unknown; delay: number | undefined }>();
-  Object.defineProperty(globalThis, "setInterval", {
-    configurable: true,
-    writable: true,
-    value: (callback: () => unknown, delay?: number) => {
-      const id = nextId;
-      nextId += 1;
-      callbacks.set(id, { callback, delay });
-      return id;
-    },
-  });
-  Object.defineProperty(globalThis, "clearInterval", {
-    configurable: true,
-    writable: true,
-    value: (id: number) => {
-      callbacks.delete(id);
-    },
-  });
-  return {
-    count: () => callbacks.size,
-    restore: () => {
-      Object.defineProperty(globalThis, "setInterval", {
-        configurable: true,
-        writable: true,
-        value: originalSetInterval,
-      });
-      Object.defineProperty(globalThis, "clearInterval", {
-        configurable: true,
-        writable: true,
-        value: originalClearInterval,
-      });
-    },
-    runForDelay: async (delay: number) => {
-      for (const { callback } of Array.from(callbacks.values()).filter((entry) => entry.delay === delay)) {
-        await callback();
-      }
-      await waitForTimers();
-    },
-  };
-}
-
-/** The project a tombstone event names, or undefined for any other event. */
-function tombstonedProjectRef(event: ProjectCollectionEvent): ProjectRef | undefined {
-  return event.type === "project-tombstoned" ? event : undefined;
 }
 
 async function waitForTimers(): Promise<void> {

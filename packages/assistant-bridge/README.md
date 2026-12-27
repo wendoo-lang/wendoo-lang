@@ -9,15 +9,32 @@ orchestration, no keys -- a harness supplies those.
 
 - `@wendoo/assistant-bridge` -- the tool contract (definitions,
   executors, name/JSON dispatch, the proposal rejection policy), catalog
-  serialization, the trace summarizer, and the `TargetAdapter` interface with
-  its contract version and conformance check.
+  serialization, the facts of a target (`TargetFacts`) with the pairing of tile
+  documentation (`pairTileDocs`), the trace summarizer, and the `TargetAdapter`
+  interface with its contract version and conformance check.
 - `@wendoo/assistant-bridge/kit` -- the rehearsal adapter kit: the
-  shared implementation of everything target-invariant in a rehearsal adapter,
-  plus the conformance suite a target runs against its own adapter. Node only.
+  shared implementation of everything target-invariant in a rehearsal adapter.
+  Uses no Node builtin.
+- `@wendoo/assistant-bridge/kit/node` -- the conformance suite a target runs
+  against its own adapter, and the readers of its identity and its tile
+  documentation. Node only.
+- `@wendoo/assistant-bridge/relay` -- serves the tool calls of a remote service
+  over the `@wendoo/assistant-relay` messages.
 - `@wendoo/assistant-bridge/testing` -- a fake target adapter over the
   kit, for exercising the tools and the suite without a target. Node only.
 
-## Implementing a target
+## Describing a target
+
+`TargetFacts` is what the tools and a prompt need of a target: its manifest, its
+modules and its tile documentation. `createAuthoringWorkspace` builds a workspace
+from the last two, and every tool but `simulate` runs on the workspace alone.
+
+`simulate` rehearses a brain in the target's world, so it also takes a
+`TargetAdapter`, which is the facts and a way to run that world. Give one to
+`executeToolCall` or `serveToolCalls` to serve `simulate` calls; without it they
+are refused with `serving_failed`.
+
+## Implementing a rehearsal adapter
 
 A target supplies its modules, its tile documentation, its subjects, and a
 world driver -- create a world from a scenario, step it, say whether the

@@ -1,8 +1,9 @@
 import type { WendooBrain } from "@wendoo/core/app";
 import type { RehearsalWorld, WorldDriver, WorldStaging } from "../kit/index.js";
 import { createRehearsalAdapter } from "../kit/index.js";
-import type { ScenarioInputKind, SubjectStateChannel, TargetAdapter, TargetManifest } from "../target/adapter.js";
+import type { ScenarioInputKind, SubjectStateChannel, TargetAdapter } from "../target/adapter.js";
 import { DispatchOutcome } from "../target/adapter.js";
+import type { TargetManifest } from "../target/target-facts.js";
 import type { FakeWorldState } from "./fake-module.js";
 import { createFakeModule } from "./fake-module.js";
 

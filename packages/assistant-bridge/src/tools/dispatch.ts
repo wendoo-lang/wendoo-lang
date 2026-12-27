@@ -1,10 +1,11 @@
-import type { z } from "zod";
+import type { TargetAdapter } from "../target/adapter.js";
 import { compileBrain } from "./compile.js";
 import { LibraryOfferVerdict, type LibraryOfferView, offerLibraries } from "./offer-libraries.js";
-import { proposeEdit, proposeEditBatch } from "./propose-edit.js";
+import { proposeEditBatch } from "./propose-edit.js";
 import { readCatalog } from "./read-catalog.js";
 import { readLibraries } from "./read-libraries.js";
 import { readProject } from "./read-project.js";
+import { issueDetail } from "./refusal-detail.js";
 import { simulate } from "./simulate.js";
 import { suggestTiles } from "./suggest-tiles.js";
 import type { ToolName } from "./tool-schemas.js";
@@ -27,7 +28,7 @@ export type ToolCallErrorCode = (typeof ToolCallErrorCode)[keyof typeof ToolCall
 /** Payload returned for a call the bridge could not serve. */
 export interface ToolCallError {
   readonly error: ToolCallErrorCode;
-  /** What could not be accepted: the tool name, or a description of the schema failure. */
+  /** The tool name that is unknown, a description of the schema failure, or why the call could not run. */
   readonly detail: string;
 }
 
@@ -41,41 +42,34 @@ export interface ToolCallOutcome {
 
 /** True when `name` is one of the bridge tools. */
 export function isToolName(name: string): name is ToolName {
-  return name in toolInputSchemas;
+  return Object.hasOwn(toolInputSchemas, name);
 }
 
-/**
- * One schema failure as the `detail` of a {@link ToolCallError} reports it:
- * the path that failed and the issue's code, followed by the bound it ran into
- * when the issue names one, so a call refused for being too large reads back
- * the size it may take.
- */
-function issueDetail(issue: z.core.$ZodIssue): string {
-  const at = issue.path.join(".") || "<root>";
-  if (issue.code === "too_big") return `${at}: ${issue.code} (maximum ${String(issue.maximum)})`;
-  if (issue.code === "too_small") return `${at}: ${issue.code} (minimum ${String(issue.minimum)})`;
-  return `${at}: ${issue.code}`;
+/** The outcome of a call that reached no tool. */
+function unserved(error: ToolCallErrorCode, detail: string): ToolCallOutcome {
+  const payload: ToolCallError = { error, detail };
+  return { payload, isError: true };
 }
 
-/** Run one validated call against the workspace. */
-async function runTool(workspace: AuthoringWorkspace, name: ToolName, input: unknown): Promise<unknown> {
+/** Run one validated call that needs nothing beside the workspace. */
+async function runTool(
+  workspace: AuthoringWorkspace,
+  name: Exclude<ToolName, "simulate">,
+  input: unknown
+): Promise<unknown> {
   switch (name) {
     case "compile":
       return compileBrain(workspace);
     case "offer_libraries":
       return offerLibraries(workspace, toolInputSchemas.offer_libraries.parse(input));
-    case "propose_edit": {
-      const edit = toolInputSchemas.propose_edit.parse(input);
-      return edit.op === "batch" ? await proposeEditBatch(workspace, edit) : proposeEdit(workspace, edit);
-    }
+    case "propose_edit":
+      return proposeEditBatch(workspace, toolInputSchemas.propose_edit.parse(input));
     case "read_catalog":
       return readCatalog(workspace, toolInputSchemas.read_catalog.parse(input));
     case "read_libraries":
       return readLibraries(workspace, toolInputSchemas.read_libraries.parse(input));
     case "read_project":
       return readProject(workspace);
-    case "simulate":
-      return await simulate(workspace, toolInputSchemas.simulate.parse(input));
     case "suggest_tiles":
       return suggestTiles(workspace, toolInputSchemas.suggest_tiles.parse(input));
   }
@@ -83,26 +77,29 @@ async function runTool(workspace: AuthoringWorkspace, name: ToolName, input: unk
 
 /**
  * Execute one tool call by name against `workspace`, validating `input` against
- * the named tool's schema first. An unknown name or an input the schema refuses
- * comes back as an error outcome; a tool that refuses the request itself
- * reports through its own payload.
+ * the named tool's schema first. An unknown name, an input the schema refuses,
+ * or a `simulate` call without an adapter comes back as an error outcome; a
+ * tool that refuses the request itself reports through its own payload.
+ *
+ * @param adapter The target a `simulate` call rehearses in. No other tool uses
+ *   it.
  */
 export async function executeToolCall(
   workspace: AuthoringWorkspace,
   name: string,
-  input: unknown
+  input: unknown,
+  adapter?: TargetAdapter
 ): Promise<ToolCallOutcome> {
   if (!isToolName(name)) {
-    const payload: ToolCallError = { error: ToolCallErrorCode.UnknownTool, detail: name };
-    return { payload, isError: true };
+    return unserved(ToolCallErrorCode.UnknownTool, name);
   }
-  const parsed = toolInputSchemas[name].safeParse(input);
+  const parsed = toolInputSchemas[name].safeParse(input, { reportInput: true });
   if (!parsed.success) {
-    const payload: ToolCallError = {
-      error: ToolCallErrorCode.InvalidInput,
-      detail: parsed.error.issues.map(issueDetail).join("; "),
-    };
-    return { payload, isError: true };
+    return unserved(ToolCallErrorCode.InvalidInput, parsed.error.issues.map(issueDetail).join("; "));
+  }
+  if (name === "simulate") {
+    if (!adapter) return unserved(ToolCallErrorCode.ServingFailed, "no target to rehearse in was given");
+    return { payload: await simulate(workspace, adapter, toolInputSchemas.simulate.parse(input)) };
   }
   const payload = await runTool(workspace, name, input);
   return isEmptyHandedOffer(name, payload) ? { payload, isError: true } : { payload };

@@ -35,9 +35,11 @@ import { BrainCommandHistory, BrainDef } from "@wendoo/core/brain/model";
 import { CoreTypeIds, mkShaperTileId } from "@wendoo/core/runtime";
 import { createWorkspaceCompiler, type WorkspaceSnapshot } from "@wendoo/ts-compiler";
 import { createEcosimModule } from "@/brain/index";
+import { sourceTileDocContent } from "@/docs/source-tile-docs";
 import { createTargetAdapter } from "@/rehearsal/adapter";
 import { sourceRehearsalContent } from "@/rehearsal/source-content";
 import { ECOSIM_LIB_COORDINATE, ECOSIM_LIB_REFERENCE } from "./ecosim-extension-coordinates";
+import { ecosimTargetFacts } from "./ecosim-target-facts";
 
 /** Namespace of the project the shapers are compiled in. */
 const kProjectNamespace = "compiled-shaper-project";
@@ -163,7 +165,7 @@ function compiledEnvironment(): WendooEnvironment {
 function appWorkspace(environment: WendooEnvironment): AuthoringWorkspace {
   const workspaces = createEditedBrainWorkspaces({
     environment,
-    adapter: createTargetAdapter(sourceRehearsalContent()),
+    tileDocs: ecosimTargetFacts(sourceTileDocContent()).tileDocs(),
   });
   const brainDef = BrainDef.emptyBrainDef(environment.brainServices, "compiled shaper brain").workingCopy(
     List.from(environment.tileCatalogs())
@@ -211,7 +213,7 @@ async function rehearseAll(environment: WendooEnvironment, workspace: AuthoringW
   });
   const actionBundle = environment.appliedActionBundle();
   assert.ok(actionBundle, "the environment reports the bundle it carries");
-  return workspace.adapter.run({
+  return createTargetAdapter(sourceRehearsalContent()).run({
     brainDef: workspace.brainDef,
     scenario: { seed: 20261220, subject: "herbivore" },
     thinks: kThinks,

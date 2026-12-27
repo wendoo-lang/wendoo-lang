@@ -58,7 +58,7 @@ describe("the ecosim adapter against the bridge's conformance suite", () => {
     const { workspace } = authoredWorkspace();
 
     const report = await checkAdapterConformance({
-      adapter: workspace.adapter,
+      adapter: createTargetAdapter(CONTENT),
       brainDef: workspace.brainDef,
       scenario: SCENARIO,
       thinks: RUN_THINKS,
@@ -82,13 +82,18 @@ describe("the ecosim adapter against the bridge's conformance suite", () => {
 
   test("counts the brains that executed, not the creatures still standing at the end", async () => {
     const { workspace } = authoredWorkspace();
+    const adapter = createTargetAdapter(CONTENT);
 
-    const settled = await workspace.adapter.run({
+    const settled = await adapter.run({
       brainDef: workspace.brainDef,
       scenario: SCENARIO,
       thinks: RUN_THINKS,
     });
-    const populating = await workspace.adapter.run({ brainDef: workspace.brainDef, scenario: SCENARIO, thinks: 1 });
+    const populating = await adapter.run({
+      brainDef: workspace.brainDef,
+      scenario: SCENARIO,
+      thinks: 1,
+    });
 
     assert.equal(settled.world.brainsExecuted, 3, "every archetype's brain ran over a settled run");
     assert.ok(populating.world.finalPopulation > 0, "the world populates during its first step");
@@ -102,7 +107,7 @@ describe("the ecosim adapter against the bridge's conformance suite", () => {
   test("attributes what the creature under study dispatched, with the arguments it carried", async () => {
     const { workspace, parentRuleId, childRuleId } = authoredWorkspace();
 
-    const run = await workspace.adapter.run({
+    const run = await createTargetAdapter(CONTENT).run({
       brainDef: workspace.brainDef,
       scenario: SCENARIO,
       thinks: RUN_THINKS,
@@ -128,7 +133,7 @@ describe("the ecosim adapter against the bridge's conformance suite", () => {
   test("names the child rule as the one that called out", async () => {
     const { workspace, childRuleId } = authoredWorkspace();
 
-    const run = await workspace.adapter.run({
+    const run = await createTargetAdapter(CONTENT).run({
       brainDef: workspace.brainDef,
       scenario: SCENARIO,
       thinks: RUN_THINKS,

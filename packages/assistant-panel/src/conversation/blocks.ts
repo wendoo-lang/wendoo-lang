@@ -1,4 +1,5 @@
-import type { ProjectPageRef, ProjectRule, ProjectTile } from "@wendoo/assistant-bridge";
+import type { EditOutcome, ProjectPageRef, ProjectRule } from "@wendoo/assistant-bridge";
+import { batchRuleIndex, toolCallIdentity } from "@wendoo/assistant-bridge";
 import type {
   ConversationRecord,
   ConversationToolCall,
@@ -7,8 +8,8 @@ import type {
   NarrationRole,
 } from "@wendoo/assistant-relay";
 import { NarrationRole as RoleCode } from "@wendoo/assistant-relay";
-import { RuleTriggerMode } from "@wendoo/core/brain";
-import { callIdentity } from "./call-identity";
+import type { DrawnRule } from "./drawn-rule";
+import { drawnRule } from "./drawn-rule";
 import type { EditStoryRow } from "./edit-story";
 import { editCommands, editStoryRow } from "./edit-story";
 import type { RunEvidence } from "./run";
@@ -42,17 +43,6 @@ export const ConversationBlockKind = {
 
 /** What one block of a turn stands for. */
 export type ConversationBlockKind = (typeof ConversationBlockKind)[keyof typeof ConversationBlockKind];
-
-/** One rule a receipt shows, at the depth it stands in the document. */
-export interface ReceiptRule {
-  readonly ruleId: string;
-  /** Rules it is nested under; `0` for a rule standing on the page itself. */
-  readonly depth: number;
-  /** What arms the rule, `when` for a rule no payload gave a mode. */
-  readonly trigger: RuleTriggerMode;
-  readonly when: readonly ProjectTile[];
-  readonly do: readonly ProjectTile[];
-}
 
 /** A run of the assistant's own words, exactly as it narrated them. */
 export interface NarrationBlock {
@@ -89,7 +79,7 @@ export interface ReceiptBlock {
   /** The page these edits landed on; absent for edits that reported none. */
   readonly page?: ProjectPageRef;
   /** The rules the edits left standing, in the order the turn first touched them. */
-  readonly rules: readonly ReceiptRule[];
+  readonly rules: readonly DrawnRule[];
   /** One row per editor command, in the order the commands ran. */
   readonly story: readonly EditStoryRow[];
   /** Whether a clean build has since verified the brain these edits are part of. */
@@ -170,9 +160,9 @@ export interface TranscriptContext {
   /** Each page the conversation has seen, keyed by its durable id. */
   readonly pages: ReadonlyMap<string, ProjectPageRef>;
   /**
-   * The position each rule stands at on its page, counting the rules nested
-   * under others in the same sequence. A rule the conversation has only ever
-   * seen through an edit, never in a document read back, is absent.
+   * The number the editor showed for each rule on its page when the document
+   * was last read. A rule the conversation has only ever seen through an edit,
+   * never in a document read back, is absent.
    */
   readonly ruleLines: ReadonlyMap<string, number>;
 }
@@ -233,19 +223,38 @@ export function transcriptContext(record: ConversationRecord | undefined): Trans
       if (outcome.rule && typeof parentRuleId === "string" && !parentRuleId.startsWith("#")) {
         parentOf.set(outcome.rule.ruleId, parentRuleId);
       }
+      if (outcome.rule) collectMove(commands[at], outcome.rule, landed, parentOf);
     }
   }
   return { labels: tileLabels(calls), parentOf, pageNames, pages, ruleLines };
 }
 
-/** Record the position each of `rules` stands at on its page in `into`, counting the rules nested under others. */
+/**
+ * Record in `parentOf` where `command` left `rule` when it moved it. `landed`
+ * is what every command of its proposal left, which a target named "#N" is
+ * found in.
+ */
+function collectMove(
+  command: unknown,
+  rule: ProjectRule,
+  landed: readonly EditOutcome[],
+  parentOf: Map<string, string>
+): void {
+  const { op, place, targetRuleId } = command as { op?: unknown; place?: unknown; targetRuleId?: unknown };
+  if (op !== "moveRule" || typeof targetRuleId !== "string") return;
+  const made = batchRuleIndex(targetRuleId);
+  const target = made === undefined ? targetRuleId : landed[made]?.rule?.ruleId;
+  const parent = target === undefined || place === "under" ? target : parentOf.get(target);
+  if (parent === undefined) parentOf.delete(rule.ruleId);
+  else parentOf.set(rule.ruleId, parent);
+}
+
+/** Record the number the editor showed for each of `rules`, and every rule nested under them, in `into`. */
 function collectRuleLines(rules: readonly ProjectRule[], into: Map<string, number>): void {
-  let line = 1;
-  const walk = (rule: ProjectRule): void => {
-    into.set(rule.ruleId, line++);
-    for (const child of rule.children) walk(child);
-  };
-  for (const rule of rules) walk(rule);
+  for (const rule of rules) {
+    if (rule.line !== undefined) into.set(rule.ruleId, rule.line);
+    collectRuleLines(rule.children, into);
+  }
 }
 
 /** Record the name of every page `value` names, however deeply, in `into`, latest naming winning. */
@@ -481,14 +490,8 @@ function receiptKey(page: ProjectPageRef | undefined): string {
 export function receiptRules(
   rules: ReadonlyMap<string, ProjectRule>,
   parentOf: ReadonlyMap<string, string>
-): ReceiptRule[] {
-  return [...rules.values()].map((rule) => ({
-    ruleId: rule.ruleId,
-    depth: ruleDepth(rule.ruleId, parentOf),
-    trigger: rule.trigger ?? RuleTriggerMode.When,
-    when: rule.when,
-    do: rule.do,
-  }));
+): DrawnRule[] {
+  return [...rules.values()].map((rule) => drawnRule(rule, ruleDepth(rule.ruleId, parentOf)));
 }
 
 /** `draft` as the block the transcript renders, everything it gathered now settled. */
@@ -629,7 +632,7 @@ export function conversationBlocks(
 
     const refused = refusedProposal(call);
     if (refused) {
-      const identity = callIdentity(call.name, call.input);
+      const identity = toolCallIdentity(call.name, call.input);
       const seen = snags.get(identity);
       if (seen) {
         seen.repeats++;

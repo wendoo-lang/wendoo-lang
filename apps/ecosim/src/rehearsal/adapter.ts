@@ -1,13 +1,12 @@
-import type { TargetAdapter, TargetManifest } from "@wendoo/assistant-bridge";
+import type { TargetAdapter } from "@wendoo/assistant-bridge";
 import type { RehearsalWorld, WorldDriver, WorldStaging } from "@wendoo/assistant-bridge/kit";
-import { createRehearsalAdapter, pairTileDocs } from "@wendoo/assistant-bridge/kit";
+import { createRehearsalAdapter } from "@wendoo/assistant-bridge/kit";
 import type { CoreBuild } from "@wendoo/core";
 import type { IBrainDef } from "@wendoo/core/app";
 import type { Actor, Archetype } from "@/brain/actor";
 import { ARCHETYPE_NAMES } from "@/brain/archetypes";
 import { getSelf } from "@/brain/execution-context-types";
-import { createEcosimModule } from "@/brain/index";
-import { appTileDocs } from "@/docs/manifest";
+import { ecosimTargetFacts } from "@/services/ecosim-target-facts";
 import type { RehearsalContent, ShippedBrainDefs } from "./content";
 import { injectedContent } from "./content";
 import { createRehearsalWorld, SCENARIO_INPUT_KINDS } from "./world";
@@ -17,16 +16,6 @@ import { createRehearsalWorld, SCENARIO_INPUT_KINDS } from "./world";
  * every build that injects no language build, which states no vintage at all.
  */
 export const buildStamp: CoreBuild | undefined = typeof BUILD_STAMP === "object" ? BUILD_STAMP : undefined;
-
-const MANIFEST: TargetManifest = {
-  target: "ecosim, a top-down world of creatures",
-  thing: "their creature",
-  provides: [
-    "A creature can see other creatures in front of it and can feel a bump when one touches it.",
-    "A creature can move, turn, eat, shoot, and say something out loud.",
-    "Creatures come in three kinds: carnivores, herbivores, and plants.",
-  ],
-};
 
 /** Stage one ecosim world with the brain under study driving the subject archetype. */
 async function stage(shippedBrains: ShippedBrainDefs, staging: WorldStaging): Promise<RehearsalWorld> {
@@ -71,11 +60,12 @@ async function stage(shippedBrains: ShippedBrainDefs, staging: WorldStaging): Pr
 
 /**
  * The ecosim world driver: a whole seeded world of creatures, stepped at a
- * fixed timestep, populated by the brains `shippedBrains` carries.
+ * fixed timestep, holding the tiles of `modules` and populated by the brains
+ * `shippedBrains` carries.
  */
-function createDriver(shippedBrains: ShippedBrainDefs): WorldDriver {
+function createDriver(modules: WorldDriver["modules"], shippedBrains: ShippedBrainDefs): WorldDriver {
   return {
-    modules: () => [createEcosimModule()],
+    modules,
     subjects: () => [...ARCHETYPE_NAMES],
     inputKinds: () => SCENARIO_INPUT_KINDS,
     stage: (staging) => stage(shippedBrains, staging),
@@ -91,10 +81,11 @@ function createDriver(shippedBrains: ShippedBrainDefs): WorldDriver {
  * content this module graph was built with.
  */
 export function createTargetAdapter(content: RehearsalContent = injectedContent()): TargetAdapter {
+  const facts = ecosimTargetFacts(content.tileDocs);
   return createRehearsalAdapter({
     targetIdentity: content.targetIdentity,
-    manifest: MANIFEST,
-    tileDocs: () => pairTileDocs(content.tileDocs, appTileDocs),
-    driver: createDriver(content.shippedBrains),
+    manifest: facts.manifest(),
+    tileDocs: facts.tileDocs,
+    driver: createDriver(facts.modules, content.shippedBrains),
   });
 }

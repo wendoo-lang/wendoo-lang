@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { mkLiteralFactoryTileId } from "@wendoo/core/brain";
+import { mkLiteralFactoryTileId, RuleTriggerMode } from "@wendoo/core/brain";
+import { ParseDiagCode } from "@wendoo/core/brain/compiler";
 import type { BrainTileLiteralDef } from "@wendoo/core/brain/tiles";
 import { catalogDigest } from "../catalog/digest.js";
 import { ARGS_TRUNCATION_MARKER, CATALOG_TEXT_LIMITS, sanitizeArgsText } from "../catalog/sanitize.js";
@@ -13,7 +14,10 @@ import {
   FAKE_SWATCH_LITERAL_FACTORY_ID,
   ruleIdAt,
 } from "../testing/index.js";
-import { executeToolCall } from "./dispatch.js";
+import type { CompileResult } from "./compile.js";
+import type { ToolCallError } from "./dispatch.js";
+import { executeToolCall, ToolCallErrorCode } from "./dispatch.js";
+import type { BatchAccepted, ProposalUnresolved } from "./propose-edit.js";
 import { proposeEdit, resolveRunEntry } from "./propose-edit.js";
 import type { CatalogTile } from "./read-catalog.js";
 import { catalogTiles, readCatalog } from "./read-catalog.js";
@@ -21,7 +25,7 @@ import { readProject } from "./read-project.js";
 import { suggestTiles } from "./suggest-tiles.js";
 import { maxBatchCommands, toolDefinitions } from "./tool-schemas.js";
 import type { AuthoringWorkspace } from "./workspace.js";
-import { createAuthoringWorkspace } from "./workspace.js";
+import { createAuthoringWorkspace, findRule } from "./workspace.js";
 
 /** Tiles the fake target's brains are authored from. */
 const tiles = {
@@ -186,8 +190,39 @@ describe("the bridge tools over a real target", () => {
       tileId: tiles.numberFactory,
     });
 
-    assert.deepEqual(refused, { ok: false, error: "invalid_mint_input", named: tiles.numberFactory });
+    assert.deepEqual(refused, {
+      ok: false,
+      error: "invalid_mint_input",
+      named: tiles.numberFactory,
+      detail: "value: invalid_type (missing, expected number)",
+    });
     assert.deepEqual(readProject(ws).pages[0]?.rules[0]?.when, []);
+  });
+
+  test("names the property a mint has wrong, minting nothing", () => {
+    const ws = workspace();
+    const before = ws.brainDef.catalog().getAll().size();
+    const detailOf = (tileId: { tileId: string; value?: string | number; name?: string }) =>
+      (
+        proposeEdit(ws, {
+          op: "placeTile",
+          ruleId: ruleIdAt(ws.brainDef, "0/0"),
+          side: "when",
+          tileId,
+        }) as ProposalUnresolved
+      ).detail;
+
+    assert.equal(
+      detailOf({ tileId: tiles.numberFactory, value: "soon" }),
+      "value: invalid_type (expected number)",
+      "a number literal never holds text"
+    );
+    assert.equal(
+      detailOf({ tileId: tiles.variableFactory }),
+      "name: invalid_type (missing, expected string)",
+      "a variable is minted from its name"
+    );
+    assert.equal(ws.brainDef.catalog().getAll().size(), before);
   });
 
   test("drops a tile a rejected single-tile edit minted", () => {
@@ -297,10 +332,15 @@ describe("the bridge tools over a real target", () => {
     authorSignalRule(ws);
 
     const compiled = await executeToolCall(ws, "compile", {});
-    const simulated = await executeToolCall(ws, "simulate", {
-      scenario: { seed: 20260805, subject: FAKE_SUBJECT },
-      thinks: 60,
-    });
+    const simulated = await executeToolCall(
+      ws,
+      "simulate",
+      {
+        scenario: { seed: 20260805, subject: FAKE_SUBJECT },
+        thinks: 60,
+      },
+      createTargetAdapter()
+    );
 
     assert.deepEqual(compiled.payload, { ok: true, diagnostics: [] });
     const summary = (simulated.payload as { ok: boolean; summary: { rules: unknown[]; dispatchTotals: string[] } })
@@ -316,15 +356,41 @@ describe("the bridge tools over a real target", () => {
     const ws = workspace();
     authorSignalRule(ws);
 
-    const simulated = await executeToolCall(ws, "simulate", {
-      scenario: { seed: 20260805, subject: FAKE_SUBJECT },
-      thinks: 20,
-    });
+    const simulated = await executeToolCall(
+      ws,
+      "simulate",
+      {
+        scenario: { seed: 20260805, subject: FAKE_SUBJECT },
+        thinks: 20,
+      },
+      createTargetAdapter()
+    );
 
     const { dispatchTotals } = (simulated.payload as { summary: { dispatchTotals: string[] } }).summary;
     assert.ok(
       dispatchTotals.some((entry) => entry.includes("loudly=") && entry.includes("strength=7")),
       dispatchTotals.join(" ")
+    );
+  });
+
+  test("names the problem beside its code, in a refused edit and in a build", async () => {
+    const ws = workspace();
+    const ruleId = ruleIdAt(ws.brainDef, "0/0");
+    const problem = {
+      code: ParseDiagCode.OtherwiseTriggerNoPrecedingSiblingRule,
+      name: "OtherwiseTriggerNoPrecedingSiblingRule",
+    };
+
+    const commands = [{ op: "setRuleTrigger", ruleId, trigger: "otherwise" }];
+    const refused = await executeToolCall(ws, "propose_edit", { commands });
+    assert.deepEqual(refused.payload, { ok: false, ...problem, params: { ruleId } });
+
+    findRule(ws.brainDef, ruleId)!.rule.setTrigger(RuleTriggerMode.Otherwise);
+    const built = (await executeToolCall(ws, "compile", {})).payload as CompileResult;
+    assert.equal(built.ok, false);
+    assert.deepEqual(
+      built.diagnostics.map(({ code, name }) => ({ code, name })),
+      [problem]
     );
   });
 
@@ -342,6 +408,26 @@ describe("the bridge tools over a real target", () => {
     assert.deepEqual(unknown.payload, { error: "unknown_tool", detail: "read_trace" });
     assert.equal(invalid.isError, true);
     assert.equal((invalid.payload as { error: string }).error, "invalid_input");
+  });
+
+  test("refuses a name every object carries as it does any other name that is no tool", async () => {
+    const refused = await executeToolCall(workspace(), "toString", {});
+
+    assert.equal(refused.isError, true);
+    assert.deepEqual(refused.payload, { error: ToolCallErrorCode.UnknownTool, detail: "toString" });
+  });
+
+  test("refuses to rehearse where no adapter was given, whatever the brain", async () => {
+    const ws = workspace();
+    authorSignalRule(ws);
+
+    const refused = await executeToolCall(ws, "simulate", {
+      scenario: { seed: 20260805, subject: FAKE_SUBJECT },
+      thinks: 5,
+    });
+
+    assert.equal(refused.isError, true);
+    assert.equal((refused.payload as ToolCallError).error, ToolCallErrorCode.ServingFailed);
   });
 
   test("refuses a batch over the command cap before any command runs", async () => {
@@ -370,14 +456,156 @@ describe("the bridge tools over a real target", () => {
     assert.match((refused.payload as { detail: string }).detail, new RegExp(String(maxBatchCommands)));
   });
 
+  for (const [form, packaged] of Object.entries({
+    "a list of one": (command: object) => ({ commands: [command] }),
+    "a list of one with the op of a batch": (command: object) => ({ op: "batch", commands: [command] }),
+    "a command on its own": (command: object) => command,
+  })) {
+    test(`${form} answers with a list of one and undoes in one step`, async () => {
+      const place = (ws: AuthoringWorkspace) => ({
+        op: "placeTiles",
+        ruleId: ruleIdAt(ws.brainDef, "0/0"),
+        side: "do",
+        tileIds: [tiles.actuator, tiles.modifier],
+      });
+      const ws = workspace();
+      const before = readProject(ws);
+
+      const { payload, isError } = await executeToolCall(ws, "propose_edit", packaged(place(ws)));
+
+      assert.equal(isError, undefined, JSON.stringify(payload));
+      const { historyDepth, results } = payload as BatchAccepted;
+      assert.equal(results.length, 1);
+      const { rule } = results[0]!;
+      assert.deepEqual(
+        rule?.do.map((tile) => tile.tileId),
+        [tiles.actuator, tiles.modifier]
+      );
+      assert.deepEqual(readProject(ws).pages[0]!.rules, [rule], "the tiles stand in the rule once");
+      assert.equal(historyDepth, 1);
+      ws.history.undo();
+      assert.deepEqual(readProject(ws), before);
+    });
+  }
+
+  test("a batch of several without its op answers per command and undoes in one step", async () => {
+    const ws = workspace();
+    const before = readProject(ws);
+
+    const { payload } = await executeToolCall(ws, "propose_edit", {
+      commands: [
+        { op: "addRule", pageIndex: 0 },
+        { op: "placeTile", ruleId: "#0", side: "do", tileId: tiles.actuator },
+      ],
+    });
+
+    const landed = payload as BatchAccepted;
+    const added = readProject(ws).pages[0]!.rules[1]!.ruleId;
+    assert.equal(readProject(ws).pages[0]!.rules.length, 2);
+    assert.deepEqual(
+      landed.results.map((outcome) => outcome.rule?.ruleId),
+      [added, added]
+    );
+    assert.equal(landed.historyDepth, 1);
+    ws.history.undo();
+    assert.deepEqual(readProject(ws), before);
+  });
+
+  test("reads back the operations there are, to a proposal or a batch command naming none", async () => {
+    const ws = workspace();
+    const addRule = { op: "addRule", pageIndex: 0 };
+    const detailOf = async (input: unknown) =>
+      ((await executeToolCall(ws, "propose_edit", input)).payload as ToolCallError).detail;
+    const { properties } = toolDefinitions.find((tool) => tool.name === "propose_edit")!.inputSchema as {
+      properties: { commands: { items: { properties: { op: { enum: string[] } } } } };
+    };
+    const ops = properties.commands.items.properties.op.enum;
+
+    for (const input of [{ command: "{}" }, { op: "rewriteEverything" }]) {
+      const missing = "op" in input ? "" : "missing, ";
+      assert.equal(await detailOf(input), `commands.0.op: invalid_union (${missing}one of ${ops.join(", ")})`);
+    }
+    assert.equal(
+      await detailOf({ commands: [addRule, { pageIndex: 0 }] }),
+      `commands.1.op: invalid_union (missing, one of ${ops.join(", ")})`
+    );
+  });
+
+  test("tells a property that is missing from one that is wrong, and what it takes", async () => {
+    const ws = workspace();
+    const place = { ruleId: "rule-1", side: "do" };
+    for (const [input, detail] of [
+      [
+        { op: "replaceTile", ...place, position: 0 },
+        "commands.0.tileId: invalid_union (missing, expected string or object)",
+      ],
+      [{ op: "replaceTile", ...place, tileId: "x" }, "commands.0.position: invalid_type (missing, expected number)"],
+      [{ op: "deleteTile", ...place, position: "1" }, "commands.0.position: invalid_type (expected number)"],
+      [
+        { op: "setRuleTrigger", ruleId: "rule-1" },
+        "commands.0.trigger: invalid_value (missing, one of when, otherwise, then)",
+      ],
+      [
+        { op: "setRuleTrigger", ruleId: "rule-1", trigger: "always" },
+        "commands.0.trigger: invalid_value (one of when, otherwise, then)",
+      ],
+      [
+        { op: "placeTiles", ...place, tileIds: ["x", { value: 3 }] },
+        "commands.0.tileIds.1.tileId: invalid_type (missing, expected string)",
+      ],
+      [{ op: "placeTile", ...place, tileId: "x", tileIds: ["y"] }, "<root>: unrecognized_keys (tileIds)"],
+    ] as const) {
+      const refused = await executeToolCall(ws, "propose_edit", input);
+      assert.equal((refused.payload as ToolCallError).detail, detail);
+    }
+  });
+
+  test("replaces a tile sent as a list of one, with its value as text, and reports the number", async () => {
+    const ws = workspace();
+    authorSignalRule(ws);
+    const depth = ws.history.undoDepth();
+
+    const { payload } = await executeToolCall(ws, "propose_edit", {
+      op: "replaceTile",
+      ruleId: ruleIdAt(ws.brainDef, "0/0"),
+      side: "do",
+      position: 3,
+      tileIds: [{ tileId: tiles.numberFactory, value: "30" }],
+    });
+
+    const landed = payload as BatchAccepted;
+    assert.equal(landed.ok, true, JSON.stringify(payload));
+    const { rule } = landed.results[0]!;
+    const minted = rule!.do.at(-1)!.tileId;
+    assert.equal(rule!.do.length, 4);
+    assert.equal((ws.brainDef.catalog().get(minted) as BrainTileLiteralDef).value, 30);
+    assert.equal(landed.historyDepth, depth + 1);
+  });
+
+  test("names the commands a single command cannot carry, and changes nothing", async () => {
+    const ws = workspace();
+    const before = readProject(ws);
+    const addRule = { op: "addRule", pageIndex: 0 };
+
+    const refused = await executeToolCall(ws, "propose_edit", { ...addRule, commands: [addRule, addRule] });
+
+    assert.equal((refused.payload as ToolCallError).detail, "<root>: unrecognized_keys (commands)");
+    assert.deepEqual(readProject(ws), before);
+  });
+
   test("reports a scenario naming a subject the target does not offer", async () => {
     const ws = workspace();
     authorSignalRule(ws);
 
-    const simulated = await executeToolCall(ws, "simulate", {
-      scenario: { seed: 1, subject: "nobody" },
-      thinks: 5,
-    });
+    const simulated = await executeToolCall(
+      ws,
+      "simulate",
+      {
+        scenario: { seed: 1, subject: "nobody" },
+        thinks: 5,
+      },
+      createTargetAdapter()
+    );
 
     assert.deepEqual(simulated.payload, {
       ok: false,
@@ -391,18 +619,23 @@ describe("the bridge tools over a real target", () => {
     const ws = workspace();
     authorSignalRule(ws);
 
-    const simulated = await executeToolCall(ws, "simulate", {
-      scenario: {
-        seed: 1,
-        subject: FAKE_SUBJECT,
-        inputs: [
-          { kind: "no-such-kind", at: 0, value: true },
-          { kind: "another-missing-kind", at: 2, value: 40 },
-          { kind: "no-such-kind", at: 3, value: false },
-        ],
+    const simulated = await executeToolCall(
+      ws,
+      "simulate",
+      {
+        scenario: {
+          seed: 1,
+          subject: FAKE_SUBJECT,
+          inputs: [
+            { kind: "no-such-kind", at: 0, value: true },
+            { kind: "another-missing-kind", at: 2, value: 40 },
+            { kind: "no-such-kind", at: 3, value: false },
+          ],
+        },
+        thinks: 5,
       },
-      thinks: 5,
-    });
+      createTargetAdapter()
+    );
 
     assert.deepEqual(simulated.payload, {
       ok: false,

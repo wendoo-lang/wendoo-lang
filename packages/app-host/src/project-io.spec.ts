@@ -11,7 +11,6 @@ import {
   AppHostErrorCode,
   buildActiveProjectExportDocument,
   buildProjectExportDocument,
-  createProjectCollectionPinVerifier,
   DEFAULT_MAX_FILE_SIZE,
   DEFAULT_PROJECT_COLLECTION_ID,
   DEFAULT_PROJECT_NAME,
@@ -122,6 +121,14 @@ function hasDiagnosticCode(
 
 // -- Tests --------------------------------------------------------------------
 
+/** Assert that the store holds the project `pm` has open and no other. */
+async function assertOnlyOpenProjectStored(store: MemoryProjectStore, pm: ProjectManager): Promise<void> {
+  assert.deepStrictEqual(
+    (await store.listProjects(DEFAULT_PROJECT_COLLECTION_ID)).map((project) => project.id),
+    [pm.activeProject!.manifest.id]
+  );
+}
+
 describe("buildProjectExportDocument", () => {
   it("exports user file contents and excludes wendoo.json", async () => {
     const files = new Map([
@@ -206,7 +213,7 @@ describe("buildProjectExportDocument", () => {
     const ws = makeProjectFileSystem();
 
     const result = await buildProjectExportDocument(
-      makeManifest({ version: "1.4.2", projectCollectionId: "private-workspace" }),
+      makeManifest({ version: "1.4.2", projectCollectionId: "private-collection" }),
       ws,
       async () => undefined
     );
@@ -215,20 +222,7 @@ describe("buildProjectExportDocument", () => {
     assert.deepStrictEqual(Object.keys(result.manifest), ["name", "version", "description"]);
     const serialized = JSON.stringify(result);
     assert.strictEqual(serialized.includes("projectCollectionId"), false);
-    assert.strictEqual(serialized.includes("private-workspace"), false);
-  });
-
-  it("rejects active project export when the active project collection is locked", async () => {
-    const store = new MemoryProjectStore();
-    const pm = new ProjectManager(store);
-    const active = await pm.create("Protected Export");
-    await store.updateProjectCollection(active.projectCollectionId, {
-      pinVerifier: await createProjectCollectionPinVerifier("1234"),
-    });
-
-    await assertRejectsWithCode(() => buildActiveProjectExportDocument(pm), AppHostErrorCode.PROJECT_COLLECTION_LOCKED);
-    await pm.close();
-    pm.dispose();
+    assert.strictEqual(serialized.includes("private-collection"), false);
   });
 });
 
@@ -328,7 +322,7 @@ describe("importProjectDocument", () => {
 
     assert.strictEqual(result.success, false);
     assert.ok(hasDiagnosticCode(result.diagnostics, "error", WendooProjectDocumentValidationCode.INVALID_FORMAT));
-    assert.strictEqual((await store.listProjects(DEFAULT_PROJECT_COLLECTION_ID)).length, 0);
+    await assertOnlyOpenProjectStored(store, pm);
   });
 
   it("rejects an invalid embedded manifest with the content manifest code", async () => {
@@ -336,7 +330,7 @@ describe("importProjectDocument", () => {
 
     assert.strictEqual(result.success, false);
     assert.ok(hasDiagnosticCode(result.diagnostics, "error", ProjectContentManifestErrorCode.INVALID_NAME));
-    assert.strictEqual((await store.listProjects(DEFAULT_PROJECT_COLLECTION_ID)).length, 0);
+    await assertOnlyOpenProjectStored(store, pm);
   });
 
   it("rejects escaping and absolute content paths without writing a project", async () => {
@@ -345,7 +339,7 @@ describe("importProjectDocument", () => {
       assert.strictEqual(result.success, false, `Expected failure for ${path}`);
       assert.ok(hasDiagnosticCode(result.diagnostics, "error", WendooProjectDocumentValidationCode.INVALID_FILE_PATH));
     }
-    assert.strictEqual((await store.listProjects(DEFAULT_PROJECT_COLLECTION_ID)).length, 0);
+    await assertOnlyOpenProjectStored(store, pm);
   });
 
   it("creates the project and writes its files from the contents map", async () => {
@@ -466,7 +460,7 @@ describe("importProjectDocument", () => {
 
     assert.strictEqual(result.success, false);
     assert.ok(hasDiagnosticCode(result.diagnostics, "error", ImportDiagnosticCode.IMPORT_APP_TRANSLATION_FAILED));
-    assert.strictEqual((await store.listProjects(DEFAULT_PROJECT_COLLECTION_ID)).length, 0);
+    await assertOnlyOpenProjectStored(store, pm);
   });
 
   it("brains chunk from the manifest wins over callback appData.brains", async () => {
@@ -493,14 +487,13 @@ describe("importProjectDocument", () => {
   });
 
   it("assigns imported projects to the active project collection", async () => {
-    const targetCollection = await pm.createProjectCollection("Import Target");
-    await pm.switchProjectCollection(targetCollection.projectCollectionId);
+    await pm.switchProjectCollection("import-target");
 
     const result = await importProjectDocument(makeFile(makeDocument()), "test-app", pm);
 
     assert.strictEqual(result.success, true);
     const project = await store.getProject(result.projectId!);
-    assert.strictEqual(project?.projectCollectionId, targetCollection.projectCollectionId);
+    assert.strictEqual(project?.projectCollectionId, "import-target");
   });
 
   it("allows imported projects to use a duplicate name", async () => {
@@ -511,7 +504,7 @@ describe("importProjectDocument", () => {
     assert.strictEqual(result.success, true);
     assert.deepStrictEqual(
       (await store.listProjects(DEFAULT_PROJECT_COLLECTION_ID)).map((project) => project.name),
-      ["Shared Project", "Shared Project"]
+      [DEFAULT_PROJECT_NAME, "Shared Project", "Shared Project"]
     );
   });
 
@@ -538,34 +531,7 @@ describe("importProjectDocument", () => {
 
     assert.strictEqual(result.success, false);
     assert.ok(hasDiagnosticCode(result.diagnostics, "error", ImportDiagnosticCode.IMPORT_UNEXPECTED_ERROR));
-    assert.strictEqual((await store.listProjectCollections()).length, 0);
-  });
-
-  it("rejects without writing a project when the active project collection is tombstoned", async () => {
-    const collection = await pm.createProjectCollection("Import Tombstone");
-    await pm.switchProjectCollection(collection.projectCollectionId);
-    await pm.close();
-    await store.deleteProjectCollection(collection.projectCollectionId);
-
-    const result = await importProjectDocument(makeFile(makeDocument()), "test-app", pm);
-
-    assert.strictEqual(result.success, false);
-    assert.ok(hasDiagnosticCode(result.diagnostics, "error", ImportDiagnosticCode.IMPORT_UNEXPECTED_ERROR));
-    assert.deepStrictEqual(await store.listProjects(collection.projectCollectionId), []);
-  });
-
-  it("rejects without writing a project when the active project collection is locked", async () => {
-    const activeCollectionId = pm.activeProjectCollection!.projectCollectionId;
-    await store.updateProjectCollection(activeCollectionId, {
-      pinVerifier: await createProjectCollectionPinVerifier("1234"),
-    });
-    const before = await store.listProjects(activeCollectionId);
-
-    const result = await importProjectDocument(makeFile(makeDocument()), "test-app", pm);
-
-    assert.strictEqual(result.success, false);
-    assert.ok(hasDiagnosticCode(result.diagnostics, "error", ImportDiagnosticCode.IMPORT_UNEXPECTED_ERROR));
-    assert.deepStrictEqual(await store.listProjects(activeCollectionId), before);
+    assert.deepStrictEqual(await store.listProjects(DEFAULT_PROJECT_COLLECTION_ID), []);
   });
 });
 
@@ -726,7 +692,7 @@ describe("project extensions interchange", () => {
     assert.ok(
       hasDiagnosticCode(result.diagnostics, "error", ProjectContentManifestErrorCode.INVALID_EXTENSION_REFERENCE)
     );
-    assert.strictEqual((await store.listProjects(DEFAULT_PROJECT_COLLECTION_ID)).length, 0);
+    await assertOnlyOpenProjectStored(store, pm);
   });
 
   it("rejects invalid extension coordinates with the content manifest code", async () => {
@@ -868,7 +834,7 @@ describe("project targets interchange", () => {
 
     assert.strictEqual(result.success, false);
     assert.ok(hasDiagnosticCode(result.diagnostics, "error", ProjectContentManifestErrorCode.INVALID_TARGETS));
-    assert.strictEqual((await store.listProjects(DEFAULT_PROJECT_COLLECTION_ID)).length, 0);
+    await assertOnlyOpenProjectStored(store, pm);
   });
 });
 
@@ -877,6 +843,7 @@ describe("ProjectManager.createFromSnapshot", () => {
     const store = new MemoryProjectStore();
     const pm = new ProjectManager(store);
     await pm.init();
+    const open = pm.activeProject;
 
     const snapshot: ProjectFileSnapshot = new Map([
       ["src/main.ts", { kind: "file", content: "hello", etag: "e1", isReadonly: false }],
@@ -888,7 +855,7 @@ describe("ProjectManager.createFromSnapshot", () => {
     });
 
     assert.strictEqual(manifest.name, "Snap Project");
-    assert.strictEqual(pm.activeProject, undefined);
+    assert.strictEqual(pm.activeProject, open);
 
     const stored = await store.getProject(manifest.id);
     assert.strictEqual(stored?.description, "snap desc");
@@ -936,43 +903,6 @@ describe("ProjectManager.createFromSnapshot", () => {
       () => pm.createFromSnapshot("No Collection", "", snapshot),
       AppHostErrorCode.NO_ACTIVE_PROJECT_COLLECTION
     );
-    assert.deepStrictEqual(await store.listProjectCollections(), []);
-  });
-
-  it("rejects without writing a project when the active project collection is tombstoned", async () => {
-    const store = new MemoryProjectStore();
-    const pm = new ProjectManager(store);
-    await pm.init();
-    const collection = await pm.createProjectCollection("Transient");
-    await pm.switchProjectCollection(collection.projectCollectionId);
-    await store.deleteProjectCollection(collection.projectCollectionId);
-    const snapshot: ProjectFileSnapshot = new Map([
-      ["src/main.ts", { kind: "file", content: "hello", etag: "e1", isReadonly: false }],
-    ]);
-
-    await assertRejectsWithCode(
-      () => pm.createFromSnapshot("No Collection", "", snapshot),
-      AppHostErrorCode.PROJECT_COLLECTION_NOT_FOUND
-    );
-    assert.deepStrictEqual(await store.listProjects(collection.projectCollectionId), []);
-  });
-
-  it("rejects without writing a project when the active project collection is locked", async () => {
-    const store = new MemoryProjectStore();
-    const pm = new ProjectManager(store);
-    await pm.init();
-    const collection = pm.activeProjectCollection!;
-    await store.updateProjectCollection(collection.projectCollectionId, {
-      pinVerifier: await createProjectCollectionPinVerifier("1234"),
-    });
-    const snapshot: ProjectFileSnapshot = new Map([
-      ["src/main.ts", { kind: "file", content: "hello", etag: "e1", isReadonly: false }],
-    ]);
-
-    await assertRejectsWithCode(
-      () => pm.createFromSnapshot("Locked", "", snapshot),
-      AppHostErrorCode.PROJECT_COLLECTION_LOCKED
-    );
-    assert.deepStrictEqual(await store.listProjects(collection.projectCollectionId), []);
+    assert.deepStrictEqual(await store.listProjects(DEFAULT_PROJECT_COLLECTION_ID), []);
   });
 });

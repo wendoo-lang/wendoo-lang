@@ -6,8 +6,12 @@
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { BrainDef } from "@wendoo/core/brain/model";
+import { createAuthoringWorkspace } from "@wendoo/assistant-bridge";
+import { createTargetAdapter } from "@wendoo/assistant-bridge/testing";
+import type { BrainDef, BrainPageDef, BrainRuleDef } from "@wendoo/core/brain/model";
+import { AddRuleCommand, BrainCommandHistory } from "@wendoo/core/brain/model";
 import type { EditedBrain, EditedBrainPlace } from "@wendoo/ui/brain-editor/EditedBrainContext";
+import { flattenRules } from "@wendoo/ui/brain-editor/flatten-rules";
 import type { EditedBrainWorkspaces } from "../app/edited-brain-workspaces";
 import { brainPlacesOf } from "./brain-places";
 
@@ -109,6 +113,14 @@ describe("where the document's rules stand", () => {
     assert.equal(brainPlacesOf(stand.edited, stand.workspaces)?.locateRule("rule-gone"), undefined);
   });
 
+  test("tells a page the document holds from one it does not", () => {
+    const stand = standing(twoPages);
+    const places = brainPlacesOf(stand.edited, stand.workspaces);
+
+    assert.equal(places?.hasPage("page-1"), true);
+    assert.equal(places?.hasPage("page-gone"), false);
+  });
+
   test("reads the document afresh, so a rule added since is placed too", () => {
     const rules: FakeRule[] = [{ ruleId: "rule-a" }];
     const stand = standing(documentOf([{ pageId: "page-0", rules }]));
@@ -127,6 +139,32 @@ describe("where the document's rules stand", () => {
   });
 });
 
+describe("the numbers the editor shows", () => {
+  test("are the ones a rule is placed by, over children, a grandchild, blank rules and a second page", () => {
+    const { brainDef } = createAuthoringWorkspace(createTargetAdapter(), "nested brain");
+    const first = brainDef.pages().get(0) as BrainPageDef;
+    const parent = first.children().get(0) as BrainRuleDef;
+    parent.appendNewRule();
+    parent.appendNewRule().appendNewRule();
+    first.appendNewRule();
+    brainDef.appendNewPage();
+    const second = brainDef.pages().get(1) as BrainPageDef;
+    const stand = standing(brainDef);
+    const places = brainPlacesOf(stand.edited, stand.workspaces);
+
+    for (const [page, count] of [
+      [first, 5],
+      [second, 1],
+    ] as const) {
+      const shown = flattenRules(page.children().toArray() as BrainRuleDef[]);
+      assert.equal(shown.length, count);
+      for (const { ruleDef, lineNumber } of shown) {
+        assert.deepEqual(places?.locateRule(ruleDef.ruleId()), { pageId: page.pageId(), line: lineNumber });
+      }
+    }
+  });
+});
+
 describe("showing a place the person tapped", () => {
   test("shows it through the editor's own reveal", () => {
     const stand = standing(twoPages);
@@ -142,5 +180,24 @@ describe("showing a place the person tapped", () => {
     brainPlacesOf(stand.edited, stand.workspaces)?.reveal({ pageId: "page-1" });
 
     assert.deepEqual(stand.noted, [brainId]);
+  });
+});
+
+describe("telling of a change to the document", () => {
+  test("says so after an edit and after it is undone, until told to stop", () => {
+    const { brainDef } = createAuthoringWorkspace(createTargetAdapter(), "edited brain");
+    const page = brainDef.pages().get(0) as BrainPageDef;
+    const history = new BrainCommandHistory();
+    const stand = standing(brainDef);
+    const places = brainPlacesOf({ ...stand.edited, history }, stand.workspaces)!;
+    const counted: number[] = [];
+    const stop = places.onChange(() => counted.push(page.children().size()));
+
+    history.executeCommand(new AddRuleCommand(page));
+    history.undo();
+    stop();
+    history.redo();
+
+    assert.deepEqual(counted, [2, 1]);
   });
 });

@@ -217,6 +217,31 @@ describe("references", () => {
     assert.deepEqual(onlyBlockSpans("`tile:`"), [{ kind: "code", text: "tile:" }]);
   });
 
+  test("claims words linked to a rule or a page, with or without backticks around the target", () => {
+    assert.deepEqual(onlyBlockSpans("Now [it](rule:rule-0) and [that](`page:page-1`) wait"), [
+      { kind: "text", text: "Now " },
+      { kind: "reference", form: "rule", id: "rule-0", words: "it" },
+      { kind: "text", text: " and " },
+      { kind: "reference", form: "page", id: "page-1", words: "that" },
+      { kind: "text", text: " wait" },
+    ]);
+  });
+
+  test("keeps the words alone of a link to anything else", () => {
+    for (const target of [
+      "cannot",
+      "tile:a",
+      "`tile:a`",
+      "rule:",
+      "`rule:a",
+      "rule:a b",
+      "xrule:a",
+      "https://a.b/rule:a",
+    ]) {
+      assert.deepEqual(onlyBlockSpans(`[words](${target})`), [{ kind: "text", text: "words" }], target);
+    }
+  });
+
   test("reads a reference standing in a list item", () => {
     assert.deepEqual(onlyList("- my `rule:rule-2`").items, [
       [

@@ -36,7 +36,9 @@ npm run build:deps  # builds the file: package dependencies in dependency order
 npm run check       # Biome check (lint + format), autofix
 npm run check:only  # Biome, read-only -- must print only the summary line
 npm run typecheck   # tsc --noEmit over the app and its sibling tsconfigs
-npm test            # build:deps + build:headless, then tsx --test over src/**/*.spec.ts
+npm test            # build:deps + build:headless, then tsx --test over src and scripts/assistant-runs
+npm run assistant:runs  # sends written requests through the assistant; dry unless --live, see -- --help
+npm run assistant:key-page  # serves the page that holds an OpenAI key or a Hugging Face token in the browser for live runs there
 ```
 
 `build:deps` runs `scripts/build-packages.js`, which walks this app's `file:` dependencies and
@@ -109,11 +111,90 @@ const target = getTargetActor(ctx);
   `createWendooEnvironment({ modules: [coreModule(), createEcosimModule()] })` and owns the
   `AppEnvironmentHost` from `@wendoo/bridge-app`
 - Brain editor config: `brain/editor/config.tsx` `buildBrainEditorConfig()` returns the
-  `BrainEditorConfig`, wrapped in `BrainEditorProvider` in `App.tsx`
+  `BrainEditorConfig`, wrapped in `BrainEditorProvider` in `ProjectView.tsx`
 - Brain persistence: brains live in the project document, managed by the `ProjectManager` from
   `@wendoo/app-host` over an IndexedDB store in the browser, or over the folder session's
-  workspace-folder store in folder host mode (below); `localStorage` holds only app settings
-  and UI preferences
+  workspace-folder store in folder host mode (below); `localStorage` holds only app settings,
+  UI preferences, and the bridge's, the assistant's and the sign-in's credentials, each under an entry of its own
+- Population counts: `services/desired-counts.ts` holds the open project's counts and saves a change
+  after a short delay. It saves a pending change to the project it was made in when that project is
+  about to close (`onProjectUnloading`), and at `store.flushPendingSaves()`, which `main.tsx` calls
+  when the page goes hidden, and at `store.dispose()`
+- Two views: `App.tsx` shows `HomeView.tsx` or `ProjectView.tsx` by the store's `getView()`, and holds
+  what serves both, or outlasts a project's view: the assistant and where its panel stands, the
+  documentation, the project actions and the notices. The view is
+  `project` from when a project and its app data have loaded until none is open, so home stands while a
+  project opens, and the project view stays while another takes its place. The simulation, the dashboard
+  and the brain editor are mounted only in the project view, and the Phaser game is created and destroyed
+  with it: whatever a scene subscribes to is let go of on both `shutdown` and `destroy`. The focus goes to
+  the element at `arrivalRef` when the view changes. The design is `docs/specs/home-screen.md`
+- `components/HomeIntroduction.tsx` is what home says of the app and the assistant, laid out by `Introduction`
+  of `@wendoo/ui` and `AssistantIntroduction` of `@wendoo/assistant-panel`. Its rule is
+  `docs/introduction-rule.ts`, drawn as the documentation draws rules
+- `ProjectHeader.tsx` stands over the simulation: the Home button, the project menu with Libraries,
+  Export and Settings, and the project's name. It holds the Libraries and Settings dialogs; a choice in the
+  menu opens one once the menu has closed, and closing it returns the keyboard to the menu button. A project is created, imported, opened and deleted on the home screen alone
+- What a person does with projects is in `hooks/use-project-actions.ts`, used once in `App.tsx`: one change
+  of project at a time, and a request made meanwhile does nothing. `hooks/use-project-notices.ts` tells of
+  the changes they did not ask for by name
+- Change of project: `ProjectView.tsx` closes the brain editor on `onProjectUnloading`, which also ends a
+  running assistant turn. The store drops what it holds of a project there, and turns the bridge
+  preference off for every project opened after the page has loaded
+- The documentation page (`/docs`) does not call `store.initialize()`: it opens no project and leaves the
+  tab's session as it is
+- Assistant: `App.tsx` builds it with `createAssistant` from `@wendoo/assistant-panel`, which
+  runs it in the page on the provider the person chose. `services/assistant-providers.ts` lists the
+  providers, Hugging Face first where the build has a sign-in; folder mode lists only those reached with a
+  key. Hugging Face is listed with a `session` over the page's one sign-in, read without the provider's
+  code through `@wendoo/assistant-providers/hugging-face/access`. `App.tsx` drops every conversation when the
+  person who is the identity leaves (`watchForLeaving`). A copied project holds brains with the ids of the
+  original's, so what is kept by brain is kept by project too: the conversations, by the `scope` handed to
+  `createAssistant`, and where the panel stands, by `brainKeyOf`. `AssistantSidePanel` mounts its
+  `AssistantPanel`, and `SettingsDialog` its `AssistantSettings`, a row whose button opens the
+  providers dialog over Settings; changes made there take effect at once and do not wait for Save.
+  The side panel stands only in an open brain editor, so it gives a `signOutHindrance`.
+  Each provider's entry is imported dynamically inside its `load`, so the vendor SDK is a chunk of
+  its own; import nothing from `@wendoo/assistant-providers/anthropic`, `/openai`,
+  `/hugging-face` or `/local` statically. A
+  pasted key is kept unless the provider refused it or could not be reached; whether its account can
+  pay is found out by the first turn. The access to each provider is kept by
+  `createAssistantProviderStorage` (`services/assistant-provider-persistence.ts`) over the page's
+  `CurrentIdentity`: in `localStorage`, or in `sessionStorage` when the person asks not to be
+  remembered. The provider in use is an entry of its own there, never a field of `AppSettings`, and is
+  the one thing kept there of Hugging Face beside a mark that the person was told it spends their
+  credit. Each entry is a person's, named with their provider id and user id, or shared, named with
+  neither: what is given while nobody is signed in is shared by everyone who uses the browser, and a
+  person's own stands over it. Folder mode has no sign-in, so its storage is given no identity. The
+  app's other tabs are told of access saved or cleared and of a provider chosen through a
+  `localStorage` entry that names the provider and whose entry it is, and never holds a credential. Never read a key or a token anywhere else, and never put one
+  in `AppSettings`, a log, an export, or a usage event
+- Identity: `services/page-identity.ts` creates the page's one Hugging Face session and its
+  `CurrentIdentity` (`@wendoo/identity`); take both from there and create no other. The session it gives
+  is wrapped by `watchAccountActs` (`services/account-acts.ts`), which tells of what is done through it
+  (`onAccountAct`): that is how a person's own sign-in or sign-out is told from one the tab follows.
+  `services/hugging-face-app.ts` holds the public client id. Without one the app offers no sign-in
+  and shows no profile chip. `components/ProfileMenu.tsx` puts the identity on `ProfileChip` from
+  `@wendoo/ui`, in `components/AppControls.tsx`, which home's header and the sidebar toolbar share; its
+  menu is unavailable while a brain editor is open. `sign-in.html`, the second page of the build, is where a sign-in window comes back to; it
+  loads `sign-in-page.ts` alone. The assistant runs on the same sign-in. The sign-in is kept under one storage entry the session reads and
+  writes. Tokens go nowhere else: not in `AppSettings`, a log, an export or a usage event.
+  `hooks/use-sign-out-notice.ts` follows the identity, not the projects, so it tells of every sign-out:
+  that the browser is still signed in at the provider, with a way there
+- Projects of a person: `main.tsx` hands the store the page's `CurrentIdentity`. The store starts in the
+  collection of whoever is signed in (`projectCollectionIdOf`, `services/identity-projects.ts`), and
+  app-host's `followProjectCollection` keeps to it from then on: at sign-in the open project goes along and
+  leaves a copy among the shared ones, and any other change of person closes it. The store's
+  `onProjectCollectionChange` reports each. The design is `docs/specs/profile-workspaces.md`, with what
+  `docs/specs/home-screen.md` replaces in it
+- Target facts: `services/ecosim-target-facts.ts` holds what an assistant is told of this app: the
+  manifest, the module and the tile docs. The page, the rehearsal adapter and
+  `scripts/assistant-runs` all take them from `ecosimTargetFacts(content)`. The page hands it
+  `appTileDocContent` from `docs/docs-registry.ts`; code that runs in Node hands it
+  `sourceTileDocContent()` from `docs/source-tile-docs.ts`
+- Rehearsal: `src/rehearsal/` runs the world headlessly behind a `TargetAdapter`, for its specs and
+  for the artifact `npm run build:headless` builds. Only `vite/config.headless.mjs` defines the
+  content it is built with. The page loads none of it: `biome.json` refuses an import of it, or of
+  `docs/source-tile-docs.ts`, from any other file under `src/` that is not a spec
 - Phaser bridge: `PhaserGame.tsx` calls `StartGame()` from `game/main.ts`, passing the store
   through the Phaser registry and reporting scene brain state through a callback
 - Physics: Matter.js, zero gravity, top-down 2D; actors use `Mover` from `brain/movement.ts`
@@ -152,15 +233,17 @@ session contract is in `bridge-app.instructions.md` and the host end in
   compiler-controlled files are published at startup and on every change.
 - Printing routes to the host (`store.printTransport`), which opens the document in the system
   browser; the webview sandbox blocks `window.print()`.
-- `store.chrome` (`appChromeForMode`) gates the chrome: folder mode hides the project and
-  workspace menus, the Settings button and dialog, the Dev Panel (VS Code bridge and
-  build-issues console), and the docs panel's links to standalone docs pages. The Libraries
-  button, the project rename, and the simulation panels stay.
+- There is no home screen: the project manager is created without `allowsNoProject`, so the folder's
+  project is always open.
+- `store.chrome` (`appChromeForMode`) gates the chrome: folder mode hides the Home button, Export and
+  Settings in the project menu, the profile chip, the Dev Panel (VS Code bridge and
+  build-issues console), and the docs panel's links to standalone docs pages. The project
+  menu with Libraries, the project rename, and the simulation panels stay.
 
 ## Analytics Events
 
 Usage events go through the environment's telemetry provider. `main.tsx` creates it once per page
-with `createUmamiTelemetryProvider()` from `analytics.ts`, hands it to `trackFirstInteraction`, and
+with `createUmamiTelemetryProvider()` from `analytics.ts`, hands it to `trackFirstInteraction` and `trackAccountActs`, and
 passes it to `EcosimEnvironmentStore.create({ telemetry })`, which forwards it as
 `AppEnvironmentHost`'s `telemetry` option; the host forwards that to core's
 `createWendooEnvironment` (`TelemetryProvider` from `@wendoo/core/telemetry`, a do-nothing provider
@@ -173,7 +256,7 @@ builds, so a name outside the catalog, or properties that do not match the event
 The app's own catalog is `EcosimEventProps` in `analytics.ts`; its call sites report with
 `store.track(name, props?)` (the store from `useEcosimEnvironment()`). The assistant panel's catalog is
 `AssistantEventProps` in `@wendoo/assistant-panel`'s `src/assistant-events.ts`; `App.tsx` hands the
-panel `env.telemetry` as `AssistantProvider`'s `telemetry` prop. `@wendoo/bridge-app`'s catalog is
+panel `env.telemetry` as the `telemetry` option of `createAssistant`. `@wendoo/bridge-app`'s catalog is
 `HostEventProps` in its `src/host-events.ts`; `AppEnvironmentHost` reports it through `env.telemetry`
 (see "Usage Events" in `bridge-app.instructions.md`). `@wendoo/ui`'s catalog is `BrainEditorEventProps` in its
 `src/brain-editor/brain-editor-events.ts`; `buildBrainEditorConfig` hands the brain editor `env.telemetry` as the
@@ -190,31 +273,30 @@ at the next event that finds the tracker present; a blocked script never loads, 
 stay held. While events are held, a new event joins the end of the queue, and a held event leaves
 it only once the tracker accepts it, so a tracker that throws keeps the unsent events held. An
 event sent with nothing held that the tracker throws on is dropped. Properties hold machine values only -- archetype
-ids, extension coordinates, numbers, booleans, stable codes -- never project or workspace names, brain contents, what the
-person or the assistant said, file paths, join codes, or PINs. Events fire on success paths, never on
-a cancel or a failure, except `assistant.session.fail` and `bridge.fail`, which report a failure.
+ids, extension coordinates, numbers, booleans, stable codes -- never project names, brain contents, what the
+person or the assistant said, file paths, or join codes. Events fire on success paths, never on
+a cancel or a failure, except `assistant.provider.fail`, `assistant.turn.fail` and `bridge.fail`, which report a failure.
 
 | Event | Owner | Fires when | Properties |
 | --- | --- | --- | --- |
 | `session.interact` | ecosim | the first pointer press or key press on the page, once per page load | -- |
+| `account.sign-in` | ecosim | someone has signed in to the app in this tab, from the chip or the assistant, after an expiry too; adding a permission, a renewal and a reload send nothing | -- |
+| `account.sign-out` | ecosim | someone has signed out of the app in this tab, from the chip or the providers dialog; an expiry, another person signing in, and a sign-out in another tab send nothing | -- |
 | `sim.play` / `sim.pause` | ecosim | the Play/Pause switch turns the simulation on or off; the autoplay at load emits no `sim.play` | -- |
-| `sim.speed` | ecosim | the Time Scale slider settles on a value | `speed` |
-| `actor.count.change` | ecosim | an archetype's Population slider settles on a value | `archetype`, `count` |
 | `debug.toggle` | ecosim | the Debug Draw switch flips | `enabled` |
 | `brain.edit` | ecosim | Edit Brain opens the brain editor | `archetype` |
 | `brain.submit` | ecosim | a brain the editor saved is stored in the project | `archetype` |
 | `brain.edits` | ui | a burst of edits in the open brain editor ends: 60 seconds pass with no counted change, the page is hidden, or the editor closes; a burst counting nothing emits nothing | `userEdits` (history entries the user added, a batch once), `toolEdits` (entries the assistant's tool calls added), `undos` (entries either took back); redos, clears, and the editor's own changes count nothing |
 | `assistant.open` | ecosim | the person opens the assistant panel in the brain editor | -- |
-| `assistant.send` | assistant-panel | the person sends an ask, once per ask; an empty intent box sends nothing | `via`: `typed`, `again` (asked again), or `answer` (an answer to the assistant) |
-| `assistant.session.fail` | assistant-panel | a brain's assistant session comes to stand failed, once each time | `code`: the service's refusal code for a refused open, including the open a running turn waited on; otherwise the failed turn's failure code (`not_connected`, `disconnected`, `tool_serving_failed`), `disconnected` for a turn that ended normally with its session gone, or `unavailable` for an open that reached no service |
-| `project.select` | ecosim | a project picked in the project picker opens | -- |
-| `project.delete` | ecosim | a project is deleted from the project picker | -- |
+| `assistant.provider.select` | assistant-panel | another provider comes into use by what the person did in this tab: choosing it, setting it up, or signing in; a reload, another tab's choice, and a choice a change of person brings back send nothing | `provider`: its id |
+| `assistant.provider.fail` | assistant-panel | access given in the assistant is not taken, looking for the models of a server included, or a sign-in begun there fails; one the person leaves or cancels, and a key or an address without the form of one, send nothing | `provider`; `code`: the `AccessFailure`, the panel's `AccessProblem` or `sign-in-failed` |
+| `assistant.send` | assistant-panel | a request the person sent, or asked again, goes to the provider, once per request; one held for a sign-in counts when it is sent, and one taken back does not | `provider`: the id of the one in use |
+| `assistant.turn.fail` | assistant-panel | a turn of the assistant fails, once per turn | `provider`: the id of the provider it ran on; `code`: the `ProviderErrorCode` it failed with, or `tool-failed` when the brain could not be reached |
+| `project.select` | ecosim | a project chosen on the home screen opens, a copy of a shared one included | -- |
+| `project.delete` | ecosim | a project is deleted from the home screen | -- |
 | `project.new` | ecosim | a new project is created | -- |
 | `project.import` | ecosim | an imported project opens | -- |
 | `project.export` | ecosim | a project export downloads | -- |
-| `workspace.new` | ecosim | a new workspace is committed by opening or creating its first project; closing the picker instead discards it and emits nothing | -- |
-| `workspace.unlock` | ecosim | a workspace unlocks with its PIN, from the lock screen or the workspace menu | -- |
-| `workspace.lock` | ecosim | a workspace locks from the workspace menu | -- |
 | `vscode-bridge.enabled` | ecosim | the person turns the VS Code bridge switch on | -- |
 | `vscode-bridge.disabled` | ecosim | the person turns the VS Code bridge switch off, or saves Settings with the bridge panel hidden while the bridge is on; a project switch that resets the preference emits nothing | -- |
 | `bridge.paired` | bridge-app | the bridge is paired with VS Code for the first time, once per page load | -- |

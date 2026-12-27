@@ -165,5 +165,4 @@ At the end of the **WHEN** side, the rule fires only on the frames where the out
 - The first think after a reset returns false and keeps its value. Entering the page from another resets it; restart page keeps it.
 - With by and a number: true once the number has moved at least the amount, up or down, from the value it was last true at (at first, the first value), which then becomes the new reference. An amount of 0 or less returns true on any change. By after a value that is not a number is ignored: the comparison is exact.
 - After a sensor that reads a value only when it finds something: on a think it finds nothing, changed is not run, returns nothing and keeps its value; the rule does not fire.
-- To rehearse it, stage one value, the same value, then another: expect false, false, then true.
 ```

@@ -27,6 +27,7 @@ apps resolve the TypeScript source directly via Vite aliases and tsconfig path m
 ```
 src/
   index.ts                  Top-level barrel export
+  scroll-into-scroller.ts   Brings an element into view by scrolling one scroller alone, never an ancestor of it; decides how far
   lib/                      Utility functions
     utils.ts                cn() -- Tailwind class merge (clsx + tailwind-merge)
     color.ts                adjustColor(), saturateColor(), HSL helpers
@@ -35,6 +36,14 @@ src/
   ui/                       shadcn/ui primitives
     button.tsx, card.tsx, context-menu.tsx, dialog.tsx, dropdown-menu.tsx, input.tsx, slider.tsx
     index.ts                Barrel
+  profile-chip/             The app's sign-in control
+    ProfileChip.tsx         Button and menu to sign in and out; the host passes the person, choices and actions
+    initials.ts             The letters that stand for a person with no picture
+  introduction/             What a home screen says of its app
+    Introduction.tsx        Headline, text and links, with a picture beside them; the host passes them all
+  project-groups/           Projects as cards
+    project-cards.tsx       The card and the grid of cards, with creation and a deletion that asks first
+    ProjectGroups.tsx       A home screen's groups: the person's own projects, and those that open as copies
   brain-editor/             Brain editor components
     index.ts                Barrel
     types.ts                TileVisual, TileColorDef
@@ -46,13 +55,14 @@ src/
     edit-telemetry.ts        createEditTelemetryBatcher(): the history's edits counted into brain.edits bursts
     brain-editor-events.ts   BrainEditorEventProps, the editor's usage-event catalog, and trackBrainEditorEvent
     BrainEditorSidePanel.tsx The side region beside the rules, holding what the host put in it
-    side-panel.ts            The side region's id, its lazy content latch, and the classes it lays out with
+    side-panel.ts            The side region's id, its lazy content latch, whether it holds the keyboard, and the classes it lays out with
     BrainPageEditor.tsx      Page rules list with depth flattening
     BrainRuleEditor.tsx      WHEN/DO rule row
     BrainTile.tsx            Individual tile button with marquee overflow
     BrainTileEditor.tsx      Placed tile: tap arms the edit point, right-click/long-press opens its menu
     BrainCandidateStrip.tsx  Candidate offering laid over the rules below the armed one, with its filter box
     edit-point.ts            Edit-point positions around a placed tile and the arming each one takes
+    flatten-rules.ts         A page's rules as one list, each with its nesting depth and the number its row shows
     editor-layers.ts         The editor's stacking steps: rule content, card chrome, offering, side panel, dialog chrome
     TileValue.tsx            Renders literal values or variable names
     CreateVariableDialog.tsx   Dialog for naming a new variable
@@ -64,6 +74,10 @@ src/
     rule-clipboard.ts        Serialize/deserialize rules for clipboard
     tile-clipboard.ts        Serialize/deserialize tiles for clipboard
     tile-badges.ts           Tile badge rendering helpers
+    rule-reveal.ts           Brings a rule asked for into view, and across to the tiles of it that were named
+    edit-marks.ts            What an edit placed and removed, read by comparing the brain before and after it
+    edit-mark-display.ts     Starts and ends the marks that fade where an edit placed or removed something
+    rule-elements.ts         Finds a rule's card, a tile's box and the place of a gap among the page's elements
     tile-offering.ts         Whether the oracle offers a tile at a side's end or at a position
     candidate-strip-model.ts Candidate grouping, filtering, cursor geometry, ranker seam
     strip-input-model.ts     The strip's keyboard: one reducer from key tokens to effects
@@ -276,7 +290,8 @@ canvas and the rule cards, which are GRADIENT PAIRS and have no flat token --
 `linear-gradient` in a style prop, so `bg-brain-desk` and `bg-brain-rule` do not
 exist and resolve to nothing; `desk-shade` (the shade cast onto the desk: the
 desk's inner-edge vignette and the offering panel's drop shadow);
-`tile-border` and `armed`, `accent` / `on-accent`, `ink` and `recess`,
+`tile-border` and `armed`, `edit-mark` (what fades for a moment where a tile
+was placed, or a tile or a rule removed), `accent` / `on-accent`, `ink` and `recess`,
 `inline-ink` (the label an inline chip carries in documentation prose),
 `amber` / `amber-ink`, `warn` / `warn-edge` / `warn-ink` (the badge of a
 problem the brain still builds with), `timed` / `timed-ink` (the badge on an
@@ -405,9 +420,8 @@ inset, so a dialog centres itself in the height the keyboard leaves free
 instead of sitting behind it. Every dialog that replaces `top` in its own
 `sm:` overrides has to repeat the subtraction, and every one that pins a
 height has to give up the covered height as well, or its lower half stays
-behind the keyboard. Three do: `BrainEditorDialog` (its rules and candidate
-strip), `ProjectPickerDialog` and `ExtensionBrowserDialog` (their search
-fields).
+behind the keyboard. Two do: `BrainEditorDialog` (its rules and candidate
+strip) and `ExtensionBrowserDialog` (its search field).
 
 Rules for this contract:
 
@@ -487,6 +501,81 @@ copy up is not a command, so undo never reaches below it, and undoing back to
 it reads clean again -- `hasDiscardableEdits` compares the undo depth with the
 depth the editor opened at, and nothing else.
 
+## Edit Marks
+
+Where an edit placed or removed something, a mark shows for a moment and fades
+(`--color-brain-edit-mark`, `--brain-edit-mark-duration`): an outline around a
+placed tile, an upright bar in the gap a removed tile left, and a line across
+where a removed rule stood. It is the same whoever made the edit, is for the eye
+alone, and tells a screen reader nothing. What was removed goes at once; the bar
+stands in the layout that follows and takes no room in it.
+
+- `watchEditMarks` (`brain-editor/edit-marks.ts`) finds the marks by comparing
+  the tile ids of every rule before and after an edit of the history. Rules match
+  by rule id, so a moved rule leaves none, and tiles that shifted are matched in
+  order. A tile replaced by an equal one leaves none.
+- Where equal tiles stand side by side the states do not say which of them is
+  meant, and the place the command touched does (`BrainCommand.touchedTile` in
+  `packages/core`). Where no one place is known -- several commands run at once,
+  or a batch of several undone or redone -- the last of the run is taken.
+- Tiles removed side by side leave one gap. A tile that took the place of another
+  is outlined and leaves no gap. A removed rule is one line, whatever it held and
+  whatever was nested under it; a removed page leaves none.
+- Each step of a batch counts as it lands, so a proposal the assistant replays
+  step by step shows its marks one after another. An undo or redo counts for what
+  it brings back and takes away. Editor-origin changes, a load of a whole brain,
+  and the taking back of an aborted batch do not.
+- Editing a literal in place leaves no mark. An edit that swaps the literal's
+  tile for one of another id runs as `EditPlacedLiteralCommand`
+  (`brain-editor/tile-menu-model.ts`), which is what tells it from a
+  replacement; use it for any new edit of that kind.
+- `showEditMarks` (`brain-editor/edit-mark-display.ts`) starts a mark once its
+  place is in view of the rules, and gives up on one that does not come into view
+  soon after the edit. Each edit's marks wait on their own; a later edit does not
+  end the wait, and only the editor closing or the page turning ends them all. A
+  mark that no longer holds when it would start is left out: its tile or the
+  tiles around its gap have changed, or its rule is back.
+- A mark is an attribute set directly on an element that stands already, so it
+  adds no element and renders no rule card, and the end of the fade takes it off.
+  The outline is a `::before` (`data-edit-placed`) of the tile's box, not of its
+  button, which clips what it holds. The bar is an `::after` (`data-edit-gap`) of
+  what stands beside the gap: the box of the tile before it, or at the start of a
+  side the tile after it or the side's end; for a rule the card above, or the card
+  below or the end of the page.
+- The outline stands outside the selection's outline and the armed ring; a change
+  to either one's width or offset has to be carried to the offsets under "Edit
+  marks" in `src/ui.css`. The bar is drawn over the selection's outline and past
+  its ends, and is centred in the 4px between two tiles and between two rules.
+
+## Bringing an Edit into View
+
+`EditedBrain.reveal(place)` is the one way into the rules from outside the
+editor. A place names a page, a rule, and the tiles of that rule to show, or the
+gap between two of them. The assistant's landed edits name the tiles they placed
+or the gap they left (`LandedEdit.tiles` in `packages/assistant-bridge`). Whether
+a landed edit moves the view at all is decided once, before `reveal` is called,
+by the assistant panel's workspaces. The person's own placing, undo and redo do
+not go through it.
+
+`showReveal` (`brain-editor/rule-reveal.ts`) carries it out in the page:
+
+- It runs on the frame after the render, when a tile just placed has taken the
+  width of its label.
+- Down goes by the rule's card, or for a rule that is gone by the card next to
+  the place it left. Across goes by the tiles, or by what stands on either side
+  of the gap, through `acrossOffset` (`src/scroll-into-scroller.ts`): not at all
+  while they are in view, back to the start of the rules where that shows them,
+  and otherwise by the least it takes. Tiles that do not all fit show from the
+  first.
+- A rule named without tiles goes across to its start only after a pause longer
+  than a step of an assistant's batch. The next reveal replaces it, so a change of
+  trigger followed by a placement further along does not swing the view.
+- Every move is a single jump, never a smooth scroll, so steps in quick
+  succession have no running motion to fight with and reduced motion needs no
+  case of its own.
+- A press or a key in the rules gives up a move still due. A page rendered anew
+  does not repeat one already carried out.
+
 ## Usage Events
 
 The editor reports its usage events through the config's `telemetry`. The
@@ -516,7 +605,7 @@ disposes it as it closes, so a closed editor holds no burst.
 
 ## Dialogs, Portals and Focus
 
-Two constraints here are not enforced by types and have each cost a bug.
+The constraints here are not enforced by types, and each has cost a bug.
 
 **A controlled Radix `Dialog` with no `DialogTrigger` drops the keyboard on `document.body`
 when it closes.** Radix composes an internal `onUnmountAutoFocus` that unconditionally
@@ -544,6 +633,11 @@ Two further facts make `onCloseAutoFocus` harder to write than it looks:
   restoration Radix then runs targets a null `triggerRef`. `brain-editor/editor-return-focus.ts`
   records the opener plus its ancestors, hands the keyboard to the nearest one still
   connected, and falls through to the document's `main` landmark.
+
+**A modal `Dialog` takes pointer events from everything outside it, and a press there
+closes it.** `Toaster` (`src/ui/sonner.tsx`) gives toasts their pointer events back and
+keeps a press on one from the dialog, so a toast with an action works over an open dialog.
+Render toasts through it.
 
 **Portaled content cannot be server-rendered, so it cannot be asserted in a spec.**
 `packages/ui` has no jsdom and specs render through `react-dom/server` only. Radix's
@@ -634,7 +728,7 @@ The brain editor integrates with docs via two optional `BrainEditorConfig` field
   brain editor toolbar, for Escape closing an open panel instead of the editor, and
   for close-on-exit behavior (used by `BrainEditorDialog.tsx`)
 
-These are wired up by the host app (see `apps/ecosim/src/App.tsx` `DocsBrainEditorProvider`).
+These are wired up by the host app (see `apps/ecosim/src/ProjectView.tsx` `DocsBrainEditorProvider`).
 
 ## Consuming This Package
 

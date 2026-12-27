@@ -6,7 +6,7 @@ import { childRulePath, RuleSide, rootRulePath } from "@wendoo/core/brain";
 import type { BrainCommand, BrainEditOrigin, BrainJson, BrainPageDef, BrainRuleDef } from "@wendoo/core/brain/model";
 import { BrainCommandHistory, BrainDef } from "@wendoo/core/brain/model";
 import { CatalogScope } from "../catalog/scope.js";
-import type { TargetAdapter } from "../target/adapter.js";
+import type { TargetFacts } from "../target/target-facts.js";
 import type { CatalogFeaturing } from "./featuring.js";
 import type { LibraryShelfEntry } from "./read-libraries.js";
 import { sessionTileDocs } from "./tile-descriptions.js";
@@ -41,6 +41,18 @@ export interface BrainEditHistory {
   onChange(callback: (origin: BrainEditOrigin) => void): () => void;
 }
 
+/**
+ * What an edit did to the tiles on one side of the rule it touched: the tiles it
+ * placed, standing next to one another, or the gap it left by removing one.
+ */
+export interface LandedTiles {
+  readonly side: RuleSide;
+  /** Index of the first tile placed among that side's tiles; for a gap, of the tile that follows it. */
+  readonly tileIndex: number;
+  /** How many the edit placed; zero names a gap. */
+  readonly count: number;
+}
+
 /** Where one accepted edit came to rest in the document. */
 export interface LandedEdit {
   /**
@@ -55,6 +67,8 @@ export interface LandedEdit {
    * it, so the editor can show the place it stood.
    */
   readonly ruleId?: string;
+  /** Where on that rule the edit placed or removed tiles. Absent for an edit that did neither. */
+  readonly tiles?: LandedTiles;
 }
 
 /** One catalog of an authoring workspace, under the scope it holds tiles for. */
@@ -66,8 +80,8 @@ export interface ScopedTileCatalog {
 /**
  * The live objects one authoring session edits: a real environment, the brain
  * document under authoring, the command history every edit runs through, the
- * catalogs the oracle and parser resolve tiles against, the author text that
- * reaches the model, and the target the session authors for.
+ * catalogs the oracle and parser resolve tiles against, and the author text
+ * that reaches the model.
  */
 export interface AuthoringWorkspace {
   readonly environment: WendooEnvironment;
@@ -95,7 +109,6 @@ export interface AuthoringWorkspace {
    * the one the answer describes. Absent leaves the shelf empty.
    */
   readonly libraryShelf?: () => readonly LibraryShelfEntry[];
-  readonly adapter: TargetAdapter;
   /**
    * Called as each accepted edit lands in the document, once per editor command
    * a proposal runs, in the order they run. Absent for a workspace nobody
@@ -139,18 +152,18 @@ export function scopedCatalogs(environment: WendooEnvironment, brainDef: BrainDe
  * otherwise.
  */
 export function createAuthoringWorkspace(
-  adapter: TargetAdapter,
+  target: Pick<TargetFacts, "modules" | "tileDocs">,
   brainName: string,
   options?: AuthoringWorkspaceOptions
 ): AuthoringWorkspace {
   const environment = createWendooEnvironment({
-    modules: [coreModule(), ...adapter.modules()],
+    modules: [coreModule(), ...target.modules()],
     rng: createEntropySeededRng(),
   });
   const brainDef = options?.brainJson
     ? (environment.deserializeBrainJson(options.brainJson) as BrainDef)
     : BrainDef.emptyBrainDef(environment.brainServices, brainName);
-  const docs = sessionTileDocs(adapter.tileDocs());
+  const docs = sessionTileDocs(target.tileDocs());
   return {
     environment,
     brainDef,
@@ -159,7 +172,6 @@ export function createAuthoringWorkspace(
     descriptions: docs.descriptions,
     assistantSections: docs.assistantSections,
     ...(options?.featuring ? { featuring: options.featuring } : {}),
-    adapter,
   };
 }
 
@@ -172,6 +184,14 @@ export interface LocatedRule {
    * right now, and the form core's diagnostics report rules under.
    */
   readonly rulePath: string;
+  /**
+   * The number the editor shows for the rule right now: its place on its page,
+   * from 1 at the top, counting every rule straight down the page, nested and
+   * blank ones included.
+   */
+  readonly line: number;
+  /** The {@link line} of the rule this one is nested under; absent for a rule at the top level of its page. */
+  readonly under?: number;
   readonly rule: BrainRuleDef;
 }
 
@@ -180,25 +200,28 @@ export function toRuleSide(side: RuleSideName): RuleSide {
   return side === "when" ? RuleSide.When : RuleSide.Do;
 }
 
-/** Walk `rule` and its descendants in document order, appending to `into`. */
-function walkRule(rule: BrainRuleDef, rulePath: string, into: LocatedRule[]): void {
-  into.push({ ruleId: rule.ruleId(), rulePath, rule });
+/** Walk `rule` and its descendants in document order, appending to `onPage`, the rules of its page so far. */
+function walkRule(rule: BrainRuleDef, rulePath: string, onPage: LocatedRule[], under?: number): void {
+  const line = onPage.length + 1;
+  onPage.push({ ruleId: rule.ruleId(), rulePath, line, ...(under === undefined ? {} : { under }), rule });
   const children = rule.children();
   for (let i = 0; i < children.size(); i++) {
-    walkRule(children.get(i) as BrainRuleDef, childRulePath(rulePath, i), into);
+    walkRule(children.get(i) as BrainRuleDef, childRulePath(rulePath, i), onPage, line);
   }
 }
 
-/** Every rule in `brainDef`, in document order, each carrying its id and its current path. */
+/** Every rule in `brainDef`, in document order, each carrying its id and where it stands now. */
 export function locateRules(brainDef: IBrainDef): LocatedRule[] {
   const located: LocatedRule[] = [];
   const pages = brainDef.pages();
   for (let p = 0; p < pages.size(); p++) {
     const page = pages.get(p) as BrainPageDef;
     const rules = page.children();
+    const onPage: LocatedRule[] = [];
     for (let r = 0; r < rules.size(); r++) {
-      walkRule(rules.get(r) as BrainRuleDef, rootRulePath(p, r), located);
+      walkRule(rules.get(r) as BrainRuleDef, rootRulePath(p, r), onPage);
     }
+    located.push(...onPage);
   }
   return located;
 }

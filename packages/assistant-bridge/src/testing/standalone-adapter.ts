@@ -1,6 +1,7 @@
 import type { CoreBuild } from "@wendoo/core";
 import type { WendooModule } from "@wendoo/core/app";
-import type { ADAPTER_CONTRACT_VERSION, SimulationRun, TargetAdapter, TargetManifest } from "../target/adapter.js";
+import type { ADAPTER_CONTRACT_VERSION, SimulationRun, TargetAdapter } from "../target/adapter.js";
+import type { TargetManifest } from "../target/target-facts.js";
 
 /** Wendoo identity the standalone adapter reports itself as. */
 export const STANDALONE_TARGET_IDENTITY = "example-org/trg-standalone";

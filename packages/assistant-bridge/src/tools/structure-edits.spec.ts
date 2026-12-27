@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { mkPageTileId } from "@wendoo/core/brain";
 import { ParseDiagCode } from "@wendoo/core/brain/compiler";
-import { kMaxBrainPageCount } from "@wendoo/core/brain/model";
+import { kMaxBrainPageCount, kMaxBrainRuleDepth } from "@wendoo/core/brain/model";
 import { createTargetAdapter } from "../testing/index.js";
 import type { BatchAccepted, ProposalAccepted, ProposalRejected, ProposalUnresolved } from "./propose-edit.js";
 import { proposeEdit, proposeEditBatch } from "./propose-edit.js";
+import type { ProjectRule } from "./read-project.js";
 import { readProject } from "./read-project.js";
+import type { ProposeEditInput } from "./tool-schemas.js";
 import type { AuthoringWorkspace, LandedEdit } from "./workspace.js";
 import { createAuthoringWorkspace, locateRules } from "./workspace.js";
 
@@ -185,6 +187,231 @@ describe("deleteRule takes the rule and everything under it", () => {
   });
 });
 
+describe("moveRule puts a rule somewhere else on its page", () => {
+  /** The rules of a page as their ids, each with the rules nested under it. */
+  interface Outline {
+    readonly [ruleId: string]: Outline;
+  }
+
+  function outlineOf(rules: readonly ProjectRule[]): Outline {
+    return Object.fromEntries(rules.map((rule) => [rule.ruleId, outlineOf(rule.children)]));
+  }
+
+  /** The first page of `ws` as text, which keeps the order of its rules. */
+  function outline(ws: AuthoringWorkspace): string {
+    return JSON.stringify(outlineOf(readProject(ws).pages[0]!.rules));
+  }
+
+  /** Land `command` and answer the id of the rule it left. */
+  function landed(ws: AuthoringWorkspace, command: ProposeEditInput): string {
+    const result = proposeEdit(ws, command) as ProposalAccepted;
+    assert.equal(result.ok, true, JSON.stringify(result));
+    return result.rule!.ruleId;
+  }
+
+  /**
+   * A page of the rules `a`, `b` and `c`, with `b1` and `b2` under `b` and `deep`
+   * under `b1`. Each of them waits for the signal and emits.
+   */
+  function family() {
+    const ws = workspace();
+    const a = firstRuleId(ws);
+    const b = landed(ws, { op: "addRule", pageIndex: 0 });
+    const c = landed(ws, { op: "addRule", pageIndex: 0 });
+    const b1 = landed(ws, { op: "addChildRule", parentRuleId: b });
+    const b2 = landed(ws, { op: "addChildRule", parentRuleId: b });
+    const deep = landed(ws, { op: "addChildRule", parentRuleId: b1 });
+    for (const ruleId of [a, b, c, b1, b2, deep]) {
+      landed(ws, { op: "placeTiles", ruleId, side: "when", tileIds: [tiles.sensor] });
+      landed(ws, { op: "placeTiles", ruleId, side: "do", tileIds: [tiles.actuator] });
+    }
+    return { ws, a, b, c, b1, b2, deep };
+  }
+
+  type Name = "a" | "b" | "c" | "b1" | "b2" | "deep";
+  type Rules = Record<Name, string>;
+  const under = ({ b1, b2, deep }: Rules): Outline => ({ [b1]: { [deep]: {} }, [b2]: {} });
+
+  /** Each move, and the page it leaves. */
+  const moves: readonly [string, Name, "before" | "after" | "under", Name, (rules: Rules) => Outline][] = [
+    ["up its list, before", "c", "before", "a", (r) => ({ [r.c]: {}, [r.a]: {}, [r.b]: under(r) })],
+    ["up its list, after", "c", "after", "a", (r) => ({ [r.a]: {}, [r.c]: {}, [r.b]: under(r) })],
+    ["down its list, before", "a", "before", "c", (r) => ({ [r.b]: under(r), [r.a]: {}, [r.c]: {} })],
+    ["down its list, after", "a", "after", "c", (r) => ({ [r.b]: under(r), [r.c]: {}, [r.a]: {} })],
+    ["with the rules under it", "b", "before", "a", (r) => ({ [r.b]: under(r), [r.a]: {}, [r.c]: {} })],
+    ["under a rule that has children", "a", "under", "b", (r) => ({ [r.b]: { ...under(r), [r.a]: {} }, [r.c]: {} })],
+    ["under a rule that has none", "b", "under", "a", (r) => ({ [r.a]: { [r.b]: under(r) }, [r.c]: {} })],
+    [
+      "from under a rule to the top of the page",
+      "b1",
+      "before",
+      "a",
+      (r) => ({ [r.b1]: { [r.deep]: {} }, [r.a]: {}, [r.b]: { [r.b2]: {} }, [r.c]: {} }),
+    ],
+    [
+      "to the end of the list it is in, when it goes under the rule it is under",
+      "b1",
+      "under",
+      "b",
+      (r) => ({ [r.a]: {}, [r.b]: { [r.b2]: {}, [r.b1]: { [r.deep]: {} } }, [r.c]: {} }),
+    ],
+    ["nowhere, when it already stands there", "a", "before", "b", (r) => ({ [r.a]: {}, [r.b]: under(r), [r.c]: {} })],
+  ];
+  for (const [title, moved, place, target, expected] of moves) {
+    test(`${title}, and one undo puts it back`, () => {
+      const { ws, ...rules } = family();
+      const before = readProject(ws);
+      const depth = ws.history.undoDepth();
+
+      const result = proposeEdit(ws, {
+        op: "moveRule",
+        ruleId: rules[moved],
+        place,
+        targetRuleId: rules[target],
+      }) as ProposalAccepted;
+
+      assert.equal(result.ok, true, JSON.stringify(result));
+      assert.equal(result.rule?.ruleId, rules[moved]);
+      assert.equal(result.removed, undefined);
+      assert.equal(outline(ws), JSON.stringify(expected(rules)));
+      assert.equal(result.historyDepth, depth + 1);
+
+      ws.history.undo();
+      assert.deepEqual(readProject(ws), before);
+      ws.history.redo();
+      assert.equal(outline(ws), JSON.stringify(expected(rules)));
+    });
+  }
+
+  test("keeps the tiles and the trigger of the rule, and shows the editor where it went", () => {
+    const { ws, a, c } = family();
+    landed(ws, { op: "setRuleTrigger", ruleId: c, trigger: "otherwise" });
+    const { line: _line, ...before } = readProject(ws).pages[0]!.rules[2]!;
+    const shown: LandedEdit[] = [];
+
+    proposeEdit(
+      { ...ws, onEditLanded: (edit) => shown.push(edit) },
+      { op: "moveRule", ruleId: c, place: "after", targetRuleId: a }
+    );
+
+    const { line, ...after } = readProject(ws).pages[0]!.rules[1]!;
+    assert.equal(line, 2);
+    assert.deepEqual(after, before);
+    assert.deepEqual(shown, [{ pageId: pageIds(ws)[0], ruleId: c }]);
+  });
+
+  test("refuses to put a rule beside or under itself or a rule nested under it", () => {
+    const { ws, b, deep } = family();
+    const before = outline(ws);
+
+    for (const targetRuleId of [b, deep]) {
+      for (const place of ["before", "after", "under"] as const) {
+        const result = proposeEdit(ws, { op: "moveRule", ruleId: b, place, targetRuleId });
+        assert.deepEqual(result, { ok: false, error: "target_moves_along", named: targetRuleId });
+      }
+    }
+    assert.equal(outline(ws), before);
+  });
+
+  test("refuses a target on another page, and one the document does not hold", () => {
+    const { ws, a } = family();
+    const elsewhere = landed(ws, { op: "addPage" });
+    const before = readProject(ws);
+
+    for (const [targetRuleId, error] of [
+      [elsewhere, "target_on_other_page"],
+      ["no-such-rule", "unknown_rule"],
+    ] as const) {
+      const result = proposeEdit(ws, { op: "moveRule", ruleId: a, place: "before", targetRuleId });
+      assert.deepEqual(result, { ok: false, error, named: targetRuleId });
+    }
+    assert.deepEqual(readProject(ws), before);
+  });
+
+  test("refuses a move that would nest what it carries too deep", () => {
+    const { ws, a, b } = family();
+    let bottom = a;
+    // `b` carries two levels, so it fits under a rule at depth 17 and not one deeper.
+    for (let depth = 1; depth < kMaxBrainRuleDepth - 2; depth++) {
+      bottom = landed(ws, { op: "addChildRule", parentRuleId: bottom });
+    }
+    const tooDeep = landed(ws, { op: "addChildRule", parentRuleId: bottom });
+
+    assert.deepEqual(proposeEdit(ws, { op: "moveRule", ruleId: b, place: "under", targetRuleId: tooDeep }), {
+      ok: false,
+      error: "rule_nesting_too_deep",
+      named: tooDeep,
+    });
+    landed(ws, { op: "moveRule", ruleId: b, place: "under", targetRuleId: bottom });
+  });
+
+  describe("the first rule at a level takes no other trigger than when", () => {
+    const codes = [
+      ["otherwise", ParseDiagCode.OtherwiseTriggerNoPrecedingSiblingRule],
+      ["then", ParseDiagCode.ThenTriggerNoPrecedingSiblingRule],
+    ] as const;
+    for (const [trigger, code] of codes) {
+      test(`so a rule in ${trigger} mode cannot go to the top, nor be left there`, () => {
+        const { ws, a, b, c, b1, b2 } = family();
+        for (const ruleId of [b, b2]) landed(ws, { op: "setRuleTrigger", ruleId, trigger });
+        const before = readProject(ws);
+        const depth = ws.history.undoDepth();
+        const refused: readonly [ProposeEditInput, string][] = [
+          [{ op: "moveRule", ruleId: b, place: "before", targetRuleId: a }, b],
+          [{ op: "moveRule", ruleId: b, place: "under", targetRuleId: a }, b],
+          [{ op: "moveRule", ruleId: a, place: "after", targetRuleId: c }, b],
+          [{ op: "moveRule", ruleId: b1, place: "after", targetRuleId: c }, b2],
+        ];
+
+        for (const [command, ruleId] of refused) {
+          const result = proposeEdit(ws, command) as ProposalRejected;
+          assert.deepEqual([result.ok, result.code, result.params?.ruleId], [false, code, ruleId]);
+        }
+        assert.deepEqual(readProject(ws), before);
+        assert.equal(ws.history.undoDepth(), depth);
+      });
+    }
+
+    test("so a batch that also gives the new first rule the when mode lands", async () => {
+      const { ws, a, b, c } = family();
+      landed(ws, { op: "setRuleTrigger", ruleId: b, trigger: "otherwise" });
+
+      const result = await proposeEditBatch(ws, {
+        commands: [
+          { op: "moveRule", ruleId: b, place: "before", targetRuleId: a },
+          { op: "setRuleTrigger", ruleId: b, trigger: "when" },
+        ],
+      });
+
+      assert.equal(result.ok, true, JSON.stringify(result));
+      assert.deepEqual(
+        readProject(ws).pages[0]!.rules.map((rule) => rule.ruleId),
+        [b, a, c]
+      );
+    });
+  });
+
+  test("a batch takes a rule out from under one it deletes, and one undo brings both back", async () => {
+    const { ws, a, b, c, b1, deep } = family();
+    const before = readProject(ws);
+
+    const result = await proposeEditBatch(ws, {
+      commands: [
+        { op: "moveRule", ruleId: b1, place: "after", targetRuleId: a },
+        { op: "deleteRule", ruleId: b },
+      ],
+    });
+
+    assert.equal(result.ok, true, JSON.stringify(result));
+    const after = JSON.stringify({ [a]: {}, [b1]: { [deep]: {} }, [c]: {} });
+    assert.equal(outline(ws), after);
+    ws.history.undo();
+    assert.deepEqual(readProject(ws), before);
+    ws.history.redo();
+    assert.equal(outline(ws), after);
+  });
+});
+
 describe("deletePage takes the page and every rule on it", () => {
   /** A workspace holding a second page, with that page's id. */
   function twoPages(): { readonly ws: AuthoringWorkspace; readonly secondPageId: string } {
@@ -293,7 +520,6 @@ describe("a batch builds a page and fills it as one thing", () => {
     const { ws, landed } = watched();
 
     const result = (await proposeEditBatch(ws, {
-      op: "batch",
       commands: [
         { op: "addPage" },
         { op: "placeTiles", ruleId: "#0", side: "when", tileIds: [tiles.sensor] },
@@ -324,7 +550,6 @@ describe("a batch builds a page and fills it as one thing", () => {
     const ruleId = firstRuleId(ws);
 
     const result = (await proposeEditBatch(ws, {
-      op: "batch",
       commands: [
         { op: "addPage", name: "Night" },
         { op: "placeTiles", ruleId, side: "when", tileIds: [tiles.sensor] },
@@ -346,7 +571,6 @@ describe("a batch builds a page and fills it as one thing", () => {
     const ruleId = firstRuleId(ws);
 
     const result = await proposeEditBatch(ws, {
-      op: "batch",
       commands: [
         { op: "addPage", name: "Night" },
         { op: "placeTiles", ruleId, side: "when", tileIds: [tiles.sensor] },
@@ -366,14 +590,19 @@ describe("a batch builds a page and fills it as one thing", () => {
     const ruleId = firstRuleId(ws);
 
     const result = await proposeEditBatch(ws, {
-      op: "batch",
       commands: [
         { op: "placeTiles", ruleId, side: "when", tileIds: [tiles.sensor] },
         { op: "placeTiles", ruleId, side: "do", tileIds: [tiles.switchPage, "#0.page"] },
       ],
     });
 
-    assert.deepEqual(result, { ok: false, error: "unknown_batch_reference", named: "#0.page", commandIndex: 1 });
+    assert.deepEqual(result, {
+      ok: false,
+      error: "unknown_batch_reference",
+      named: "#0.page",
+      available: [],
+      commandIndex: 1,
+    });
     assert.equal(readProject(ws).pages.length, 1);
   });
 
@@ -381,7 +610,6 @@ describe("a batch builds a page and fills it as one thing", () => {
     const ws = workspace();
 
     const result = (await proposeEditBatch(ws, {
-      op: "batch",
       commands: [{ op: "addPage" }, { op: "placeTiles", ruleId: "#0", side: "when", tileIds: [tiles.sensor] }],
     })) as BatchAccepted;
 
@@ -394,7 +622,6 @@ describe("a batch builds a page and fills it as one thing", () => {
     const ws = workspace();
 
     await proposeEditBatch(ws, {
-      op: "batch",
       commands: [{ op: "addPage" }, { op: "placeTiles", ruleId: "#0", side: "when", tileIds: [tiles.sensor] }],
     });
 
@@ -418,7 +645,6 @@ describe("a batch builds a page and fills it as one thing", () => {
     const depthBefore = ws.history.undoDepth();
 
     const result = await proposeEditBatch(ws, {
-      op: "batch",
       commands: [
         { op: "addPage" },
         { op: "placeTiles", ruleId: "#0", side: "when", tileIds: [tiles.sensor] },
@@ -439,7 +665,6 @@ describe("a batch empties a brain completely", () => {
     const ws = workspace();
     const ruleId = firstRuleId(ws);
     const built = await proposeEditBatch(ws, {
-      op: "batch",
       commands: [
         { op: "placeTiles", ruleId, side: "when", tileIds: [tiles.sensor] },
         { op: "placeTiles", ruleId, side: "do", tileIds: [tiles.actuator] },
@@ -458,7 +683,6 @@ describe("a batch empties a brain completely", () => {
     const [firstPage, secondPage] = before.pages;
 
     const result = (await proposeEditBatch(ws, {
-      op: "batch",
       commands: [
         { op: "deleteRule", ruleId: firstPage!.rules[0]!.ruleId },
         { op: "deleteRule", ruleId: secondPage!.rules[0]!.ruleId },
@@ -482,7 +706,6 @@ describe("a batch empties a brain completely", () => {
     const [firstPage, secondPage] = readProject(ws).pages;
 
     const result = (await proposeEditBatch(ws, {
-      op: "batch",
       commands: [
         { op: "deleteRule", ruleId: firstPage!.rules[0]!.ruleId },
         { op: "deleteRule", ruleId: secondPage!.rules[0]!.ruleId },
@@ -588,7 +811,6 @@ describe("an accepted edit says which page it landed on", () => {
     const { ws, first, second } = twoPages();
 
     const result = (await proposeEditBatch(ws, {
-      op: "batch",
       commands: [
         { op: "addRule", pageIndex: 1 },
         { op: "placeTiles", ruleId: firstRuleId(ws), side: "when", tileIds: [tiles.sensor] },
@@ -705,7 +927,6 @@ describe("the trigger mode a rule is made with and switched to", () => {
     const before = readProject(ws);
 
     const result = await proposeEditBatch(ws, {
-      op: "batch",
       commands: [
         { op: "addRule", pageIndex: 0, trigger: "then" },
         { op: "addChildRule", parentRuleId: firstRuleId(ws), trigger: "otherwise" },

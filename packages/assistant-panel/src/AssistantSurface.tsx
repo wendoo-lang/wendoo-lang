@@ -1,7 +1,6 @@
 import type { ConversationRecord } from "@wendoo/assistant-relay";
 import { useCallback, useMemo, useState } from "react";
 import { useAssistant } from "./assistant-context";
-import type { AssistantAskVia } from "./assistant-events";
 import { trackAssistantEvent } from "./assistant-events";
 import { ConversationView } from "./ConversationView";
 import type { BrainPlaces } from "./conversation/brain-places";
@@ -96,19 +95,18 @@ export function AssistantSurface({
   );
 
   const ask = useCallback(
-    (text: string, via: AssistantAskVia): void => {
+    (text: string): void => {
       send(text);
-      trackAssistantEvent(telemetry, "assistant.send", { via });
+      trackAssistantEvent(telemetry, "assistant.send", undefined);
     },
     [send, telemetry]
   );
-  const answer = useCallback((text: string): void => ask(text, "answer"), [ask]);
 
   const submit = (): void => {
     const text = intent.trim();
     if (text.length === 0) return;
     setIntent("");
-    ask(text, "typed");
+    ask(text);
   };
 
   const takeBack = (id: string): void => {
@@ -118,7 +116,7 @@ export function AssistantSurface({
 
   const retry = status === AssistantStatus.Failed && brainId !== undefined ? () => openSession(brainId) : undefined;
   const asked = lastAsked(record);
-  const askAgain = asked === undefined ? undefined : () => ask(asked, "again");
+  const askAgain = asked === undefined ? undefined : () => ask(asked);
 
   return (
     <ConversationView
@@ -139,7 +137,7 @@ export function AssistantSurface({
       brainSurface={brainSurface}
       brainPlaces={brainPlaces}
       libraryOffers={offers}
-      onAnswer={answer}
+      onAnswer={ask}
       doing={doing}
     />
   );

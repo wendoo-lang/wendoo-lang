@@ -3,6 +3,6 @@
   "compilerOptions": {
     "types": ["node"]
   },
-  "include": ["./**/*.ts", "../vite-env.d.ts", "../build-defines.d.ts", "../phaser-matter.d.ts"],
+  "include": ["./**/*.ts", "../vite-env.d.ts", "../phaser-matter.d.ts"],
   "exclude": ["./**/*.spec.ts"]
 }

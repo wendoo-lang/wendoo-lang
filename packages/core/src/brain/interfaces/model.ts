@@ -72,6 +72,7 @@ export interface IBrainPageDef {
 
 /** Events emitted by an {@link IBrainRuleDef}. */
 export type BrainRuleDefEvents = {
+  /** The rule left its document, on its own or with a rule it is nested under. Undoing that puts the same rule back. */
   rule_deleted: {};
   rule_dirtyChanged: { isDirty: boolean };
 };

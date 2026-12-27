@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Key for the assistant's trial runs</title>
+    <link rel="stylesheet" href="/page.css" />
+    <script type="module" src="/page"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Key for the assistant's trial runs</h1>
+      <p>
+        This tab keeps one key in its memory: an OpenAI key, which it sends to OpenAI alone, or a Hugging Face token,
+        which it sends to Hugging Face alone. The terminal never sees it. Reloading or closing the tab forgets it and
+        breaks off the calls under way.
+      </p>
+      <p>
+        For Hugging Face, create a token at
+        <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noreferrer">huggingface.co/settings/tokens</a>:
+        choose the type Fine-grained and tick a single permission, "Make calls to Inference Providers". Delete the token
+        there once the runs are done.
+      </p>
+      <p id="standing" role="status">Connecting to the terminal...</p>
+      <form id="give">
+        <label for="key">OpenAI key or Hugging Face token</label>
+        <input
+          id="key"
+          type="text"
+          autocomplete="off"
+          autocapitalize="none"
+          autocorrect="off"
+          spellcheck="false"
+          data-1p-ignore
+          data-lpignore="true"
+          data-bwignore
+          aria-describedby="problem"
+          disabled
+        />
+        <p id="problem" role="alert"></p>
+        <button id="use" type="submit" disabled>Use this</button>
+        <button id="forget" type="button" disabled>Forget it</button>
+      </form>
+      <dl>
+        <dt>Calls made</dt>
+        <dd id="made">0</dd>
+        <dt>Calls under way</dt>
+        <dd id="under-way">0</dd>
+        <dt>Last failure</dt>
+        <dd id="failure">none</dd>
+      </dl>
+    </main>
+  </body>
+</html>

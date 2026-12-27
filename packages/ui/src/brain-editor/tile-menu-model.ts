@@ -126,6 +126,13 @@ export function buildTileMenuEntries(
   return entries;
 }
 
+/**
+ * Puts another reading of a placed literal -- a new value or display format --
+ * in its place. The tile standing there counts as the same one, edited, rather
+ * than as a newly placed tile.
+ */
+export class EditPlacedLiteralCommand extends ReplaceTileCommand {}
+
 /** What a literal-value submission acts on. */
 export interface LiteralValueSubmitOptions {
   /** The rule holding the placed literal. */
@@ -160,7 +167,8 @@ export function editLiteralValue(options: LiteralValueSubmitOptions): IBrainTile
   const { ruleDef, editor, value, displayName, commandHistory } = options;
   const literalDef = editor.literalDef;
   const brainDef = ruleDef.brain();
-  if (literalDef.uniqueId === undefined || !brainDef) return duplicateLiteralValue(options);
+  if (literalDef.uniqueId === undefined || !brainDef)
+    return replaceWithMintedLiteral(options, EditPlacedLiteralCommand);
   commandHistory.executeCommand(new EditLiteralCommand(brainDef, literalDef, { value, displayName }));
   return brainDef.catalog().get(literalDef.tileId);
 }
@@ -175,9 +183,17 @@ export function editLiteralValue(options: LiteralValueSubmitOptions): IBrainTile
  * the tile def placed, and undefined when the factory mints nothing.
  */
 export function duplicateLiteralValue(options: LiteralValueSubmitOptions): IBrainTileDef | undefined {
+  return replaceWithMintedLiteral(options, ReplaceTileCommand);
+}
+
+/** {@link duplicateLiteralValue}, recording the placement as a `Command`. */
+function replaceWithMintedLiteral(
+  options: LiteralValueSubmitOptions,
+  Command: typeof ReplaceTileCommand
+): IBrainTileDef | undefined {
   const { ruleDef, side, tileIndex, editor, value, displayName, commandHistory } = options;
   const newTileDef = manufactureLiteralTile(editor.factory, ruleDef.brain()?.catalog(), value, undefined, displayName);
   if (!newTileDef) return undefined;
-  commandHistory.executeCommand(new ReplaceTileCommand(ruleDef, side, tileIndex, newTileDef));
+  commandHistory.executeCommand(new Command(ruleDef, side, tileIndex, newTileDef));
   return newTileDef;
 }

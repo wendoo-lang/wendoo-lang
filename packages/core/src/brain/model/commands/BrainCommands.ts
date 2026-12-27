@@ -1,30 +1,32 @@
 import type { ReadonlyList } from "../../../platform/list";
 import type { ITileCatalog } from "../../interfaces";
-import type { BrainDef, BrainJson } from "../braindef";
+import type { BrainContent, BrainDef, BrainJson } from "../braindef";
 import type { BrainCommand } from "./BrainCommand";
 
 /**
- * Command to replace the entire brain content with a new brain from the
- * brain clipboard. Participates in the undo stack: undo restores the
- * brain to its state immediately before the paste.
+ * Command to replace the entire content of a brain with the one `json` saved.
+ *
+ * The first execute reads `json`. Undo and every later execute swap that
+ * content and the one that stood before, so the edits made on either side of
+ * the replacement still hold the pages, rules and tiles the brain holds.
  */
 export class ReplaceBrainCommand implements BrainCommand {
-  private readonly beforeJson: BrainJson;
+  /** The content that is not in the brain; undefined before the first execute. */
+  private other?: BrainContent;
 
   constructor(
     private readonly brainDef: BrainDef,
-    private readonly afterJson: BrainJson,
+    private readonly json: BrainJson,
     private readonly extraCatalogs?: ReadonlyList<ITileCatalog>
-  ) {
-    this.beforeJson = brainDef.toJson();
-  }
+  ) {}
 
   execute(): void {
-    this.brainDef.replaceContentFromJson(this.afterJson, this.extraCatalogs);
+    const incoming = this.other ?? this.brainDef.contentFromJson(this.json, this.extraCatalogs);
+    this.other = this.brainDef.swapContent(incoming);
   }
 
   undo(): void {
-    this.brainDef.replaceContentFromJson(this.beforeJson, this.extraCatalogs);
+    if (this.other) this.other = this.brainDef.swapContent(this.other);
   }
 
   getDescription(): string {

@@ -25,12 +25,14 @@ export function isFolderHostMode(
 
 /** Visibility of the app's top-level chrome sections. */
 export interface AppChrome {
-  /** Project and workspace menus: new, browse, import, export; workspace switching, PINs, and management. */
-  readonly showProjectMenu: boolean;
+  /** The Home button, and Export in the project menu: what an app that keeps the projects itself offers. */
+  readonly showProjectManagement: boolean;
   /** Dev Panel: the VS Code bridge with its join-code flow, and the build-issues console. */
   readonly showBridgePanel: boolean;
-  /** Global app settings button. */
+  /** Settings in the project menu, with their dialog. */
   readonly showSettings: boolean;
+  /** Profile chip: signing in and out. */
+  readonly showProfile: boolean;
   /** Docs panel links to the app's standalone docs pages. */
   readonly showDocsPageLinks: boolean;
 }
@@ -42,15 +44,17 @@ export interface AppChrome {
 export function appChromeForMode(folderHostMode: boolean): AppChrome {
   return folderHostMode
     ? {
-        showProjectMenu: false,
+        showProjectManagement: false,
         showBridgePanel: false,
         showSettings: false,
+        showProfile: false,
         showDocsPageLinks: false,
       }
     : {
-        showProjectMenu: true,
+        showProjectManagement: true,
         showBridgePanel: true,
         showSettings: true,
+        showProfile: true,
         showDocsPageLinks: true,
       };
 }

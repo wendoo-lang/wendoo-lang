@@ -15,8 +15,8 @@ export interface AssistantChannel {
 }
 
 /**
- * Opens one relay session. The machine calls it on the first send of a session
- * and holds the channel it returns until the session closes. Rejecting leaves
- * the machine with no session.
+ * Opens a relay session for the brain `brainId` names. The machine holds the
+ * channel it resolves with until that channel closes. Rejecting leaves the
+ * brain with no session.
  */
-export type AssistantConnect = () => Promise<AssistantChannel>;
+export type AssistantConnect = (brainId: string) => Promise<AssistantChannel>;

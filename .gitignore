@@ -89,3 +89,8 @@ generated-docs/
 docs/.archived/
 memories/
 .vscode-test-web
+
+# ------------------------------------------------------------------
+# worktree workspaces
+# ------------------------------------------------------------------
+assistant-harness.code-workspace

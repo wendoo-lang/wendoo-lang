@@ -1,17 +1,11 @@
-import { LOWEST_CONTENT_VERSION } from "@wendoo/service-api";
-import { type DBSchema, type IDBPDatabase, openDB } from "idb";
-import { AppHostErrorCode, appHostError } from "./app-host-error.js";
+import { type DBSchema, type IDBPDatabase, type IDBPObjectStore, type IDBPTransaction, openDB } from "idb";
+import { type AppHostError, AppHostErrorCode, appHostError } from "./app-host-error.js";
 import { applyProjectFileChangeToSnapshot } from "./in-memory-project-file-system.js";
-import {
-  DEFAULT_PROJECT_COLLECTION_ID,
-  DEFAULT_PROJECT_COLLECTION_NAME,
-  normalizeProjectCollectionName,
-  type ProjectCollection,
-} from "./project-collection.js";
+import type { ProjectCollection } from "./project-collection.js";
 import { INITIAL_CONTENT_VERSION } from "./project-content-version.js";
 import type { ProjectFileChange, ProjectFileSnapshot, ProjectFileSystemEntry } from "./project-file-snapshot.js";
 import type { ProjectManifest } from "./project-manifest.js";
-import type { ProjectCollectionTabSession, ProjectRef, ProjectStore } from "./project-store.js";
+import type { MovedProject, ProjectCollectionTabSession, ProjectStore } from "./project-store.js";
 import { WENDOO_JSON_PATH } from "./wendoo-json.js";
 
 interface ProjectDbSchema extends DBSchema {
@@ -33,40 +27,86 @@ interface ProjectDbSchema extends DBSchema {
   };
 }
 
-type LegacyProjectManifest = Omit<ProjectManifest, "projectCollectionId"> & {
-  projectCollectionId?: string;
-};
+type ProjectDbStoreName = "projectCollections" | "projects" | "files" | "appData";
 
-const DB_VERSION = 4;
+const DB_VERSION = 1;
 
 function dbName(keyPrefix: string): string {
-  return `${keyPrefix}-projects`;
-}
-
-/** Default a stored manifest that predates the `version` field to the lowest content version. */
-function withContentVersion(manifest: ProjectManifest): ProjectManifest {
-  const version = (manifest as { version?: string }).version;
-  return version === undefined ? { ...manifest, version: LOWEST_CONTENT_VERSION } : manifest;
+  return `${keyPrefix}-project-store`;
 }
 
 function appDataKey(projectId: string, key: string): string {
   return `${projectId}:${key}`;
 }
 
-function lastOpenedProjectKey(keyPrefix: string): string {
-  return `${keyPrefix}:last-opened-project`;
-}
-
-function isLiveProjectCollection(collection: ProjectCollection): boolean {
-  return collection.deleted !== true;
+function lastOpenedProjectKey(keyPrefix: string, projectCollectionId: string): string {
+  return `${keyPrefix}:last-opened-project:${projectCollectionId}`;
 }
 
 function isLiveProject(project: ProjectManifest): boolean {
   return project.deleted !== true;
 }
 
-function isConstraintError(error: unknown): boolean {
-  return error instanceof Error && error.name === "ConstraintError";
+/**
+ * Read a live project inside a read-write transaction, so that nothing else
+ * writes it before the transaction ends. Throws `PROJECT_NOT_FOUND` when the
+ * project is missing or tombstoned.
+ */
+async function requireLiveProject<Stores extends ProjectDbStoreName[]>(
+  tx: IDBPTransaction<ProjectDbSchema, ["projects", ...Stores], "readwrite">,
+  id: string
+): Promise<ProjectManifest> {
+  const project = await tx.objectStore("projects").get(id);
+  if (!project || !isLiveProject(project)) {
+    throw appHostError(AppHostErrorCode.PROJECT_NOT_FOUND, `Project not found: ${id}`);
+  }
+  return project;
+}
+
+/** Read a project collection from the object store of a read-write transaction, adding it if absent. */
+async function getOrAddProjectCollection<Stores extends ProjectDbStoreName[]>(
+  collections: IDBPObjectStore<ProjectDbSchema, Stores, "projectCollections", "readwrite">,
+  projectCollectionId: string
+): Promise<ProjectCollection> {
+  const existing = await collections.get(projectCollectionId);
+  if (existing) {
+    return existing;
+  }
+  const collection: ProjectCollection = { projectCollectionId, createdAt: Date.now() };
+  await collections.add(collection);
+  return collection;
+}
+
+/** Add `manifest` as a project that holds the files and app data of the project `sourceProjectId`. */
+async function addCopy(
+  tx: IDBPTransaction<ProjectDbSchema, ["projects", "projectCollections", "files", "appData"], "readwrite">,
+  sourceProjectId: string,
+  manifest: ProjectManifest
+): Promise<void> {
+  await tx.objectStore("projects").add(manifest);
+
+  const files = await tx.objectStore("files").get(sourceProjectId);
+  if (files) {
+    await tx.objectStore("files").put(files, manifest.id);
+  }
+
+  const appData = tx.objectStore("appData");
+  const prefix = appDataKey(sourceProjectId, "");
+  for (const key of await appData.getAllKeys()) {
+    if (key.startsWith(prefix)) {
+      const data = await appData.get(key);
+      if (data !== undefined) {
+        await appData.put(data, appDataKey(manifest.id, key.slice(prefix.length)));
+      }
+    }
+  }
+}
+
+function projectCollectionNotFound(projectCollectionId: string): AppHostError {
+  return appHostError(
+    AppHostErrorCode.PROJECT_COLLECTION_NOT_FOUND,
+    `Project collection not found: ${projectCollectionId}`
+  );
 }
 
 /**
@@ -74,70 +114,18 @@ function isConstraintError(error: unknown): boolean {
  *
  * @param keyPrefix - Used to derive the IndexedDB database name, the
  *   `sessionStorage` key that tracks the current tab's project session, and
- *   the `localStorage` key that tracks the most recently opened project.
+ *   the `localStorage` keys that track the project most recently opened in
+ *   each project collection.
  */
 export async function createIdbProjectStore(keyPrefix: string): Promise<ProjectStore> {
-  let migrateWorkspacesToFiles: Map<string, Array<[string, ProjectFileSystemEntry]>> | undefined;
-
   const db = await openDB<ProjectDbSchema>(dbName(keyPrefix), DB_VERSION, {
-    async upgrade(db, oldVersion, _newVersion, tx) {
-      if (oldVersion < 1) {
-        db.createObjectStore("projects", { keyPath: "id" });
-        db.createObjectStore("files");
-        db.createObjectStore("appData");
-      }
-      if (oldVersion >= 1 && oldVersion < 2) {
-        const oldStore = tx.objectStore("workspaces" as never);
-        const allKeys = await oldStore.getAllKeys();
-        const pending = new Map<string, Array<[string, ProjectFileSystemEntry]>>();
-        for (const key of allKeys) {
-          const value = await oldStore.get(key);
-          if (value) pending.set(key as string, value as Array<[string, ProjectFileSystemEntry]>);
-        }
-        migrateWorkspacesToFiles = pending;
-        db.deleteObjectStore("workspaces" as never);
-        db.createObjectStore("files");
-      }
-      if (oldVersion < 3) {
-        db.createObjectStore("projectCollections", { keyPath: "projectCollectionId" });
-      }
-      if (oldVersion < 4) {
-        const projectStore = tx.objectStore("projects");
-        const projects = (await projectStore.getAll()) as LegacyProjectManifest[];
-        const projectsWithoutCollection = projects.filter((project) => project.projectCollectionId === undefined);
-
-        if (projectsWithoutCollection.length > 0) {
-          const collectionStore = tx.objectStore("projectCollections");
-          const existingDefault = await collectionStore.get(DEFAULT_PROJECT_COLLECTION_ID);
-          if (!existingDefault) {
-            const now = Date.now();
-            await collectionStore.add({
-              projectCollectionId: DEFAULT_PROJECT_COLLECTION_ID,
-              name: DEFAULT_PROJECT_COLLECTION_NAME,
-              createdAt: now,
-              updatedAt: now,
-            });
-          }
-
-          for (const project of projectsWithoutCollection) {
-            await projectStore.put({
-              ...project,
-              projectCollectionId: DEFAULT_PROJECT_COLLECTION_ID,
-            });
-          }
-        }
-      }
+    upgrade(db) {
+      db.createObjectStore("projectCollections", { keyPath: "projectCollectionId" });
+      db.createObjectStore("projects", { keyPath: "id" });
+      db.createObjectStore("files");
+      db.createObjectStore("appData");
     },
   });
-
-  if (migrateWorkspacesToFiles) {
-    const tx = db.transaction("files", "readwrite");
-    for (const [key, value] of migrateWorkspacesToFiles) {
-      await tx.store.put(value, key);
-    }
-    await tx.done;
-  }
-
   return new IdbProjectStore(keyPrefix, db);
 }
 
@@ -150,162 +138,30 @@ class IdbProjectStore implements ProjectStore {
     this.db = db;
   }
 
-  async listProjectCollections(): Promise<ProjectCollection[]> {
-    return this.listLiveProjectCollections();
-  }
-
   async getProjectCollection(projectCollectionId: string): Promise<ProjectCollection | undefined> {
-    const collection = await this.db.get("projectCollections", projectCollectionId);
-    if (!collection || !isLiveProjectCollection(collection)) {
-      return undefined;
-    }
-    return collection;
+    return this.db.get("projectCollections", projectCollectionId);
   }
 
-  async createProjectCollection(name: string): Promise<ProjectCollection> {
-    const now = Date.now();
-    const collection: ProjectCollection = {
-      projectCollectionId: crypto.randomUUID(),
-      name: normalizeProjectCollectionName(name),
-      createdAt: now,
-      updatedAt: now,
-    };
-    await this.db.add("projectCollections", collection);
-    return collection;
-  }
-
-  async updateProjectCollection(
-    projectCollectionId: string,
-    updates: Partial<Pick<ProjectCollection, "name" | "pinVerifier">>
-  ): Promise<void> {
-    const collection = await this.requireLiveProjectCollection(projectCollectionId);
-    const hasPinVerifierUpdate = Object.hasOwn(updates, "pinVerifier");
-    const pinVerifier = hasPinVerifierUpdate ? updates.pinVerifier : collection.pinVerifier;
-    const updatedCollection: ProjectCollection = {
-      ...collection,
-      ...updates,
-      name: updates.name === undefined ? collection.name : normalizeProjectCollectionName(updates.name),
-      updatedAt: Date.now(),
-    };
-    if (pinVerifier === undefined) {
-      delete updatedCollection.pinVerifier;
-    } else {
-      updatedCollection.pinVerifier = pinVerifier;
-    }
-    await this.db.put("projectCollections", updatedCollection);
-  }
-
-  async deleteProjectCollection(projectCollectionId: string): Promise<void> {
-    if (projectCollectionId === DEFAULT_PROJECT_COLLECTION_ID) {
-      throw appHostError(
-        AppHostErrorCode.DEFAULT_PROJECT_COLLECTION_DELETE_BLOCKED,
-        "Cannot delete the default workspace"
-      );
-    }
-
-    const collection = await this.getProjectCollection(projectCollectionId);
-    if (!collection) {
-      return;
-    }
-    const now = Date.now();
-    const tx = this.db.transaction(["projectCollections", "projects"], "readwrite");
-    await tx.objectStore("projectCollections").put({
-      ...collection,
-      deleted: true,
-      updatedAt: now,
-    });
-
-    const projectStore = tx.objectStore("projects");
-    const projects = await projectStore.getAll();
-    for (const project of projects) {
-      if (project.projectCollectionId === projectCollectionId && isLiveProject(project)) {
-        await projectStore.put({
-          ...project,
-          deleted: true,
-          updatedAt: now,
-        });
-      }
-    }
+  async getOrCreateProjectCollection(projectCollectionId: string): Promise<ProjectCollection> {
+    const tx = this.db.transaction(["projectCollections"], "readwrite");
+    const collection = await getOrAddProjectCollection(tx.objectStore("projectCollections"), projectCollectionId);
     await tx.done;
-  }
-
-  async ensureDefaultProjectCollection(): Promise<ProjectCollection> {
-    const existing = await this.getProjectCollection(DEFAULT_PROJECT_COLLECTION_ID);
-    if (existing) {
-      return existing;
-    }
-
-    const now = Date.now();
-    const collection: ProjectCollection = {
-      projectCollectionId: DEFAULT_PROJECT_COLLECTION_ID,
-      name: DEFAULT_PROJECT_COLLECTION_NAME,
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    try {
-      await this.db.add("projectCollections", collection);
-      return collection;
-    } catch (error) {
-      if (!isConstraintError(error)) {
-        throw error;
-      }
-      const inserted = await this.getProjectCollection(DEFAULT_PROJECT_COLLECTION_ID);
-      if (inserted) {
-        return inserted;
-      }
-      throw error;
-    }
+    return collection;
   }
 
   async listProjects(projectCollectionId: string): Promise<ProjectManifest[]> {
-    const collection = await this.getProjectCollection(projectCollectionId);
-    if (!collection) {
-      return [];
-    }
     const projects = await this.db.getAll("projects");
-    return projects
-      .filter((project) => project.projectCollectionId === projectCollectionId && isLiveProject(project))
-      .map(withContentVersion);
-  }
-
-  async countProjectsByCollection(): Promise<Map<string, number>> {
-    const liveCollectionIds = new Set(
-      (await this.listLiveProjectCollections()).map((collection) => collection.projectCollectionId)
-    );
-    const counts = new Map<string, number>();
-    for (const project of await this.db.getAll("projects")) {
-      if (isLiveProject(project) && liveCollectionIds.has(project.projectCollectionId)) {
-        counts.set(project.projectCollectionId, (counts.get(project.projectCollectionId) ?? 0) + 1);
-      }
-    }
-    return counts;
-  }
-
-  private async requireLiveProjectCollection(projectCollectionId: string): Promise<ProjectCollection> {
-    const collection = await this.getProjectCollection(projectCollectionId);
-    if (!collection) {
-      throw appHostError(AppHostErrorCode.PROJECT_COLLECTION_NOT_FOUND, `Workspace not found: ${projectCollectionId}`);
-    }
-    return collection;
+    return projects.filter((project) => project.projectCollectionId === projectCollectionId && isLiveProject(project));
   }
 
   async getProject(id: string): Promise<ProjectManifest | undefined> {
     const project = await this.db.get("projects", id);
-    if (!project || !isLiveProject(project)) {
-      return undefined;
-    }
-    const collection = await this.getProjectCollection(project.projectCollectionId);
-    if (!collection) {
-      return undefined;
-    }
-    return withContentVersion(project);
+    return project && isLiveProject(project) ? project : undefined;
   }
 
   async createProject(projectCollectionId: string, name: string): Promise<ProjectManifest> {
-    const collection = await this.getProjectCollection(projectCollectionId);
-    if (!collection) {
-      throw appHostError(AppHostErrorCode.PROJECT_COLLECTION_NOT_FOUND, `Workspace not found: ${projectCollectionId}`);
+    if (!(await this.getProjectCollection(projectCollectionId))) {
+      throw projectCollectionNotFound(projectCollectionId);
     }
 
     const now = Date.now();
@@ -318,31 +174,20 @@ class IdbProjectStore implements ProjectStore {
       createdAt: now,
       updatedAt: now,
     };
-    await this.db.put("projects", manifest);
+    await this.db.add("projects", manifest);
     return manifest;
   }
 
   async deleteProject(id: string): Promise<void> {
-    const project = await this.db.get("projects", id);
+    const tx = this.db.transaction("projects", "readwrite");
+    const project = await tx.store.get(id);
     if (!project) {
       throw appHostError(AppHostErrorCode.PROJECT_NOT_FOUND, `Project not found: ${id}`);
     }
-    if (!isLiveProject(project)) {
-      return;
+    if (isLiveProject(project)) {
+      await tx.store.put({ ...project, deleted: true, updatedAt: Date.now() });
     }
-    const collection = await this.getProjectCollection(project.projectCollectionId);
-    if (!collection) {
-      throw appHostError(
-        AppHostErrorCode.PROJECT_COLLECTION_NOT_FOUND,
-        `Workspace not found: ${project.projectCollectionId}`
-      );
-    }
-
-    await this.db.put("projects", {
-      ...project,
-      deleted: true,
-      updatedAt: Date.now(),
-    });
+    await tx.done;
   }
 
   async updateProject(
@@ -351,40 +196,14 @@ class IdbProjectStore implements ProjectStore {
       Pick<ProjectManifest, "name" | "version" | "description" | "thumbnailUrl" | "extensions" | "targets">
     >
   ): Promise<void> {
-    const manifest = await this.requireLiveProject(id);
-    await this.db.put("projects", {
-      ...manifest,
-      ...updates,
-      updatedAt: Date.now(),
-    });
-  }
-
-  private async requireLiveProject(id: string): Promise<ProjectManifest> {
-    const manifest = await this.db.get("projects", id);
-    if (!manifest) {
-      throw appHostError(AppHostErrorCode.PROJECT_NOT_FOUND, `Project not found: ${id}`);
-    }
-    if (!isLiveProject(manifest)) {
-      throw appHostError(AppHostErrorCode.PROJECT_NOT_FOUND, `Project not found: ${id}`);
-    }
-    const collection = await this.getProjectCollection(manifest.projectCollectionId);
-    if (!collection) {
-      throw appHostError(
-        AppHostErrorCode.PROJECT_COLLECTION_NOT_FOUND,
-        `Workspace not found: ${manifest.projectCollectionId}`
-      );
-    }
-    return withContentVersion(manifest);
+    const tx = this.db.transaction(["projects"], "readwrite");
+    const project = await requireLiveProject(tx, id);
+    await tx.objectStore("projects").put({ ...project, ...updates, updatedAt: Date.now() });
+    await tx.done;
   }
 
   async duplicateProject(id: string, newName: string): Promise<ProjectManifest> {
-    const source = await this.getProject(id);
-    if (!source) {
-      throw appHostError(AppHostErrorCode.PROJECT_NOT_FOUND, `Project not found: ${id}`);
-    }
-    const newManifest = await this.createProjectFromSource(source, source.projectCollectionId, newName);
-    await this.copyProjectContent(id, newManifest.id);
-    return newManifest;
+    return this.copyProject(id, undefined, newName);
   }
 
   async copyProjectToCollection(
@@ -392,22 +211,40 @@ class IdbProjectStore implements ProjectStore {
     targetProjectCollectionId: string,
     newName: string
   ): Promise<ProjectManifest> {
-    const source = await this.requireLiveProject(sourceProjectId);
-    await this.requireLiveProjectCollection(targetProjectCollectionId);
-    const newManifest = await this.createProjectFromSource(source, targetProjectCollectionId, newName);
-    await this.copyProjectContent(sourceProjectId, newManifest.id);
-    return newManifest;
+    return this.copyProject(sourceProjectId, targetProjectCollectionId, newName);
   }
 
-  private async createProjectFromSource(
-    source: ProjectManifest,
-    targetProjectCollectionId: string,
+  async moveProjectLeavingCopy(id: string, targetProjectCollectionId: string): Promise<MovedProject> {
+    const tx = this.db.transaction(["projects", "projectCollections", "files", "appData"], "readwrite");
+    const project = await requireLiveProject(tx, id);
+    const projectCollection = await getOrAddProjectCollection(
+      tx.objectStore("projectCollections"),
+      targetProjectCollectionId
+    );
+    const manifest: ProjectManifest = { ...project, projectCollectionId: targetProjectCollectionId };
+    await tx.objectStore("projects").put(manifest);
+    await addCopy(tx, id, { ...project, id: crypto.randomUUID() });
+    await tx.done;
+    return { manifest, projectCollection };
+  }
+
+  /** Copy a project with its files and app data, into its own project collection when no target is given. */
+  private async copyProject(
+    sourceProjectId: string,
+    targetProjectCollectionId: string | undefined,
     newName: string
   ): Promise<ProjectManifest> {
+    const tx = this.db.transaction(["projects", "projectCollections", "files", "appData"], "readwrite");
+    const source = await requireLiveProject(tx, sourceProjectId);
+    const projectCollectionId = targetProjectCollectionId ?? source.projectCollectionId;
+    if (!(await tx.objectStore("projectCollections").get(projectCollectionId))) {
+      throw projectCollectionNotFound(projectCollectionId);
+    }
+
     const now = Date.now();
     const manifest: ProjectManifest = {
       id: crypto.randomUUID(),
-      projectCollectionId: targetProjectCollectionId,
+      projectCollectionId,
       name: newName,
       version: source.version,
       description: source.description,
@@ -417,27 +254,9 @@ class IdbProjectStore implements ProjectStore {
       createdAt: now,
       updatedAt: now,
     };
-    await this.db.put("projects", manifest);
+    await addCopy(tx, sourceProjectId, manifest);
+    await tx.done;
     return manifest;
-  }
-
-  private async copyProjectContent(sourceProjectId: string, targetProjectId: string): Promise<void> {
-    const projectFiles = await this.loadProjectFiles(sourceProjectId);
-    if (projectFiles) {
-      await this.saveProjectFiles(targetProjectId, new Map(projectFiles));
-    }
-
-    const allKeys = await this.db.getAllKeys("appData");
-    const prefix = `${sourceProjectId}:`;
-    for (const key of allKeys) {
-      if (typeof key === "string" && key.startsWith(prefix)) {
-        const suffix = key.slice(prefix.length);
-        const data = await this.db.get("appData", key);
-        if (data !== undefined) {
-          await this.db.put("appData", data, appDataKey(targetProjectId, suffix));
-        }
-      }
-    }
   }
 
   async loadProjectFiles(id: string): Promise<ProjectFileSnapshot | undefined> {
@@ -449,18 +268,33 @@ class IdbProjectStore implements ProjectStore {
   }
 
   async saveProjectFiles(id: string, snapshot: ProjectFileSnapshot): Promise<void> {
-    await this.requireLiveProject(id);
-    snapshot.delete(WENDOO_JSON_PATH);
-    await this.db.put("files", [...snapshot], id);
-    await this.updateProject(id, {});
+    await this.writeProjectFiles(id, () => snapshot);
   }
 
   async applyProjectFileChanges(id: string, changes: readonly ProjectFileChange[]): Promise<void> {
-    const snapshot = (await this.loadProjectFiles(id)) ?? new Map();
-    for (const change of changes) {
-      applyProjectFileChangeToSnapshot(snapshot, change);
-    }
-    await this.saveProjectFiles(id, snapshot);
+    await this.writeProjectFiles(id, (stored) => {
+      for (const change of changes) {
+        applyProjectFileChangeToSnapshot(stored, change);
+      }
+      return stored;
+    });
+  }
+
+  /** Replace a project's stored files with what `compose` makes of them, in one transaction. */
+  private async writeProjectFiles(
+    id: string,
+    compose: (stored: ProjectFileSnapshot) => ProjectFileSnapshot
+  ): Promise<void> {
+    const tx = this.db.transaction(["projects", "files"], "readwrite");
+    const project = await requireLiveProject(tx, id);
+    const files = tx.objectStore("files");
+    const snapshot = compose(new Map(await files.get(id)));
+    await files.put(
+      [...snapshot].filter(([path]) => path !== WENDOO_JSON_PATH),
+      id
+    );
+    await tx.objectStore("projects").put({ ...project, updatedAt: Date.now() });
+    await tx.done;
   }
 
   async loadAppData(id: string, key: string): Promise<string | undefined> {
@@ -468,9 +302,11 @@ class IdbProjectStore implements ProjectStore {
   }
 
   async saveAppData(id: string, key: string, data: string): Promise<void> {
-    await this.requireLiveProject(id);
-    await this.db.put("appData", data, appDataKey(id, key));
-    await this.updateProject(id, {});
+    const tx = this.db.transaction(["projects", "appData"], "readwrite");
+    const project = await requireLiveProject(tx, id);
+    await tx.objectStore("appData").put(data, appDataKey(id, key));
+    await tx.objectStore("projects").put({ ...project, updatedAt: Date.now() });
+    await tx.done;
   }
 
   async deleteAppData(id: string, key: string): Promise<void> {
@@ -514,34 +350,17 @@ class IdbProjectStore implements ProjectStore {
     sessionStorage.setItem(key, JSON.stringify(session));
   }
 
-  getLastOpenedProject(): ProjectRef | undefined {
+  getLastOpenedProject(projectCollectionId: string): string | undefined {
     if (typeof localStorage === "undefined") {
       return undefined;
     }
-    const raw = localStorage.getItem(lastOpenedProjectKey(this.keyPrefix));
-    if (!raw) {
-      return undefined;
-    }
-    try {
-      const parsed = JSON.parse(raw) as Partial<ProjectRef>;
-      if (typeof parsed.projectCollectionId === "string" && typeof parsed.projectId === "string") {
-        return { projectCollectionId: parsed.projectCollectionId, projectId: parsed.projectId };
-      }
-    } catch {
-      localStorage.removeItem(lastOpenedProjectKey(this.keyPrefix));
-    }
-    return undefined;
+    return localStorage.getItem(lastOpenedProjectKey(this.keyPrefix, projectCollectionId)) ?? undefined;
   }
 
-  setLastOpenedProject(lastOpened: ProjectRef): void {
+  setLastOpenedProject(projectCollectionId: string, projectId: string): void {
     if (typeof localStorage === "undefined") {
       return;
     }
-    localStorage.setItem(lastOpenedProjectKey(this.keyPrefix), JSON.stringify(lastOpened));
-  }
-
-  private async listLiveProjectCollections(): Promise<ProjectCollection[]> {
-    const collections = await this.db.getAll("projectCollections");
-    return collections.filter(isLiveProjectCollection);
+    localStorage.setItem(lastOpenedProjectKey(this.keyPrefix, projectCollectionId), projectId);
   }
 }

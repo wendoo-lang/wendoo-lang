@@ -1,4 +1,5 @@
 import type {
+  ActiveProject,
   ApprovedCatalogEntryLookup,
   ExtensionAddInputResolution,
   ExtensionCatalogMoves,
@@ -6,8 +7,7 @@ import type {
   ExtensionFetchTransport,
   ExtensionUpdateApplication,
   ExtensionUpdateCheck,
-  ProjectCollectionProjectCommitResult,
-  ProjectCollectionUnlockResult,
+  ProjectChangeReason,
   ProjectFileSystem,
   ProjectManifest,
   UnstableDependency,
@@ -64,7 +64,11 @@ import {
   resolveProjectExtensions,
 } from "./embedded-extensions.js";
 import type { ExtensionCatalogEntry, ExtensionFetchFailures } from "./extension-catalog.js";
-import type { ExtensionInstallReport, ProjectDiagnosticsState } from "./extension-install.js";
+import type {
+  ExtensionFetchClosureResult,
+  ExtensionInstallReport,
+  ProjectDiagnosticsState,
+} from "./extension-install.js";
 import {
   collectExtensionFetchClosure,
   diffProjectDiagnostics,
@@ -266,8 +270,8 @@ export class AppEnvironmentHost {
   // -- Last recorded fetch failure per reference (seeded from the install log) --
   private _fetchFailures = new Map<string, { code: string; message: string }>();
 
-  // -- Extensions map the extension usage events have accounted for, and the project it belongs to --
-  private _accountedExtensions: { projectId: string; extensions: Readonly<Record<string, string>> } | undefined;
+  // -- The loaded project's extensions map that the extension usage events have accounted for --
+  private _accountedExtensions: Readonly<Record<string, string>> = {};
 
   // -- Latest workspace compile result --
   private _lastCompileResult: WorkspaceCompileResult | undefined;
@@ -300,8 +304,10 @@ export class AppEnvironmentHost {
   private readonly _compileDiagnosticsListeners = new Set<() => void>();
 
   // -- Project lifecycle --
-  private readonly _projectUnloadingListeners = new Set<() => void>();
-  private readonly _projectLoadedListeners = new Set<() => void>();
+  private readonly _projectUnloadingListeners = new Set<(reason: ProjectChangeReason) => void>();
+  private readonly _projectLoadedListeners = new Set<(reason: ProjectChangeReason) => void>();
+  /** The project this host's state belongs to; undefined from an unload until the next load has finished. */
+  private _loadedProjectId: string | undefined;
 
   // -- Bridge --
   private _bridge: BridgeProjectHandle | undefined;
@@ -365,8 +371,18 @@ export class AppEnvironmentHost {
   // Project file system
   // ---------------------------------------------------------------------------
 
+  /** The open project. Throws `NO_ACTIVE_PROJECT` when none is open. */
+  private get openProject(): ActiveProject {
+    const { activeProject } = this.projectManager;
+    if (!activeProject) {
+      throw appHostError(AppHostErrorCode.NO_ACTIVE_PROJECT, "No project is open");
+    }
+    return activeProject;
+  }
+
+  /** The files of the open project. Throws `NO_ACTIVE_PROJECT` when none is open. */
   get projectFileSystem(): ProjectFileSystem {
-    return this.projectManager.activeProject!.filesystem;
+    return this.openProject.filesystem;
   }
 
   /**
@@ -376,6 +392,7 @@ export class AppEnvironmentHost {
    * as tile icons. Each `exportSnapshot()` reads the live compiler, so
    * installing or uninstalling an extension is reflected without a rebuild.
    * Falls back to the raw project file system until the compiler is wired.
+   * Throws `NO_ACTIVE_PROJECT` when no project is open.
    */
   get servedProjectFileSystem(): ProjectFileSystem {
     return this._servedFileSystem ?? this.projectFileSystem;
@@ -395,20 +412,27 @@ export class AppEnvironmentHost {
   // Initialize
   // ---------------------------------------------------------------------------
 
-  async initialize(defaultProjectName: string): Promise<void> {
-    await this.projectManager.init();
-    const state = await this.projectManager.getProjectCollectionState();
-    if (state.access === "locked") {
-      return;
-    }
-    await this.projectManager.ensureDefaultProject(defaultProjectName);
-    await this.initCompiler();
-    this.absorbCatalogMovesOutcome(await this.applyCatalogMoves());
-    await this.loadBrainsFromProject();
+  /**
+   * Open a project of the project collection `projectCollectionId`, the default
+   * one when omitted, and load it. A project created because there was none to
+   * open is named `defaultProjectName`. Over a project manager that allows no
+   * project open, it may end with none. From here on this host follows every
+   * change of the open project.
+   */
+  async initialize(defaultProjectName: string, projectCollectionId?: string): Promise<void> {
+    await this.projectManager.init(
+      defaultProjectName,
+      {
+        save: () => this.saveOpenProject(),
+        unload: (reason) => this.unloadProject(reason),
+        load: (reason) => this.loadProject(reason),
+      },
+      projectCollectionId
+    );
   }
 
   // ---------------------------------------------------------------------------
-  // Compilation (always available, independent of bridge)
+  // Compilation (while a project is open, independent of bridge)
   // ---------------------------------------------------------------------------
 
   /**
@@ -420,16 +444,17 @@ export class AppEnvironmentHost {
    * transaction refuses on a cycle instead.
    */
   private resolveExtensions(): ResolvedExtensions {
+    const { extensions, targets } = this.openProject.manifest;
     try {
       const resolved = resolveProjectExtensions(
-        this.projectManager.activeProject!.manifest.extensions,
+        extensions,
         {
           embedded: this.embeddedExtensions,
           fetched: this._installedContent,
           moves: this.catalogMoves,
           floatingPins: floatingPinsFromSnapshots(this._installedSnapshots),
         },
-        this.projectManager.activeProject!.manifest.targets
+        targets
       );
       for (const warning of resolved.warnings) {
         logger.warn(`[extension-resolution] ${warning.message}`);
@@ -482,7 +507,7 @@ export class AppEnvironmentHost {
     // The installed-extensions tree regenerates from the stored snapshots;
     // loading a project never reaches the network.
     const stored = await this.readStoredExtensionRecordsForLoad();
-    this.accountActiveProjectExtensions();
+    this._accountedExtensions = this.openProject.manifest.extensions ?? {};
     this._installedSnapshots = stored?.snapshots ?? {};
     this._installedContent = fetchedContentFromSnapshots(this._installedSnapshots);
     this._fetchFailures = new Map();
@@ -497,7 +522,7 @@ export class AppEnvironmentHost {
     this._compiler = createProjectCompiler({
       environment: this.env,
       filesystem: this.projectFileSystem,
-      projectNamespace: this.projectManager.activeProject!.manifest.id,
+      projectNamespace: this.openProject.manifest.id,
       mounts: this.mounts,
       dependencies,
       dependencyMounts,
@@ -532,7 +557,7 @@ export class AppEnvironmentHost {
         }
       },
     });
-    syncManifestToWendooJson(this.projectFileSystem, this.projectManager.activeProject!.manifest);
+    syncManifestToWendooJson(this.projectFileSystem, this.openProject.manifest);
     this._compiler.initialize();
   }
 
@@ -556,11 +581,19 @@ export class AppEnvironmentHost {
   // Brain persistence (keyed by app-defined string)
   // ---------------------------------------------------------------------------
 
+  /**
+   * Store a brain under `key` in the loaded project and cache it. The write
+   * goes to that project even when another opens meanwhile. Rejects with
+   * `PROJECT_NOT_FOUND` when the project was deleted, and with
+   * `PROJECT_NOT_OPEN` while no project is loaded.
+   */
   async saveBrainForKey(key: string, brainDef: IBrainDef): Promise<void> {
+    const projectId = this.requireLoadedProject();
+    const stored = this.serializeBrainForStorage(brainDef);
     this._brainCache.set(key, brainDef);
     const record = await this.loadBrainRecord();
-    record[key] = this.serializeBrainForStorage(brainDef);
-    await this.projectManager.saveAppData(BRAINS_APP_DATA_KEY, JSON.stringify(record));
+    record[key] = stored;
+    await this.projectManager.saveAppData(BRAINS_APP_DATA_KEY, JSON.stringify(record), projectId);
     this.bumpBrainDiagnosticsRevision();
   }
 
@@ -569,14 +602,23 @@ export class AppEnvironmentHost {
    * active project's namespace are stored with the namespace absent.
    */
   serializeBrainForStorage(brainDef: IBrainDef): PersistedBrainJson {
-    return encodePersistedBrainJson(brainDef, this.projectManager.activeProject!.manifest.id);
+    return encodePersistedBrainJson(brainDef, this.openProject.manifest.id);
   }
 
+  /** Remove the brain stored under `key` from the loaded project. Rejects as {@link saveBrainForKey} does. */
   async removeBrain(key: string): Promise<void> {
+    const projectId = this.requireLoadedProject();
     this._brainCache.delete(key);
     const record = await this.loadBrainRecord();
     delete record[key];
-    await this.projectManager.saveAppData(BRAINS_APP_DATA_KEY, JSON.stringify(record));
+    await this.projectManager.saveAppData(BRAINS_APP_DATA_KEY, JSON.stringify(record), projectId);
+  }
+
+  private requireLoadedProject(): string {
+    if (this._loadedProjectId === undefined) {
+      throw appHostError(AppHostErrorCode.PROJECT_NOT_OPEN, "No project is loaded");
+    }
+    return this._loadedProjectId;
   }
 
   async loadBrainFromProject(key: string): Promise<IBrainDef | undefined> {
@@ -743,7 +785,7 @@ export class AppEnvironmentHost {
 
   private deserializeBrainForKey(key: string, json: unknown): IBrainDef | undefined {
     try {
-      const brainDef = this.env.deserializeBrainJsonFromPlain(json, this.projectManager.activeProject!.manifest.id);
+      const brainDef = this.env.deserializeBrainJsonFromPlain(json, this.openProject.manifest.id);
       if (brainDef.pages().size() === 0) {
         brainDef.appendNewPage();
       }
@@ -778,9 +820,10 @@ export class AppEnvironmentHost {
   // Project metadata
   // ---------------------------------------------------------------------------
 
+  /** Rename or describe the open project. Rejects with `NO_ACTIVE_PROJECT` when none is open. */
   async updateProjectMetadata(updates: Partial<Pick<ProjectManifest, "name" | "description">>): Promise<void> {
     await this.projectManager.updateActive(updates);
-    syncManifestToWendooJson(this.projectFileSystem, this.projectManager.activeProject!.manifest);
+    this.resyncManifestFile();
   }
 
   /** The installed fetched-extension content available to the active project, keyed by reference. */
@@ -902,7 +945,7 @@ export class AppEnvironmentHost {
     }
     this.setLastResolution(resolution);
     this._compiler.compiler.setDependencies(resolution.dependencies, resolution.dependencyMounts);
-    syncManifestToWendooJson(this.projectFileSystem, this.projectManager.activeProject!.manifest);
+    syncManifestToWendooJson(this.projectFileSystem, this.openProject.manifest);
     this._compiler.replaceProjectFiles();
   }
 
@@ -991,7 +1034,8 @@ export class AppEnvironmentHost {
    * fetch, resolve, commit, recompile, log, report an extension event per changed
    * entry, and return the diagnostic difference.
    * Refuses, leaving the project unchanged, on an unreachable source, a bad
-   * manifest or listed file, a cycle, or unreadable stored extension records.
+   * manifest or listed file, a cycle, unreadable stored extension records, or
+   * the project no longer being open once the fetch is done.
    *
    * @param extensions - The active project's next extensions map, keyed by coordinate.
    * @param options.refetchReferences - References fetched fresh even when a stored snapshot matches.
@@ -1001,6 +1045,34 @@ export class AppEnvironmentHost {
     extensions: Readonly<Record<string, string>>,
     options?: { refetchReferences?: ReadonlySet<string>; origin?: ExtensionChangeOrigin }
   ): Promise<ExtensionInstallReport> {
+    const projectId = this._loadedProjectId;
+    const report =
+      projectId === undefined
+        ? undefined
+        : await this.changeExtensions(extensions, options, (commit) =>
+            this.projectManager.whileOpen(projectId, commit)
+          );
+    return (
+      report ?? {
+        committed: false,
+        refusal: {
+          kind: "store",
+          code: AppHostErrorCode.PROJECT_NOT_OPEN,
+          message: "The project is no longer open.",
+        },
+      }
+    );
+  }
+
+  /**
+   * The transaction of {@link updateProjectExtensions}. Everything after the
+   * fetch runs in `hold`, which keeps the project open until it settles.
+   */
+  private async changeExtensions<Report extends ExtensionInstallReport | undefined>(
+    extensions: Readonly<Record<string, string>>,
+    options: { refetchReferences?: ReadonlySet<string>; origin?: ExtensionChangeOrigin } | undefined,
+    hold: (commit: () => Promise<ExtensionInstallReport>) => Promise<Report>
+  ): Promise<ExtensionInstallReport | Report> {
     if (this.extensionRecordUnreadable) {
       const failure = this._projectRecordFailure!;
       return { committed: false, refusal: { kind: "store", code: failure.code, message: failure.message } };
@@ -1022,6 +1094,31 @@ export class AppEnvironmentHost {
           }
         : {}),
     });
+    return hold(() =>
+      this.commitExtensions(extensions, options?.origin ?? "user", closure, {
+        previousSnapshots,
+        previousResolution,
+        baseline,
+      })
+    );
+  }
+
+  /**
+   * Apply a fetched closure to the open project, or record why it was refused.
+   * `before` is the project's state the outcome is measured against. No change
+   * of project may happen until it settles.
+   */
+  private async commitExtensions(
+    extensions: Readonly<Record<string, string>>,
+    origin: ExtensionChangeOrigin,
+    closure: ExtensionFetchClosureResult,
+    before: {
+      readonly previousSnapshots: InstalledExtensionSnapshots;
+      readonly previousResolution: ResolvedExtensions;
+      readonly baseline: ProjectDiagnosticsState;
+    }
+  ): Promise<ExtensionInstallReport> {
+    const { previousSnapshots, previousResolution, baseline } = before;
     if (!closure.ok) {
       this.resyncManifestFile();
       this._fetchFailures.set(closure.error.reference, {
@@ -1054,7 +1151,7 @@ export class AppEnvironmentHost {
           moves: this.catalogMoves,
           floatingPins: closure.floatingPins,
         },
-        this.projectManager.activeProject!.manifest.targets
+        this.openProject.manifest.targets
       );
     } catch (err) {
       if (err instanceof ExtensionResolutionCycleError) {
@@ -1077,10 +1174,6 @@ export class AppEnvironmentHost {
       }
     }
     await this.persistInstalledSnapshots(nextSnapshots);
-    const projectId = this.projectManager.activeProject!.manifest.id;
-    if (this._accountedExtensions?.projectId !== projectId) {
-      this.accountActiveProjectExtensions();
-    }
     try {
       await this.projectManager.updateActive({ extensions });
     } catch (err) {
@@ -1089,14 +1182,10 @@ export class AppEnvironmentHost {
     }
     // Diff, report, and record in one synchronous step, so of overlapping
     // commits of the same map only the first to resolve finds a change.
-    const accounted = this._accountedExtensions;
-    if (accounted?.projectId === projectId) {
-      const origin = options?.origin ?? "user";
-      if (origin !== "host") {
-        this.reportExtensionChanges(accounted.extensions, extensions, origin);
-      }
-      this._accountedExtensions = { projectId, extensions };
+    if (origin !== "host") {
+      this.reportExtensionChanges(this._accountedExtensions, extensions, origin);
     }
+    this._accountedExtensions = extensions;
     for (const reference of closure.snapshotsByReference.keys()) {
       this._fetchFailures.delete(reference);
     }
@@ -1116,12 +1205,6 @@ export class AppEnvironmentHost {
     }
     const warnings = [...resolution.warnings, ...closure.warnings];
     return { committed: true, outcome, warnings };
-  }
-
-  /** Record the active project's manifest extensions map as accounted for, reporting nothing. */
-  private accountActiveProjectExtensions(): void {
-    const manifest = this.projectManager.activeProject!.manifest;
-    this._accountedExtensions = { projectId: manifest.id, extensions: manifest.extensions ?? {} };
   }
 
   /**
@@ -1219,7 +1302,8 @@ export class AppEnvironmentHost {
    * declares no moves or the project is a true no-op; otherwise the
    * transactions' reports and the load's stable-coded move warnings. Returns
    * undefined without applying anything while the stored extension records are
-   * unreadable, so no move writes over a record the store could not serve.
+   * unreadable, so no move writes over a record the store could not serve. Part
+   * of loading a project: no change of project may happen until it settles.
    */
   async applyCatalogMoves(): Promise<CatalogMovesOutcome | undefined> {
     if (Object.keys(this.catalogMoves).length === 0 || this.extensionRecordUnreadable) {
@@ -1316,7 +1400,7 @@ export class AppEnvironmentHost {
             { from: coordinate, to: finalCoordinate },
           ]);
         }
-        const report = await this.updateProjectExtensions(next, { origin: "host" });
+        const report = await this.changeExtensions(next, { origin: "host" }, (commit) => commit());
         reports.push(report);
         if (!report.committed) {
           if (brainsRewritten) {
@@ -1356,7 +1440,7 @@ export class AppEnvironmentHost {
       });
       if (needsHeal) {
         const before = new Set(Object.values(this._installedSnapshots).map((record) => record.reference));
-        const report = await this.updateProjectExtensions(extensions, { origin: "host" });
+        const report = await this.changeExtensions(extensions, { origin: "host" }, (commit) => commit());
         reports.push(report);
         if (report.committed) {
           if (Object.values(this._installedSnapshots).some((record) => !before.has(record.reference))) {
@@ -1490,7 +1574,7 @@ export class AppEnvironmentHost {
    * @param coordinate - The dependency's `<owner>/<repo>` coordinate in the project's extensions map.
    */
   async checkExtensionUpdate(coordinate: string): Promise<ExtensionUpdateCheck> {
-    const reference = this.projectManager.activeProject!.manifest.extensions?.[coordinate];
+    const reference = this.projectManager.activeProject?.manifest.extensions?.[coordinate];
     const record = this._installedSnapshots[coordinate];
     if (reference === undefined || record === undefined || record.reference !== reference) {
       return {
@@ -1534,7 +1618,7 @@ export class AppEnvironmentHost {
    * @param updates - The updates to apply, as returned by update checks.
    */
   async applyExtensionUpdates(updates: readonly ExtensionUpdateApplication[]): Promise<ExtensionInstallReport> {
-    const next: Record<string, string> = { ...(this.projectManager.activeProject!.manifest.extensions ?? {}) };
+    const next: Record<string, string> = { ...this.projectManager.activeProject?.manifest.extensions };
     const refetchReferences = new Set<string>();
     for (const update of updates) {
       next[update.coordinate] = update.reference;
@@ -1550,7 +1634,7 @@ export class AppEnvironmentHost {
    * project should ask for confirmation first.
    */
   async collectUnstableProjectDependencies(): Promise<readonly UnstableDependency[]> {
-    const extensions = this.projectManager.activeProject!.manifest.extensions ?? {};
+    const extensions = this.projectManager.activeProject?.manifest.extensions ?? {};
     return collectUnstableDependencies(extensions, async (owner, repo, pin) =>
       this._installedContent.has(`gh:${owner}/${repo}@${pin}`)
     );
@@ -1560,12 +1644,25 @@ export class AppEnvironmentHost {
   // Project lifecycle events
   // ---------------------------------------------------------------------------
 
-  onProjectUnloading(listener: () => void): () => void {
+  /**
+   * Subscribe to the loaded project's unload. Listeners run once it has been
+   * saved, or was deleted, while it is still the active project, and are told
+   * why: `requested` by the app, or `deleted` in another tab. Fires once per
+   * loaded project, whether or not another opens in its place. Returns an
+   * unsubscribe function.
+   */
+  onProjectUnloading(listener: (reason: ProjectChangeReason) => void): () => void {
     this._projectUnloadingListeners.add(listener);
     return () => this._projectUnloadingListeners.delete(listener);
   }
 
-  onProjectLoaded(listener: () => void): () => void {
+  /**
+   * Subscribe to the end of each project load after {@link initialize}'s. The
+   * listener is told why the project opened: `requested` by the app, or
+   * `deleted` when it took the place of an open project deleted in another tab.
+   * Returns an unsubscribe function.
+   */
+  onProjectLoaded(listener: (reason: ProjectChangeReason) => void): () => void {
     this._projectLoadedListeners.add(listener);
     return () => this._projectLoadedListeners.delete(listener);
   }
@@ -1574,114 +1671,39 @@ export class AppEnvironmentHost {
   // Project switching / creation
   // ---------------------------------------------------------------------------
 
+  /** Create a project, open it, and load it. */
   async createProject(name: string): Promise<ProjectManifest> {
-    await this.prepareProjectTransition();
-    const manifest = await this.projectManager.create(name, {
-      beforeActiveProjectChange: () => this.notifyProjectUnloading(),
-    });
-    await this.completeProjectTransition();
-    return manifest;
+    return this.projectManager.create(name);
   }
 
+  /** Open a project of the active project collection and load it. */
   async switchProject(id: string): Promise<void> {
-    if (this.projectManager.activeProject?.manifest.id === id) {
-      return;
-    }
-    await this.prepareProjectTransition();
-    await this.projectManager.open(id, {
-      beforeActiveProjectChange: () => this.notifyProjectUnloading(),
-    });
-    await this.completeProjectTransition();
-  }
-
-  async switchProjectCollectionAndOpenProject(
-    projectCollectionId: string,
-    projectId: string
-  ): Promise<ProjectCollectionProjectCommitResult> {
-    if (
-      this.projectManager.activeProjectCollection?.projectCollectionId === projectCollectionId &&
-      this.projectManager.activeProject?.manifest.id === projectId
-    ) {
-      return {
-        collection: this.projectManager.activeProjectCollection,
-        project: this.projectManager.activeProject.manifest,
-        access: "ready",
-      };
-    }
-    await this.prepareProjectTransition();
-    const result = await this.projectManager.switchProjectCollectionAndOpenProject(projectCollectionId, projectId, {
-      beforeActiveProjectChange: () => this.notifyProjectUnloading(),
-    });
-    await this.completeProjectTransition();
-    return result;
-  }
-
-  async switchProjectCollectionAndCreateProject(
-    projectCollectionId: string,
-    name: string
-  ): Promise<ProjectCollectionProjectCommitResult> {
-    await this.prepareProjectTransition();
-    const result = await this.projectManager.switchProjectCollectionAndCreateProject(projectCollectionId, name, {
-      beforeActiveProjectChange: () => this.notifyProjectUnloading(),
-    });
-    await this.completeProjectTransition();
-    return result;
+    await this.projectManager.open(id);
   }
 
   /**
-   * Unlock a project collection and initialize the project environment when
-   * unlocking restores the active project.
-   *
-   * @param projectCollectionId - Project collection to unlock.
-   * @param pin - User-entered PIN or phrase.
-   * @returns The unlocked project collection and its ready access status.
+   * Save and close the open project and leave none open. A failed save rejects
+   * and leaves it open and loaded.
    */
-  async unlockProjectCollection(projectCollectionId: string, pin: string): Promise<ProjectCollectionUnlockResult> {
-    const result = await this.projectManager.unlockProjectCollection(projectCollectionId, pin);
-    if (
-      this.projectManager.activeProjectCollection?.projectCollectionId === projectCollectionId &&
-      this.projectManager.activeProject
-    ) {
-      await this.completeProjectTransition();
-    }
-    return result;
+  async closeProject(): Promise<void> {
+    await this.projectManager.close();
   }
 
-  /**
-   * Lock a project collection after flushing app-owned project state.
-   *
-   * @param projectCollectionId - Project collection to lock.
-   */
-  async lockProjectCollection(projectCollectionId: string): Promise<void> {
-    const locksActiveProject =
-      this.projectManager.activeProjectCollection?.projectCollectionId === projectCollectionId &&
-      this.projectManager.activeProject !== undefined;
-    if (locksActiveProject) {
-      await this.prepareProjectTransition();
-    }
-    await this.projectManager.lockProjectCollection(projectCollectionId, {
-      beforeActiveProjectChange: () => this.notifyProjectUnloading(),
-    });
-    if (locksActiveProject) {
-      this.completeProjectUnload();
-    }
-  }
-
-  private async prepareProjectTransition(): Promise<void> {
+  private async saveOpenProject(): Promise<void> {
     // A project whose load hit an unreadable record has an empty brain cache,
     // and flushing it would write over brains the store still holds.
-    if (this.projectManager.activeProject && !this._projectRecordFailure) {
+    if (!this._projectRecordFailure) {
       await this.saveAllBrains();
     }
   }
 
-  private notifyProjectUnloading(): void {
-    for (const listener of this._projectUnloadingListeners) {
-      listener();
+  private unloadProject(reason: ProjectChangeReason): void {
+    if (this._loadedProjectId !== undefined) {
+      this._loadedProjectId = undefined;
+      for (const listener of this._projectUnloadingListeners) {
+        listener(reason);
+      }
     }
-  }
-
-  private completeProjectUnload(): void {
     this._brainCache.clear();
     this._projectRecordFailure = undefined;
     this._pendingBrainRebuild = false;
@@ -1696,18 +1718,23 @@ export class AppEnvironmentHost {
     this._lastCompileResult = undefined;
     this.setCompileDiagnostics(undefined);
     this.setLastResolution(undefined);
+    this._accountedExtensions = {};
+    this._compiler = undefined;
+    this._servedFileSystem = undefined;
     this.bumpDocRevision();
     this.teardownBridge();
   }
 
-  private async completeProjectTransition(): Promise<void> {
-    this.completeProjectUnload();
+  private async loadProject(reason: ProjectChangeReason): Promise<void> {
     await this.initCompiler();
     this.absorbCatalogMovesOutcome(await this.applyCatalogMoves());
     await this.loadBrainsFromProject();
-
+    this._loadedProjectId = this.openProject.manifest.id;
+    if (reason === "started") {
+      return;
+    }
     for (const listener of this._projectLoadedListeners) {
-      listener();
+      listener(reason);
     }
   }
 

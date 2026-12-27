@@ -1,0 +1,137 @@
+{
+  "name": "@wendoo/assistant-providers",
+  "version": "0.1.0",
+  "description": "Assistant providers: what a model provider of the Wendoo assistant is, and the providers themselves, each under its own entry",
+  "license": "MIT",
+  "type": "module",
+  "author": "wendoo-lang",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/wendoo-lang/wendoo-lang.git",
+    "directory": "packages/assistant-providers"
+  },
+  "bugs": {
+    "url": "https://github.com/wendoo-lang/wendoo-lang/issues"
+  },
+  "homepage": "https://github.com/wendoo-lang/wendoo-lang/tree/main/packages/assistant-providers#readme",
+  "keywords": [
+    "wendoo",
+    "assistant",
+    "tile-based",
+    "visual-programming",
+    "typescript",
+    "education",
+    "stem",
+    "coding",
+    "creative-coding",
+    "kodu",
+    "project-spark"
+  ],
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "browser": "./dist/index.js",
+      "import": "./dist/index.js"
+    },
+    "./anthropic": {
+      "types": "./dist/anthropic/index.d.ts",
+      "browser": "./dist/anthropic/index.js",
+      "import": "./dist/anthropic/index.js"
+    },
+    "./hugging-face": {
+      "types": "./dist/hugging-face/index.d.ts",
+      "browser": "./dist/hugging-face/index.js",
+      "import": "./dist/hugging-face/index.js"
+    },
+    "./hugging-face/access": {
+      "types": "./dist/hugging-face/access.d.ts",
+      "browser": "./dist/hugging-face/access.js",
+      "import": "./dist/hugging-face/access.js"
+    },
+    "./local": {
+      "types": "./dist/local/index.d.ts",
+      "browser": "./dist/local/index.js",
+      "import": "./dist/local/index.js"
+    },
+    "./openai": {
+      "types": "./dist/openai/index.d.ts",
+      "browser": "./dist/openai/index.js",
+      "import": "./dist/openai/index.js"
+    }
+  },
+  "wendooBuild": {
+    "script": "build:prod",
+    "outputs": [
+      "dist"
+    ],
+    "postProcessed": false
+  },
+  "scripts": {
+    "build": "tsc --build",
+    "build:prod": "wireit",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo tsconfig.prod.tsbuildinfo",
+    "watch": "tsc --build --watch",
+    "lint:only": "biome lint ./src",
+    "check:only": "biome check ./src",
+    "format:only": "biome format ./src",
+    "lint": "biome lint ./src --write",
+    "check": "biome check ./src --write",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.browser.json && tsc --noEmit -p tsconfig.spec.json",
+    "format": "biome format ./src --write",
+    "pretest": "npm run build:prod",
+    "test": "tsx --tsconfig tsconfig.spec.json --test $(find src -name '*.spec.ts')",
+    "release:patch": "node ../../scripts/release.js patch",
+    "release:minor": "node ../../scripts/release.js minor",
+    "release:major": "node ../../scripts/release.js major"
+  },
+  "wireit": {
+    "build:prod": {
+      "command": "tsc --build tsconfig.prod.json",
+      "dependencies": [
+        "../assistant-harness:build:prod",
+        "../assistant-bridge:build:prod",
+        "../identity:build:prod"
+      ],
+      "files": [
+        "src/**",
+        "!src/**/*.spec.ts",
+        "!src/**/test-only-*.ts",
+        "tsconfig.json",
+        "tsconfig.prod.json",
+        "package-lock.json"
+      ],
+      "output": [
+        "dist/**",
+        "tsconfig.prod.tsbuildinfo"
+      ],
+      "clean": true,
+      "packageLocks": []
+    }
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@wendoo/assistant-harness": "file:../assistant-harness",
+    "@wendoo/identity": "file:../identity",
+    "openai": "^7.82.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.3.15",
+    "@types/node": "^25.3.0",
+    "@wendoo/assistant-bridge": "file:../assistant-bridge",
+    "tsx": "^4.21.0",
+    "typescript": "~5.9.3",
+    "wireit": "^0.14.13"
+  }
+}

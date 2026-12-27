@@ -11,6 +11,7 @@ Packages have internal `file:` dependencies that form a directed graph (the
 api-contract      (no local deps)
 bridge-protocol   (no local deps)
 core              (no local deps)
+identity          (no local deps)
 assistant-relay   -> core
 service-api       -> core
 ui                -> core
@@ -19,7 +20,9 @@ docs              -> core, ui
 ts-compiler       -> core, service-api
 bridge-client     -> bridge-protocol, core, service-api
 assistant-bridge  -> app-host, assistant-relay, core
-assistant-panel   -> assistant-bridge, assistant-relay, core, ui
+assistant-harness -> assistant-bridge, core
+assistant-providers -> assistant-harness, assistant-bridge (dev)
+assistant-panel   -> assistant-bridge, assistant-harness, assistant-providers, assistant-relay, core, ui
 bridge-app        -> app-host, bridge-client, bridge-protocol, core, ts-compiler
 wendoo            -> app-host, assistant-bridge, service-api
 ```
@@ -35,7 +38,7 @@ conformance       -> core
 Private apps (not published to npm):
 
 ```
-ecosim            -> app-host, assistant-bridge, assistant-panel, assistant-relay, bridge-app, core, docs, ts-compiler, ui, wendoo (dev)
+ecosim            -> app-host, assistant-bridge, assistant-panel, assistant-providers, bridge-app, core, docs, identity, ts-compiler, ui, wendoo (dev), assistant-harness (dev)
 ecosim-rbx        -> core
 vscode-bridge     -> bridge-protocol, bridge-session
 vscode-extension  -> app-host, bridge-app, bridge-client, bridge-protocol, service-api (all dev)

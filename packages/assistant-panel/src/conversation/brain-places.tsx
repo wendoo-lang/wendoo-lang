@@ -1,14 +1,14 @@
-import { locateRules } from "@wendoo/assistant-bridge";
+import { findRule } from "@wendoo/assistant-bridge";
 import type { BrainDef } from "@wendoo/core/brain/model";
 import type { EditedBrain, EditedBrainPlace } from "@wendoo/ui/brain-editor/EditedBrainContext";
-import { createContext, type ReactNode, useContext } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useReducer } from "react";
 import type { EditedBrainWorkspaces } from "../app/edited-brain-workspaces";
 
 /** Where one rule of the document stands. */
 export interface RulePlace {
   /** Durable id of the page the rule stands on. */
   readonly pageId: string;
-  /** The rule's position on that page, counting the rules nested under others in the same sequence. */
+  /** The number the editor shows for the rule on that page. */
   readonly line: number;
 }
 
@@ -23,29 +23,28 @@ export interface BrainPlaces {
    * rule the document no longer holds, and for one standing on no page.
    */
   readonly locateRule: (ruleId: string) => RulePlace | undefined;
+  /** Whether the document holds the page `pageId` as it is right now. */
+  readonly hasPage: (pageId: string) => boolean;
   /** Show `place` in the editor, recording the person's reaching for it as their own. */
   readonly reveal: (place: EditedBrainPlace) => void;
+  /** Call `listener` after every change to the document, undos included. Returns the unsubscribe function. */
+  readonly onChange: (listener: () => void) => () => void;
 }
 
-/**
- * Where `ruleId` stands in `brainDef`: its page, and its position there counted
- * over the page's rules in document order, the rules nested under others counted
- * in the same sequence.
- */
+/** Where `ruleId` stands in `brainDef`, or `undefined` for a rule it holds on no page. */
 function rulePlaceIn(brainDef: BrainDef, ruleId: string): RulePlace | undefined {
-  let onPageId: string | undefined;
-  let line = 0;
-  for (const located of locateRules(brainDef)) {
-    const pageId = located.rule.page()?.pageId();
-    if (pageId === undefined) continue;
-    if (pageId !== onPageId) {
-      onPageId = pageId;
-      line = 0;
-    }
-    line++;
-    if (located.ruleId === ruleId) return { pageId, line };
+  const located = findRule(brainDef, ruleId);
+  const pageId = located?.rule.page()?.pageId();
+  return located && pageId !== undefined ? { pageId, line: located.line } : undefined;
+}
+
+/** Whether a page of `brainDef` is `pageId`. */
+function holdsPage(brainDef: BrainDef, pageId: string): boolean {
+  const pages = brainDef.pages();
+  for (let at = 0; at < pages.size(); at++) {
+    if (pages.get(at)?.pageId() === pageId) return true;
   }
-  return undefined;
+  return false;
 }
 
 /**
@@ -59,14 +58,29 @@ export function brainPlacesOf(
   workspaces: EditedBrainWorkspaces
 ): BrainPlaces | undefined {
   if (edited === undefined) return undefined;
-  const { brainDef, reveal } = edited;
+  const { brainDef, history, reveal } = edited;
   return {
     locateRule: (ruleId: string): RulePlace | undefined => rulePlaceIn(brainDef, ruleId),
+    hasPage: (pageId: string): boolean => holdsPage(brainDef, pageId),
     reveal: (place: EditedBrainPlace): void => {
       workspaces.notePersonInteraction(brainDef.id());
       reveal(place);
     },
+    onChange: (listener: () => void): (() => void) => history.onChange(() => listener()),
   };
+}
+
+/**
+ * `places` as a new object after every change to the document, so what was drawn
+ * from it is drawn again.
+ */
+export function useCurrentPlaces(places: BrainPlaces | undefined): BrainPlaces | undefined {
+  const [changes, noteChange] = useReducer((count: number) => count + 1, 0);
+  useEffect(() => places?.onChange(noteChange), [places]);
+  return useMemo(() => {
+    void changes;
+    return places && { ...places };
+  }, [places, changes]);
 }
 
 const BrainPlacesContext = createContext<BrainPlaces | undefined>(undefined);

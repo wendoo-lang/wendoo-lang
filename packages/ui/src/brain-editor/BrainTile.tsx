@@ -8,6 +8,7 @@ import { BrainBadge, problemBadgeClasses } from "./BrainBadge";
 import { useBrainEditorConfig } from "./BrainEditorContext";
 import { kRuleChromeLayer, kRuleContentLayer } from "./editor-layers";
 import { kPageGridSelectionAttribute } from "./page-grid-selection";
+import { kTileBoxAttribute } from "./rule-elements";
 import { customLiteralValueNode, TileValue } from "./TileValue";
 import type { TileBadge } from "./tile-badges";
 import {
@@ -151,6 +152,7 @@ export const BrainTile = forwardRef<HTMLButtonElement, BrainTileProps>(
 
     return (
       <div
+        {...{ [kTileBoxAttribute]: "" }}
         className={`relative self-center transition-transform duration-100 ${isPageGridSelected ? "brain-tile-selected" : "hover:scale-105"}`}
       >
         {isAsyncAction && (

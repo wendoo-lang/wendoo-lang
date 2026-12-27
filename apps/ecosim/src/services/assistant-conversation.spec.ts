@@ -1,148 +1,113 @@
 /**
- * Drives this app's own assistant composition -- the manifest it declares, the
- * workspaces the editor stands, and the session machine the provider wraps --
- * through whole conversations against a scripted service. Reads the result out
- * of the conversation record and out of the editor's document.
+ * Drives this app's own assistant composition -- its target's manifest, the
+ * workspaces its editor holds, and the assistant over both -- through whole
+ * turns whose model calls are written out. Reads the result out of the
+ * conversation and out of the editor's document.
  */
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { assistantToolManifest } from "@wendoo/assistant-bridge/relay";
 import { ruleIdAt } from "@wendoo/assistant-bridge/testing";
-import type { EditedBrainWorkspaces } from "@wendoo/assistant-panel";
-import { createEditedBrainWorkspaces } from "@wendoo/assistant-panel";
-import { recordFor } from "@wendoo/assistant-panel/conversation/store";
-import type { AssistantChannel } from "@wendoo/assistant-panel/session/channel";
-import { AssistantMachine, AssistantStatus } from "@wendoo/assistant-panel/session/machine";
-import type { ScriptedService } from "@wendoo/assistant-panel/testing/scripted-service";
-import { runScriptedService } from "@wendoo/assistant-panel/testing/scripted-service";
-import type { ConversationAssistantEntry, ConversationRecord, ConversationToolCall } from "@wendoo/assistant-relay";
-import type { RelayLoopback } from "@wendoo/assistant-relay/testing";
-import { createRelayLoopback } from "@wendoo/assistant-relay/testing";
-import { __test__clientBuild } from "@wendoo/core/__test__";
+import type { ScriptedCall } from "@wendoo/assistant-harness/testing";
+import { ScriptedTransport } from "@wendoo/assistant-harness/testing";
+import { createAssistant, createEditedBrainWorkspaces } from "@wendoo/assistant-panel";
 import { coreModule, createWendooEnvironment, List } from "@wendoo/core/app";
 import type { BrainPageDef, BrainRuleDef } from "@wendoo/core/brain/model";
 import { BrainCommandHistory, BrainDef } from "@wendoo/core/brain/model";
 import type { EditedBrain } from "@wendoo/ui";
 import { createEcosimModule } from "@/brain/index";
 import { TileIds } from "@/brain/tileids";
-import { createTargetAdapter } from "@/rehearsal/adapter";
-import { sourceRehearsalContent } from "@/rehearsal/source-content";
+import { sourceTileDocContent } from "@/docs/source-tile-docs";
+import { ecosimTargetFacts } from "./ecosim-target-facts";
 
-/** The app's own assets, read from the tree these specs run in. */
-const CONTENT = sourceRehearsalContent();
+/** The WHEN tiles a written turn authors: seeing a carnivore. */
+const authoredWhenTiles = ["tile.sensor->sensor.see", `tile.modifier->${TileIds.Modifier.ActorKindCarnivore}`];
 
-/** The WHEN tiles one scripted turn authors: seeing a carnivore. */
-const authoredWhenTiles = ["tile.sensor->sensor.see", `tile.modifier->${TileIds.Modifier.ActorKindCarnivore}`] as const;
-
-/** The DO tiles one scripted turn authors: fleeing what it sees. */
+/** The DO tiles a written turn authors: fleeing what it sees. */
 const authoredDoTiles = [
   "tile.actuator->actuator.move",
   `tile.modifier->${TileIds.Modifier.MovementAwayFrom}`,
   "tile.literal->struct:<ActorRef>->it",
-] as const;
+];
 
-/** Undoable history entries the authoring turn leaves, one per accepted run. */
-const authoredEdits = 2;
-
-/** The propose_edit calls the authoring turn makes against the rule `ruleId` names. */
-function authoringCalls(ruleId: string) {
+/** One turn that looks at the catalog, authors the rule `ruleId` names, and finishes. */
+function authoring(ruleId: string): readonly ScriptedCall[] {
+  const placing = (id: string, side: string, tileIds: readonly string[]) => ({
+    id,
+    name: "propose_edit",
+    input: { op: "placeTiles", ruleId, side, tileIds },
+  });
   return [
-    {
-      name: "propose_edit",
-      input: { op: "placeTiles", ruleId, side: "when", tileIds: [...authoredWhenTiles] },
-    },
-    {
-      name: "propose_edit",
-      input: { op: "placeTiles", ruleId, side: "do", tileIds: [...authoredDoTiles] },
-    },
+    { toolCalls: [{ id: "look", name: "read_catalog", input: {} }] },
+    { toolCalls: [placing("when", "when", authoredWhenTiles), placing("do", "do", authoredDoTiles)] },
+    { text: ["It now runs from them."] },
   ];
 }
 
-/** One turn that looks at the catalog, authors the rule `ruleId` names, and finishes. */
-function authoringTurn(ruleId: string): ScriptedService {
-  return {
-    turns: [
+/** The app's composition, with a model that plays `scripts`, one per conversation in the order they are begun. */
+function appStand(scripts: (readonly ScriptedCall[])[]) {
+  const environment = createWendooEnvironment({ modules: [coreModule(), createEcosimModule()] });
+  const target = ecosimTargetFacts(sourceTileDocContent());
+  const workspaces = createEditedBrainWorkspaces({ environment, tileDocs: target.tileDocs() });
+  const assistant = createAssistant({
+    providers: [
       {
-        steps: [
-          { kind: "narration", text: "I will watch for carnivores first." },
-          { kind: "toolCalls", calls: [{ name: "read_catalog", input: {} }] },
-          { kind: "toolCalls", calls: authoringCalls(ruleId) },
-          { kind: "narration", text: "Now I run from them." },
-        ],
+        id: "written",
+        displayName: "Written",
+        cost: "none",
+        load: () =>
+          Promise.resolve({
+            id: "written",
+            displayName: "Written",
+            guide: { body: { en: "" }, links: [] },
+            access: { kind: "key", looksValid: () => true },
+            check: () => Promise.resolve(),
+            createTransport: () => new ScriptedTransport(scripts.shift() ?? []),
+          }),
       },
     ],
-  };
-}
-
-/** One turn that narrates and then waits to be stopped. */
-function haltingTurn(): ScriptedService {
-  return { turns: [{ steps: [{ kind: "narration", text: "Thinking about it." }, { kind: "awaitStop" }] }] };
-}
-
-/** The app's composition under test, and the sessions it opened. */
-interface Stand {
-  readonly machine: AssistantMachine;
-  readonly workspaces: EditedBrainWorkspaces;
-  /** Opens a working copy of a brain named `name`, as the editor does. */
-  editorOpenedOn(name: string): EditedBrain;
-  /** How many sessions the machine has asked for. */
-  connects(): number;
-  /** Resolves once every scripted service has played out. */
-  settled(): Promise<void>;
-  record(brainId: string): ConversationRecord;
-}
-
-/**
- * Stand the app's composition with every session answered by the script
- * `script` builds for the rule the edited document opens with. Each session
- * gets its own script, so a turn addresses the rule of the brain it is for.
- */
-function appStand(script: (ruleId: string) => ScriptedService): Stand {
-  const environment = createWendooEnvironment({ modules: [coreModule(), createEcosimModule()] });
-  const adapter = createTargetAdapter(CONTENT);
-  const workspaces = createEditedBrainWorkspaces({ environment, adapter });
-  const services: Promise<void>[] = [];
-  let connects = 0;
-
-  const connect = (): Promise<AssistantChannel> => {
-    connects++;
-    const loopback: RelayLoopback = createRelayLoopback();
-    const activeBrainId = machine.getState().store.activeBrainId!;
-    const editedRuleId = ruleIdAt(workspaces.workspaceFor(activeBrainId).brainDef, "0/0");
-    services.push(runScriptedService(loopback, script(editedRuleId)));
-    return Promise.resolve({
-      send: (message) => loopback.toolServer.send(message),
-      next: () => loopback.toolServer.next(),
-      close: () => loopback.toolServer.close(),
-      closed: loopback.toolServer.closed,
-    });
-  };
-
-  const machine = new AssistantMachine({
-    connect,
-    manifest: assistantToolManifest(adapter),
-    clientBuild: __test__clientBuild,
+    storage: {
+      person: () => undefined,
+      isShared: () => false,
+      savesShared: () => false,
+      hasStopped: () => false,
+      load: () => ({ connection: { kind: "key", key: "written-key" }, remembered: true }),
+      save: () => {},
+      clear: () => {},
+      loadChoice: () => "written",
+      saveChoice: () => {},
+      clearChoice: () => {},
+      wasSpendingTold: () => false,
+      noteSpendingTold: () => {},
+      subscribe: () => () => {},
+    },
+    manifest: target.manifest(),
     workspace: workspaces.workspaceFor,
   });
 
-  return {
-    machine,
-    workspaces,
-    editorOpenedOn: (name) => ({
+  /** Open a working copy of a brain named `name`, as the editor does. */
+  const openEditorOn = (name: string): EditedBrain => {
+    const edited: EditedBrain = {
       brainDef: BrainDef.emptyBrainDef(environment.brainServices, name).workingCopy(
         List.from(environment.tileCatalogs())
       ),
       history: new BrainCommandHistory(),
       reveal: () => {},
       takeKeyboard: () => false,
-    }),
-    connects: () => connects,
-    settled: async () => {
-      await Promise.all(services);
-    },
-    record: (brainId) => recordFor(machine.getState().store, brainId),
+    };
+    workspaces.setEditedBrain(edited);
+    return edited;
   };
+  /** Ask for `text` about `edited` and wait for the turn to end. */
+  const ask = async (edited: EditedBrain, text: string): Promise<void> => {
+    const conversation = assistant.conversation(edited.brainDef.id());
+    conversation.setDraft(text);
+    conversation.send();
+    while (conversation.getState().turns.some((turn) => !turn.ending)) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  };
+  return { ask, assistant, openEditorOn, workspaces };
 }
 
 /** The tile ids on `side` of the document's first rule. */
@@ -155,136 +120,59 @@ function ruleSideTileIds(brainDef: BrainDef, side: "when" | "do"): string[] {
     .map((tile) => tile.tileId);
 }
 
-/** The one assistant turn in `record`. */
-function onlyTurn(record: ConversationRecord): ConversationAssistantEntry {
-  const turns = record.entries.filter((entry) => entry.kind === "assistant");
-  assert.equal(turns.length, 1, "the record holds one turn");
-  return turns[0] as ConversationAssistantEntry;
-}
+describe("a turn over this app's composition", () => {
+  test("lands its tiles in the editor's document as entries its own undo takes back", async () => {
+    const scripts: (readonly ScriptedCall[])[] = [];
+    const { ask, assistant, openEditorOn } = appStand(scripts);
+    const edited = openEditorOn("Herbivore Brain");
+    scripts.push(authoring(ruleIdAt(edited.brainDef, "0/0")));
 
-/** The calls `turn` made, in the order it made them. */
-function callsOf(turn: ConversationAssistantEntry): ConversationToolCall[] {
-  return turn.steps.flatMap((step) => (step.kind === "toolCall" ? [step.call] : []));
-}
+    await ask(edited, "I want you to run away from carnivores");
 
-/** What `turn` narrated, as the transcript reads it end to end. */
-function narrationOf(turn: ConversationAssistantEntry): string {
-  return turn.steps.map((step) => (step.kind === "narration" ? step.text : "")).join("");
-}
-
-/** Resolves once `predicate` holds of the machine's state, or fails. */
-async function settle(stand: Stand, predicate: () => boolean): Promise<void> {
-  for (let waited = 0; waited < 400; waited++) {
-    if (predicate()) return;
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-  throw new Error("the machine never reached the state the test waited for");
-}
-
-describe("a whole conversation over this app's composition", () => {
-  test("lands the turn's tiles in the editor's document and records what it did", async () => {
-    const stand = appStand(authoringTurn);
-    const edited = stand.editorOpenedOn("Herbivore Brain");
-    const brainId = edited.brainDef.id();
-    stand.workspaces.setEditedBrain(edited);
-    stand.machine.setActiveBrain(brainId);
-
-    stand.machine.send("I want you to run away from carnivores");
-    await settle(stand, () => stand.machine.getState().status !== AssistantStatus.TurnActive);
-    await stand.settled();
-
-    const record = stand.record(brainId);
-    assert.deepEqual(record.entries[0], { kind: "user", text: "I want you to run away from carnivores" });
-    const turn = onlyTurn(record);
-    assert.deepEqual(turn.ending, { kind: "end", code: "complete" });
-    assert.deepEqual(
-      callsOf(turn).map((call) => call.name),
-      ["read_catalog", "propose_edit", "propose_edit"]
-    );
-    assert.deepEqual(
-      callsOf(turn).map((call) => call.outcome.kind),
-      ["ok", "ok", "ok"]
-    );
-    assert.ok(narrationOf(turn).length > 0, "the turn recorded what it narrated");
-    assert.deepEqual(
-      turn.steps.map((step) => step.kind),
-      ["narration", "toolCall", "toolCall", "toolCall", "narration"],
-      "the turn's narration and calls stand in the order they arrived"
-    );
-    assert.deepEqual(ruleSideTileIds(edited.brainDef, "when"), [...authoredWhenTiles]);
-    assert.deepEqual(ruleSideTileIds(edited.brainDef, "do"), [...authoredDoTiles]);
-    assert.equal(edited.history.undoDepth(), authoredEdits);
+    const [turn] = assistant.conversation(edited.brainDef.id()).getState().turns;
+    assert.deepEqual(turn?.ending, { kind: "finished", message: "It now runs from them." });
+    assert.deepEqual(turn?.changes?.rules, { added: 1, changed: 0, removed: 0 });
+    assert.deepEqual(ruleSideTileIds(edited.brainDef, "when"), authoredWhenTiles);
+    assert.deepEqual(ruleSideTileIds(edited.brainDef, "do"), authoredDoTiles);
+    assert.equal(edited.history.undoDepth(), 2, "one entry per accepted proposal");
   });
 
-  test("ends the turn the person stopped", async () => {
-    const stand = appStand(haltingTurn);
-    const edited = stand.editorOpenedOn("Herbivore Brain");
-    const brainId = edited.brainDef.id();
-    stand.workspaces.setEditedBrain(edited);
-    stand.machine.setActiveBrain(brainId);
+  test("reaches the brain the editor holds, and each brain keeps its own conversation", async () => {
+    const scripts: (readonly ScriptedCall[])[] = [];
+    const { ask, assistant, openEditorOn } = appStand(scripts);
+    const brains: EditedBrain[] = [];
+    for (const name of ["Herbivore Brain", "Carnivore Brain"]) {
+      const edited = openEditorOn(name);
+      scripts.push(authoring(ruleIdAt(edited.brainDef, "0/0")));
+      await ask(edited, name);
+      brains.push(edited);
+    }
 
-    stand.machine.send("keep going forever");
-    await settle(stand, () => stand.record(brainId).entries.length > 1);
-    stand.machine.stop();
-    await settle(stand, () => stand.machine.getState().status !== AssistantStatus.TurnActive);
-    await stand.settled();
-
-    assert.deepEqual(onlyTurn(stand.record(brainId)).ending, { kind: "end", code: "stopped" });
+    for (const { brainDef } of brains) {
+      const { turns } = assistant.conversation(brainDef.id()).getState();
+      assert.deepEqual(
+        turns.map(({ request }) => request),
+        [{ kind: "text", text: brainDef.name() }]
+      );
+      assert.deepEqual(ruleSideTileIds(brainDef, "when"), authoredWhenTiles);
+    }
   });
-});
 
-describe("two brains edited in turn", () => {
-  test("keeps each brain's conversation to itself and shows the one the editor stands", async () => {
-    const stand = appStand(authoringTurn);
-    const herbivore = stand.editorOpenedOn("Herbivore Brain");
-    const carnivore = stand.editorOpenedOn("Carnivore Brain");
+  test("carries on with a brain's conversation once its editor is opened again", async () => {
+    const { ask, assistant, openEditorOn, workspaces } = appStand([
+      [{ text: ["Which one?"] }, { text: ["The red one."] }],
+    ]);
+    const edited = openEditorOn("Herbivore Brain");
+    await ask(edited, "chase one");
 
-    stand.workspaces.setEditedBrain(herbivore);
-    stand.machine.setActiveBrain(herbivore.brainDef.id());
-    stand.machine.send("run away from carnivores");
-    await settle(stand, () => stand.machine.getState().status !== AssistantStatus.TurnActive);
+    workspaces.setEditedBrain(undefined);
+    workspaces.setEditedBrain(edited);
+    await ask(edited, "the red one");
 
-    stand.workspaces.setEditedBrain(carnivore);
-    stand.machine.setActiveBrain(carnivore.brainDef.id());
-    stand.machine.send("chase the herbivores");
-    await settle(stand, () => stand.machine.getState().status !== AssistantStatus.TurnActive);
-    await stand.settled();
-
-    const shown = stand.machine.getState().store;
-    assert.equal(shown.activeBrainId, carnivore.brainDef.id());
+    const { turns } = assistant.conversation(edited.brainDef.id()).getState();
     assert.deepEqual(
-      stand.record(herbivore.brainDef.id()).entries.map((entry) => entry.kind),
-      ["user", "assistant"]
+      turns.map(({ ending }) => ending?.kind),
+      ["finished", "finished"]
     );
-    assert.deepEqual(
-      stand.record(carnivore.brainDef.id()).entries.map((entry) => entry.kind),
-      ["user", "assistant"]
-    );
-    assert.equal(stand.connects(), 2, "each brain opened its own session");
-    assert.deepEqual(ruleSideTileIds(herbivore.brainDef, "when"), [...authoredWhenTiles]);
-    assert.deepEqual(ruleSideTileIds(carnivore.brainDef, "when"), [...authoredWhenTiles]);
-  });
-});
-
-describe("an editor closed and opened again on the same brain", () => {
-  test("reuses the session the first open stood", async () => {
-    const stand = appStand(authoringTurn);
-    const edited = stand.editorOpenedOn("Herbivore Brain");
-    const brainId = edited.brainDef.id();
-
-    stand.workspaces.setEditedBrain(edited);
-    stand.machine.setActiveBrain(brainId);
-    stand.machine.openSession(brainId);
-    await settle(stand, () => stand.machine.getState().status === AssistantStatus.Ready);
-
-    stand.workspaces.setEditedBrain(undefined);
-    stand.workspaces.setEditedBrain(edited);
-    stand.machine.openSession(brainId);
-    stand.machine.send("run away from carnivores");
-    await settle(stand, () => stand.machine.getState().status !== AssistantStatus.TurnActive);
-    await stand.settled();
-
-    assert.equal(stand.connects(), 1, "the brain's session outlived the editor");
-    assert.deepEqual(onlyTurn(stand.record(brainId)).ending, { kind: "end", code: "complete" });
   });
 });

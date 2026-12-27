@@ -124,5 +124,4 @@ The rule fires on every frame while the output is true.
 - A false first think after the page is entered returns false. Entering the page from another page forgets the last true think; restart page keeps it. Each placed linger keeps its own. With 0 or less it is true only on thinks the condition is true.
 - DO reads nothing on the thinks linger adds after the condition falls.
 - After a sensor that reads something only when it finds it, it keeps firing for the duration after the sensor loses it.
-- To rehearse it, stage the condition true, then false, and read its dispatch entries: the thinks its output stays true after the fall are the duration in thinks. Run well past them.
 ```

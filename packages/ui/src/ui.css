@@ -56,6 +56,10 @@
      is legible as their container.
      --color-brain-armed is the ring drawn around the tile the tile picker is
      armed on; it must stay clear of every hue a tile fill can take.
+     --color-brain-edit-mark is what fades for a moment where an edit was made:
+     the outline around a tile just placed, and the bar where a tile or a rule
+     was removed. It is drawn on the rule card and on the desk, beside any ring a
+     tile carries, and must be bright against the rule and desk stops.
      --color-brain-desk-shade is the shade cast onto the desk, alpha included:
      the vignette along the desk's inner edge and the drop shadow of the
      offering panel standing on it.
@@ -71,6 +75,7 @@
   --color-brain-rule-to: #8b6cf3;
   --color-brain-panel: #241c4d;
   --color-brain-armed: #eef1f5;
+  --color-brain-edit-mark: #fff;
   /* The editor's accent, worn by FILLS AND RINGS: the ring around the band the
      keyboard is walking, the filter box's focus border, the pivot's current
      position, and the page grid's selection -- both the selected cell's ring and
@@ -313,6 +318,104 @@
 
   .brain-page-frame:focus-within {
     border-color: color-mix(in srgb, var(--color-brain-accent) var(--brain-grid-ring-mix), transparent);
+  }
+}
+
+/* ==========================================================================
+   Edit marks
+
+   A tile's box carries data-edit-placed while the outline of a placed tile
+   fades on it. An element beside a gap carries data-edit-gap, listing the edges
+   the gap lies at, while the bar of a removal fades there: a tile's box or the
+   end of a side for a removed tile, a rule's card or the end of the page for a
+   removed rule. The outline is the element's ::before and the bar its ::after,
+   so both may stand at once.
+
+   The outline is drawn outside whatever rings the tile's button carries, so the
+   selection and the armed ring stay in sight beside it. The bar is drawn over
+   those of the tile next to it, and past their ends.
+   ========================================================================== */
+
+:root {
+  /* How long a mark takes to fade, and how thick it is drawn. */
+  --brain-edit-mark-duration: 500ms;
+  --brain-edit-mark-width: 3px;
+}
+
+@layer components {
+  [data-edit-placed] {
+    --brain-edit-mark-offset: 0px;
+  }
+
+  /* Over the tiles beside it, which a widely offset outline and a bar reach. */
+  [data-tile-box]:is([data-edit-placed], [data-edit-gap]) {
+    z-index: 1;
+  }
+
+  .brain-tile-selected[data-edit-placed] {
+    --brain-edit-mark-offset: var(--brain-selection-ring-width);
+  }
+
+  /* An armed tile carries a 3px ring, with the selection's outside it. */
+  [data-edit-placed]:has(> .ring-brain-armed) {
+    --brain-edit-mark-offset: calc(3px + var(--brain-selection-ring-width));
+  }
+
+  [data-edit-placed]::before,
+  [data-edit-gap]::after {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    opacity: 0;
+    pointer-events: none;
+    animation: brain-edit-mark var(--brain-edit-mark-duration) ease-in;
+  }
+
+  [data-edit-placed]::before {
+    inset: 0;
+    border-radius: var(--radius-lg);
+    outline: var(--brain-edit-mark-width) solid var(--color-brain-edit-mark);
+    outline-offset: var(--brain-edit-mark-offset);
+  }
+
+  /* A box reaching to the far side of a bar centred in the 4px between two
+     tiles, of which only the sides at a gap are drawn. */
+  [data-edit-gap]::after {
+    --brain-edit-gap-reach: calc(-2px - var(--brain-edit-mark-width) / 2);
+    inset: -10px var(--brain-edit-gap-reach);
+    border: 0 solid var(--color-brain-edit-mark);
+  }
+
+  [data-edit-gap~="before"]::after {
+    border-left-width: var(--brain-edit-mark-width);
+  }
+
+  [data-edit-gap~="after"]::after {
+    border-right-width: var(--brain-edit-mark-width);
+  }
+
+  /* Rules stand below one another, the same 4px apart, so their bars lie across. */
+  :is([data-rule-id], [data-rules-end])[data-edit-gap]::after {
+    inset: var(--brain-edit-gap-reach) 0;
+    min-width: 16rem;
+    border-inline-width: 0;
+  }
+
+  :is([data-rule-id], [data-rules-end])[data-edit-gap~="before"]::after {
+    border-top-width: var(--brain-edit-mark-width);
+  }
+
+  :is([data-rule-id], [data-rules-end])[data-edit-gap~="after"]::after {
+    border-bottom-width: var(--brain-edit-mark-width);
+  }
+}
+
+@keyframes brain-edit-mark {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
   }
 }
 

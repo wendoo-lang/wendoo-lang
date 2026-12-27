@@ -9,6 +9,7 @@ import {
   type ProjectCollection,
   type ProjectFileSystem,
   type ProjectManager,
+  type ProjectTransitionHandler,
 } from "@wendoo/app-host";
 import {
   AppEnvironmentHost,
@@ -89,12 +90,7 @@ function installEmptyLocalStorage(): () => void {
 }
 
 function stubProjectManager(filesystem: ProjectFileSystem, initialExtensions: Record<string, string>): ProjectManager {
-  const collection: ProjectCollection = {
-    projectCollectionId: "collection-1",
-    name: "Collection",
-    createdAt: 1,
-    updatedAt: 1,
-  };
+  const collection: ProjectCollection = { projectCollectionId: "collection-1", createdAt: 1 };
   let activeProject: ActiveProject = {
     manifest: {
       id: "sim-p1",
@@ -113,11 +109,12 @@ function stubProjectManager(filesystem: ProjectFileSystem, initialExtensions: Re
       return activeProject;
     },
     activeProjectCollection: collection,
-    async init(): Promise<void> {},
-    async getProjectCollectionState(): Promise<{ access: "ready" }> {
-      return { access: "ready" };
+    async init(_name: string, handler: ProjectTransitionHandler): Promise<void> {
+      await handler.load("started");
     },
-    async ensureDefaultProject(): Promise<void> {},
+    async whileOpen<T>(_projectId: string, work: () => Promise<T>): Promise<T> {
+      return work();
+    },
     async updateActive(updates: { extensions?: Record<string, string> }): Promise<void> {
       activeProject = {
         manifest: { ...activeProject.manifest, ...updates },

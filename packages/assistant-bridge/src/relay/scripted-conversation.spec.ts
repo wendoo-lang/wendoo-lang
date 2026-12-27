@@ -124,7 +124,9 @@ async function runToolServer(loopback: RelayLoopback, ws: AuthoringWorkspace): P
   for (;;) {
     const message = await loopback.toolServer.next();
     seen.push(message.type);
-    if (message.type === "turn:toolCalls") loopback.toolServer.send(await serveToolCalls(ws, message));
+    if (message.type === "turn:toolCalls") {
+      loopback.toolServer.send(await serveToolCalls(ws, message, { adapter: createTargetAdapter() }));
+    }
     if (message.type === "turn:end") return seen;
   }
 }
@@ -134,7 +136,7 @@ async function runInProcess(ws: AuthoringWorkspace): Promise<unknown[]> {
   const payloads: unknown[] = [];
   for (const step of script) {
     for (const call of step.calls) {
-      payloads.push((await executeToolCall(ws, call.name, call.input)).payload);
+      payloads.push((await executeToolCall(ws, call.name, call.input, createTargetAdapter())).payload);
     }
   }
   return payloads;

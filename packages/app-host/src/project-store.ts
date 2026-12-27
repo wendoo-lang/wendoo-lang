@@ -10,12 +10,10 @@ export interface ProjectCollectionTabSession {
   readonly activeProjectId?: string;
 }
 
-/** One project, named together with the project collection that holds it. */
-export interface ProjectRef {
-  /** Project collection holding the project. */
-  readonly projectCollectionId: string;
-  /** Project within that project collection. */
-  readonly projectId: string;
+/** Where {@link ProjectStore.moveProjectLeavingCopy} put a project. */
+export interface MovedProject {
+  readonly manifest: ProjectManifest;
+  readonly projectCollection: ProjectCollection;
 }
 
 /**
@@ -26,26 +24,16 @@ export interface ProjectStore {
   /** Prefix used to scope this store's underlying storage keys. */
   readonly keyPrefix: string;
 
-  /** List all non-deleted project collections. */
-  listProjectCollections(): Promise<ProjectCollection[]>;
-  /** Look up a non-deleted project collection by id. */
+  /** Look up a project collection by id. */
   getProjectCollection(projectCollectionId: string): Promise<ProjectCollection | undefined>;
-  /** Create a project collection with a trimmed, non-empty display name. */
-  createProjectCollection(name: string): Promise<ProjectCollection>;
-  /** Patch the mutable fields of a project collection. Names are trimmed and validated. */
-  updateProjectCollection(
-    projectCollectionId: string,
-    updates: Partial<Pick<ProjectCollection, "name" | "pinVerifier">>
-  ): Promise<void>;
-  /** Tombstone a project collection. */
-  deleteProjectCollection(projectCollectionId: string): Promise<void>;
-  /** Return the bootstrap project collection, creating it when needed. */
-  ensureDefaultProjectCollection(): Promise<ProjectCollection>;
+  /**
+   * Return the project collection with the given id, creating it if absent.
+   * Concurrent calls with one id, from any tab, resolve to one collection.
+   */
+  getOrCreateProjectCollection(projectCollectionId: string): Promise<ProjectCollection>;
 
   /** List all non-deleted project manifests in one project collection. */
   listProjects(projectCollectionId: string): Promise<ProjectManifest[]>;
-  /** Count non-deleted projects for each non-deleted project collection. */
-  countProjectsByCollection(): Promise<Map<string, number>>;
   /** Look up a single non-deleted manifest by id. */
   getProject(id: string): Promise<ProjectManifest | undefined>;
   /** Create a new, empty project in the given project collection. */
@@ -54,7 +42,8 @@ export interface ProjectStore {
   deleteProject(id: string): Promise<void>;
   /**
    * Patch the mutable fields of a project's manifest. `version` is the
-   * project's own content semver.
+   * project's own content semver. Fields absent from `updates` keep the values
+   * concurrent calls give them.
    */
   updateProject(
     id: string,
@@ -70,6 +59,14 @@ export interface ProjectStore {
     targetProjectCollectionId: string,
     newName: string
   ): Promise<ProjectManifest>;
+  /**
+   * Put a project, with its id, in another project collection, which is created
+   * if absent, and leave a copy where it was: one with a new id and the same
+   * manifest otherwise, timestamps included, the same files and app data. All in
+   * one transaction. Rejects with `PROJECT_NOT_FOUND` when the project is
+   * missing or tombstoned.
+   */
+  moveProjectLeavingCopy(id: string, targetProjectCollectionId: string): Promise<MovedProject>;
 
   /** Load the persisted project file snapshot for `id`, or `undefined` if none. */
   loadProjectFiles(id: string): Promise<ProjectFileSnapshot | undefined>;
@@ -100,11 +97,11 @@ export interface ProjectStore {
   setProjectSession(session: ProjectCollectionTabSession | undefined): void;
 
   /**
-   * Read the most recently opened project, or `undefined` when this app
-   * namespace has never opened one. The record survives browser restarts and
-   * may name a project or project collection that has since been deleted.
+   * Read the id of the project most recently opened in a project collection,
+   * or `undefined` when none has been. The record survives browser restarts
+   * and may name a project that has since been deleted.
    */
-  getLastOpenedProject(): ProjectRef | undefined;
-  /** Record `lastOpened` as the most recently opened project. */
-  setLastOpenedProject(lastOpened: ProjectRef): void;
+  getLastOpenedProject(projectCollectionId: string): string | undefined;
+  /** Record `projectId` as the project most recently opened in a project collection. */
+  setLastOpenedProject(projectCollectionId: string, projectId: string): void;
 }

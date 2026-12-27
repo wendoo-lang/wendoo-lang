@@ -28,13 +28,16 @@ Wendoo draws inspiration from other tile-based programming systems past and pres
 | Package | Description |
 |---------|-------------|
 | [@wendoo/core](packages/core/) | Wendoo Language runtime -- tiles, parser, compiler, VM (multi-target: Roblox, Node.js, ESM) |
-| [@wendoo/app-host](packages/app-host/) | Project management, workspace storage, and IDB persistence for Wendoo apps |
+| [@wendoo/app-host](packages/app-host/) | Project management, project file storage, and IDB persistence for Wendoo apps |
 | [@wendoo/ui](packages/ui/) | Shared React UI -- shadcn/ui primitives + brain editor components |
 | [@wendoo/docs](packages/docs/) | Shared documentation subsystem -- renders as in-app sidebar or full-screen SPA |
 | [@wendoo/ts-compiler](packages/ts-compiler/) | TypeScript-to-Wendoo bytecode compiler |
 | [@wendoo/conformance](packages/conformance/) | Cross-VM conformance corpus -- the shared host profile, trace grammar, and goldens every Wendoo VM is verified against |
 | [@wendoo/assistant-bridge](packages/assistant-bridge/) | Assistant bridge -- the open tool contract, catalog digest, trace summarizer, target adapter interface, and rehearsal adapter kit |
+| [@wendoo/assistant-harness](packages/assistant-harness/) | Assistant harness -- the agent loop, system prompt, conversation and turn events, and the transport contract a model provider implements |
+| [@wendoo/assistant-providers](packages/assistant-providers/) | Assistant providers -- what a model provider of the assistant is, and the providers themselves, each under its own entry |
 | [@wendoo/assistant-relay](packages/assistant-relay/) | Assistant relay protocol -- the session handshake, turn events, and tool-call wire an assistant service speaks with a client |
+| [@wendoo/identity](packages/identity/) | Who is signed in to an app -- what an identity provider is, the current identity, and sign-in with Hugging Face |
 | [@wendoo/api-contract](packages/api-contract/) | The open contract of the Wendoo API service -- account session, connection tickets, the cross-site handoff, and their client-side support |
 | [@wendoo/service-api](packages/service-api/) | Request/response schemas, shared enums, error shapes, and serialization formats for backend service APIs |
 | [@wendoo/cli](packages/cli/) | Command-line tools for Wendoo projects |

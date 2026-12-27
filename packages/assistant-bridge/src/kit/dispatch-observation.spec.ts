@@ -49,7 +49,7 @@ async function rehearseBothDispatchKinds(thinks: number): Promise<{ run: Simulat
     { tileId: "tile.lit.factory->number", value: kChimeAmount },
   ]);
 
-  const run = await workspace.adapter.run({
+  const run = await createTargetAdapter().run({
     brainDef: workspace.brainDef,
     scenario: {
       seed: 20260806,

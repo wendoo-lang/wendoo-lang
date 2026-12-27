@@ -1,11 +1,23 @@
+import type { RuleSide } from "@wendoo/core/brain";
 import type { BrainCommandHistory, BrainDef } from "@wendoo/core/brain/model";
 import { createContext, type ReactNode, useContext } from "react";
 
-/** A place in the edited brain: a page, and the rule of it to show when there is one. */
+/** Tiles standing next to one another on one side of a rule, or the gap that removed ones left. */
+export interface TileRun {
+  readonly side: RuleSide;
+  /** Index of the first of them among that side's tiles; for a gap, of the tile that follows it. */
+  readonly tileIndex: number;
+  /** How many there are; zero names a gap. */
+  readonly count: number;
+}
+
+/** A place in the edited brain: a page, the rule of it to show when there is one, and the tiles of that rule. */
 export interface EditedBrainPlace {
   readonly pageId: string;
   /** Durable id of the rule to bring into view; absent to show the page alone. */
   readonly ruleId?: string;
+  /** The tiles of that rule to bring into view across; absent to show the rule from its start. */
+  readonly tiles?: TileRun;
 }
 
 /**
@@ -24,8 +36,9 @@ export interface EditedBrain {
   readonly history: BrainCommandHistory;
   /**
    * Show `place`: move to its page when the editor is showing another one, and
-   * bring its rule into view when it names one. Moves neither the selection nor
-   * the keyboard, and does nothing for a page the edited brain does not hold.
+   * bring its rule into view when it names one, and across to the tiles it
+   * names. Moves neither the selection nor the keyboard, and does nothing for a
+   * page the edited brain does not hold.
    */
   readonly reveal: (place: EditedBrainPlace) => void;
   /**

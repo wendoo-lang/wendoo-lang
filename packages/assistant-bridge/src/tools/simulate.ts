@@ -1,6 +1,7 @@
 import type { DiagCode } from "@wendoo/core/brain/compiler";
 import type { ExcludedRule, TraceSummary } from "../simulate/summarizer.js";
 import { summarizeRun } from "../simulate/summarizer.js";
+import type { TargetAdapter } from "../target/adapter.js";
 import type { CompileDiagnostic } from "./compile.js";
 import { compileBrain } from "./compile.js";
 import type { ToolInput } from "./tool-schemas.js";
@@ -51,7 +52,9 @@ export type SimulationResult =
  * has no error-severity diagnostic; `undefined` when some build error names no
  * rule, which no exclusion can work around.
  */
-export function rulesToExclude(diagnostics: readonly CompileDiagnostic[]): ExcludedRule[] | undefined {
+export function rulesToExclude(
+  diagnostics: readonly Pick<CompileDiagnostic, "code" | "severity" | "ruleId">[]
+): ExcludedRule[] | undefined {
   const codesByRule = new Map<string, DiagCode[]>();
   for (const diagnostic of diagnostics) {
     if (diagnostic.severity !== "error") continue;
@@ -66,7 +69,8 @@ export function rulesToExclude(diagnostics: readonly CompileDiagnostic[]): Exclu
 }
 
 /**
- * Run the current brain in a bounded rehearsal and summarize what happened.
+ * Run the current brain in a bounded rehearsal in `adapter`'s world and
+ * summarize what happened.
  * Compiles first. A brain whose build errors all fall in rules that can be
  * named is rehearsed without those rules, and the account states them; a build
  * error naming no rule blocks the run and is reported with its diagnostics. The
@@ -74,13 +78,17 @@ export function rulesToExclude(diagnostics: readonly CompileDiagnostic[]): Exclu
  * so the staged world carries the same user tiles the document was written
  * against.
  */
-export async function simulate(workspace: AuthoringWorkspace, input: ToolInput<"simulate">): Promise<SimulationResult> {
-  const subjects = workspace.adapter.subjects();
+export async function simulate(
+  workspace: AuthoringWorkspace,
+  adapter: TargetAdapter,
+  input: ToolInput<"simulate">
+): Promise<SimulationResult> {
+  const subjects = adapter.subjects();
   if (!subjects.includes(input.scenario.subject)) {
     return { ok: false, error: "unknown_subject", named: input.scenario.subject, subjects };
   }
 
-  const kinds = workspace.adapter.inputKinds().map((kind) => kind.name);
+  const kinds = adapter.inputKinds().map((kind) => kind.name);
   const scripted = input.scenario.inputs ?? [];
   const named = [...new Set(scripted.filter((entry) => !kinds.includes(entry.kind)).map((entry) => entry.kind))];
   if (named.length > 0) {
@@ -94,12 +102,12 @@ export async function simulate(workspace: AuthoringWorkspace, input: ToolInput<"
   }
 
   const actionBundle = workspace.environment.appliedActionBundle();
-  const run = await workspace.adapter.run({
+  const run = await adapter.run({
     brainDef: workspace.brainDef,
     scenario: input.scenario,
     thinks: input.thinks,
     ...(excludedRules.length > 0 ? { excludedRules: excludedRules.map((rule) => rule.ruleId) } : {}),
     ...(actionBundle ? { actionBundle } : {}),
   });
-  return { ok: true, summary: summarizeRun(run, { excludedRules, stateChannels: workspace.adapter.stateChannels() }) };
+  return { ok: true, summary: summarizeRun(run, { excludedRules, stateChannels: adapter.stateChannels() }) };
 }

@@ -123,5 +123,4 @@ A condition that stays true makes the output true on one frame, then on one fram
 - A condition true on the first think after the page is entered passes. Entering the page from another page forgets the last firing; restart page keeps it. Each placed cooldown keeps its own.
 - After a sensor that reads something only when it finds it, it fires only on thinks the sensor finds it, at most once per duration.
 - once then cooldown fires on each change to true at least the duration after its last firing.
-- To rehearse it, hold the condition true for many thinks: the thinks between two true outputs in its dispatch entries are the duration in thinks.
 ```

@@ -3,11 +3,12 @@ import {
   createJsDelivrExtensionTransport,
   createWebLocksProjectLock,
   DEFAULT_PROJECT_NAME,
+  followProjectCollection,
   type ImportAppChunkResult,
   type ImportResult,
   importProjectDocument,
-  type ProjectCollection,
-  type ProjectCollectionProjectCommitResult,
+  type ProjectChangeReason,
+  type ProjectCollectionChange,
   type ProjectFileSystem,
   ProjectManager,
   type ProjectManifest,
@@ -38,6 +39,7 @@ import {
 import { createDefaultLocalizer } from "@wendoo/core/localization";
 import type { TelemetryProvider } from "@wendoo/core/telemetry";
 import type { DocsTileEntry } from "@wendoo/docs";
+import type { CurrentIdentity } from "@wendoo/identity";
 import { isCompilerControlledPath, type Mount } from "@wendoo/ts-compiler";
 import type { PrintTransport } from "@wendoo/ui";
 import { type EcosimEventArgs, type EcosimEventName, trackEcosimEvent } from "@/analytics";
@@ -45,21 +47,16 @@ import { createEcosimModule } from "@/brain";
 import type { Archetype } from "@/brain/actor";
 import { ARCHETYPES } from "@/brain/archetypes";
 import type { Obstacle } from "@/brain/vision";
-import { defaultDesiredCounts } from "@/brain/world-definition";
 import { name as simName } from "../../package.json";
 import { type AppSettings, loadAppSettings, normalizeAppSettings, persistAppSettings } from "./app-settings";
 import { loadBindingToken, saveBindingToken } from "./binding-token-persistence";
+import { DesiredCounts } from "./desired-counts";
 import { ecosimDefaultExtensions, ecosimEmbeddedExtensions } from "./ecosim-embedded-extensions";
 import { ecosimApprovedCatalogEntry, ecosimLibraryCatalogMoves } from "./ecosim-extension-browser";
 import { type AppChrome, appChromeForMode, connectEcosimFolderSession, isFolderHostMode } from "./folder-host-mode";
-import {
-  buildEcosimExportDocument,
-  DESIRED_COUNTS_KEY,
-  OBSTACLES_KEY,
-  parseDesiredCounts,
-  parseObstacles,
-  translateEcosimAppChunk,
-} from "./project-io";
+import { projectCollectionIdOf } from "./identity-projects";
+import { buildEcosimExportDocument, OBSTACLES_KEY, parseObstacles, translateEcosimAppChunk } from "./project-io";
+import { nextProjectName } from "./project-name";
 
 /**
  * Platform content mounts for the sim, applied at the workspace root. Empty:
@@ -155,8 +152,6 @@ function persistUiPreferences(projectId: string, prefs: UiPreferences): void {
   }
 }
 
-const DESIRED_COUNTS_DEBOUNCE_MS = 200;
-
 /** Project data an external `wendoo.json` edit changed, for the running scene to apply. */
 export interface ExternalProjectDataChange {
   /** Archetypes whose stored brain the edit changed or removed. */
@@ -169,7 +164,15 @@ export interface ExternalProjectDataChange {
 export interface EcosimEnvironmentStoreOptions {
   /** The provider the environment reports usage events through; omitted, events go nowhere. */
   readonly telemetry?: TelemetryProvider;
+  /**
+   * Who is signed in to the app, whose projects the store opens and follows.
+   * Omitted, and in folder host mode, the store keeps to the one collection.
+   */
+  readonly identity?: CurrentIdentity;
 }
+
+/** What the app shows: the home screen with the projects to choose from, or the open project. */
+export type AppView = "home" | "project";
 
 function sameObstacles(a: readonly Obstacle[] | undefined, b: readonly Obstacle[] | undefined): boolean {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -184,26 +187,37 @@ export class EcosimEnvironmentStore {
   private readonly _appSettingsListeners = new Set<AppSettingsListener>();
 
   private _uiPreferences: UiPreferences = { ...DEFAULT_UI_PREFS };
+  private readonly _uiPreferencesListeners = new Set<() => void>();
   private _collapsedArchetypes: Record<string, boolean> = loadCollapsedArchetypes();
   private _devPanelCollapsed: boolean = loadDevPanelCollapsed();
 
-  private _desiredCounts: Record<Archetype, number> = defaultDesiredCounts();
-  private readonly _desiredCountsListeners = new Set<() => void>();
-  private _desiredCountsSaveTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly _desiredCounts: DesiredCounts;
 
   private _obstacles: Obstacle[] | undefined;
+  /** The project {@link _obstacles} was loaded from. */
+  private _obstaclesProjectId: string | undefined;
   private _projectDataReloadPromise: Promise<void> = Promise.resolve();
 
-  private _isSwitchingProject = false;
-  private _vfsRevisionWiringInitialized = false;
+  private _view: AppView = "home";
+  private readonly _viewListeners = new Set<() => void>();
+  private _stopWatchingFiles: (() => void) | undefined;
   private readonly _vfsAssetUrlProvider: VfsAssetUrlProvider;
   private readonly _folderSession: FolderHostSession | undefined;
+  private readonly _identity: CurrentIdentity | undefined;
+  private _stopFollowingIdentity: (() => void) | undefined;
+  private readonly _projectCollectionChangeListeners = new Set<(change: ProjectCollectionChange) => void>();
   private readonly _chrome: AppChrome;
   private readonly _printTransport: PrintTransport | undefined;
   private readonly _externalProjectDataListeners = new Set<(change: ExternalProjectDataChange) => void>();
 
-  private constructor(host: AppEnvironmentHost, folderSession: FolderHostSession | undefined) {
+  private constructor(
+    host: AppEnvironmentHost,
+    folderSession: FolderHostSession | undefined,
+    identity: CurrentIdentity | undefined
+  ) {
     this.host = host;
+    this._identity = identity;
+    this._desiredCounts = new DesiredCounts(host);
     this._folderSession = folderSession;
     this._chrome = appChromeForMode(folderSession !== undefined);
     this._printTransport = folderSession
@@ -212,15 +226,23 @@ export class EcosimEnvironmentStore {
         }
       : undefined;
     this._vfsAssetUrlProvider = createVfsAssetUrlProvider({
-      getProjectFileSystem: () => this.host.servedProjectFileSystem,
+      getProjectFileSystem: () => (this.host.activeProjectManifest ? this.host.servedProjectFileSystem : undefined),
       getVfsRevision: () => this.host.getVfsRevisionSnapshot(),
     });
 
-    this.host.onProjectLoaded(() => {
-      const prefs = loadUiPreferences(this.host.projectManager.activeProject!.manifest.id);
-      this._uiPreferences = this._isSwitchingProject ? { ...prefs, bridgeEnabled: false } : prefs;
+    this.host.onProjectUnloading(() => {
+      this._stopWatchingFiles?.();
+      this._stopWatchingFiles = undefined;
+      this.setUiPreferences({ ...DEFAULT_UI_PREFS });
+      this._obstacles = undefined;
       this.userTileDocEntries = [];
-      this._projectDataReloadPromise = this.reloadProjectData();
+    });
+    this.host.onProjectLoaded(() => {
+      // Only a page load reconnects the bridge a project was left with.
+      this.takeUpProject({ bridgeEnabled: false });
+    });
+    this.host.projectManager.onActiveProjectChange((project) => {
+      if (!project) this.setView("home");
     });
     if (folderSession) {
       this.host.onCompilerControlledFilesChanged(() => {
@@ -229,8 +251,49 @@ export class EcosimEnvironmentStore {
     }
   }
 
+  /**
+   * Read what this store holds of the project just loaded, and show the project
+   * once that is done. `overrides` stand in place of its stored preferences.
+   */
+  private takeUpProject(overrides: Partial<UiPreferences> = {}): void {
+    const { id } = this.host.projectManager.activeProject!.manifest;
+    this.setUiPreferences({ ...loadUiPreferences(id), ...overrides });
+    this._stopWatchingFiles = this.projectFileSystem.onLocalChange(() => this.bumpVfsRevision());
+    this.bumpVfsRevision();
+    this._projectDataReloadPromise = this.reloadProjectData().then(() => {
+      if (this.host.activeProjectManifest?.id === id) this.setView("project");
+    });
+  }
+
+  private setView(view: AppView): void {
+    if (view === this._view) {
+      return;
+    }
+    this._view = view;
+    for (const listener of this._viewListeners) {
+      listener();
+    }
+  }
+
+  /**
+   * What to show now, for `useSyncExternalStore`. `project` from when a project
+   * and its app data have loaded until none is open any more, so it stays while
+   * one project takes the place of another.
+   */
+  getView = (): AppView => {
+    return this._view;
+  };
+
+  /** Subscribe to {@link getView}. Returns an unsubscribe function. */
+  subscribeToView = (listener: () => void): (() => void) => {
+    this._viewListeners.add(listener);
+    return () => {
+      this._viewListeners.delete(listener);
+    };
+  };
+
   private async reloadProjectData(): Promise<void> {
-    await Promise.all([this.reloadDesiredCountsFromProject(), this.reloadObstaclesFromProject()]);
+    await Promise.all([this._desiredCounts.reload(), this.reloadObstaclesFromProject()]);
   }
 
   /**
@@ -244,6 +307,7 @@ export class EcosimEnvironmentStore {
   }
 
   private async reloadObstaclesFromProject(): Promise<void> {
+    const projectId = this.host.projectManager.activeProject?.manifest.id;
     let next: Obstacle[] | undefined;
     try {
       const raw = await this.host.projectManager.loadAppData(OBSTACLES_KEY);
@@ -255,23 +319,7 @@ export class EcosimEnvironmentStore {
       // corrupted or missing data -- leave undefined so the scene reseeds
     }
     this._obstacles = next;
-  }
-
-  private async reloadDesiredCountsFromProject(): Promise<void> {
-    if (this._desiredCountsSaveTimer !== undefined) {
-      clearTimeout(this._desiredCountsSaveTimer);
-      this._desiredCountsSaveTimer = undefined;
-    }
-    let raw: string | undefined;
-    try {
-      raw = await this.host.projectManager.loadAppData(DESIRED_COUNTS_KEY);
-    } catch {
-      // unreadable data -- fall back to defaults
-    }
-    this._desiredCounts = parseDesiredCounts(raw);
-    for (const fn of this._desiredCountsListeners) {
-      fn();
-    }
+    this._obstaclesProjectId = projectId;
   }
 
   /**
@@ -293,7 +341,7 @@ export class EcosimEnvironmentStore {
         filesystemOptions: {
           shouldExclude: (path) => isCompilerControlledPath(path, ecosimMounts),
         },
-        ...(folderSession ? {} : { lock: createWebLocksProjectLock(simName) }),
+        ...(folderSession ? {} : { lock: createWebLocksProjectLock(simName), allowsNoProject: true }),
         defaultExtensions: ecosimDefaultExtensions,
       }),
       modules: [coreModule(), createEcosimModule()],
@@ -315,7 +363,7 @@ export class EcosimEnvironmentStore {
         publishFolderDiagnostics?.(result.files);
       },
     });
-    const instance = new EcosimEnvironmentStore(host, folderSession);
+    const instance = new EcosimEnvironmentStore(host, folderSession, folderSession ? undefined : options.identity);
     instanceRef = instance;
     instance._appSettings = appSettings;
     return instance;
@@ -347,13 +395,19 @@ export class EcosimEnvironmentStore {
   }
 
   /**
-   * Opens or creates the active project and loads its runtime state. In
-   * folder host mode it then applies each change the host observes in the
-   * workspace folder and publishes the generated project files to the host.
+   * Opens the project this tab had open before a reload, when it is among those
+   * of whoever is signed in, and follows changes of who that is. In folder host
+   * mode it opens the workspace folder's project, applies each change the host
+   * observes in the folder and publishes the generated project files to the host.
+   * A page that shows no project does not call it.
    */
   async initialize(): Promise<void> {
-    await this.host.initialize(DEFAULT_PROJECT_NAME);
-    await this.loadActiveProjectRuntime();
+    await this.host.initialize(DEFAULT_PROJECT_NAME, projectCollectionIdOf(this._identity?.profile()));
+    if (this.host.activeProjectManifest) {
+      this.takeUpProject();
+      await this._projectDataReloadPromise;
+      this.host.initBridge();
+    }
     if (this._folderSession) {
       this._folderSession.onExternalChange((change) => {
         this.host.applyExternalProjectFileChange(change);
@@ -369,39 +423,48 @@ export class EcosimEnvironmentStore {
         this.host.updateBridgeUrl(settings.vscodeBridgeUrl);
       }
     });
+    const identity = this._identity;
+    if (identity) {
+      this._stopFollowingIdentity = followProjectCollection(this.host.projectManager, {
+        collectionId: () => projectCollectionIdOf(identity.profile()),
+        subscribe: identity.subscribe,
+        savePending: () => this._desiredCounts.flush(),
+        onChange: (change) => {
+          for (const listener of this._projectCollectionChangeListeners) {
+            listener(change);
+          }
+        },
+      });
+    }
   }
 
-  private async loadActiveProjectRuntime(): Promise<void> {
-    const activeProject = this.host.projectManager.activeProject;
-    if (!activeProject) {
-      return;
-    }
-    this._uiPreferences = loadUiPreferences(activeProject.manifest.id);
-    const metadata = this.host.lastUserTileMetadata;
-    if (metadata) {
-      this.userTileDocEntries = buildDocEntries(metadata);
-    }
-    this._projectDataReloadPromise = this.reloadProjectData();
-    await this._projectDataReloadPromise;
-    if (!this._vfsRevisionWiringInitialized) {
-      this.initVfsRevisionWiring();
-      this._vfsRevisionWiringInitialized = true;
-    }
-    this.host.initBridge();
+  /** Subscribe to what becomes of the open project as a person signs in or out. Returns an unsubscribe function. */
+  onProjectCollectionChange(listener: (change: ProjectCollectionChange) => void): () => void {
+    this._projectCollectionChangeListeners.add(listener);
+    return () => {
+      this._projectCollectionChangeListeners.delete(listener);
+    };
   }
 
   /**
-   * Bumps the VFS revision on every local file-system change, re-subscribing
-   * to the new project's file system on each project load.
+   * The id of the project collection the home screen offers, for
+   * `useSyncExternalStore`: the active one, or `undefined` until the active one
+   * is that of whoever is signed in.
    */
-  private initVfsRevisionWiring(): void {
-    let unsubLocalChange = this.projectFileSystem.onLocalChange(() => this.bumpVfsRevision());
-    this.host.onProjectLoaded(() => {
-      unsubLocalChange();
-      unsubLocalChange = this.projectFileSystem.onLocalChange(() => this.bumpVfsRevision());
-      this.bumpVfsRevision();
-    });
-  }
+  getHomeCollectionId = (): string | undefined => {
+    const active = this.projectManager.activeProjectCollection?.projectCollectionId;
+    return active === projectCollectionIdOf(this._identity?.profile()) ? active : undefined;
+  };
+
+  /** Subscribe to {@link getHomeCollectionId}. Returns an unsubscribe function. */
+  subscribeToHomeCollection = (listener: () => void): (() => void) => {
+    const unsubProjects = this.projectManager.onProjectListChange(listener);
+    const unsubIdentity = this._identity?.subscribe(listener);
+    return () => {
+      unsubProjects();
+      unsubIdentity?.();
+    };
+  };
 
   /** Visibility of the app's top-level chrome sections for the current mode. */
   get chrome(): AppChrome {
@@ -430,12 +493,19 @@ export class EcosimEnvironmentStore {
     };
   }
 
-  /** Release host resources owned by this store. */
+  /**
+   * Save the project changes still waiting out a save delay: project files
+   * and population counts. Resolves when the writes settle and does not
+   * reject when one fails.
+   */
+  async flushPendingSaves(): Promise<void> {
+    await Promise.all([this._desiredCounts.flush(), this.host.projectManager.flushAutoSave()]);
+  }
+
+  /** Start saving pending changes, then release the host resources owned by this store. */
   dispose(): void {
-    if (this._desiredCountsSaveTimer !== undefined) {
-      clearTimeout(this._desiredCountsSaveTimer);
-      this._desiredCountsSaveTimer = undefined;
-    }
+    void this._desiredCounts.flush();
+    this._stopFollowingIdentity?.();
     this._folderSession?.dispose();
     this.host.dispose();
   }
@@ -534,74 +604,50 @@ export class EcosimEnvironmentStore {
 
   // -- Project metadata --
 
+  /** Rename or describe the open project. */
   async updateProjectMetadata(updates: Partial<Pick<ProjectManifest, "name" | "description">>): Promise<void> {
     await this.host.updateProjectMetadata(updates);
   }
 
   // -- Project lifecycle (delegate) --
 
-  onProjectUnloading(listener: () => void): () => void {
+  /** Subscribe to the open project's unload; the listener is told why it closes. */
+  onProjectUnloading(listener: (reason: ProjectChangeReason) => void): () => void {
     return this.host.onProjectUnloading(listener);
   }
 
-  onProjectLoaded(listener: () => void): () => void {
+  /** Subscribe to each project load after the page's first; the listener is told why the project opened. */
+  onProjectLoaded(listener: (reason: ProjectChangeReason) => void): () => void {
     return this.host.onProjectLoaded(listener);
   }
 
   // -- Project switching / creation --
 
-  async createProject(name: string): Promise<ProjectManifest> {
-    this._isSwitchingProject = true;
-    try {
-      return await this.host.createProject(name);
-    } finally {
-      this._isSwitchingProject = false;
-    }
+  // Each of these resolves once the project it opens is shown.
+
+  /** Create a project under the next free name and open it. */
+  async createProject(): Promise<void> {
+    const projects = await this.projectManager.listProjects();
+    await this.host.createProject(nextProjectName(projects.map(({ name }) => name)));
+    await this._projectDataReloadPromise;
   }
 
+  /** Open a project of the active project collection. */
   async switchProject(id: string): Promise<void> {
-    this._isSwitchingProject = true;
-    try {
-      await this.host.switchProject(id);
-    } finally {
-      this._isSwitchingProject = false;
-    }
+    await this.host.switchProject(id);
+    await this._projectDataReloadPromise;
   }
 
-  async switchProjectCollectionAndOpenProject(
-    projectCollectionId: string,
-    projectId: string
-  ): Promise<ProjectCollectionProjectCommitResult> {
-    this._isSwitchingProject = true;
-    try {
-      return await this.host.switchProjectCollectionAndOpenProject(projectCollectionId, projectId);
-    } finally {
-      this._isSwitchingProject = false;
-    }
+  /** Copy a project of another project collection into the active one, under `name`, and open the copy. */
+  async openCopyOfProject(id: string, name: string): Promise<void> {
+    const { projectCollectionId } = this.host.projectManager.activeProjectCollection!;
+    const copy = await this.host.projectManager.copyProjectToCollection(id, projectCollectionId, name);
+    await this.switchProject(copy.id);
   }
 
-  async switchProjectCollectionAndCreateProject(
-    projectCollectionId: string,
-    name: string
-  ): Promise<ProjectCollectionProjectCommitResult> {
-    this._isSwitchingProject = true;
-    try {
-      return await this.host.switchProjectCollectionAndCreateProject(projectCollectionId, name);
-    } finally {
-      this._isSwitchingProject = false;
-    }
-  }
-
-  async unlockProjectCollection(projectCollectionId: string, pin: string): Promise<ProjectCollection> {
-    const result = await this.host.unlockProjectCollection(projectCollectionId, pin);
-    if (this.host.projectManager.activeProjectCollection?.projectCollectionId === projectCollectionId) {
-      await this.loadActiveProjectRuntime();
-    }
-    return result.collection;
-  }
-
-  async lockProjectCollection(projectCollectionId: string): Promise<void> {
-    await this.host.lockProjectCollection(projectCollectionId);
+  /** Save and close the open project. Rejects, with the project still open, when it cannot be saved. */
+  async closeProject(): Promise<void> {
+    await this.host.closeProject();
   }
 
   // -- Project export / import --
@@ -691,8 +737,23 @@ export class EcosimEnvironmentStore {
     return this._uiPreferences;
   }
 
+  /** Subscribe to {@link getUiPreferences}, for `useSyncExternalStore`. Returns an unsubscribe function. */
+  subscribeToUiPreferences = (listener: () => void): (() => void) => {
+    this._uiPreferencesListeners.add(listener);
+    return () => {
+      this._uiPreferencesListeners.delete(listener);
+    };
+  };
+
+  private setUiPreferences(prefs: UiPreferences): void {
+    this._uiPreferences = prefs;
+    for (const listener of this._uiPreferencesListeners) {
+      listener();
+    }
+  }
+
   updateUiPreferences(patch: Partial<UiPreferences>): void {
-    this._uiPreferences = { ...this._uiPreferences, ...patch };
+    this.setUiPreferences({ ...this._uiPreferences, ...patch });
     const projectId = this.host.projectManager.activeProject?.manifest.id;
     if (projectId) {
       persistUiPreferences(projectId, this._uiPreferences);
@@ -721,29 +782,18 @@ export class EcosimEnvironmentStore {
     persistDevPanelCollapsed(value);
   }
 
-  // -- Desired population counts (per-project, debounced auto-save) --
+  // -- Desired population counts (per-project) --
 
   getDesiredCounts(): Record<Archetype, number> {
-    return this._desiredCounts;
+    return this._desiredCounts.get();
   }
 
   setDesiredCount(archetype: Archetype, count: number): void {
-    const clamped = Math.max(0, Math.min(100, Math.round(count)));
-    this._desiredCounts = { ...this._desiredCounts, [archetype]: clamped };
-    if (this._desiredCountsSaveTimer !== undefined) {
-      clearTimeout(this._desiredCountsSaveTimer);
-    }
-    this._desiredCountsSaveTimer = setTimeout(() => {
-      this._desiredCountsSaveTimer = undefined;
-      void this.host.projectManager.saveAppData(DESIRED_COUNTS_KEY, JSON.stringify(this._desiredCounts));
-    }, DESIRED_COUNTS_DEBOUNCE_MS);
+    this._desiredCounts.set(archetype, count);
   }
 
   onDesiredCountsReloaded(listener: () => void): () => void {
-    this._desiredCountsListeners.add(listener);
-    return () => {
-      this._desiredCountsListeners.delete(listener);
-    };
+    return this._desiredCounts.onReloaded(listener);
   }
 
   // -- Obstacles (per-project, persisted on first generation) --
@@ -766,7 +816,7 @@ export class EcosimEnvironmentStore {
       ...(o.rotation !== undefined ? { rotation: o.rotation } : {}),
     }));
     this._obstacles = next;
-    void this.host.projectManager.saveAppData(OBSTACLES_KEY, JSON.stringify(next));
+    void this.host.projectManager.saveAppData(OBSTACLES_KEY, JSON.stringify(next), this._obstaclesProjectId);
   }
 
   // -- Bridge (delegate) --

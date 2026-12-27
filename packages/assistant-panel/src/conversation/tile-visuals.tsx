@@ -1,3 +1,4 @@
+import type { RuleSideName } from "@wendoo/assistant-bridge";
 import { assertUnreachable } from "@wendoo/core";
 import type { IBrainTileDef, ITileCatalog } from "@wendoo/core/brain";
 import { isActionTileDef } from "@wendoo/core/brain";
@@ -6,7 +7,6 @@ import type { BrainEditorConfig } from "@wendoo/ui/brain-editor/BrainEditorConte
 import { kDefaultTileHue, resolveTileVisualFrom } from "@wendoo/ui/brain-editor/tile-visual-utils";
 import type { TileVisual } from "@wendoo/ui/brain-editor/types";
 import { createContext, type ReactNode, useCallback, useContext } from "react";
-import type { EditSide } from "./edit-story";
 
 /**
  * What the host tells the panel about the brain on screen, so the panel can draw
@@ -50,7 +50,7 @@ export interface TileLook {
  * side. Answers `undefined` where no definition stands for the tile, which
  * {@link unresolvedTileLook} gives the caller's own word for.
  */
-export type ReadTileLook = (tileId: string, side?: EditSide) => TileLook | undefined;
+export type ReadTileLook = (tileId: string, side?: RuleSideName) => TileLook | undefined;
 
 /** How a tile with no definition standing for it reads: its own word, no icon, and the default hue. */
 export function unresolvedTileLook(label: string): TileLook {
@@ -58,7 +58,7 @@ export function unresolvedTileLook(label: string): TileLook {
 }
 
 /** How `tileDef` reads on `side` of a rule, and in prose when given no side, against `surface`. */
-function lookOf(surface: BrainSurface | undefined, tileDef: IBrainTileDef, side: EditSide | undefined): TileLook {
+function lookOf(surface: BrainSurface | undefined, tileDef: IBrainTileDef, side: RuleSideName | undefined): TileLook {
   const visual = resolveTileVisualFrom(surface?.resolveTileVisual, tileDef);
   const colorDef = visual.colorDef;
   // A tile on a side reads in that side's hue alone; one standing in prose

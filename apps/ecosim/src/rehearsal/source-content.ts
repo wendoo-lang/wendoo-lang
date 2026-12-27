@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readTargetIdentity, readTileDocContent } from "@wendoo/assistant-bridge/kit/node";
+import { readTargetIdentity } from "@wendoo/assistant-bridge/kit/node";
+import { sourceTileDocContent } from "../docs/source-tile-docs";
 import type { RehearsalContent, ShippedBrainDefs } from "./content";
 
 /** The app directory, from this module's own location. */
@@ -9,9 +10,6 @@ const APP_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 /** Directory holding the brain documents the app ships for its archetypes. */
 const BRAIN_DEF_DIR = join(APP_DIR, "public", "assets", "brain", "defs");
-
-/** Directory holding the app's English tile documentation. */
-const TILE_DOC_DIR = join(APP_DIR, "src", "docs", "content", "en", "tiles");
 
 /** File-name prefix and extension of the brain document the app ships for an archetype. */
 const SHIPPED_PREFIX = "default-";
@@ -37,7 +35,7 @@ function shippedBrainDefs(): ShippedBrainDefs {
 export function sourceRehearsalContent(): RehearsalContent {
   return {
     targetIdentity: readTargetIdentity(APP_DIR),
-    tileDocs: readTileDocContent(TILE_DOC_DIR),
+    tileDocs: sourceTileDocContent(),
     shippedBrains: shippedBrainDefs(),
   };
 }

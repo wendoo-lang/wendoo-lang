@@ -89,7 +89,7 @@ function readingWorkspace(distanceTile: string): { workspace: AuthoringWorkspace
  */
 function rehearse(workspace: AuthoringWorkspace, distance: number): Promise<SimulationRun> {
   const inputs: ScenarioInput[] = [{ kind: STAGED_KIND, at: 0, value: distance }];
-  return workspace.adapter.run({
+  return createTargetAdapter(CONTENT).run({
     brainDef: workspace.brainDef,
     scenario: { seed: SEED, subject: SUBJECT, inputs },
     thinks: RUN_THINKS,

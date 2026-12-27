@@ -1,28 +1,24 @@
-import type { ConversationTurnFailureCode, RelayRefusalCode } from "@wendoo/assistant-relay";
+import type { ProviderErrorCode } from "@wendoo/assistant-harness";
 import { createTelemetryTracker } from "@wendoo/core/telemetry";
+import type { AccessProblem } from "./setup/providers";
 
-/** How the person sent an ask: typed in the intent box, asked again, or given as an answer to the assistant. */
-export type AssistantAskVia = "typed" | "again" | "answer";
-
-/**
- * What a brain's session failing carries as its code: the failure the turn it
- * failed in was cut short by (`disconnected` for a turn that ended normally
- * with its session gone), the code the service refused the session with, or
- * `unavailable` for an open that reached no service or heard no answer in time.
- */
-export type AssistantSessionFailCode = ConversationTurnFailureCode | RelayRefusalCode | "unavailable";
+/** Why access given in the assistant was not taken: what is wrong with it, or that a sign-in begun there failed. */
+export type AccessFailure = Exclude<AccessProblem, "not-a-key" | "not-an-address"> | "sign-in-failed";
 
 /**
- * The usage events this package reports through the provider its host hands
- * the `AssistantProvider`, each mapped to the properties it carries.
- * Properties hold machine codes only, never what the person or the assistant
- * said.
+ * The usage events of the assistant an app runs in its page, each mapped to the
+ * properties it carries. Properties hold machine codes only, never what the
+ * person or the assistant said. A provider is named by its id.
  */
 export interface AssistantEventProps {
-  /** The person sent an ask, once per ask; an empty intent box sends nothing. */
-  "assistant.send": { via: AssistantAskVia };
-  /** A brain's session stood failed, once each time it comes to stand there. */
-  "assistant.session.fail": { code: AssistantSessionFailCode };
+  /** Another provider came into use by what the person did in this tab. */
+  "assistant.provider.select": { provider: string };
+  /** Access the person gave in the assistant was not taken, or a sign-in begun there failed. */
+  "assistant.provider.fail": { provider: string; code: AccessFailure };
+  /** A request of the person's went to the provider in use, once per request. A session with a service names none. */
+  "assistant.send": { provider: string } | undefined;
+  /** A turn failed, once per turn: the provider it ran on, and why. */
+  "assistant.turn.fail": { provider: string; code: ProviderErrorCode | "tool-failed" };
 }
 
 /** Report the catalog event `name` with its properties through `provider`. */

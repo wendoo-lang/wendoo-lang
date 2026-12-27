@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { ProjectFileChange } from "@wendoo/app-host";
+import { type ProjectFileChange, ProjectManager } from "@wendoo/app-host";
 import type { FileSystemNotification, FolderAppMessage, FolderHostMessage } from "@wendoo/bridge-protocol";
 import { FOLDER_SESSION_PROTOCOL_VERSION, FolderSessionErrorCode } from "@wendoo/bridge-protocol";
 import type { FolderAppDataCodec, FolderHostPort, FolderHostSession } from "./folder-host-session.js";
 import { connectFolderHostSession, FolderSessionError } from "./folder-host-session.js";
-import { WorkspaceFolderStoreError, WorkspaceFolderStoreErrorCode } from "./workspace-folder-project-store.js";
+import {
+  WORKSPACE_FOLDER_PROJECT_COLLECTION_ID,
+  WorkspaceFolderStoreError,
+  WorkspaceFolderStoreErrorCode,
+} from "./workspace-folder-project-store.js";
 
 const APP_NAME = "test-app";
 const PROJECT_ID = "folder-project";
@@ -227,9 +231,8 @@ describe("WorkspaceFolderProjectStore", () => {
       "wendoo-lang/microbit-v2": "embedded:wendoo-lang/microbit-v2",
     });
 
-    const collections = await store.listProjectCollections();
-    assert.strictEqual(collections.length, 1);
-    const projects = await store.listProjects(collections[0].projectCollectionId);
+    const collection = await store.getOrCreateProjectCollection(WORKSPACE_FOLDER_PROJECT_COLLECTION_ID);
+    const projects = await store.listProjects(collection.projectCollectionId);
     assert.deepStrictEqual(
       projects.map((entry) => entry.id),
       [PROJECT_ID]
@@ -464,14 +467,29 @@ describe("WorkspaceFolderProjectStore", () => {
     });
   });
 
-  it("refuses multi-project operations", async () => {
+  it("opens the folder project when a project manager starts over it", async () => {
     const host = new FakeFolderHost(manifestText());
     const session = await connect(host);
+    const manager = new ProjectManager(session.store);
 
-    await assert.rejects(session.store.createProject("workspace-folder", "Another"), (error: unknown) => {
+    await manager.init();
+
+    assert.strictEqual(manager.activeProject?.manifest.id, PROJECT_ID);
+    await manager.close();
+    manager.dispose();
+  });
+
+  it("refuses a second project or project collection", async () => {
+    const host = new FakeFolderHost(manifestText());
+    const { store } = await connect(host);
+    const isUnsupported = (error: unknown) => {
       assert.ok(error instanceof WorkspaceFolderStoreError);
       assert.strictEqual(error.code, WorkspaceFolderStoreErrorCode.UNSUPPORTED_OPERATION);
       return true;
-    });
+    };
+
+    await assert.rejects(store.createProject(WORKSPACE_FOLDER_PROJECT_COLLECTION_ID, "Another"), isUnsupported);
+    await assert.rejects(store.getOrCreateProjectCollection("another"), isUnsupported);
+    await assert.rejects(store.moveProjectLeavingCopy(PROJECT_ID, "another"), isUnsupported);
   });
 });

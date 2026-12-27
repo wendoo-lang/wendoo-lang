@@ -197,9 +197,9 @@ export type ExtensionInstallRefusal =
       readonly message: string;
     }
   | {
-      /** The project's stored extension records could not be read, so no write may replace them. */
+      /** The project's stored extension records could not be read, or the project is no longer open, so nothing may be written. */
       readonly kind: "store";
-      /** Stable code of the read failure. */
+      /** Stable code of the read failure, or `PROJECT_NOT_OPEN`. */
       readonly code: AppHostErrorCode;
       /** Human-readable refusal message. */
       readonly message: string;

@@ -6,15 +6,17 @@ import "./globals.css";
 
 import { LogLevel, logger } from "@wendoo/core/app";
 import { enableClipboardLogging } from "@wendoo/ui";
-import { createUmamiTelemetryProvider, trackFirstInteraction } from "./analytics";
+import { createUmamiTelemetryProvider, trackAccountActs, trackFirstInteraction } from "./analytics";
 import { EcosimEnvironmentProvider } from "./contexts/ecosim-environment";
 import { EcosimEnvironmentStore } from "./services/ecosim-environment-store";
+import { pageIdentity } from "./services/page-identity";
 
 enableClipboardLogging(true);
 logger.level = LogLevel.DEBUG;
 
 const telemetry = createUmamiTelemetryProvider();
 trackFirstInteraction(telemetry);
+if (pageIdentity) trackAccountActs(telemetry, pageIdentity);
 
 // React 19 dev mode calls performance.measure() on every render/commit and
 // never clears the entries, leaking PerformanceMeasure objects indefinitely.
@@ -26,7 +28,7 @@ if (import.meta.env.DEV) {
 
 (async () => {
   let disposed = false;
-  const ecosimStore = await EcosimEnvironmentStore.create({ telemetry });
+  const ecosimStore = await EcosimEnvironmentStore.create({ telemetry, identity: pageIdentity?.current });
   const disposeSimStore = () => {
     if (disposed) {
       return;
@@ -35,24 +37,23 @@ if (import.meta.env.DEV) {
     ecosimStore.dispose();
   };
   window.addEventListener("pagehide", disposeSimStore, { once: true });
-  // Going hidden commits the pending project save; the store stays alive.
+  // Going hidden commits the pending project saves; the store stays alive.
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
-      void ecosimStore.projectManager.flushAutoSave();
+      void ecosimStore.flushPendingSaves();
     }
   });
   import.meta.hot?.dispose(disposeSimStore);
 
-  await ecosimStore.initialize();
+  const isDocsPage = window.location.pathname.startsWith("/docs");
+  if (!isDocsPage) await ecosimStore.initialize();
 
   const root = document.getElementById("root");
   if (!root) throw new Error("Failed to find the root element");
 
   ReactDOM.createRoot(root).render(
     <React.StrictMode>
-      <EcosimEnvironmentProvider value={ecosimStore}>
-        {window.location.pathname.startsWith("/docs") ? <DocsPage /> : <App />}
-      </EcosimEnvironmentProvider>
+      <EcosimEnvironmentProvider value={ecosimStore}>{isDocsPage ? <DocsPage /> : <App />}</EcosimEnvironmentProvider>
     </React.StrictMode>
   );
 })();

@@ -118,7 +118,7 @@ describe("core's bit shapers `invert`, `latch`, `toggle` and `nth` through the a
     place(workspace, ruleId, "when", [kSignal, kToggle]);
     place(workspace, ruleId, "do", [kEmit]);
     // The signal is on for think 1 and from think 4 on: two rises, at 1 and at 4.
-    const run = await workspace.adapter.run({
+    const run = await adapterWithSay().run({
       brainDef: workspace.brainDef,
       scenario: {
         seed: 20261217,

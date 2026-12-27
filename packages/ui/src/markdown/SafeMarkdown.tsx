@@ -15,8 +15,8 @@ export interface SafeMarkdownProps {
   /**
    * Draws each reference the text names, in any of the forms
    * {@link MarkdownReferenceForm} lists. A reference this does not draw, and
-   * every reference when this is not given, reads as the id it names, marked as
-   * one nothing was found for.
+   * every reference when this is not given, reads as the words linked to it, or
+   * without any as the id it names, marked as one nothing was found for.
    */
   renderReference?: RenderMarkdownReference | undefined;
 }
@@ -51,11 +51,8 @@ function renderSpan(span: MarkdownSpan, key: string, renderReference: RenderMark
       );
     case "reference": {
       const drawn = renderReference?.(span);
-      return drawn === undefined ? (
-        <UnresolvedReference key={key} id={span.id} />
-      ) : (
-        <Fragment key={key}>{drawn}</Fragment>
-      );
+      if (drawn !== undefined) return <Fragment key={key}>{drawn}</Fragment>;
+      return span.words ?? <UnresolvedReference key={key} id={span.id} />;
     }
   }
 }
@@ -108,9 +105,9 @@ function renderBlock(
 /**
  * Draws `text` as a conservative markdown subset: blank-line separated
  * paragraphs, bold, italic, inline code, single-level bulleted and numbered
- * lists, headers read as emphasized paragraphs, and the backticked references
- * {@link MarkdownReferenceForm} lists, drawn by `renderReference`. A link keeps
- * its label as plain text and loses its address, and every form outside the
+ * lists, headers read as emphasized paragraphs, and references to the things
+ * {@link MarkdownReferenceForm} lists, drawn by `renderReference`. Any other link
+ * keeps its label as plain text and loses its address, and every form outside the
  * subset -- raw HTML included -- reads as literal text. The output is React
  * elements and text nodes only, so nothing in `text` can become live markup.
  *

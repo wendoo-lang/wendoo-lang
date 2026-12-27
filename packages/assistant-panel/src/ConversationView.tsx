@@ -1,4 +1,3 @@
-import type { ProjectTile } from "@wendoo/assistant-bridge";
 import type {
   ConversationAssistantEntry,
   ConversationEntry,
@@ -6,12 +5,9 @@ import type {
   ConversationTurnEnding,
 } from "@wendoo/assistant-relay";
 import { ConversationTurnFailureCode, NarrationRole, RelayTurnEndCode } from "@wendoo/assistant-relay";
-import { RuleTriggerMode } from "@wendoo/core/brain";
-import { kBrainDeskFill } from "@wendoo/ui/brain-editor/brain-desk";
 import type { RenderMarkdownReference } from "@wendoo/ui/markdown/SafeMarkdown";
 import { SafeMarkdown } from "@wendoo/ui/markdown/SafeMarkdown";
-import { MarkdownReferenceForm } from "@wendoo/ui/markdown/safe-markdown-tokens";
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, type ReactNode, useContext, useMemo, useRef, useState } from "react";
 import { namedToolActivity } from "./conversation/activity";
 import type {
   BuildBlock,
@@ -19,7 +15,6 @@ import type {
   NarrationBlock,
   OfferBlock,
   ReceiptBlock,
-  ReceiptRule,
   RunBlock,
   SnagBlock,
   TranscriptContext,
@@ -27,18 +22,26 @@ import type {
 import { ConversationBlockKind, conversationBlocks, transcriptContext } from "./conversation/blocks";
 import type { BrainPlaces } from "./conversation/brain-places";
 import { BrainPlacesProvider, useBrainPlaces } from "./conversation/brain-places";
-import type { EditSide } from "./conversation/edit-story";
+import { askBubbleClasses, assistantBubbleClasses, noteControlClasses, PresenceDots } from "./conversation/bubbles";
+import { CopyControl } from "./conversation/CopyControl";
 import { exportTranscript } from "./conversation/export";
+import { Fold, FoldChevron } from "./conversation/Fold";
+import { useFollowingScroll } from "./conversation/following-scroll";
 import { LibraryCard } from "./conversation/LibraryCard";
 import type { LibraryOffers } from "./conversation/library-offers";
 import { LibraryOffersProvider } from "./conversation/library-offers";
+import { RequestBox } from "./conversation/RequestBox";
+import { RuleCard } from "./conversation/RuleCard";
+import { referenceRenderer } from "./conversation/references";
 import type { RunCell, RunCellCall, RunEvidence, RunMarker } from "./conversation/run";
 import { RunActivity, RunMarkerKind } from "./conversation/run";
 import type { StandingState } from "./conversation/standing";
 import { answerless, standingHolds, standingState } from "./conversation/standing";
-import { ReferenceChip, TileChip } from "./conversation/TileChip";
-import type { BrainSurface, TileLook } from "./conversation/tile-visuals";
+import { TileChip } from "./conversation/TileChip";
+import type { BrainSurface } from "./conversation/tile-visuals";
 import { BrainSurfaceProvider, unresolvedTileLook, useCallLooks, useTileLooks } from "./conversation/tile-visuals";
+import { WaitingAskView } from "./conversation/WaitingAskView";
+import { SurfaceFrame } from "./SurfaceFrame";
 import type { PendingAsk, TurnDoing } from "./session/machine";
 import { AssistantStatus } from "./session/machine";
 
@@ -118,27 +121,6 @@ export interface ConversationViewProps {
   doing?: TurnDoing | undefined;
 }
 
-/** Pixels of slack at the foot of the transcript that still count as being at the bottom. */
-const bottomSlackPx = 24;
-
-/** Milliseconds the mark that the conversation went to the clipboard stands for. */
-const copiedMarkMs = 1200;
-
-/** Animation offsets of the presence mark's dots, in the order they are drawn. */
-const presenceDotDelays = ["0ms", "160ms", "320ms"] as const;
-
-/**
- * The bubble every line of the assistant's own voice is drawn in: its narration,
- * its note about how a turn ended, and its presence mark.
- */
-const assistantBubbleClasses = "max-w-[85%] self-start rounded-[14px] rounded-bl-[4px] bg-brain-ink/8 px-3 py-2";
-
-/** The bubble what the person asked is drawn in, standing at the side of the transcript they speak from. */
-const askBubbleClasses = "max-w-[85%] self-end rounded-[14px] rounded-br-[4px] bg-primary/20 px-3 py-2";
-
-/** How much of itself an ask still waiting for its turn keeps on screen. */
-const waitingAskClasses = "opacity-60";
-
 /** The surface every block that is not the assistant's own voice is drawn on. */
 const cardClasses = "w-full self-start rounded-[14px] border border-border bg-brain-ink/5 px-3 py-2";
 
@@ -156,12 +138,6 @@ const cardedRoles: readonly string[] = [
   NarrationRole.Note,
   NarrationRole.Ask,
 ];
-
-/** Pixels a rule is indented per rule it stands under. */
-const ruleIndentPx = 16;
-
-/** The gradient a rule is drawn on. */
-const ruleCardFill = "linear-gradient(55deg, var(--color-brain-rule-from) 0%, var(--color-brain-rule-to) 100%)";
 
 /**
  * How bright a stretch of a run reads, by what the brain was doing over it, as
@@ -214,218 +190,11 @@ function Card({ kind, children }: { kind: string; children: ReactNode }) {
   );
 }
 
-/**
- * The chevron a fold's expander ends with: pointing right while the fold is
- * closed, down while it stands open. Rotation keys on the summary's own open
- * details, so nested folds each turn their own chevron.
- */
-function FoldChevron() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 16 16"
-      className="size-3 shrink-0 transition-transform [details[open]>summary_&]:rotate-90"
-    >
-      <path
-        d="M6 4l4 4-4 4"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-/**
- * A disclosure the reader opens to read the long form of the block it sits in.
- * Whether it stands open is held by the element itself.
- */
-function Fold({ kind, summary, children }: { kind: string; summary: string; children: ReactNode }) {
-  return (
-    <details data-assistant-fold={kind} className="text-xs text-muted-foreground">
-      <summary className="flex cursor-pointer list-none items-center gap-1 pointer-coarse:min-h-11 pointer-coarse:py-2">
-        {summary}
-        <FoldChevron />
-      </summary>
-      <div className="mt-1 flex flex-col gap-0.5 border-border border-l pl-2">{children}</div>
-    </details>
-  );
-}
-
-/** The number a rule stands at on its page, drawn as a pill. */
-function LinePill({ line }: { line: number }) {
-  return (
-    <span
-      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-brain-pill-edge bg-brain-pill font-semibold text-[11px] text-brain-pill-ink"
-      aria-hidden="true"
-    >
-      {line}
-    </span>
-  );
-}
-
-/** The word the trigger band's capsule stands for each mode. */
-const triggerCapWords: Record<RuleTriggerMode, string> = {
-  [RuleTriggerMode.When]: "WHEN",
-  [RuleTriggerMode.Otherwise]: "ELSE",
-  [RuleTriggerMode.Then]: "THEN",
-};
-
-/** The fill, rim, and letters the DO band's capsule wears. */
-const doCapChrome = "bg-brain-capsule border-brain-capsule-edge text-brain-capsule-ink";
-
-/** The fill, rim, and letters the trigger band's capsule wears for each mode. */
-const triggerCapChrome: Record<RuleTriggerMode, string> = {
-  [RuleTriggerMode.When]: doCapChrome,
-  [RuleTriggerMode.Otherwise]:
-    "bg-brain-capsule-otherwise border-brain-capsule-otherwise-edge text-brain-capsule-otherwise-ink",
-  [RuleTriggerMode.Then]: "bg-brain-capsule-then border-brain-capsule-then-edge text-brain-capsule-then-ink",
-};
-
-/** Everything a side capsule wears but its fill, rim, and letter colors. */
-const capsuleClasses =
-  "inline-flex shrink-0 items-center rounded-sm rounded-l-md border px-1 py-px font-semibold text-[10px] tracking-wide";
-
-/** The compact capsule opening one side of a rule, reading the trigger mode's word or DO. */
-function SideCap({ word, chrome }: { word: string; chrome: string }) {
-  return (
-    <span className={`${capsuleClasses} ${chrome}`} aria-hidden="true">
-      {word}
-    </span>
-  );
-}
-
-/**
- * One side of a rule: the capsule opening it, and the tiles standing on it,
- * wrapping as one band. A band holding no tiles draws nothing unless
- * `standsEmpty`, which stands it on its capsule alone.
- */
-function RuleBand({
-  side,
-  word,
-  chrome,
-  standsEmpty,
-  tiles,
-  looks,
-}: {
-  side: EditSide;
-  word: string;
-  chrome: string;
-  /** Draw the band on its capsule alone when it holds no tiles. */
-  standsEmpty: boolean;
-  tiles: readonly ProjectTile[];
-  looks: readonly TileLook[];
-}) {
-  if (tiles.length === 0 && !standsEmpty) return null;
-  return (
-    <span data-assistant-side={side} className="flex flex-wrap items-center gap-1">
-      <SideCap word={word} chrome={chrome} />
-      {tiles.map((tile, at) => (
-        <TileChip key={`${tile.tileId}-${at}`} tileId={tile.tileId} look={looks[at] as TileLook} />
-      ))}
-    </span>
-  );
-}
-
-/** How the trigger mode reads aloud, ahead of the tiles gating the rule. */
-const triggerReadings: Record<RuleTriggerMode, string> = {
-  [RuleTriggerMode.When]: "when",
-  [RuleTriggerMode.Otherwise]: "otherwise",
-  [RuleTriggerMode.Then]: "then",
-};
-
-/**
- * How a rule reads aloud, for a reader who is given the whole line at once. A
- * rule in a mode other than `when` opens on the mode's word, whether or not it
- * carries any WHEN-side tiles.
- */
-function ruleReading(trigger: RuleTriggerMode, when: readonly TileLook[], done: readonly TileLook[]): string {
-  const words = (looks: readonly TileLook[]): string => looks.map((look) => look.label).join(", ");
-  const mode = triggerReadings[trigger];
-  const parts: string[] = [];
-  if (when.length > 0) parts.push(`${mode} ${words(when)}`);
-  else if (trigger !== RuleTriggerMode.When) parts.push(mode);
-  if (done.length > 0) parts.push(`do ${words(done)}`);
-  return parts.join(", ");
-}
-
-/**
- * One rule a receipt shows, standing in as far as the rules it is nested under:
- * its number where the conversation has seen the page it stands on, and one
- * wrapping band of chips per side, each opened by that side's capsule.
- */
-function RuleCard({ rule, context }: { rule: ReceiptRule; context: TranscriptContext }) {
-  const look = useTileLooks();
-  const when = rule.when.map((tile) => look(tile.tileId, "when") ?? unresolvedTileLook(tile.label));
-  const done = rule.do.map((tile) => look(tile.tileId, "do") ?? unresolvedTileLook(tile.label));
-  const line = context.ruleLines.get(rule.ruleId);
-  return (
-    <div
-      data-assistant-rule={rule.ruleId}
-      data-assistant-rule-depth={rule.depth}
-      data-assistant-rule-trigger={rule.trigger}
-      role="img"
-      aria-label={ruleReading(rule.trigger, when, done)}
-      style={{ marginLeft: rule.depth * ruleIndentPx, background: ruleCardFill }}
-      className="flex items-start gap-1.5 rounded-lg border border-border px-1.5 py-1 text-sm shadow-sm"
-    >
-      {line !== undefined && (
-        <span className="flex h-5 items-center">
-          <LinePill line={line} />
-        </span>
-      )}
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <RuleBand
-          side="when"
-          word={triggerCapWords[rule.trigger]}
-          chrome={triggerCapChrome[rule.trigger]}
-          standsEmpty={rule.trigger !== RuleTriggerMode.When}
-          tiles={rule.when}
-          looks={when}
-        />
-        <RuleBand side="do" word="DO" chrome={doCapChrome} standsEmpty={false} tiles={rule.do} looks={done} />
-      </span>
-    </div>
-  );
-}
-
-/**
- * Draws each thing the assistant names in its own words as the chip its surface
- * stands for it: a tile as its own chip, a rule as its number, and a page as its
- * name. A rule is numbered from the document the host stands where there is one,
- * and from what the conversation itself has seen where there is not; a chip the
- * host can show is one the person can tap. A reference to something neither has
- * ever seen is left to the unresolved form the renderer falls back to.
- */
+/** The {@link referenceRenderer} over what the host stands around the transcript. */
 function useReferenceRenderer(context: TranscriptContext): RenderMarkdownReference {
   const look = useTileLooks();
   const places = useBrainPlaces();
-  return useCallback(
-    (span) => {
-      if (span.form === MarkdownReferenceForm.Tile) {
-        const word = context.labels.get(span.id);
-        const found = look(span.id) ?? (word === undefined ? undefined : unresolvedTileLook(word));
-        return found === undefined ? undefined : <TileChip tileId={span.id} look={found} />;
-      }
-      if (span.form === MarkdownReferenceForm.Page) {
-        const page = context.pages.get(span.id);
-        if (page === undefined) return undefined;
-        const show = places === undefined ? undefined : () => places.reveal({ pageId: span.id });
-        return <ReferenceChip form={span.form} id={span.id} label={page.name} onActivate={show} />;
-      }
-      const placed = places?.locateRule(span.id);
-      const line = placed?.line ?? context.ruleLines.get(span.id);
-      if (line === undefined) return undefined;
-      const show =
-        placed === undefined || places === undefined
-          ? undefined
-          : () => places.reveal({ pageId: placed.pageId, ruleId: span.id });
-      return <ReferenceChip form={span.form} id={span.id} label={`rule ${line}`} onActivate={show} />;
-    },
-    [look, places, context]
-  );
+  return useMemo(() => referenceRenderer(context, look, places), [look, places, context]);
 }
 
 /** What the edits gathered on one page left standing, and the story of how they got there. */
@@ -441,11 +210,11 @@ function ReceiptView({ block, context }: { block: ReceiptBlock; context: Transcr
       >
         <p className="text-card-foreground text-sm">{block.page ? block.page.name : "In your rules"}</p>
         {block.rules.map((rule) => (
-          <RuleCard key={rule.ruleId} rule={rule} context={context} />
+          <RuleCard key={rule.ruleId} rule={rule} line={context.ruleLines.get(rule.ruleId)} />
         ))}
       </div>
       {block.story.length > 0 && (
-        <Fold kind="edits" summary={`${block.story.length} edits`}>
+        <Fold kind="edits" summary={block.story.length === 1 ? "1 edit" : `${block.story.length} edits`}>
           {block.story.map((row, at) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: a story only ever appends, so a row keeps its position
             <p key={`edit-${at}`} data-assistant-step={row.op}>
@@ -853,7 +622,7 @@ function GotToView({ state, context }: { state: StandingState; context: Transcri
               {page.page ? page.page.name : "In your rules"}
             </p>
             {page.rules.map((rule) => (
-              <RuleCard key={rule.ruleId} rule={rule} context={context} />
+              <RuleCard key={rule.ruleId} rule={rule} line={context.ruleLines.get(rule.ruleId)} />
             ))}
           </div>
         ))}
@@ -1010,41 +779,6 @@ function BlockView({ block, context }: { block: ConversationBlock; context: Tran
   }
 }
 
-/**
- * What a key pressed in the intent box does: send the intent, leave the box,
- * swallow the key, or fall through to typing.
- */
-export type IntentKeyAction = "send" | "leave" | "swallow" | "pass";
-
-/**
- * Resolve a keydown in the intent box. Enter sends -- while a turn is running
- * the send queues, waiting its own turn -- and Shift+Enter falls through to
- * the newline it types; an Enter mid-IME-composition belongs to the
- * composition. A plain Enter with nothing but whitespace to send is swallowed,
- * keeping Shift+Enter the one newline gesture.
- *
- * Escape leaves the box, keeping what is typed in it; an Escape
- * mid-IME-composition belongs to the composition, which cancels on it.
- */
-export function intentKeyAction(key: string, shiftKey: boolean, isComposing: boolean, intent: string): IntentKeyAction {
-  if (isComposing) return "pass";
-  if (key === "Escape") return "leave";
-  if (key !== "Enter" || shiftKey) return "pass";
-  if (intent.trim().length === 0) return "swallow";
-  return "send";
-}
-
-/**
- * Land the keyboard in `box` for an open the person asked for, leaving what
- * stands around the box scrolled where it is. `opens` counts the opens the
- * person asked for; an absent count is an open they did not ask for, which
- * lands the keyboard nowhere.
- */
-export function landKeyboardInIntent(box: HTMLTextAreaElement | null, opens: number | undefined): void {
-  if (opens === undefined) return;
-  box?.focus({ preventScroll: true });
-}
-
 /** How a turn cut short before the service could end it reads, by what cut it. */
 function failureNote(code: ConversationTurnFailureCode): string {
   switch (code) {
@@ -1122,13 +856,7 @@ function PresenceMark({ doing }: { doing: TurnDoing | undefined }) {
       className={`${assistantBubbleClasses} flex items-center gap-1`}
       aria-hidden="true"
     >
-      {presenceDotDelays.map((delay) => (
-        <span
-          key={delay}
-          style={{ animationDelay: delay }}
-          className="h-1.5 w-1.5 animate-pulse rounded-full bg-muted-foreground motion-reduce:animate-none motion-reduce:opacity-50"
-        />
-      ))}
+      <PresenceDots />
       {tool !== undefined && (
         <span
           data-assistant-presence-doing={tool}
@@ -1183,12 +911,7 @@ function EndingView({
         </p>
       </div>
       {brokeOff(ending) && onAskAgain && (
-        <button
-          type="button"
-          data-assistant-ask-again
-          onClick={onAskAgain}
-          className="shrink-0 rounded-md border border-border px-2 py-1 text-xs text-card-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-        >
+        <button type="button" data-assistant-ask-again onClick={onAskAgain} className={noteControlClasses}>
           Try again
         </button>
       )}
@@ -1284,135 +1007,6 @@ function EntryView({
   return <TurnView entry={entry} context={context} standing={standing} folded={folded} onAskAgain={onAskAgain} />;
 }
 
-/** The mark the send-now control carries: an arrow running past the line it jumps. */
-function SendNowGlyph() {
-  return (
-    <svg
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.4"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className="h-4 w-4"
-    >
-      <path d="M2.5 8h8" />
-      <path d="M7.5 4.5 11 8l-3.5 3.5" />
-      <path d="M13.5 3.5v9" />
-    </svg>
-  );
-}
-
-/**
- * One ask waiting its turn, drawn in the bubble the person speaks from and
- * dimmed for as long as it waits, with the control that takes it now standing
- * beside it. Tapping the bubble takes the ask back and tapping the control sends
- * it ahead of everything else waiting; each takes no tap where the host takes
- * none.
- */
-function WaitingAskView({
-  ask,
-  onCancelAsk,
-  onSendNow,
-}: {
-  ask: PendingAsk;
-  onCancelAsk?: ((id: string) => void) | undefined;
-  onSendNow?: ((id: string) => void) | undefined;
-}) {
-  return (
-    <div className="flex w-full items-end justify-end gap-1">
-      <button
-        type="button"
-        data-assistant-send-now={ask.id}
-        disabled={onSendNow === undefined}
-        onClick={onSendNow === undefined ? undefined : () => onSendNow(ask.id)}
-        aria-label="Send this one now"
-        title="Send this one now"
-        className="flex shrink-0 items-center justify-center rounded-md border border-border p-1.5 text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-      >
-        <SendNowGlyph />
-      </button>
-      <button
-        type="button"
-        data-assistant-pending={ask.id}
-        data-assistant-bubble="ask"
-        disabled={onCancelAsk === undefined}
-        onClick={onCancelAsk === undefined ? undefined : () => onCancelAsk(ask.id)}
-        className={`${askBubbleClasses} ${waitingAskClasses} text-left text-sm text-foreground pointer-coarse:min-h-11`}
-      >
-        {ask.text}
-      </button>
-    </div>
-  );
-}
-
-/** The mark the export control carries: two leaves standing one behind the other, and a tick once taken. */
-function ExportGlyph({ copied }: { copied: boolean }) {
-  return (
-    <svg
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.4"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className="h-4 w-4"
-    >
-      {copied ? (
-        <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
-      ) : (
-        <>
-          <rect x="6" y="6" width="7.5" height="8.5" rx="1.5" />
-          <path d="M10.5 3.5v-1a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h1" />
-        </>
-      )}
-    </svg>
-  );
-}
-
-/**
- * The control that puts the whole conversation on the clipboard as the
- * diagnostic document {@link exportTranscript} writes, marking itself taken for
- * a moment once it lands. It stands unavailable while the host has named no
- * brain, and copies nothing where the surface it is drawn in reaches no
- * clipboard.
- */
-function ExportControl({ record, name }: { record: ConversationRecord | undefined; name: string }) {
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (!copied) return;
-    const mark = setTimeout(() => setCopied(false), copiedMarkMs);
-    return () => clearTimeout(mark);
-  }, [copied]);
-
-  const copy = (): void => {
-    if (record === undefined) return;
-    const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
-    if (clipboard === undefined) return;
-    void clipboard
-      .writeText(exportTranscript(record, name))
-      .then(() => setCopied(true))
-      .catch(() => setCopied(false));
-  };
-
-  return (
-    <button
-      type="button"
-      data-assistant-export={copied ? "copied" : "ready"}
-      disabled={record === undefined}
-      onClick={copy}
-      aria-label="Copy this conversation"
-      title="Copy this conversation"
-      className="flex shrink-0 items-center justify-center rounded-md border border-border p-1.5 text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-    >
-      <ExportGlyph copied={copied} />
-    </button>
-  );
-}
-
 /**
  * The Assistant's conversation surface: the entity whose brain is open, the
  * conversation it has had with the person, and the box the next thing to do is
@@ -1454,72 +1048,21 @@ export function ConversationView(props: ConversationViewProps) {
     [onAnswer, running]
   );
   const connection = connectionNote(status);
-  const transcript = useRef<HTMLDivElement>(null);
-  const followingBottom = useRef(true);
+  const { scroller, noteScroll } = useFollowingScroll();
   const surface = useRef<HTMLDivElement>(null);
-  const intentBox = useRef<HTMLTextAreaElement>(null);
-  const latest = useRef({ running, intent, onSend, onLeaveIntent });
-  latest.current = { running, intent, onSend, onLeaveIntent };
-
-  // The intent box's keys are served at the window, whose capture pass runs
-  // ahead of the document the editor listens for Escape on. A leaving press
-  // goes no further, and offers the keyboard to whatever stands around the
-  // panel before the panel's own surface takes it.
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent): void => {
-      const box = intentBox.current;
-      if (box === null || event.target !== box) return;
-      const held = latest.current;
-      const action = intentKeyAction(event.key, event.shiftKey, event.isComposing, held.intent);
-      if (action === "pass") return;
-      event.preventDefault();
-      if (action === "send") held.onSend();
-      if (action === "leave") {
-        event.stopPropagation();
-        if (held.onLeaveIntent?.() !== true) surface.current?.focus();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown, true);
-    return () => window.removeEventListener("keydown", handleKeyDown, true);
-  }, []);
-
-  useEffect(() => {
-    landKeyboardInIntent(intentBox.current, opensByPerson);
-  }, [opensByPerson]);
-
-  const noteScroll = (): void => {
-    const element = transcript.current;
-    if (!element) return;
-    followingBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight <= bottomSlackPx;
-  };
-
-  useEffect(() => {
-    const element = transcript.current;
-    if (!element || !followingBottom.current) return;
-    element.scrollTop = element.scrollHeight;
-  });
 
   return (
     <BrainSurfaceProvider value={brainSurface}>
       <BrainPlacesProvider value={brainPlaces}>
         <LibraryOffersProvider value={libraryOffers}>
           <AnsweringContext.Provider value={answering}>
-            <div
+            <SurfaceFrame
               ref={surface}
-              tabIndex={-1}
-              className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border outline-none"
-              style={{ background: kBrainDeskFill }}
+              name={name}
+              controls={<CopyControl text={record && (() => exportTranscript(record, name))} />}
             >
-              <header className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
-                <span className="h-8 w-8 shrink-0 rounded-full border border-border bg-muted" aria-hidden="true" />
-                <span data-assistant-entity className="grow truncate text-sm font-semibold text-card-foreground">
-                  {name}
-                </span>
-                <ExportControl record={record} name={name} />
-              </header>
               <div
-                ref={transcript}
+                ref={scroller}
                 onScroll={noteScroll}
                 className="flex min-h-0 grow flex-col gap-3 overflow-y-auto px-3 py-4"
               >
@@ -1562,39 +1105,17 @@ export function ConversationView(props: ConversationViewProps) {
                   )}
                 </div>
               )}
-              <div className="flex shrink-0 items-end gap-2 border-t border-border p-2">
-                <textarea
-                  ref={intentBox}
-                  data-assistant-intent
-                  className="min-h-16 grow resize-none rounded-md border border-input bg-background px-2 py-1.5 text-sm text-foreground placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:text-base"
-                  rows={2}
-                  value={intent}
-                  onChange={(event) => onIntentChange(event.target.value)}
-                  aria-label="What we should build"
-                  placeholder="Tell me your idea..."
-                />
-                {running ? (
-                  <button
-                    type="button"
-                    data-assistant-stop
-                    onClick={onStop}
-                    className="shrink-0 rounded-md border border-border px-3 py-1.5 text-sm font-medium text-card-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-                  >
-                    Stop
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    data-assistant-send
-                    onClick={onSend}
-                    disabled={intent.trim().length === 0}
-                    className="shrink-0 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-                  >
-                    Send
-                  </button>
-                )}
-              </div>
-            </div>
+              <RequestBox
+                text={intent}
+                onTextChange={onIntentChange}
+                onSend={onSend}
+                onStop={running ? onStop : undefined}
+                onLeave={() => {
+                  if (onLeaveIntent?.() !== true) surface.current?.focus();
+                }}
+                opensByPerson={opensByPerson}
+              />
+            </SurfaceFrame>
           </AnsweringContext.Provider>
         </LibraryOffersProvider>
       </BrainPlacesProvider>

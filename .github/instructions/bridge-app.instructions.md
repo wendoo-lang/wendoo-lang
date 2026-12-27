@@ -130,8 +130,8 @@ names (`env.telemetry`). The catalog is `HostEventProps` in `host-events.ts`, re
 | `bridge.fail` | a failure comes to hold the bridge down, once per failure | `code`: the failure's `BridgeSessionErrorCode` |
 
 - The extension events compare the map a committed `updateProjectExtensions` writes against
-  the map the host last accounted for: the active project's map when the host loads the
-  project or a commit finds another project active, then each commit's map, a `host`
+  the map the host last accounted for: the open project's map when the host loads the
+  project, then each commit's map, a `host`
   commit's included. They compare the entries the project lists directly, never the resolved
   dependency closure. A refusal, and a commit that leaves the map as it was, report nothing;
   of overlapping commits of the same map, the first to resolve reports.
@@ -146,6 +146,34 @@ names (`env.telemetry`). The catalog is `HostEventProps` in `host-events.ts`, re
     bridge peer or the folder host); reports with `trigger` `sync`.
   - `host` -- a change the host makes on its own while loading a project: catalog moves and the
     fetches that heal them; reports nothing.
+
+## Following The Open Project
+
+`AppEnvironmentHost.initialize` hands `ProjectManager.init` a transition handler, so the host
+saves, unloads and loads around every change of the open project, whether the app asked for it
+or the manager left a deleted project. Changes are ordered by the manager's queue (see
+"Changes of project" in `app-host.instructions.md`); the host orders nothing itself.
+
+- `onProjectUnloading` and `onProjectLoaded` fire once per loaded project, with the
+  `ProjectChangeReason`: `requested`, or `deleted` when the open project was deleted in another
+  tab. The load `initialize` runs announces nothing, and a close to no project announces the
+  unload alone.
+- `ProjectManager.moveLeavingCopy` saves the host's state and announces nothing: the host
+  stays loaded on the same project.
+- Over a project manager with `allowsNoProject`, no project open is an ordinary state. The host
+  then holds no compiler, served file system, brains, libraries, compile diagnostics or bridge.
+  What reads the project answers as for an empty one, `connectBridge` and `initBridge` do nothing,
+  extension changes are refused with `PROJECT_NOT_OPEN`, and `projectFileSystem`,
+  `servedProjectFileSystem` and `updateProjectMetadata` fail with `NO_ACTIVE_PROJECT`. Read the
+  open project through the private `openProject`, which throws that code, where the code cannot
+  run without one.
+- The host's state belongs to one project from the end of its load until its unload.
+  `saveBrainForKey` and `removeBrain` write to that project even when another opens meanwhile, and
+  reject with `PROJECT_NOT_OPEN` in between.
+- `updateProjectExtensions` fetches with changes of project allowed and commits in
+  `ProjectManager.whileOpen`; when the project is no longer open by then it refuses with
+  `PROJECT_NOT_OPEN`. Loading a project commits its catalog moves without `whileOpen`, being part
+  of a change already.
 
 ## The Folder-Host Session
 
@@ -184,9 +212,10 @@ protocol's folder types and constants, so an app needs only `@wendoo/bridge-app`
   no timeout, and `dispose()` drops pending requests without settling them.
 - `WorkspaceFolderProjectStore` (`workspace-folder-project-store.ts`) is a
   `ProjectStore` holding one collection (`WORKSPACE_FOLDER_PROJECT_COLLECTION_ID`) with
-  one project whose id is the host's `projectId`; multi-project and
-  collection-management operations throw `UNSUPPORTED_OPERATION`, and the tab session and
-  last opened project are fixed to that project.
+  one project whose id is the host's `projectId`. The collection's id is app-host's
+  `DEFAULT_PROJECT_COLLECTION_ID`, the one `ProjectManager.init` opens. Operations needing a
+  second project or collection throw `UNSUPPORTED_OPERATION`, and the tab session and last
+  opened project are fixed to that project.
   - App data lives in `wendoo.json`: the `brains` key as `extras.brains`, and the keys the
     `FolderAppDataCodec` claims as the app's own chunk at `extras.app[appName]`. Other
     keys are held in memory only; the installed-extensions key is seeded from the

@@ -1,103 +1,27 @@
 import { logger } from "@wendoo/core";
-import { AppHostError, AppHostErrorCode, appHostError } from "./app-host-error.js";
+import { AppHostErrorCode, appHostError } from "./app-host-error.js";
 import type { InMemoryProjectFileSystemOptions } from "./in-memory-project-file-system.js";
 import { createInMemoryProjectFileSystem } from "./in-memory-project-file-system.js";
-import {
-  DEFAULT_PROJECT_COLLECTION_ID,
-  type ProjectCollection,
-  type ProjectCollectionPinVerifier,
-} from "./project-collection.js";
+import { DEFAULT_PROJECT_COLLECTION_ID, type ProjectCollection } from "./project-collection.js";
 import {
   createProjectCollectionBroadcast,
   type ProjectCollectionBroadcast,
   type ProjectCollectionBroadcastMessage,
 } from "./project-collection-broadcast.js";
-import { createProjectCollectionPinVerifier, verifyProjectCollectionPin } from "./project-collection-pin.js";
 import type { ExtensionTarget } from "./project-content-manifest.js";
 import type { ProjectFileChange, ProjectFileSnapshot } from "./project-file-snapshot.js";
 import type { ProjectFileSystem } from "./project-file-system.js";
 import type { ProjectLock, ProjectLockHandle } from "./project-lock.js";
 import type { ProjectManifest } from "./project-manifest.js";
-import type { ProjectCollectionTabSession, ProjectRef, ProjectStore } from "./project-store.js";
+import type { ProjectCollectionTabSession, ProjectStore } from "./project-store.js";
 
 /** Display name used when a project is created without an explicit name. */
 export const DEFAULT_PROJECT_NAME = "Untitled Project";
-
-/** Reload unlock lifetime for protected project collections. */
-export const RELOAD_UNLOCK_TTL_MS = 30 * 60 * 1000;
-
-/** Coarse refresh interval for active protected project collection reload unlocks. */
-export const RELOAD_UNLOCK_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 
 /** The currently open project together with its in-memory project file system. */
 export interface ActiveProject {
   readonly manifest: ProjectManifest;
   readonly filesystem: ProjectFileSystem;
-}
-
-/** Access status for the active project collection. */
-export type ProjectCollectionAccessState = "ready" | "locked";
-
-/** Snapshot of project collection state exposed to app UI. */
-export interface ProjectCollectionState {
-  /** Non-deleted project collections available in this app namespace. */
-  readonly projectCollections: ProjectCollection[];
-  /** Project collection that currently scopes project manager operations. */
-  readonly activeProjectCollection?: ProjectCollection;
-  /** Id of the currently open project, when one is open. */
-  readonly activeProjectId?: string;
-  /** Current access status for the active project collection. */
-  readonly access: ProjectCollectionAccessState;
-}
-
-/** Result returned after changing the active project collection. */
-export interface ProjectCollectionSwitchResult {
-  /** Project collection that became active. */
-  readonly collection: ProjectCollection;
-  /** Access status for the active project collection. */
-  readonly access: ProjectCollectionAccessState;
-}
-
-/** Result returned after unlocking a protected project collection. */
-export interface ProjectCollectionUnlockResult {
-  /** Project collection that was unlocked. */
-  readonly collection: ProjectCollection;
-  /** Access status after a successful unlock. */
-  readonly access: "ready";
-}
-
-/** Summary row data for one project collection. */
-export interface ProjectCollectionSummary {
-  /** Project collection metadata for this summary row. */
-  readonly collection: ProjectCollection;
-  /** Number of non-deleted projects in the project collection. */
-  readonly projectCount: number;
-  /** Current tab access status for this project collection. */
-  readonly access: ProjectCollectionAccessState;
-}
-
-/** Short-lived tab-local reload unlock record for one protected collection. */
-export interface ProjectCollectionReloadUnlock {
-  /** Project collection unlocked for reload restore. */
-  readonly projectCollectionId: string;
-  /** Unix epoch timestamp in milliseconds when the reload unlock expires. */
-  readonly expiresAt: number;
-}
-
-/** Active project collection state watcher registration result. */
-export interface ProjectCollectionStateSubscription {
-  /** State captured immediately after the watcher was registered. */
-  readonly initial: ProjectCollectionState;
-  /** Stop receiving state updates. */
-  readonly unsubscribe: () => void;
-}
-
-/** Project collection summary watcher registration result. */
-export interface ProjectCollectionSummarySubscription {
-  /** Summary rows captured immediately after the watcher was registered. */
-  readonly initial: ProjectCollectionSummary[];
-  /** Stop receiving summary updates. */
-  readonly unsubscribe: () => void;
 }
 
 /** Refreshed project list watcher registration result. */
@@ -107,28 +31,6 @@ export interface ProjectListSubscription {
   /** Stop receiving project list updates. */
   readonly unsubscribe: () => void;
 }
-
-/** Atomic project collection commit result for workspace UI flows. */
-export interface ProjectCollectionProjectCommitResult {
-  /** Project collection that became active. */
-  readonly collection: ProjectCollection;
-  /** Project that became active. */
-  readonly project: ProjectManifest;
-  /** Access status for the active project collection. */
-  readonly access: "ready";
-}
-
-/** Targeted project collection summary patch emitted to workspace UI. */
-export type ProjectCollectionSummaryChange =
-  | { readonly type: "upsert"; readonly summary: ProjectCollectionSummary }
-  | { readonly type: "remove"; readonly projectCollectionId: string };
-
-/** Low-level in-process project collection event used by derived UI watchers. */
-export type ProjectCollectionEvent =
-  | { readonly type: "project-collection-changed"; readonly projectCollectionId: string }
-  | { readonly type: "project-collection-tombstoned"; readonly projectCollectionId: string }
-  | { readonly type: "project-list-changed"; readonly projectCollectionId: string }
-  | ({ readonly type: "project-tombstoned" } & ProjectRef);
 
 /** Non-fatal persistence failure observed by {@link ProjectManager}. */
 export interface ProjectPersistenceError {
@@ -142,14 +44,47 @@ export interface ProjectPersistenceError {
   readonly error: unknown;
 }
 
-/** Hooks invoked during an active-project transition. */
-export interface ProjectTransitionOptions {
-  /** Invoked after transition validation and before the current project is closed. */
-  beforeActiveProjectChange?: () => void;
+/**
+ * Why the open project changes: `started` by {@link ProjectManager.init},
+ * `requested` by a call that opens, creates, closes or switches, and `deleted`
+ * because the open project was deleted.
+ */
+export type ProjectChangeReason = "started" | "requested" | "deleted";
+
+/**
+ * Keeps an app's state on the open project. The manager runs it as part of
+ * every change of project, and runs changes one after another, so a change
+ * waits until the `load` before it has settled. A handler method must not
+ * await a call that changes the project.
+ */
+export interface ProjectTransitionHandler {
+  /**
+   * Save the state held for the open project. A rejection leaves the project
+   * open, unless it was deleted. Also runs before
+   * {@link ProjectManager.moveLeavingCopy}, which neither unloads nor loads the
+   * project.
+   */
+  save(): Promise<void>;
+  /**
+   * Let go of the open project, which `activeProject` still names. It has been
+   * saved, was deleted, or did not load.
+   */
+  unload(reason: ProjectChangeReason): void;
+  /** Take up `activeProject`, the project just opened. */
+  load(reason: ProjectChangeReason): Promise<void>;
 }
 
 /** Options for {@link ProjectManager}. */
 export interface ProjectManagerOptions {
+  /**
+   * Whether no project open is an ordinary state of the app. The manager then
+   * opens a project only when asked to, or to restore this tab's session, and
+   * leaves none open where it would otherwise open or create one: at the start,
+   * after a switch of project collection, and once the open project was deleted.
+   * Defaults to false, where a project is always open after
+   * {@link ProjectManager.init}.
+   */
+  allowsNoProject?: boolean;
   /** Options forwarded to the in-memory project file system created for the active project. */
   filesystemOptions?: InMemoryProjectFileSystemOptions;
   /** Cross-tab lock used to ensure a project is only open in one tab. */
@@ -165,14 +100,6 @@ export interface ProjectManagerOptions {
   defaultExtensions?: Readonly<Record<string, string>>;
 }
 
-/** Project collection and project a manager with no open project restores. */
-interface ProjectRestoreTarget {
-  /** Project collection to make active. */
-  readonly projectCollectionId: string;
-  /** Project to open in that project collection, when one should be restored. */
-  readonly projectId?: string;
-}
-
 /**
  * Coordinates project lifecycle on top of a {@link ProjectStore}: opening,
  * closing, creating, deleting, duplicating, and auto-saving the active
@@ -183,14 +110,17 @@ export class ProjectManager {
   private readonly filesystemOptions: InMemoryProjectFileSystemOptions;
   private readonly lock: ProjectLock | undefined;
   private readonly autoSaveDelayMs: number;
+  private readonly allowsNoProject: boolean;
   private readonly defaultExtensions: Readonly<Record<string, string>> | undefined;
   private readonly projectCollectionBroadcast: ProjectCollectionBroadcast;
   private readonly projectCollectionBroadcastUnsub: () => void;
   private readonly activeProjectListeners = new Set<(project: ActiveProject | undefined) => void>();
   private readonly projectListListeners = new Set<(projects: ProjectManifest[]) => void>();
-  private readonly projectCollectionStateListeners = new Set<(state: ProjectCollectionState) => void>();
-  private readonly projectCollectionEventListeners = new Set<(event: ProjectCollectionEvent) => void>();
+  private readonly projectListWatchers = new Set<(projectCollectionId: string) => void>();
   private readonly projectPersistenceErrorListeners = new Set<(error: ProjectPersistenceError) => void>();
+  private transitionHandler: ProjectTransitionHandler | undefined;
+  /** Settles when every change of project asked for so far has. */
+  private transitions: Promise<void> = Promise.resolve();
   private currentProjectCollection: ProjectCollection | undefined;
   private currentActive: ActiveProject | undefined;
   private currentLockHandle: ProjectLockHandle | undefined;
@@ -199,9 +129,6 @@ export class ProjectManager {
   private autoSaveTimerId: ReturnType<typeof setTimeout> | undefined;
   private pendingLocalChanges: ProjectFileChange[] = [];
   private remoteChangesSinceFlush = false;
-  private reloadUnlockRefreshTimerId: ReturnType<typeof setInterval> | undefined;
-  private reloadUnlockRefreshProjectCollectionId: string | undefined;
-  private readonly unlockedProjectCollectionIds = new Set<string>();
   private disposed = false;
 
   constructor(store: ProjectStore, options?: ProjectManagerOptions) {
@@ -209,37 +136,95 @@ export class ProjectManager {
     this.filesystemOptions = options?.filesystemOptions ?? {};
     this.lock = options?.lock;
     this.autoSaveDelayMs = options?.autoSaveDelayMs ?? 2000;
+    this.allowsNoProject = options?.allowsNoProject ?? false;
     this.defaultExtensions =
       options?.defaultExtensions && Object.keys(options.defaultExtensions).length > 0
         ? options.defaultExtensions
         : undefined;
     this.projectCollectionBroadcast = createProjectCollectionBroadcast(store.keyPrefix);
     this.projectCollectionBroadcastUnsub = this.projectCollectionBroadcast.subscribe((message) => {
-      void this.handleProjectCollectionBroadcast(message);
+      this.handleProjectCollectionBroadcast(message);
     });
   }
 
-  async init(): Promise<void> {
-    const session = this.store.getProjectSession();
-    const restore = this.restoreTarget(session);
-    const collection = await this.ensureInitialProjectCollection(restore?.projectCollectionId);
-    await this.restoreReloadUnlock(collection, session);
-    if (this.collectionAccess(collection) === "locked") {
-      await this.notifyProjectCollectionState();
-      return;
-    }
-    if (!this.currentActive && restore?.projectId) {
-      const restored = await this.tryRestoreProject(restore.projectId, collection);
-      if (!restored) {
-        await this.ensureDefaultProjectInternal(DEFAULT_PROJECT_NAME, false);
+  /**
+   * Make the project collection `projectCollectionId` active, creating it if
+   * absent, and open a project in it: the one this tab's session names, else
+   * the collection's last opened one, else the first one no other tab has open,
+   * else a new one named `defaultProjectName`. An app that allows no project
+   * open gets the session's project or none. A project that is gone or open in
+   * another tab is passed over. Keeps the open project when there is one. From
+   * here on `handler`, when given, takes part in every change of project,
+   * first by loading the one that is open now.
+   */
+  async init(
+    defaultProjectName = DEFAULT_PROJECT_NAME,
+    handler?: ProjectTransitionHandler,
+    projectCollectionId = DEFAULT_PROJECT_COLLECTION_ID
+  ): Promise<void> {
+    return this.enqueue(async () => {
+      this.transitionHandler = handler ?? this.transitionHandler;
+      if (this.currentActive) {
+        await handler?.load("started");
+        return;
+      }
+      const collection = await this.store.getOrCreateProjectCollection(projectCollectionId);
+      this.currentProjectCollection = collection;
+      const session = this.store.getProjectSession();
+      const sessionProjectId =
+        session?.projectCollectionId === collection.projectCollectionId ? session.activeProjectId : undefined;
+      if (this.allowsNoProject) {
+        await this.restoreSessionProject(collection, sessionProjectId);
+        return;
+      }
+      await this.openRestoredProject(collection, defaultProjectName, "started", sessionProjectId);
+    });
+  }
+
+  /** Open the project `id` of `collection` as the page starts, or leave none open where that cannot be done. */
+  private async restoreSessionProject(
+    { projectCollectionId }: ProjectCollection,
+    id: string | undefined
+  ): Promise<void> {
+    const manifest = id === undefined ? undefined : await this.store.getProject(id);
+    if (manifest?.projectCollectionId === projectCollectionId) {
+      try {
+        await this.tryOpen(manifest, "started");
+      } catch (error) {
+        logger.error("[app-host] restoring the open project failed", error);
       }
     }
     this.updateProjectSession();
-    await this.notifyProjectCollectionState();
+  }
+
+  /**
+   * Run `change` once every change of project before it has settled. All code
+   * that sets `currentActive` to another project runs in here.
+   */
+  private enqueue<T>(change: () => Promise<T>): Promise<T> {
+    const result = this.transitions.then(change);
+    this.transitions = result.then(
+      () => {},
+      () => {}
+    );
+    return result;
+  }
+
+  /**
+   * Run `work` with no change of project before it settles, for work that
+   * awaits between touching the open project's state. Resolves with what
+   * `work` returns, or with `undefined` without running it when `projectId` is
+   * not open, or was deleted, by the time its turn comes. `work` must not await
+   * a call that changes the project.
+   */
+  async whileOpen<T>(projectId: string, work: () => Promise<T>): Promise<T | undefined> {
+    return this.enqueue(async () =>
+      this.currentActive?.manifest.id === projectId && (await this.store.getProject(projectId)) ? work() : undefined
+    );
   }
 
   async listProjects(): Promise<ProjectManifest[]> {
-    const collection = await this.ensureActiveProjectCollectionReady();
+    const collection = await this.ensureActiveProjectCollection();
     return this.store.listProjects(collection.projectCollectionId);
   }
 
@@ -251,20 +236,16 @@ export class ProjectManager {
     return this.currentProjectCollection;
   }
 
-  async create(name: string, options?: ProjectTransitionOptions): Promise<ProjectManifest> {
-    return this.createInternal(name, true, options);
+  async create(name: string): Promise<ProjectManifest> {
+    return this.enqueue(() => this.createInternal(name, "requested"));
   }
 
-  private async createInternal(
-    name: string,
-    shouldNotifyProjectCollectionState: boolean,
-    options?: ProjectTransitionOptions
-  ): Promise<ProjectManifest> {
-    const collection = await this.ensureActiveProjectCollectionReady();
+  private async createInternal(name: string, reason: ProjectChangeReason): Promise<ProjectManifest> {
+    const collection = await this.ensureActiveProjectCollection();
     const created = await this.store.createProject(collection.projectCollectionId, name);
     const manifest = await this.seedDefaultExtensions(created);
-    await this.notifyProjectListChangedForCollection(collection.projectCollectionId);
-    const active = await this.tryOpen(manifest.id, shouldNotifyProjectCollectionState, options);
+    await this.announceProjectListChanged(collection.projectCollectionId);
+    const active = await this.tryOpen(manifest, reason);
     if (!active) {
       throw appHostError(
         AppHostErrorCode.PROJECT_ALREADY_OPEN_IN_ANOTHER_TAB,
@@ -297,7 +278,10 @@ export class ProjectManager {
     version?: string,
     targets?: Readonly<Record<string, ExtensionTarget>>
   ): Promise<ProjectManifest> {
-    const collection = await this.requireActiveProjectCollectionReady();
+    const collection = this.currentProjectCollection;
+    if (!collection) {
+      throw appHostError(AppHostErrorCode.NO_ACTIVE_PROJECT_COLLECTION, "No active project collection");
+    }
     const manifest = await this.store.createProject(collection.projectCollectionId, name);
     await this.store.updateProject(manifest.id, {
       description,
@@ -312,12 +296,27 @@ export class ProjectManager {
         await this.store.saveAppData(manifest.id, key, value);
       }
     }
-    await this.notifyProjectListChangedForCollection(collection.projectCollectionId);
+    await this.announceProjectListChanged(collection.projectCollectionId);
     return manifest;
   }
 
-  async open(id: string, options?: ProjectTransitionOptions): Promise<ActiveProject> {
-    const result = await this.tryOpen(id, true, options);
+  async open(id: string): Promise<ActiveProject> {
+    return this.enqueue(() => this.openById(id));
+  }
+
+  private async openById(id: string): Promise<ActiveProject> {
+    const manifest = await this.store.getProject(id);
+    if (!manifest) {
+      throw appHostError(AppHostErrorCode.PROJECT_NOT_FOUND, `Project not found: ${id}`);
+    }
+    const collection = await this.ensureActiveProjectCollection();
+    if (manifest.projectCollectionId !== collection.projectCollectionId) {
+      throw appHostError(
+        AppHostErrorCode.PROJECT_NOT_IN_ACTIVE_COLLECTION,
+        `Project not found in the active project collection: ${id}`
+      );
+    }
+    const result = await this.tryOpen(manifest, "requested");
     if (!result) {
       throw appHostError(
         AppHostErrorCode.PROJECT_ALREADY_OPEN_IN_ANOTHER_TAB,
@@ -327,61 +326,74 @@ export class ProjectManager {
     return result;
   }
 
-  private async tryOpen(
-    id: string,
-    shouldNotifyProjectCollectionState: boolean,
-    options?: ProjectTransitionOptions
-  ): Promise<ActiveProject | undefined> {
-    const collection = await this.ensureActiveProjectCollectionReady();
-    const manifest = await this.store.getProject(id);
-    if (!manifest) {
-      throw appHostError(AppHostErrorCode.PROJECT_NOT_FOUND, `Project not found: ${id}`);
-    }
-    if (manifest.projectCollectionId !== collection.projectCollectionId) {
-      throw appHostError(
-        AppHostErrorCode.PROJECT_NOT_IN_ACTIVE_COLLECTION,
-        `Project not found in active workspace: ${id}`
-      );
-    }
-
-    if (this.currentActive?.manifest.id === id) {
+  /**
+   * Open `manifest`, a project of the active project collection, in place of
+   * the open project, and have the transition handler load it. Returns
+   * `undefined` when another tab has it open. When opening it or closing the
+   * open one fails, the open project stays open. When the handler fails to load
+   * it, it is let go of again in an app that allows no project open.
+   */
+  private async tryOpen(manifest: ProjectManifest, reason: ProjectChangeReason): Promise<ActiveProject | undefined> {
+    if (this.currentActive?.manifest.id === manifest.id) {
       return this.currentActive;
     }
 
-    const handle = await this.acquireLock(id);
+    const handle = await this.acquireLock(manifest.id);
     if (!handle) {
       return undefined;
     }
 
-    if (this.currentActive) {
-      options?.beforeActiveProjectChange?.();
-      await this.closeInternal();
+    let active: ActiveProject;
+    try {
+      active = await this.openInternal(manifest);
+      await this.saveAndLetGo(reason);
+    } catch (error) {
+      this.releaseLockHandle(handle);
+      throw error;
     }
 
     this.currentLockHandle = handle;
-    const active = await this.openInternal(manifest);
     this.currentActive = active;
     this.startAutoSave(active.filesystem);
-    this.updateProjectSession(id);
+    this.updateProjectSession();
     this.notifyActiveProject();
-    if (shouldNotifyProjectCollectionState) {
-      await this.notifyProjectCollectionState();
+    try {
+      await this.unlessDeleted(manifest.id, async () => this.transitionHandler?.load(reason));
+    } catch (error) {
+      if (this.allowsNoProject) {
+        this.letGo(reason);
+        this.standWithNoProject();
+      }
+      throw error;
     }
     return active;
   }
 
+  /**
+   * Save and close the open project and leave none open. A failed save rejects
+   * and leaves the project open. Does nothing when none is open.
+   */
   async close(): Promise<void> {
-    if (!this.currentActive) {
-      return;
-    }
-    await this.closeInternal();
+    return this.enqueue(async () => {
+      if (this.currentActive) {
+        await this.saveAndLetGo("requested");
+        this.standWithNoProject();
+      }
+    });
+  }
+
+  /** Name no project as the open one, once the one that was has been let go of. */
+  private standWithNoProject(): void {
     this.currentActive = undefined;
     this.updateProjectSession();
     this.notifyActiveProject();
-    await this.notifyProjectCollectionState();
   }
 
   async delete(id: string): Promise<void> {
+    return this.enqueue(() => this.deleteInternal(id));
+  }
+
+  private async deleteInternal(id: string): Promise<void> {
     if (this.currentActive?.manifest.id === id) {
       throw appHostError(AppHostErrorCode.ACTIVE_PROJECT_DELETE_BLOCKED, "Cannot delete the active project");
     }
@@ -392,38 +404,27 @@ export class ProjectManager {
       projectCollectionId: manifest.projectCollectionId,
       projectId: manifest.id,
     });
-    await this.notifyProjectTombstoned(manifest.projectCollectionId, manifest.id);
-    await this.notifyProjectCollectionState();
+    await this.notifyProjectListChanged(manifest.projectCollectionId);
   }
 
   async duplicate(id: string, newName: string): Promise<ProjectManifest> {
     await this.getProjectInActiveCollection(id);
     const manifest = await this.store.duplicateProject(id, newName);
-    await this.notifyProjectListChangedForCollection(manifest.projectCollectionId);
+    await this.announceProjectListChanged(manifest.projectCollectionId);
     return manifest;
   }
 
   /**
-   * Copy project files and app data into another project collection.
-   *
-   * The source and target project collections must be visible and unlocked in
-   * this manager instance. The copied project is not opened automatically.
+   * Copy a project, with its files and app data, into another project
+   * collection. The copy is not opened.
    */
   async copyProjectToCollection(
     sourceProjectId: string,
     targetProjectCollectionId: string,
     newName: string
   ): Promise<ProjectManifest> {
-    const source = await this.store.getProject(sourceProjectId);
-    if (!source) {
-      throw appHostError(AppHostErrorCode.PROJECT_NOT_FOUND, `Project not found: ${sourceProjectId}`);
-    }
-    const sourceCollection = await this.requireProjectCollection(source.projectCollectionId);
-    this.assertProjectCollectionReady(sourceCollection);
-    const targetCollection = await this.requireProjectCollection(targetProjectCollectionId);
-    this.assertProjectCollectionReady(targetCollection);
     const manifest = await this.store.copyProjectToCollection(sourceProjectId, targetProjectCollectionId, newName);
-    await this.notifyProjectListChangedForCollection(targetProjectCollectionId);
+    await this.announceProjectListChanged(targetProjectCollectionId);
     return manifest;
   }
 
@@ -435,190 +436,100 @@ export class ProjectManager {
     if (!this.currentActive) {
       throw appHostError(AppHostErrorCode.NO_ACTIVE_PROJECT, "No active project");
     }
-    await this.requireActiveProjectCollectionReady();
     if (updates.name !== undefined && !updates.name.trim()) {
       return;
     }
-    const id = this.currentActive.manifest.id;
-    const projectCollectionId = this.currentActive.manifest.projectCollectionId;
+    await this.updateManifest(this.currentActive.manifest.id, updates);
+  }
+
+  /** Store `updates` to the open project `id`, and take them into its manifest here if it is still open. */
+  private async updateManifest(id: string, updates: Parameters<ProjectStore["updateProject"]>[1]): Promise<void> {
     try {
       await this.store.updateProject(id, updates);
     } catch (error) {
-      await this.recoverCurrentActiveAfterWriteError(projectCollectionId, id, error);
+      this.leaveDeletedProject();
+      throw error;
     }
     const updated = await this.store.getProject(id);
-    if (updated) {
-      this.currentActive = { manifest: updated, filesystem: this.currentActive.filesystem };
+    if (updated && this.currentActive?.manifest.id === id) {
+      // The project may have moved since the store was read.
+      const { projectCollectionId } = this.currentActive.manifest;
+      this.currentActive = {
+        manifest: { ...updated, projectCollectionId },
+        filesystem: this.currentActive.filesystem,
+      };
       this.notifyActiveProject();
-      await this.notifyProjectListChangedForCollection(projectCollectionId);
-      await this.notifyProjectCollectionState();
+      await this.announceProjectListChanged(projectCollectionId);
     }
   }
 
-  async ensureDefaultProject(defaultName: string): Promise<ActiveProject> {
-    return this.ensureDefaultProjectInternal(defaultName, true);
+  /**
+   * Make a project collection active, creating it if absent. The open project
+   * is saved and closed first; a failed save rejects and changes nothing. An app
+   * that allows no project open is left with none. In any other, a project of
+   * the collection opens: its last opened one, else the first one no other tab
+   * has open, else a new one. Keeps the open project when the collection is
+   * already active. Resolves with the project that is open then.
+   */
+  async switchProjectCollection(projectCollectionId: string): Promise<ActiveProject | undefined> {
+    return this.enqueue(() => this.switchProjectCollectionInternal(projectCollectionId, "requested"));
   }
 
-  private async ensureDefaultProjectInternal(
-    defaultName: string,
-    shouldNotifyProjectCollectionState: boolean
-  ): Promise<ActiveProject> {
-    if (this.currentActive) {
+  private async switchProjectCollectionInternal(
+    projectCollectionId: string,
+    reason: ProjectChangeReason
+  ): Promise<ActiveProject | undefined> {
+    const target = await this.store.getOrCreateProjectCollection(projectCollectionId);
+    if (this.currentActive && this.currentProjectCollection?.projectCollectionId === projectCollectionId) {
       return this.currentActive;
     }
-    const existing = await this.openFirstAvailableProject(shouldNotifyProjectCollectionState);
-    if (existing) {
-      return existing;
+    const hadProjectOpen = this.currentActive !== undefined;
+    await this.saveAndLetGo(reason);
+    this.currentProjectCollection = target;
+    if (hadProjectOpen) {
+      this.standWithNoProject();
+    } else {
+      this.updateProjectSession();
     }
-    await this.createInternal(defaultName, shouldNotifyProjectCollectionState);
-    return this.currentActive!;
-  }
-
-  /** Get the current project collection state. */
-  async getProjectCollectionState(): Promise<ProjectCollectionState> {
-    const activeProjectCollection = await this.getLiveCurrentProjectCollection();
-    return {
-      projectCollections: await this.store.listProjectCollections(),
-      activeProjectCollection,
-      activeProjectId: this.currentActive?.manifest.id,
-      access: activeProjectCollection ? this.collectionAccess(activeProjectCollection) : "ready",
-    };
+    await this.notifyProjectList();
+    return this.allowsNoProject ? undefined : this.openRestoredProject(target, DEFAULT_PROJECT_NAME, reason);
   }
 
   /**
-   * Subscribe to committed project collection state after registering the
-   * listener.
+   * Make a project collection active, creating it if absent, and take the open
+   * project along, leaving a copy of it under a new id where it was. The open
+   * project is saved, and stays open with its id, file system and lock. When
+   * none is open, or the open one was deleted, this is
+   * {@link switchProjectCollection}. Resolves with whether a project went along.
+   * A failed save rejects and changes nothing.
    */
-  async watchProjectCollectionState(
-    listener: (state: ProjectCollectionState) => void
-  ): Promise<ProjectCollectionStateSubscription> {
-    let active = true;
-    let initializing = true;
-    let changedWhileInitializing = false;
-    const unsubscribeStateChange = this.onProjectCollectionStateChange((state) => {
-      if (initializing) {
-        changedWhileInitializing = true;
-        return;
+  async moveLeavingCopy(projectCollectionId: string): Promise<boolean> {
+    return this.enqueue(async () => {
+      const active = this.currentActive;
+      if (!active || active.manifest.projectCollectionId === projectCollectionId) {
+        await this.switchProjectCollectionInternal(projectCollectionId, "requested");
+        return false;
       }
-      if (active) {
-        listener(state);
-      }
-    });
-    const initial = await this.getProjectCollectionState();
-    initializing = false;
-    if (changedWhileInitializing) {
-      setTimeout(() => {
-        if (active) {
-          void this.getProjectCollectionState().then((state) => {
-            if (active) {
-              listener(state);
-            }
-          });
-        }
-      }, 0);
-    }
-    return {
-      initial,
-      unsubscribe: () => {
-        active = false;
-        unsubscribeStateChange();
-      },
-    };
-  }
-
-  /**
-   * Subscribe to project collection state changes.
-   *
-   * The current state is not emitted during subscription. Call
-   * {@link getProjectCollectionState} after subscribing to read the initial
-   * state.
-   */
-  onProjectCollectionStateChange(listener: (state: ProjectCollectionState) => void): () => void {
-    this.projectCollectionStateListeners.add(listener);
-    return () => {
-      this.projectCollectionStateListeners.delete(listener);
-    };
-  }
-
-  /** Subscribe to low-level project collection UI events without replay. */
-  onProjectCollectionEvent(listener: (event: ProjectCollectionEvent) => void): () => void {
-    this.projectCollectionEventListeners.add(listener);
-    return () => {
-      this.projectCollectionEventListeners.delete(listener);
-    };
-  }
-
-  /** Watch project collection summaries and receive targeted patches. */
-  async watchProjectCollectionSummaries(
-    listener: (change: ProjectCollectionSummaryChange) => void
-  ): Promise<ProjectCollectionSummarySubscription> {
-    let active = true;
-    let initializing = true;
-    const bufferedEvents: ProjectCollectionEvent[] = [];
-    const projectListChanges = new Set<string>();
-    const handleEvent = (event: ProjectCollectionEvent) => {
-      if (event.type === "project-collection-tombstoned") {
-        if (active) {
-          listener({ type: "remove", projectCollectionId: event.projectCollectionId });
-        }
-        return;
-      }
-      if (event.type === "project-collection-changed" || event.type === "project-list-changed") {
-        if (event.type === "project-list-changed") {
-          projectListChanges.add(event.projectCollectionId);
-          queueMicrotask(() => {
-            projectListChanges.delete(event.projectCollectionId);
-          });
-        }
-        void this.loadProjectCollectionSummary(event.projectCollectionId).then((summary) => {
-          if (active && summary) {
-            listener({ type: "upsert", summary });
-          }
-        });
-        return;
-      }
-      if (projectListChanges.has(event.projectCollectionId)) {
-        return;
-      }
-      void this.loadProjectCollectionSummary(event.projectCollectionId).then((summary) => {
-        if (active && summary) {
-          listener({ type: "upsert", summary });
-        }
+      const { id, projectCollectionId: from } = active.manifest;
+      let hasMoved = false;
+      await this.unlessDeleted(id, async () => {
+        await this.transitionHandler?.save();
+        await this.writePendingChanges(active);
+        const moved = await this.store.moveProjectLeavingCopy(id, projectCollectionId);
+        this.currentProjectCollection = moved.projectCollection;
+        this.currentActive = { manifest: moved.manifest, filesystem: active.filesystem };
+        hasMoved = true;
       });
-    };
-    const unsubscribeProjectCollectionEvent = this.onProjectCollectionEvent((event) => {
-      if (initializing) {
-        bufferedEvents.push(event);
-        return;
+      if (!hasMoved) {
+        await this.switchProjectCollectionInternal(projectCollectionId, "deleted");
+        return false;
       }
-      handleEvent(event);
+      this.updateProjectSession();
+      this.notifyActiveProject();
+      await this.announceProjectListChanged(from);
+      await this.announceProjectListChanged(projectCollectionId);
+      return true;
     });
-    const initial = await this.loadProjectCollectionSummaries();
-    initializing = false;
-    if (bufferedEvents.length > 0) {
-      setTimeout(() => {
-        if (!active) {
-          return;
-        }
-        for (const event of bufferedEvents) {
-          handleEvent(event);
-        }
-      }, 0);
-    }
-    return {
-      initial,
-      unsubscribe: () => {
-        active = false;
-        unsubscribeProjectCollectionEvent();
-      },
-    };
-  }
-
-  /** List non-deleted projects in a non-deleted project collection. */
-  async listProjectsForCollection(projectCollectionId: string): Promise<ProjectManifest[]> {
-    const collection = await this.requireProjectCollection(projectCollectionId);
-    this.assertProjectCollectionReady(collection);
-    return this.store.listProjects(projectCollectionId);
   }
 
   /** Watch one project collection's project list and receive refreshed lists. */
@@ -628,370 +539,63 @@ export class ProjectManager {
   ): Promise<ProjectListSubscription> {
     let active = true;
     let initializing = true;
-    const bufferedEvents: ProjectCollectionEvent[] = [];
-    let projectListChanged = false;
-    let collectionUnavailable = false;
-    const emitProjectList = () => {
-      if (collectionUnavailable) {
-        if (active) {
-          listener([]);
-        }
-        return;
-      }
-      void this.listProjectsForCollection(projectCollectionId)
-        .catch((error: unknown) => {
-          if (error instanceof AppHostError && error.code === AppHostErrorCode.PROJECT_COLLECTION_NOT_FOUND) {
-            collectionUnavailable = true;
-            return [];
-          }
-          throw error;
-        })
-        .then((projects) => {
-          if (active) {
-            listener(projects);
-          }
-        });
-    };
-    const handleEvent = (event: ProjectCollectionEvent) => {
-      if (event.projectCollectionId === projectCollectionId && event.type === "project-collection-tombstoned") {
-        collectionUnavailable = true;
-        if (active) {
-          listener([]);
-        }
-        return;
-      }
-      if (collectionUnavailable) {
-        return;
-      }
-      if (event.projectCollectionId === projectCollectionId && event.type === "project-list-changed") {
-        projectListChanged = true;
-        queueMicrotask(() => {
-          projectListChanged = false;
-        });
-        emitProjectList();
-        return;
-      }
-      if (
-        event.projectCollectionId === projectCollectionId &&
-        event.type === "project-tombstoned" &&
-        !projectListChanged
-      ) {
-        emitProjectList();
+    let changedWhileInitializing = false;
+    const emitProjectList = async () => {
+      const projects = await this.store.listProjects(projectCollectionId);
+      if (active) {
+        listener(projects);
       }
     };
-    const unsubscribeProjectCollectionEvent = this.onProjectCollectionEvent((event) => {
+    const watcher = (changedProjectCollectionId: string) => {
+      if (changedProjectCollectionId !== projectCollectionId) {
+        return;
+      }
       if (initializing) {
-        bufferedEvents.push(event);
+        changedWhileInitializing = true;
         return;
       }
-      handleEvent(event);
-    });
-    const initial = await this.listProjectsForCollection(projectCollectionId);
-    initializing = false;
-    if (bufferedEvents.length > 0) {
-      setTimeout(() => {
-        if (!active) {
-          return;
-        }
-        for (const event of bufferedEvents) {
-          handleEvent(event);
-        }
-      }, 0);
-    }
-    return {
-      initial,
-      unsubscribe: () => {
-        active = false;
-        unsubscribeProjectCollectionEvent();
-      },
+      void emitProjectList();
     };
-  }
-
-  /** List non-deleted project collections. */
-  async listProjectCollections(): Promise<ProjectCollection[]> {
-    return this.store.listProjectCollections();
-  }
-
-  /** Create a project collection without switching to it. */
-  async createProjectCollection(name: string): Promise<ProjectCollection> {
-    const collection = await this.store.createProjectCollection(name);
-    this.projectCollectionBroadcast.post({
-      type: "project-collection-changed",
-      projectCollectionId: collection.projectCollectionId,
-    });
-    this.emitProjectCollectionEvent({
-      type: "project-collection-changed",
-      projectCollectionId: collection.projectCollectionId,
-    });
-    await this.notifyProjectCollectionState();
-    return collection;
-  }
-
-  /** Rename a project collection. */
-  async renameProjectCollection(projectCollectionId: string, name: string): Promise<void> {
-    const collection = await this.requireProjectCollection(projectCollectionId);
-    this.assertProjectCollectionReady(collection);
-    await this.store.updateProjectCollection(projectCollectionId, { name });
-    if (this.currentProjectCollection?.projectCollectionId === projectCollectionId) {
-      const updated = await this.store.getProjectCollection(projectCollectionId);
-      this.currentProjectCollection = updated;
-    }
-    this.projectCollectionBroadcast.post({
-      type: "project-collection-changed",
-      projectCollectionId,
-    });
-    this.emitProjectCollectionEvent({
-      type: "project-collection-changed",
-      projectCollectionId,
-    });
-    await this.notifyProjectCollectionState();
-  }
-
-  /**
-   * Set or change a project collection PIN.
-   *
-   * @param projectCollectionId - Project collection to protect.
-   * @param pin - User-entered PIN or phrase.
-   * @returns The updated project collection.
-   */
-  async setProjectCollectionPin(projectCollectionId: string, pin: string): Promise<ProjectCollection> {
-    const collection = await this.requireProjectCollection(projectCollectionId);
-    if (collection.pinVerifier && !this.isProjectCollectionUnlocked(projectCollectionId)) {
-      throw appHostError(
-        AppHostErrorCode.PROJECT_COLLECTION_LOCKED,
-        "Workspace must be unlocked before changing its PIN"
-      );
-    }
-    const pinVerifier = await createProjectCollectionPinVerifier(pin);
-    await this.store.updateProjectCollection(projectCollectionId, { pinVerifier });
-    const updated = await this.requireProjectCollection(projectCollectionId);
-    this.unlockedProjectCollectionIds.add(projectCollectionId);
-    await this.refreshCurrentProjectCollection(updated);
-    this.writeReloadUnlockForCurrentSession(projectCollectionId);
-    this.updateReloadUnlockRefreshTimer();
-    this.emitProjectCollectionChanged(projectCollectionId);
-    await this.notifyProjectCollectionState();
-    return updated;
-  }
-
-  /**
-   * Remove PIN protection from a project collection.
-   *
-   * @param projectCollectionId - Project collection to make unprotected.
-   * @returns The updated project collection.
-   */
-  async clearProjectCollectionPin(projectCollectionId: string): Promise<ProjectCollection> {
-    const collection = await this.requireProjectCollection(projectCollectionId);
-    if (collection.pinVerifier && !this.isProjectCollectionUnlocked(projectCollectionId)) {
-      throw appHostError(
-        AppHostErrorCode.PROJECT_COLLECTION_LOCKED,
-        "Workspace must be unlocked before removing its PIN"
-      );
-    }
-    await this.store.updateProjectCollection(projectCollectionId, { pinVerifier: undefined });
-    const updated = await this.requireProjectCollection(projectCollectionId);
-    this.unlockedProjectCollectionIds.delete(projectCollectionId);
-    this.removeReloadUnlockRecord(projectCollectionId);
-    await this.refreshCurrentProjectCollection(updated);
-    this.updateReloadUnlockRefreshTimer();
-    this.emitProjectCollectionChanged(projectCollectionId);
-    await this.notifyProjectCollectionState();
-    return updated;
-  }
-
-  /**
-   * Unlock a protected project collection in this manager instance.
-   *
-   * @param projectCollectionId - Project collection to unlock.
-   * @param pin - User-entered PIN or phrase.
-   */
-  async unlockProjectCollection(projectCollectionId: string, pin: string): Promise<ProjectCollectionUnlockResult> {
-    const collection = await this.requireProjectCollection(projectCollectionId);
-    if (!collection.pinVerifier) {
-      return { collection, access: "ready" };
-    }
-    let unlocked = await verifyProjectCollectionPin(pin, collection.pinVerifier);
-    const current = await this.store.getProjectCollection(projectCollectionId);
-    if (!current) {
-      throw appHostError(AppHostErrorCode.PROJECT_COLLECTION_NOT_FOUND, `Workspace not found: ${projectCollectionId}`);
-    }
-    if (!current.pinVerifier) {
-      return { collection: current, access: "ready" };
-    }
-    if (!projectCollectionPinVerifiersMatch(current.pinVerifier, collection.pinVerifier)) {
-      unlocked = await verifyProjectCollectionPin(pin, current.pinVerifier);
-    }
-    if (!unlocked) {
-      throw appHostError(AppHostErrorCode.PROJECT_COLLECTION_PIN_INVALID, "Invalid workspace PIN");
-    }
-    this.unlockedProjectCollectionIds.add(projectCollectionId);
-    await this.refreshCurrentProjectCollection(current);
-    this.writeReloadUnlockForCurrentSession(projectCollectionId);
-    this.updateReloadUnlockRefreshTimer();
-    if (this.currentProjectCollection?.projectCollectionId === projectCollectionId && !this.currentActive) {
-      const restore = this.restoreTarget(this.store.getProjectSession());
-      const restored = restore?.projectId ? await this.tryRestoreProject(restore.projectId, current) : undefined;
-      if (!restored) {
-        await this.ensureDefaultProjectInternal(DEFAULT_PROJECT_NAME, false);
-      }
-      this.updateProjectSession();
-    }
-    this.emitProjectCollectionChanged(projectCollectionId);
-    await this.notifyProjectCollectionState();
-    return { collection: current, access: "ready" };
-  }
-
-  /**
-   * Lock a protected project collection in this manager instance.
-   *
-   * @param projectCollectionId - Project collection to lock.
-   * @param options - Transition hooks for active project teardown.
-   */
-  async lockProjectCollection(projectCollectionId: string, options?: ProjectTransitionOptions): Promise<void> {
-    this.unlockedProjectCollectionIds.delete(projectCollectionId);
-    this.removeReloadUnlockRecord(projectCollectionId);
-    this.updateReloadUnlockRefreshTimer();
-    this.emitProjectCollectionChanged(projectCollectionId);
-    await this.closeActiveProjectCollectionAfterLock(projectCollectionId, options);
-  }
-
-  /**
-   * Check whether a protected project collection is unlocked in this manager.
-   *
-   * @param projectCollectionId - Project collection id to check.
-   */
-  isProjectCollectionUnlocked(projectCollectionId: string): boolean {
-    return this.unlockedProjectCollectionIds.has(projectCollectionId);
-  }
-
-  /** Switch the active project collection and open a project in it. */
-  async switchProjectCollection(projectCollectionId: string): Promise<ProjectCollectionSwitchResult> {
-    const target = await this.store.getProjectCollection(projectCollectionId);
-    if (!target) {
-      throw appHostError(AppHostErrorCode.PROJECT_COLLECTION_NOT_FOUND, `Workspace not found: ${projectCollectionId}`);
-    }
-    if (this.currentProjectCollection?.projectCollectionId === target.projectCollectionId) {
-      this.currentProjectCollection = target;
-      const access = this.collectionAccess(target);
-      if (access === "locked" && this.currentActive) {
-        await this.closeInternal();
-        this.currentActive = undefined;
-        this.updateProjectSession();
-        this.notifyActiveProject();
-      }
-      await this.notifyProjectCollectionState();
-      return { collection: target, access };
-    }
-
-    const previousProjectCollectionId = this.currentProjectCollection?.projectCollectionId;
-    if (this.currentActive) {
-      await this.closeInternal();
-      this.currentActive = undefined;
-      this.updateProjectSession();
-      this.notifyActiveProject();
-    }
-
-    this.currentProjectCollection = target;
-    this.updateProjectSession();
-    this.lockProtectedCollectionsExcept(target.projectCollectionId, previousProjectCollectionId);
-    if (this.collectionAccess(target) === "ready") {
-      await this.notifyProjectList();
-      await this.ensureDefaultProjectInternal(DEFAULT_PROJECT_NAME, false);
-    } else {
-      await this.notifyProjectListListeners([]);
-    }
-    this.updateReloadUnlockRefreshTimer();
-    await this.notifyProjectCollectionState();
-    return { collection: target, access: this.collectionAccess(target) };
-  }
-
-  /** Tombstone a non-active, non-default project collection and its projects. */
-  async deleteProjectCollection(projectCollectionId: string): Promise<void> {
-    if (projectCollectionId === DEFAULT_PROJECT_COLLECTION_ID) {
-      throw appHostError(
-        AppHostErrorCode.DEFAULT_PROJECT_COLLECTION_DELETE_BLOCKED,
-        "Cannot delete the default workspace"
-      );
-    }
-    const active = await this.ensureActiveProjectCollection();
-    if (active.projectCollectionId === projectCollectionId) {
-      throw appHostError(
-        AppHostErrorCode.ACTIVE_PROJECT_COLLECTION_DELETE_BLOCKED,
-        "Cannot delete the active workspace"
-      );
-    }
-    const target = await this.requireProjectCollection(projectCollectionId);
-    this.assertProjectCollectionReady(target);
-    await this.store.deleteProjectCollection(projectCollectionId);
-    this.unlockedProjectCollectionIds.delete(projectCollectionId);
-    this.removeReloadUnlockRecord(projectCollectionId);
-    this.updateReloadUnlockRefreshTimer();
-    this.projectCollectionBroadcast.post({
-      type: "project-collection-tombstoned",
-      projectCollectionId,
-    });
-    this.emitProjectCollectionEvent({
-      type: "project-collection-tombstoned",
-      projectCollectionId,
-    });
-    await this.notifyProjectCollectionState();
-  }
-
-  /** Switch to a project collection and open a selected project atomically. */
-  async switchProjectCollectionAndOpenProject(
-    projectCollectionId: string,
-    projectId: string,
-    options?: ProjectTransitionOptions
-  ): Promise<ProjectCollectionProjectCommitResult> {
-    const collection = await this.requireProjectCollection(projectCollectionId);
-    this.assertProjectCollectionReady(collection);
-    const project = await this.store.getProject(projectId);
-    if (!project) {
-      throw appHostError(AppHostErrorCode.PROJECT_NOT_FOUND, `Project not found: ${projectId}`);
-    }
-    if (project.projectCollectionId !== projectCollectionId) {
-      throw appHostError(
-        AppHostErrorCode.PROJECT_NOT_IN_ACTIVE_COLLECTION,
-        `Project not found in workspace: ${projectId}`
-      );
-    }
-    return this.commitProjectCollectionProject(collection, project, options);
-  }
-
-  /** Switch to a project collection and create a project there atomically. */
-  async switchProjectCollectionAndCreateProject(
-    projectCollectionId: string,
-    name: string,
-    options?: ProjectTransitionOptions
-  ): Promise<ProjectCollectionProjectCommitResult> {
-    const collection = await this.requireProjectCollection(projectCollectionId);
-    this.assertProjectCollectionReady(collection);
-    const created = await this.store.createProject(collection.projectCollectionId, name);
-    const project = await this.seedDefaultExtensions(created);
-    let result: ProjectCollectionProjectCommitResult;
+    const unsubscribe = () => {
+      active = false;
+      this.projectListWatchers.delete(watcher);
+    };
+    this.projectListWatchers.add(watcher);
     try {
-      result = await this.commitProjectCollectionProject(collection, project, options);
+      if (!(await this.store.getProjectCollection(projectCollectionId))) {
+        throw appHostError(
+          AppHostErrorCode.PROJECT_COLLECTION_NOT_FOUND,
+          `Project collection not found: ${projectCollectionId}`
+        );
+      }
+      const initial = await this.store.listProjects(projectCollectionId);
+      initializing = false;
+      if (changedWhileInitializing) {
+        setTimeout(() => void emitProjectList(), 0);
+      }
+      return { initial, unsubscribe };
     } catch (error) {
-      await this.deleteCreatedProjectAfterFailedCommit(project);
+      unsubscribe();
       throw error;
     }
-    this.emitProjectCollectionEvent({
-      type: "project-list-changed",
-      projectCollectionId: collection.projectCollectionId,
-    });
-    return result;
   }
 
-  async saveAppData(key: string, data: string): Promise<void> {
-    if (!this.currentActive) {
+  /**
+   * Save an app-data value of the open project. The store receives the write
+   * before this method returns, so a change of project right after the call
+   * neither redirects the write nor overtakes it. A caller that awaited
+   * something since it chose what to write gives the `projectId` the value
+   * belongs to. Rejects with `PROJECT_NOT_FOUND` when that project was deleted.
+   */
+  async saveAppData(key: string, data: string, projectId = this.currentActive?.manifest.id): Promise<void> {
+    if (projectId === undefined) {
       throw appHostError(AppHostErrorCode.NO_ACTIVE_PROJECT, "No active project");
     }
-    const { id, projectCollectionId } = this.currentActive.manifest;
-    await this.requireActiveProjectCollectionReady();
     try {
-      await this.store.saveAppData(id, key, data);
+      await this.store.saveAppData(projectId, key, data);
     } catch (error) {
-      await this.recoverCurrentActiveAfterWriteError(projectCollectionId, id, error);
+      this.leaveDeletedProject();
+      throw error;
     }
   }
 
@@ -999,7 +603,6 @@ export class ProjectManager {
     if (!this.currentActive) {
       return undefined;
     }
-    await this.requireActiveProjectCollectionReady();
     return this.store.loadAppData(this.currentActive.manifest.id, key);
   }
 
@@ -1007,12 +610,12 @@ export class ProjectManager {
     if (!this.currentActive) {
       throw appHostError(AppHostErrorCode.NO_ACTIVE_PROJECT, "No active project");
     }
-    const { id, projectCollectionId } = this.currentActive.manifest;
-    await this.requireActiveProjectCollectionReady();
+    const { id } = this.currentActive.manifest;
     try {
       await this.store.deleteAppData(id, key);
     } catch (error) {
-      await this.recoverCurrentActiveAfterWriteError(projectCollectionId, id, error);
+      this.leaveDeletedProject();
+      throw error;
     }
   }
 
@@ -1023,6 +626,11 @@ export class ProjectManager {
     };
   }
 
+  /**
+   * Subscribe to the project list of the active project collection: `listener`
+   * is handed the list each time this tab changes it, and when another project
+   * collection becomes the active one. Returns an unsubscribe function.
+   */
   onProjectListChange(listener: (projects: ProjectManifest[]) => void): () => void {
     this.projectListListeners.add(listener);
     return () => {
@@ -1056,7 +664,18 @@ export class ProjectManager {
     if (!active) {
       return;
     }
-    const { manifest, filesystem } = active;
+    try {
+      await this.writePendingChanges(active);
+    } catch (error) {
+      void this.handleAutoSaveError(active.manifest.projectCollectionId, active.manifest.id, error);
+    }
+  }
+
+  /**
+   * Write the file changes of `active`, the open project, that are not saved
+   * yet. A failed write rejects and keeps them pending while the project is open.
+   */
+  private async writePendingChanges({ manifest, filesystem }: ActiveProject): Promise<void> {
     const changes = this.pendingLocalChanges;
     const hadRemoteChanges = this.remoteChangesSinceFlush;
     this.pendingLocalChanges = [];
@@ -1071,15 +690,17 @@ export class ProjectManager {
         await this.store.applyProjectFileChanges(manifest.id, changes);
       }
     } catch (error) {
-      this.pendingLocalChanges = [...changes, ...this.pendingLocalChanges];
-      this.remoteChangesSinceFlush = this.remoteChangesSinceFlush || hadRemoteChanges;
-      void this.handleAutoSaveError(manifest.projectCollectionId, manifest.id, error);
+      if (this.currentActive?.manifest.id === manifest.id) {
+        this.pendingLocalChanges = [...changes, ...this.pendingLocalChanges];
+        this.remoteChangesSinceFlush = this.remoteChangesSinceFlush || hadRemoteChanges;
+      }
+      throw error;
     }
   }
 
   /**
    * Start a {@link flushAutoSave} for any pending changes, then close the
-   * cross-tab project collection resources owned by this manager. The flush is
+   * cross-tab broadcast channel owned by this manager. The flush is
    * issued but not awaited: callers that need the write to settle await
    * {@link flushAutoSave} themselves before disposing.
    */
@@ -1089,7 +710,6 @@ export class ProjectManager {
     }
     this.disposed = true;
     void this.flushAutoSave();
-    this.stopReloadUnlockRefreshTimer();
     this.projectCollectionBroadcastUnsub();
     this.projectCollectionBroadcast.close();
   }
@@ -1119,13 +739,23 @@ export class ProjectManager {
     return { manifest, filesystem };
   }
 
-  private async closeInternal(): Promise<void> {
+  /** Save the open project, if there is one, then let go of it. A failed save leaves it open, unless it was deleted. */
+  private async saveAndLetGo(reason: ProjectChangeReason): Promise<void> {
     if (!this.currentActive) {
       return;
     }
     const { manifest, filesystem } = this.currentActive;
-    filesystem.flush();
-    await this.store.saveProjectFiles(manifest.id, filesystem.exportSnapshot());
+    await this.unlessDeleted(manifest.id, async () => {
+      await this.transitionHandler?.save();
+      filesystem.flush();
+      await this.store.saveProjectFiles(manifest.id, filesystem.exportSnapshot());
+    });
+    this.letGo(reason);
+  }
+
+  /** Release what is held for the open project. The caller names what is open next. */
+  private letGo(reason: ProjectChangeReason): void {
+    this.transitionHandler?.unload(reason);
     this.stopAutoSave();
     if (this.currentLockHandle) {
       this.releaseLockHandle(this.currentLockHandle);
@@ -1182,50 +812,29 @@ export class ProjectManager {
 
   private async notifyProjectList(): Promise<void> {
     const projects = await this.listProjects();
-    this.notifyProjectListListeners(projects);
-  }
-
-  private notifyProjectListListeners(projects: ProjectManifest[]): void {
     for (const listener of this.projectListListeners) {
       listener(projects);
     }
   }
 
-  private async notifyProjectListChangedForCollection(projectCollectionId: string): Promise<void> {
+  private async notifyProjectListChanged(projectCollectionId: string): Promise<void> {
     if (this.currentProjectCollection?.projectCollectionId === projectCollectionId) {
       await this.notifyProjectList();
     }
-    this.emitProjectCollectionEvent({
-      type: "project-list-changed",
-      projectCollectionId,
-    });
+    this.notifyProjectListWatchers(projectCollectionId);
   }
 
-  private async notifyProjectTombstoned(projectCollectionId: string, projectId: string): Promise<void> {
-    if (this.currentProjectCollection?.projectCollectionId === projectCollectionId) {
-      await this.notifyProjectList();
+  /** Tell this tab's listeners and the other tabs that a project collection's list changed. */
+  private async announceProjectListChanged(projectCollectionId: string): Promise<void> {
+    if (!this.disposed) {
+      this.projectCollectionBroadcast.post({ type: "project-list-changed", projectCollectionId });
     }
-    this.emitProjectCollectionEvent({
-      type: "project-list-changed",
-      projectCollectionId,
-    });
-    this.emitProjectCollectionEvent({
-      type: "project-tombstoned",
-      projectCollectionId,
-      projectId,
-    });
+    await this.notifyProjectListChanged(projectCollectionId);
   }
 
-  private async notifyProjectCollectionState(): Promise<void> {
-    const state = await this.getProjectCollectionState();
-    for (const listener of this.projectCollectionStateListeners) {
-      listener(state);
-    }
-  }
-
-  private emitProjectCollectionEvent(event: ProjectCollectionEvent): void {
-    for (const listener of this.projectCollectionEventListeners) {
-      listener(event);
+  private notifyProjectListWatchers(projectCollectionId: string): void {
+    for (const watcher of this.projectListWatchers) {
+      watcher(projectCollectionId);
     }
   }
 
@@ -1235,233 +844,60 @@ export class ProjectManager {
     }
   }
 
-  private async loadProjectCollectionSummaries(): Promise<ProjectCollectionSummary[]> {
-    const [collections, projectCounts] = await Promise.all([
-      this.store.listProjectCollections(),
-      this.store.countProjectsByCollection(),
-    ]);
-    return collections.map((collection) => ({
-      collection,
-      projectCount: projectCounts.get(collection.projectCollectionId) ?? 0,
-      access: this.collectionAccess(collection),
-    }));
-  }
-
-  private async loadProjectCollectionSummary(
-    projectCollectionId: string
-  ): Promise<ProjectCollectionSummary | undefined> {
-    const collection = await this.store.getProjectCollection(projectCollectionId);
-    if (!collection) {
-      return undefined;
-    }
-    return {
-      collection,
-      projectCount: (await this.store.listProjects(projectCollectionId)).length,
-      access: this.collectionAccess(collection),
-    };
-  }
-
-  private async ensureInitialProjectCollection(projectCollectionId?: string): Promise<ProjectCollection> {
-    if (projectCollectionId) {
-      const restored = await this.store.getProjectCollection(projectCollectionId);
-      if (restored) {
-        this.currentProjectCollection = restored;
-        return restored;
-      }
-    }
-
-    if (!this.currentProjectCollection) {
-      this.currentProjectCollection = await this.store.ensureDefaultProjectCollection();
-      return this.currentProjectCollection;
-    }
-
-    const current = await this.store.getProjectCollection(this.currentProjectCollection.projectCollectionId);
-    if (current) {
-      this.currentProjectCollection = current;
-      return current;
-    }
-
-    this.currentProjectCollection = await this.store.ensureDefaultProjectCollection();
+  /** The active project collection, which is the default one until another is made active. */
+  private async ensureActiveProjectCollection(): Promise<ProjectCollection> {
+    this.currentProjectCollection ??= await this.store.getOrCreateProjectCollection(DEFAULT_PROJECT_COLLECTION_ID);
     return this.currentProjectCollection;
   }
 
-  private async ensureActiveProjectCollection(): Promise<ProjectCollection> {
-    if (!this.currentProjectCollection) {
-      this.currentProjectCollection = await this.store.ensureDefaultProjectCollection();
-      return this.currentProjectCollection;
-    }
-    return this.requireActiveProjectCollection();
-  }
-
-  private async ensureActiveProjectCollectionReady(): Promise<ProjectCollection> {
-    const collection = await this.ensureActiveProjectCollection();
-    this.assertProjectCollectionReady(collection);
-    return collection;
-  }
-
-  private async requireActiveProjectCollection(): Promise<ProjectCollection> {
-    if (!this.currentProjectCollection) {
-      throw appHostError(AppHostErrorCode.NO_ACTIVE_PROJECT_COLLECTION, "No active workspace");
-    }
-    const collection = await this.requireProjectCollection(this.currentProjectCollection.projectCollectionId);
-    this.currentProjectCollection = collection;
-    return collection;
-  }
-
-  private async requireActiveProjectCollectionReady(): Promise<ProjectCollection> {
-    const collection = await this.requireActiveProjectCollection();
-    this.assertProjectCollectionReady(collection);
-    return collection;
-  }
-
-  private async requireProjectCollection(projectCollectionId: string): Promise<ProjectCollection> {
-    const collection = await this.store.getProjectCollection(projectCollectionId);
-    if (!collection) {
-      throw appHostError(AppHostErrorCode.PROJECT_COLLECTION_NOT_FOUND, `Workspace not found: ${projectCollectionId}`);
-    }
-    return collection;
-  }
-
-  private async getLiveCurrentProjectCollection(): Promise<ProjectCollection | undefined> {
-    if (!this.currentProjectCollection) {
-      return undefined;
-    }
-    const collection = await this.store.getProjectCollection(this.currentProjectCollection.projectCollectionId);
-    if (!collection) {
-      return undefined;
-    }
-    this.currentProjectCollection = collection;
-    return collection;
-  }
-
   private async getProjectInActiveCollection(id: string): Promise<ProjectManifest> {
-    const collection = await this.ensureActiveProjectCollectionReady();
+    const collection = await this.ensureActiveProjectCollection();
     const manifest = await this.store.getProject(id);
     if (!manifest || manifest.projectCollectionId !== collection.projectCollectionId) {
       throw appHostError(
         AppHostErrorCode.PROJECT_NOT_IN_ACTIVE_COLLECTION,
-        `Project not found in active workspace: ${id}`
+        `Project not found in the active project collection: ${id}`
       );
     }
     return manifest;
   }
 
-  private async tryRestoreProject(
-    projectId: string,
-    collection: ProjectCollection
-  ): Promise<ActiveProject | undefined> {
-    const manifest = await this.store.getProject(projectId);
-    if (!manifest || manifest.projectCollectionId !== collection.projectCollectionId) {
-      return undefined;
-    }
-
-    const handle = await this.acquireLock(manifest.id);
-    if (!handle) {
-      return undefined;
-    }
-
-    this.currentLockHandle = handle;
-    const active = await this.openInternal(manifest);
-    this.currentActive = active;
-    this.startAutoSave(active.filesystem);
-    this.notifyActiveProject();
-    return active;
-  }
-
-  private async commitProjectCollectionProject(
-    collection: ProjectCollection,
-    project: ProjectManifest,
-    options?: ProjectTransitionOptions
-  ): Promise<ProjectCollectionProjectCommitResult> {
-    this.assertProjectCollectionReady(collection);
-    if (
-      this.currentProjectCollection?.projectCollectionId === collection.projectCollectionId &&
-      this.currentActive?.manifest.id === project.id
-    ) {
-      this.currentProjectCollection = collection;
-      this.currentActive = { manifest: project, filesystem: this.currentActive.filesystem };
-      return { collection, project, access: "ready" };
-    }
-
-    const handle = await this.acquireLock(project.id);
-    if (!handle) {
-      throw appHostError(
-        AppHostErrorCode.PROJECT_ALREADY_OPEN_IN_ANOTHER_TAB,
-        "Project is already open in another tab"
-      );
-    }
-
-    try {
-      if (this.currentActive) {
-        options?.beforeActiveProjectChange?.();
-        await this.closeInternal();
-      }
-
-      const previousProjectCollectionId = this.currentProjectCollection?.projectCollectionId;
-      const active = await this.openInternal(project);
-      this.currentProjectCollection = collection;
-      this.currentLockHandle = handle;
-      this.currentActive = active;
-      this.lockProtectedCollectionsExcept(collection.projectCollectionId, previousProjectCollectionId);
-      this.startAutoSave(active.filesystem);
-      this.updateProjectSession(project.id);
-      this.writeReloadUnlockForCurrentSession(collection.projectCollectionId);
-      this.updateReloadUnlockRefreshTimer();
-      this.notifyActiveProject();
-      await this.notifyProjectList();
-      await this.notifyProjectCollectionState();
-      return { collection, project: active.manifest, access: "ready" };
-    } catch (error) {
-      this.releaseLockHandle(handle);
-      throw error;
-    }
-  }
-
-  private async deleteCreatedProjectAfterFailedCommit(project: ProjectManifest): Promise<void> {
-    if (this.currentActive?.manifest.id === project.id) {
-      return;
-    }
-    try {
-      await this.store.deleteProject(project.id);
-    } catch {
-      return;
-    }
-  }
-
   /**
-   * Project collection and project to restore when this manager has no open
-   * project: the current tab's session when the tab has one, and otherwise the
-   * durable record of the most recently opened project. Returns `undefined`
-   * when neither exists.
+   * Open a project of `collection`, the active project collection:
+   * `preferredProjectId`, else the last opened one, else the first one that no
+   * other tab has open, else a new one named `defaultProjectName`.
    */
-  private restoreTarget(session: ProjectCollectionTabSession | undefined): ProjectRestoreTarget | undefined {
-    if (session) {
-      return {
-        projectCollectionId: session.projectCollectionId,
-        ...(session.activeProjectId === undefined ? {} : { projectId: session.activeProjectId }),
-      };
+  private async openRestoredProject(
+    collection: ProjectCollection,
+    defaultProjectName: string,
+    reason: ProjectChangeReason,
+    preferredProjectId?: string
+  ): Promise<ActiveProject> {
+    const { projectCollectionId } = collection;
+    const projects = await this.store.listProjects(projectCollectionId);
+    const pointers = [preferredProjectId, this.store.getLastOpenedProject(projectCollectionId)];
+    const pointedAt = pointers.flatMap((id) => projects.find((project) => project.id === id) ?? []);
+    for (const project of [...pointedAt, ...projects]) {
+      const active = await this.tryOpen(project, reason);
+      if (active) {
+        return active;
+      }
     }
-    const lastOpened = this.store.getLastOpenedProject();
-    return lastOpened
-      ? { projectCollectionId: lastOpened.projectCollectionId, projectId: lastOpened.projectId }
-      : undefined;
+    await this.createInternal(defaultProjectName, reason);
+    return this.currentActive!;
   }
 
-  private updateProjectSession(activeProjectId = this.currentActive?.manifest.id): void {
+  private updateProjectSession(): void {
     if (!this.currentProjectCollection) {
-      if (this.store.getProjectSession() !== undefined) {
-        this.store.setProjectSession(undefined);
-      }
       return;
     }
-    if (activeProjectId !== undefined) {
-      this.store.setLastOpenedProject({
-        projectCollectionId: this.currentProjectCollection.projectCollectionId,
-        projectId: activeProjectId,
-      });
+    const { projectCollectionId } = this.currentProjectCollection;
+    const activeProjectId = this.currentActive?.manifest.id;
+    if (activeProjectId !== undefined && !this.allowsNoProject) {
+      this.store.setLastOpenedProject(projectCollectionId, activeProjectId);
     }
     const session: ProjectCollectionTabSession = {
-      projectCollectionId: this.currentProjectCollection.projectCollectionId,
+      projectCollectionId,
       ...(activeProjectId === undefined ? {} : { activeProjectId }),
     };
     if (projectSessionsEqual(this.store.getProjectSession(), session)) {
@@ -1470,127 +906,45 @@ export class ProjectManager {
     this.store.setProjectSession(session);
   }
 
-  private async handleProjectCollectionBroadcast(message: ProjectCollectionBroadcastMessage): Promise<void> {
-    const activeCollectionId = this.currentProjectCollection?.projectCollectionId;
-    this.emitProjectCollectionEvent(message);
-    if (!activeCollectionId) {
-      return;
+  private handleProjectCollectionBroadcast(message: ProjectCollectionBroadcastMessage): void {
+    this.notifyProjectListWatchers(message.projectCollectionId);
+    if (message.type === "project-tombstoned") {
+      this.leaveDeletedProject();
     }
-    if (message.type === "project-collection-tombstoned") {
-      if (message.projectCollectionId === activeCollectionId) {
-        await this.recoverFromTombstonedActiveCollection();
+  }
+
+  /**
+   * Close the open project if it has been deleted, and open another in its
+   * place unless the app allows none. Looks once the changes under way have
+   * settled, at whichever project is open then.
+   */
+  private leaveDeletedProject(): void {
+    this.enqueue(async () => {
+      if (!this.currentActive || (await this.store.getProject(this.currentActive.manifest.id))) {
+        return;
       }
-      return;
-    }
-    if (message.type === "project-collection-changed") {
-      if (message.projectCollectionId === activeCollectionId) {
-        const activeProjectCollection = await this.getLiveCurrentProjectCollection();
-        if (activeProjectCollection) {
-          await this.reconcileActiveProjectCollectionAccess(activeProjectCollection);
-          await this.notifyProjectCollectionState();
-        }
+      const collection = await this.ensureActiveProjectCollection();
+      await this.notifyProjectListChanged(collection.projectCollectionId);
+      if (this.allowsNoProject) {
+        await this.saveAndLetGo("deleted");
+        this.standWithNoProject();
+        return;
       }
-      return;
-    }
-    if (message.projectCollectionId === activeCollectionId && this.currentActive?.manifest.id === message.projectId) {
-      await this.recoverFromTombstonedActiveProject();
-    }
+      await this.openRestoredProject(collection, DEFAULT_PROJECT_NAME, "deleted");
+    }).catch((error: unknown) => {
+      logger.error("[app-host] leaving a deleted project failed", error);
+    });
   }
 
-  private async recoverFromTombstonedActiveCollection(): Promise<void> {
-    const tombstonedProjectCollectionId = this.currentProjectCollection?.projectCollectionId;
-    this.discardCurrentActiveWithoutSaving();
-    if (tombstonedProjectCollectionId) {
-      this.unlockedProjectCollectionIds.delete(tombstonedProjectCollectionId);
-      this.removeReloadUnlockRecord(tombstonedProjectCollectionId);
-    }
-    this.currentProjectCollection = await this.store.ensureDefaultProjectCollection();
-    this.updateProjectSession();
-    this.updateReloadUnlockRefreshTimer();
-    this.notifyActiveProject();
-    if (this.collectionAccess(this.currentProjectCollection) === "ready") {
-      await this.notifyProjectList();
-      await this.ensureDefaultProjectInternal(DEFAULT_PROJECT_NAME, false);
-    } else {
-      this.notifyProjectListListeners([]);
-    }
-    await this.notifyProjectCollectionState();
-  }
-
-  private async recoverFromTombstonedActiveProject(): Promise<void> {
-    this.discardCurrentActiveWithoutSaving();
-    this.updateProjectSession();
-    this.notifyActiveProject();
-    await this.notifyProjectList();
-    await this.replaceTombstonedActiveProject();
-    await this.notifyProjectCollectionState();
-  }
-
-  private async reconcileActiveProjectCollectionAccess(collection: ProjectCollection): Promise<void> {
-    if (!collection.pinVerifier) {
-      this.unlockedProjectCollectionIds.delete(collection.projectCollectionId);
-      this.removeReloadUnlockRecord(collection.projectCollectionId);
-    }
-    if (this.collectionAccess(collection) === "locked" && this.currentActive) {
-      await this.closeInternal();
-      this.currentActive = undefined;
-      this.notifyActiveProject();
-      this.notifyProjectListListeners([]);
-    }
-    this.updateReloadUnlockRefreshTimer();
-  }
-
-  private async closeActiveProjectCollectionAfterLock(
-    projectCollectionId: string,
-    options?: ProjectTransitionOptions
-  ): Promise<void> {
-    if (this.currentProjectCollection?.projectCollectionId === projectCollectionId && this.currentActive) {
-      options?.beforeActiveProjectChange?.();
-      await this.closeInternal();
-      this.currentActive = undefined;
-      this.notifyActiveProject();
-      this.notifyProjectListListeners([]);
-    }
-    await this.notifyProjectCollectionState();
-  }
-
-  private async replaceTombstonedActiveProject(): Promise<ActiveProject> {
-    const collection = await this.ensureActiveProjectCollection();
-    if (this.collectionAccess(collection) === "locked") {
-      throw appHostError(AppHostErrorCode.PROJECT_COLLECTION_LOCKED, "Workspace is locked");
-    }
-    const existing = await this.openFirstAvailableProject(false);
-    if (existing) {
-      return existing;
-    }
-    await this.createInternal(DEFAULT_PROJECT_NAME, false);
-    return this.currentActive!;
-  }
-
-  private async openFirstAvailableProject(
-    shouldNotifyProjectCollectionState: boolean
-  ): Promise<ActiveProject | undefined> {
-    const collection = await this.ensureActiveProjectCollection();
-    if (this.collectionAccess(collection) === "locked") {
-      return undefined;
-    }
-    const existing = await this.store.listProjects(collection.projectCollectionId);
-    for (const project of existing) {
-      const result = await this.tryOpen(project.id, shouldNotifyProjectCollectionState);
-      if (result) {
-        return result;
+  /** Run `work` for a project, ignoring its failure when the project has been deleted. */
+  private async unlessDeleted(projectId: string, work: () => Promise<void>): Promise<void> {
+    try {
+      await work();
+    } catch (error) {
+      if (await this.store.getProject(projectId)) {
+        throw error;
       }
     }
-    return undefined;
-  }
-
-  private discardCurrentActiveWithoutSaving(): void {
-    this.stopAutoSave();
-    if (this.currentLockHandle) {
-      this.releaseLockHandle(this.currentLockHandle);
-    }
-    this.currentLockHandle = undefined;
-    this.currentActive = undefined;
   }
 
   private releaseLockHandle(handle: ProjectLockHandle): void {
@@ -1602,8 +956,8 @@ export class ProjectManager {
   }
 
   private async handleAutoSaveError(projectCollectionId: string, projectId: string, error: unknown): Promise<void> {
-    const recovered = await this.recoverIfCurrentActiveIsStale(projectCollectionId, projectId);
-    if (recovered) {
+    if (!(await this.store.getProject(projectId))) {
+      this.leaveDeletedProject();
       return;
     }
 
@@ -1616,205 +970,6 @@ export class ProjectManager {
     this.notifyProjectPersistenceError(persistenceError);
     logger.error("[app-host] project autosave failed", error);
   }
-
-  private async recoverCurrentActiveAfterWriteError(
-    projectCollectionId: string,
-    projectId: string,
-    error: unknown
-  ): Promise<never> {
-    await this.recoverIfCurrentActiveIsStale(projectCollectionId, projectId);
-    throw error;
-  }
-
-  private async recoverIfCurrentActiveIsStale(projectCollectionId: string, projectId: string): Promise<boolean> {
-    const active = this.currentActive;
-    const collection = this.currentProjectCollection;
-    if (
-      !active ||
-      !collection ||
-      active.manifest.id !== projectId ||
-      collection.projectCollectionId !== projectCollectionId
-    ) {
-      return false;
-    }
-    const [liveProject, liveCollection] = await Promise.all([
-      this.store.getProject(projectId),
-      this.store.getProjectCollection(projectCollectionId),
-    ]);
-    if (!liveCollection) {
-      await this.recoverFromTombstonedActiveCollection();
-      return true;
-    }
-    if (!liveProject) {
-      await this.recoverFromTombstonedActiveProject();
-      return true;
-    }
-    return false;
-  }
-
-  private async refreshCurrentProjectCollection(collection: ProjectCollection): Promise<void> {
-    if (this.currentProjectCollection?.projectCollectionId === collection.projectCollectionId) {
-      this.currentProjectCollection = collection;
-    }
-  }
-
-  private collectionAccess(collection: ProjectCollection): ProjectCollectionAccessState {
-    return collection.pinVerifier && !this.unlockedProjectCollectionIds.has(collection.projectCollectionId)
-      ? "locked"
-      : "ready";
-  }
-
-  private assertProjectCollectionReady(collection: ProjectCollection): void {
-    if (this.collectionAccess(collection) === "locked") {
-      throw appHostError(AppHostErrorCode.PROJECT_COLLECTION_LOCKED, "Workspace is locked");
-    }
-  }
-
-  private emitProjectCollectionChanged(projectCollectionId: string): void {
-    this.projectCollectionBroadcast.post({
-      type: "project-collection-changed",
-      projectCollectionId,
-    });
-    this.emitProjectCollectionEvent({
-      type: "project-collection-changed",
-      projectCollectionId,
-    });
-  }
-
-  private lockProtectedCollectionsExcept(
-    projectCollectionIdToKeep: string,
-    previousProjectCollectionId: string | undefined
-  ): void {
-    for (const projectCollectionId of Array.from(this.unlockedProjectCollectionIds)) {
-      if (projectCollectionId !== projectCollectionIdToKeep) {
-        this.unlockedProjectCollectionIds.delete(projectCollectionId);
-        this.emitProjectCollectionChanged(projectCollectionId);
-      }
-    }
-    if (previousProjectCollectionId && previousProjectCollectionId !== projectCollectionIdToKeep) {
-      this.removeReloadUnlockRecord(previousProjectCollectionId);
-    }
-  }
-
-  private reloadUnlockStorageKey(): string {
-    return `${this.store.keyPrefix}:project-collection-reload-unlock`;
-  }
-
-  private readReloadUnlockRecord(): ProjectCollectionReloadUnlock | undefined {
-    if (typeof sessionStorage === "undefined") {
-      return undefined;
-    }
-    const raw = sessionStorage.getItem(this.reloadUnlockStorageKey());
-    if (!raw) {
-      return undefined;
-    }
-    try {
-      const parsed = JSON.parse(raw) as Partial<ProjectCollectionReloadUnlock>;
-      if (typeof parsed.projectCollectionId === "string" && typeof parsed.expiresAt === "number") {
-        return {
-          projectCollectionId: parsed.projectCollectionId,
-          expiresAt: parsed.expiresAt,
-        };
-      }
-    } catch {
-      sessionStorage.removeItem(this.reloadUnlockStorageKey());
-    }
-    return undefined;
-  }
-
-  private writeReloadUnlockRecord(projectCollectionId: string): void {
-    if (typeof sessionStorage === "undefined") {
-      return;
-    }
-    const record: ProjectCollectionReloadUnlock = {
-      projectCollectionId,
-      expiresAt: Date.now() + RELOAD_UNLOCK_TTL_MS,
-    };
-    sessionStorage.setItem(this.reloadUnlockStorageKey(), JSON.stringify(record));
-  }
-
-  private removeReloadUnlockRecord(projectCollectionId: string): void {
-    if (typeof sessionStorage === "undefined") {
-      return;
-    }
-    const record = this.readReloadUnlockRecord();
-    if (record?.projectCollectionId === projectCollectionId) {
-      sessionStorage.removeItem(this.reloadUnlockStorageKey());
-    }
-  }
-
-  private async restoreReloadUnlock(
-    collection: ProjectCollection,
-    session: ProjectCollectionTabSession | undefined
-  ): Promise<void> {
-    if (!collection.pinVerifier || session?.projectCollectionId !== collection.projectCollectionId) {
-      return;
-    }
-    const record = this.readReloadUnlockRecord();
-    if (record?.projectCollectionId === collection.projectCollectionId && record.expiresAt > Date.now()) {
-      this.unlockedProjectCollectionIds.add(collection.projectCollectionId);
-      this.updateReloadUnlockRefreshTimer();
-      return;
-    }
-    this.removeReloadUnlockRecord(collection.projectCollectionId);
-  }
-
-  private writeReloadUnlockForCurrentSession(projectCollectionId: string): void {
-    const session = this.store.getProjectSession();
-    if (session?.projectCollectionId === projectCollectionId) {
-      this.writeReloadUnlockRecord(projectCollectionId);
-    }
-  }
-
-  private updateReloadUnlockRefreshTimer(): void {
-    const collection = this.currentProjectCollection;
-    if (
-      collection?.pinVerifier &&
-      this.unlockedProjectCollectionIds.has(collection.projectCollectionId) &&
-      this.store.getProjectSession()?.projectCollectionId === collection.projectCollectionId
-    ) {
-      this.startReloadUnlockRefreshTimer(collection.projectCollectionId);
-      return;
-    }
-    this.stopReloadUnlockRefreshTimer();
-  }
-
-  private startReloadUnlockRefreshTimer(projectCollectionId: string): void {
-    if (this.reloadUnlockRefreshProjectCollectionId === projectCollectionId && this.reloadUnlockRefreshTimerId) {
-      return;
-    }
-    this.stopReloadUnlockRefreshTimer();
-    this.reloadUnlockRefreshProjectCollectionId = projectCollectionId;
-    this.reloadUnlockRefreshTimerId = setInterval(() => {
-      void this.refreshReloadUnlockRecord(projectCollectionId).catch((error: unknown) => {
-        logger.error("[app-host] project collection reload unlock refresh failed", error);
-      });
-    }, RELOAD_UNLOCK_REFRESH_INTERVAL_MS);
-  }
-
-  private stopReloadUnlockRefreshTimer(): void {
-    if (this.reloadUnlockRefreshTimerId !== undefined) {
-      clearInterval(this.reloadUnlockRefreshTimerId);
-      this.reloadUnlockRefreshTimerId = undefined;
-    }
-    this.reloadUnlockRefreshProjectCollectionId = undefined;
-  }
-
-  private async refreshReloadUnlockRecord(projectCollectionId: string): Promise<void> {
-    const collection = await this.store.getProjectCollection(projectCollectionId);
-    if (collection?.pinVerifier && this.currentProjectCollection?.projectCollectionId === projectCollectionId) {
-      this.writeReloadUnlockRecord(projectCollectionId);
-      return;
-    }
-    this.unlockedProjectCollectionIds.delete(projectCollectionId);
-    this.removeReloadUnlockRecord(projectCollectionId);
-    this.updateReloadUnlockRefreshTimer();
-    if (!collection && this.currentProjectCollection?.projectCollectionId === projectCollectionId) {
-      await this.recoverFromTombstonedActiveCollection();
-      return;
-    }
-    await this.notifyProjectCollectionState();
-  }
 }
 
 function projectSessionsEqual(
@@ -1822,11 +977,4 @@ function projectSessionsEqual(
   right: ProjectCollectionTabSession | undefined
 ): boolean {
   return left?.projectCollectionId === right?.projectCollectionId && left?.activeProjectId === right?.activeProjectId;
-}
-
-function projectCollectionPinVerifiersMatch(
-  left: ProjectCollectionPinVerifier,
-  right: ProjectCollectionPinVerifier
-): boolean {
-  return left.scheme === right.scheme && left.salt === right.salt && left.hash === right.hash;
 }

@@ -7,7 +7,7 @@
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { CatalogFeaturing, LibraryShelfEntry, TargetAdapter } from "@wendoo/assistant-bridge";
+import type { CatalogFeaturing, LibraryShelfEntry } from "@wendoo/assistant-bridge";
 import { createAuthoringWorkspace, readLibraries } from "@wendoo/assistant-bridge";
 import { createTargetAdapter } from "@wendoo/assistant-bridge/testing";
 import { BrainCommandHistory } from "@wendoo/core/brain/model";
@@ -23,13 +23,10 @@ const documentedTile = "tile.sensor->sensor.fake.signal";
 /** The teaching that tile's documentation reserves for the model. */
 const teaching = "Read the signal once a think.";
 
-/** The fake target, documenting {@link documentedTile} with an assistant section. */
-function documentingTarget(): TargetAdapter {
-  const docs = new Map([
-    [documentedTile, `# Signal\n\nReads the fake signal.\n\n\`\`\`assistant\n${teaching}\n\`\`\`\n`],
-  ]);
-  return { ...createTargetAdapter(), tileDocs: () => docs };
-}
+/** Tile docs documenting {@link documentedTile} with an assistant section. */
+const teachingDocs: ReadonlyMap<string, string> = new Map([
+  [documentedTile, `# Signal\n\nReads the fake signal.\n\n\`\`\`assistant\n${teaching}\n\`\`\`\n`],
+]);
 
 /**
  * Workspaces standing one editor's working copy, featuring what `featuring`
@@ -37,14 +34,14 @@ function documentingTarget(): TargetAdapter {
  */
 function standing(
   featuring?: () => CatalogFeaturing,
-  target?: TargetAdapter,
+  tileDocs?: ReadonlyMap<string, string>,
   libraryShelf?: () => readonly LibraryShelfEntry[]
 ): { workspaces: EditedBrainWorkspaces; brainId: string } {
-  const adapter: TargetAdapter = target ?? createTargetAdapter();
+  const adapter = createTargetAdapter();
   const seed = createAuthoringWorkspace(adapter, "fake brain");
   const workspaces = createEditedBrainWorkspaces({
     environment: seed.environment,
-    adapter,
+    tileDocs: tileDocs ?? adapter.tileDocs(),
     ...(featuring ? { featuring } : {}),
     ...(libraryShelf ? { libraryShelf } : {}),
   });
@@ -145,7 +142,7 @@ describe("the library offers the workspaces carry", () => {
     const seed = createAuthoringWorkspace(adapter, "fake brain");
     return createEditedBrainWorkspaces({
       environment: seed.environment,
-      adapter,
+      tileDocs: adapter.tileDocs(),
       ...(libraryShelf ? { libraryShelf } : {}),
       ...(installLibrary ? { installLibrary } : {}),
     });
@@ -214,7 +211,7 @@ describe("the library offers the workspaces carry", () => {
 
 describe("the tile documentation a served workspace carries", () => {
   test("carries the assistant section the target documents a tile with", () => {
-    const { workspaces, brainId } = standing(undefined, documentingTarget());
+    const { workspaces, brainId } = standing(undefined, teachingDocs);
 
     const served = workspaces.workspaceFor(brainId);
 

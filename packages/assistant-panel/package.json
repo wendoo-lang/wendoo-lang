@@ -1,6 +1,6 @@
 {
   "name": "@wendoo/assistant-panel",
-  "description": "Assistant conversation provider: relay session lifecycle, per-brain conversation records, and client-side tool serving",
+  "description": "The Wendoo assistant as a person sees it: one conversation per brain, what each turn changed, and the setup of the provider it runs on",
   "version": "0.1.0",
   "type": "module",
   "author": "wendoo-lang",
@@ -48,6 +48,8 @@
   },
   "dependencies": {
     "@wendoo/assistant-bridge": "file:../assistant-bridge",
+    "@wendoo/assistant-harness": "file:../assistant-harness",
+    "@wendoo/assistant-providers": "file:../assistant-providers",
     "@wendoo/assistant-relay": "file:../assistant-relay",
     "@wendoo/core": "file:../core",
     "@wendoo/ui": "file:../ui"
@@ -62,6 +64,7 @@
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
     "@types/ws": "^8.18.1",
+    "@wendoo/identity": "file:../identity",
     "tsx": "^4.21.0",
     "typescript": "~5.9.3",
     "ws": "^8.21.3"

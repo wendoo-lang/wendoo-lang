@@ -183,7 +183,7 @@ describe("the asks the surface reports", () => {
 
     assert.equal(intentBeforeSend, "make it jump", "the typed intent stands in the view before the send");
     assert.equal(intentAfterSend, "", "the send empties the intent box");
-    assert.deepEqual(events, [{ event: "assistant.send", props: { via: "typed" } }]);
+    assert.deepEqual(events, [{ event: "assistant.send", props: undefined }]);
   });
 
   test("reports nothing when the intent box is empty", () => {
@@ -199,7 +199,7 @@ describe("the asks the surface reports", () => {
       if (pass === 0) view.onAnswer?.("the red one");
     });
 
-    assert.deepEqual(events, [{ event: "assistant.send", props: { via: "answer" } }]);
+    assert.deepEqual(events, [{ event: "assistant.send", props: undefined }]);
   });
 
   test("reports once the last ask asked again", () => {
@@ -217,7 +217,7 @@ describe("the asks the surface reports", () => {
     }, asked);
 
     assert.equal(offered, true, "the conversation holding an ask offers asking it again");
-    assert.deepEqual(events, [{ event: "assistant.send", props: { via: "again" } }]);
+    assert.deepEqual(events, [{ event: "assistant.send", props: undefined }]);
   });
 });
 

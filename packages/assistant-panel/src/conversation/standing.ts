@@ -1,9 +1,10 @@
 import type { ProjectPageRef, ProjectRule } from "@wendoo/assistant-bridge";
+import { toolCallIdentity } from "@wendoo/assistant-bridge";
 import type { ConversationRecord, ConversationToolCall, ConversationTurnEnding } from "@wendoo/assistant-relay";
 import { RelayTurnEndCode } from "@wendoo/assistant-relay";
-import type { ReceiptRule, TranscriptContext } from "./blocks";
+import type { TranscriptContext } from "./blocks";
 import { receiptRules, recordToolCalls } from "./blocks";
-import { callIdentity } from "./call-identity";
+import type { DrawnRule } from "./drawn-rule";
 import type { RunEvidence } from "./run";
 import { runEvidence } from "./run";
 import { compiledClean, dirtyBuild, landedCommands, refusedProposal } from "./tool-payloads";
@@ -13,7 +14,7 @@ export interface StandingPage {
   /** The page these rules stand on; absent for rules whose edits reported no page. */
   readonly page?: ProjectPageRef;
   /** The rules standing, in the order the conversation first touched them. */
-  readonly rules: readonly ReceiptRule[];
+  readonly rules: readonly DrawnRule[];
 }
 
 /** Where a conversation got to: everything its turns left standing, whoever stopped them. */
@@ -86,7 +87,7 @@ export function standingState(record: ConversationRecord | undefined, context: T
 
   for (const call of recordToolCalls(record)) {
     applyEdits(call, pages);
-    if (refusedProposal(call)) snags.add(callIdentity(call.name, call.input));
+    if (refusedProposal(call)) snags.add(toolCallIdentity(call.name, call.input));
     if (compiledClean(call)) builds = true;
     else if (dirtyBuild(call)) builds = false;
     const run = runEvidence(call);

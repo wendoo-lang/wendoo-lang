@@ -43,11 +43,18 @@ import {
   RelayTurnEndCode,
 } from "@wendoo/assistant-relay";
 import type { IBrainTileDef, ITileCatalog } from "@wendoo/core/brain";
+import type { EditedBrainPlace } from "@wendoo/ui/brain-editor/EditedBrainContext";
+import type { MarkdownReferenceSpan } from "@wendoo/ui/markdown/SafeMarkdown";
+import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ConversationViewProps } from "./ConversationView";
-import { ConversationView, intentKeyAction, landKeyboardInIntent } from "./ConversationView";
+import { ConversationView } from "./ConversationView";
+import { transcriptContext } from "./conversation/blocks";
 import type { BrainPlaces } from "./conversation/brain-places";
 import type { LibraryOffers } from "./conversation/library-offers";
+import { intentKeyAction, landKeyboardInIntent } from "./conversation/RequestBox";
+import { referenceRenderer } from "./conversation/references";
+import { ReferenceLink } from "./conversation/TileChip";
 import type { BrainSurface } from "./conversation/tile-visuals";
 import { AssistantStatus } from "./session/machine";
 
@@ -589,6 +596,74 @@ describe("the edits a turn landed", () => {
     assert.deepEqual(valuesOf(markup, "data-assistant-step"), ["placeTiles", "addRule"]);
   });
 
+  test("tells each command of a batch sent without its op, and nests the rule one of them made", () => {
+    const batch: ConversationToolCall = {
+      name: "propose_edit",
+      input: {
+        commands: [
+          { op: "placeTiles", ruleId: "rule-1", side: "do", tileIds: [moveTile.tileId] },
+          { op: "addChildRule", parentRuleId: "rule-1" },
+        ],
+      },
+      outcome: {
+        kind: "ok",
+        payload: {
+          ok: true,
+          historyDepth: 1,
+          results: [
+            { onPage: wandering, rule: { ruleId: "rule-1", when: [], do: [moveTile], children: [] } },
+            { onPage: wandering, rule: { ruleId: "rule-2", when: [], do: [seeTile], children: [] } },
+          ],
+        },
+      },
+    };
+
+    const markup = render({ record: record([{ kind: "assistant", steps: [{ kind: "toolCall", call: batch }] }]) });
+
+    assert.deepEqual(valuesOf(markup, "data-assistant-step"), ["placeTiles", "addChildRule"]);
+    assert.deepEqual(valuesOf(markup, "data-assistant-rule-depth"), ["0", "1"]);
+  });
+
+  test("tells a list of one command as the same command recorded on its own", () => {
+    const rule = { ruleId: "rule-1", when: [], do: [moveTile], children: [] };
+    const command = { op: "placeTiles", ruleId: "rule-1", side: "do", tileIds: [moveTile.tileId] };
+    const drawn = (input: unknown, left: object) => {
+      const payload = { ok: true, historyDepth: 1, ...left };
+      const call: ConversationToolCall = { name: "propose_edit", input, outcome: { kind: "ok", payload } };
+      return render({ record: record([{ kind: "assistant", steps: [{ kind: "toolCall", call }] }]) });
+    };
+
+    const listed = drawn({ commands: [command] }, { results: [{ onPage: wandering, rule }] });
+
+    assert.deepEqual(valuesOf(listed, "data-assistant-step"), ["placeTiles"]);
+    assert.equal(listed, drawn(command, { onPage: wandering, rule }));
+  });
+
+  test("draws a moved rule once, as far in as the move left it", () => {
+    const moved = (place: "before" | "under"): ConversationToolCall => ({
+      name: "propose_edit",
+      input: { op: "moveRule", ruleId: "rule-2", place, targetRuleId: "rule-1" },
+      outcome: {
+        kind: "ok",
+        payload: {
+          ok: true,
+          historyDepth: 3,
+          onPage: wandering,
+          rule: { ruleId: "rule-2", when: [], do: [seeTile], children: [] },
+        },
+      },
+    });
+    const placed = [placedOn(wandering, "rule-1", [moveTile]), placedOn(wandering, "rule-2", [seeTile])];
+    const depths = (...calls: readonly ConversationToolCall[]) =>
+      valuesOf(
+        render({ record: record([{ kind: "assistant", steps: calls.map((call) => ({ kind: "toolCall", call })) }]) }),
+        "data-assistant-rule-depth"
+      );
+
+    assert.deepEqual(depths(...placed, moved("under")), ["0", "1"]);
+    assert.deepEqual(depths(...placed, moved("under"), moved("before")), ["0", "0"]);
+  });
+
   test("stops showing a rule the turn took back out, and still tells that it went", () => {
     const removed: ConversationToolCall = {
       name: "propose_edit",
@@ -638,6 +713,20 @@ describe("the edits a turn landed", () => {
 });
 
 describe("the edits the editor refused", () => {
+  test("counts a refused edit sent again in another packaging as the same snag", () => {
+    const command = refusedEdit.input;
+    const calls = [command, { op: "batch", commands: [command] }, { commands: [command] }].map((input) => ({
+      ...refusedEdit,
+      input,
+    }));
+
+    const markup = render({
+      record: record([{ kind: "assistant", steps: calls.map((call) => ({ kind: "toolCall", call })) }]),
+    });
+
+    assert.deepEqual(valuesOf(markup, "data-assistant-snag-repeats"), ["3"]);
+  });
+
   test("stands one snag naming the code it was refused under and the tile it was about", () => {
     const markup = render({
       record: record([{ kind: "assistant", steps: [{ kind: "toolCall", call: refusedEdit }] }]),
@@ -1188,7 +1277,7 @@ function boxTakingKeyboard(): { box: HTMLTextAreaElement; takes: FocusOptions[] 
   return { box, takes };
 }
 
-const viewSource = readFileSync(fileURLToPath(new URL("./ConversationView.tsx", import.meta.url)), "utf8");
+const boxSource = readFileSync(fileURLToPath(new URL("./conversation/RequestBox.tsx", import.meta.url)), "utf8");
 
 describe("the keyboard when the panel is opened", () => {
   test("an open the person asked for lands the keyboard in the intent box, scrolling nothing to do it", () => {
@@ -1208,8 +1297,8 @@ describe("the keyboard when the panel is opened", () => {
   });
 
   test("the box the view stands is the one an open lands the keyboard in, once per open counted", () => {
-    assert.match(viewSource, /landKeyboardInIntent\(intentBox\.current,\s*opensByPerson\)/);
-    assert.match(viewSource, /\},\s*\[opensByPerson\]\)/);
+    assert.match(boxSource, /landKeyboardInIntent\(box\.current,\s*opensByPerson\)/);
+    assert.match(boxSource, /\},\s*\[opensByPerson\]\)/);
   });
 });
 
@@ -2119,7 +2208,9 @@ describe("the things the assistant names", () => {
         kind: "ok",
         payload: {
           brainName: "Herbivore",
-          pages: [{ ...page, rules: ruleIds.map((ruleId) => ({ ruleId, when: [], do: [], children: [] })) }],
+          pages: [
+            { ...page, rules: ruleIds.map((ruleId, at) => ({ line: at + 1, ruleId, when: [], do: [], children: [] })) },
+          ],
         },
       },
     };
@@ -2234,7 +2325,9 @@ describe("the things the assistant names", () => {
   function placing(line: number): BrainPlaces {
     return {
       locateRule: (ruleId: string) => (ruleId === "rule-1" ? { pageId: wandering.pageId, line } : undefined),
+      hasPage: (pageId: string) => pageId === wandering.pageId,
       reveal: () => {},
+      onChange: () => () => {},
     };
   }
 
@@ -2264,11 +2357,80 @@ describe("the things the assistant names", () => {
   test("keeps the number the conversation read for a rule the standing document places nowhere", () => {
     const markup = render({
       record: namedBoth,
-      brainPlaces: { locateRule: () => undefined, reveal: () => {} },
+      brainPlaces: { locateRule: () => undefined, hasPage: () => false, reveal: () => {}, onChange: () => () => {} },
     });
 
     assert.match(markup, /data-assistant-reference-word[^>]*>rule 2</);
     assert.match(/<(?:button|span)[^>]*data-assistant-reference="rule"[^>]*>/.exec(markup)?.[0] ?? "", /^<span/);
+  });
+
+  /** A record of the assistant saying `text`, having read nothing. */
+  function saying(text: string): ConversationRecord {
+    return record([{ kind: "assistant", steps: [said(text)] }]);
+  }
+
+  test("draws words linked to a rule or a page as those words, which the person can tap", () => {
+    const markup = render({
+      record: saying("Now [the first](rule:rule-1) waits, then [the second](`page:page-wandering`)."),
+      brainPlaces: placing(2),
+    });
+
+    assert.deepEqual(
+      [
+        ...markup.matchAll(
+          /<span role="button" tabindex="0"[^>]*data-assistant-reference-id="([^"]*)"[^>]*>([^<]*)<\/span>/g
+        ),
+      ].map(([, id, words]) => [id, words]),
+      [
+        ["rule-1", "the first"],
+        ["page-wandering", "the second"],
+      ]
+    );
+  });
+
+  test("leaves linked words as plain text where the host has nothing to show for them", () => {
+    const cases: readonly (readonly [string, BrainPlaces | undefined])[] = [
+      ["See [these words](rule:rule-gone).", placing(2)],
+      ["See [these words](page:page-gone).", placing(2)],
+      ["See [these words](rule:rule-1).", undefined],
+      ["See [these words](tile:tile.sensor).", placing(2)],
+      ["See [these words](cannot).", placing(2)],
+      ["See [these words](javascript:steal(1)", placing(2)],
+    ];
+    for (const [text, brainPlaces] of cases) {
+      const markup = render({ record: saying(text), brainPlaces });
+
+      assert.match(markup, />See these words\.?</, text);
+      assert.deepEqual(valuesOf(markup, "data-assistant-reference"), [], text);
+    }
+  });
+
+  test("shows the rule or the page when it is tapped, by its chip and by words linked to it", () => {
+    const shown: EditedBrainPlace[] = [];
+    const draw = referenceRenderer(transcriptContext(namedBoth), () => undefined, {
+      ...placing(2),
+      reveal: (place) => shown.push(place),
+      onChange: () => () => {},
+    });
+    const tap = (span: MarkdownReferenceSpan): void =>
+      (draw(span) as ReactElement<{ onActivate: () => void }>).props.onActivate();
+
+    for (const words of [undefined, "these words"]) {
+      tap({ kind: "reference", form: "rule", id: "rule-1", words });
+      tap({ kind: "reference", form: "page", id: wandering.pageId, words });
+    }
+
+    const [rule, page] = [{ pageId: wandering.pageId, ruleId: "rule-1" }, { pageId: wandering.pageId }];
+    assert.deepEqual(shown, [rule, page, rule, page]);
+  });
+
+  test("answers Enter and Space on linked words as it does a tap, and no other key", () => {
+    const answered: string[] = [];
+    let pressed = "";
+    const link = ReferenceLink({ form: "rule", id: "rule-1", words: "it", onActivate: () => answered.push(pressed) });
+    for (pressed of ["Enter", " ", "Tab", "a"]) link.props.onKeyDown({ key: pressed, preventDefault: () => {} });
+
+    assert.deepEqual(answered, ["Enter", " "]);
   });
 });
 
