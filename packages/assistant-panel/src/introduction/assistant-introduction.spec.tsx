@@ -1,4 +1,4 @@
-/** When the way to a provider is offered on a home screen, read from server markup. */
+/** What a home screen says of the providers, and when it offers the way to one, read from server markup. */
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -15,11 +15,26 @@ import { AssistantIntroduction } from "./AssistantIntroduction";
 
 type Stand = Pick<ReturnType<typeof assistantStand>, "assistant">;
 
-function offersSetUp({ assistant }: Stand): boolean {
+function draw({ assistant }: Stand): string {
   return renderToStaticMarkup(
     <AssistantIntroduction assistant={assistant} exampleRequest="hop" renderGuide={() => null} />
-  ).includes("data-assistant-set-up");
+  );
 }
+
+function offersSetUp(stand: Stand): boolean {
+  return draw(stand).includes("data-assistant-set-up");
+}
+
+test("the listed providers are named in their order, with one in use or none", () => {
+  const providers = ["Zeta", "Alpha Two", "Mid"].map((displayName, index) => ({
+    ...writtenProvider(undefined, { id: `p${index}` }),
+    displayName,
+  }));
+  for (const tab of [mapDevice().tab(), mapDevice().tab({ p1: keyAccess() })]) {
+    const text = draw(assistantStand(providers, tab)).replace(/<[^>]*>/g, "");
+    assert.ok(text.includes("Zeta, Alpha Two, Mid"), text);
+  }
+});
 
 test("setting up is offered while no provider is in use, whatever stands ready", () => {
   const without = assistantStand(writtenProvider(), mapDevice().tab());

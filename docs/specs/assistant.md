@@ -74,7 +74,8 @@ it: a provider passes on what the panel needs through `SessionAccess`.
 | `assistant-providers` (new) | the `ModelProvider` contract, and each provider's access, guide, model and transport, each under its own package entry (`assistant-providers/anthropic`) | knowledge of brains, tools or panels |
 | `identity` (new) | what an identity provider is, the app's current identity, and sign-in with Hugging Face; later, with a Wendoo account | knowledge of the assistant or of projects |
 | `assistant-bridge` | the tools and their validation | a model, a prompt, a provider |
-| `assistant-panel` | everything the person sees of the assistant | a branch on a provider's id |
+| `assistant-panel` | everything the person sees of the assistant, where the browser keeps a person's access, and how the panel stands from one opening of the editor to the next | a branch on a provider's id |
+| `assistant-trials` (new, private) | the runner that tries written requests on a model, what it spends, and the page that holds a key for it | an app's requests, brains or allowed spending |
 
 The harness is built for browsers and for Node, so an evaluation run drives
 the same code a person does. One entry per provider means an app bundles only
@@ -103,7 +104,8 @@ They do not need a way to run a world. `AuthoringWorkspace` therefore carries no
 `descriptions` and `assistantSections`, and catalogs come from the environment and
 the document.
 
-An app states its facts once, in a module of its own: `ecosimTargetFacts` in ecosim.
+A target's facts are stated once, in a module of their own: `ecosimTargetFacts` in ecosim,
+`microBitV2TargetFacts` in wodal, which owns the micro:bit's modules and tile pages.
 The page, the trial runner and the rehearsal adapter all take them from there. The
 page loads nothing of the rehearsal world, and a lint rule refuses the import.
 
@@ -960,6 +962,10 @@ A sign-in's setup shows "Stay signed in on this device" where its access carries
 `staySignedIn`, as Hugging Face does in ecosim. A provider's code is loaded when the
 panel, the dialog or Settings first needs it, not with the page.
 
+An app keeps what a person set up through `createBrowserProviderStorage`, which it gives its
+name and, where it has one, its sign-in. A key kept under another name is not found, so
+the name stays the same.
+
 ## In ecosim
 
 | Place | Change |
@@ -1116,7 +1122,7 @@ holds.
 - Each provider uses one model, chosen by us and tuned to; the person is offered
   no choice of model. Anthropic's is Claude Sonnet. A local model is the exception.
 - A local model, served by LM Studio or Ollama, is a provider we ship, in ecosim and
-  then in microbit-sim. Improving how well small models do is not part of it.
+  and in microbit-sim. Improving how well small models do is not part of it.
 - Several providers can stand ready. They are managed in a modal of their own, opened
   from the panel and from Settings, and the panel's header has a switcher. Nothing
   switches by itself.
@@ -1186,8 +1192,9 @@ holds.
    accounts, the wallet, invites, then the model proxy. Then the app's side:
    `identity/wendoo-account` and the hosted provider. Done when an invited
    partner redeems a link and has a brain edited on their credit.
-5. **Other apps.** microbit-sim, with the same providers, the local model included.
-   Then the Arcade editor.
+5. **Other apps.** microbit-sim runs the assistant in the page, with Anthropic, OpenAI and
+   a local model, and has requests of its own for the trial runner. It has no sign-in for
+   now, so no Hugging Face. Then the Arcade editor.
 
 Nothing in steps 1 to 3 needs a Wendoo account or a service of ours.
 

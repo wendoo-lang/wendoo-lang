@@ -127,7 +127,7 @@ const target = getTargetActor(ctx);
   project opens, and the project view stays while another takes its place. The simulation, the dashboard
   and the brain editor are mounted only in the project view, and the Phaser game is created and destroyed
   with it: whatever a scene subscribes to is let go of on both `shutdown` and `destroy`. The focus goes to
-  the element at `arrivalRef` when the view changes. The design is `docs/specs/home-screen.md`
+  the element at `arrivalRef` when the view changes.
 - `components/HomeIntroduction.tsx` is what home says of the app and the assistant, laid out by `Introduction`
   of `@wendoo/ui` and `AssistantIntroduction` of `@wendoo/assistant-panel`. Its rule is
   `docs/introduction-rule.ts`, drawn as the documentation draws rules
@@ -184,8 +184,7 @@ const target = getTargetActor(ctx);
   collection of whoever is signed in (`projectCollectionIdOf`, `services/identity-projects.ts`), and
   app-host's `followProjectCollection` keeps to it from then on: at sign-in the open project goes along and
   leaves a copy among the shared ones, and any other change of person closes it. The store's
-  `onProjectCollectionChange` reports each. The design is `docs/specs/profile-workspaces.md`, with what
-  `docs/specs/home-screen.md` replaces in it
+  `onProjectCollectionChange` reports each. The design is `docs/specs/profile-workspaces.md`
 - Target facts: `services/ecosim-target-facts.ts` holds what an assistant is told of this app: the
   manifest, the module and the tile docs. The page, the rehearsal adapter and
   `scripts/assistant-runs` all take them from `ecosimTargetFacts(content)`. The page hands it

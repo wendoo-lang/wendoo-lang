@@ -33,7 +33,7 @@ question.
 | Signing in never interrupts work. | The open project becomes the person's and keeps its id. Files, the tab's lock, app data and UI preferences are all keyed by project id, so nothing is closed or reloaded. |
 | Signing in takes nothing from the shared projects. | A copy of the open project takes its place among them, in the same transaction. |
 | A profile has one workspace per app. | Its id is computed from the profile. Two tabs signing in at once compute the same id. |
-| Nobody lands in someone else's project. | The app opens on the home screen (`docs/specs/home-screen.md`), and only a reload of the same tab opens a project by itself. |
+| Nobody lands in someone else's project. | The app opens on its home screen, a list of projects, and neither opens nor creates one by itself. Only a reload of the same tab brings a project back. |
 | Signing out saves the project first. | Pending changes are written before the switch. Unsaved changes in a brain editor open in another tab are the exception; see "Signing out". |
 
 Workspaces keep projects out of each other's way. They do not protect them:
@@ -70,6 +70,9 @@ for the assistant while signed in another way does not change the
    when it is in that workspace and no other tab has it. Otherwise the home screen shows.
 
 A tab session record naming another workspace is ignored.
+
+Home also shows, with a notice, when the open project is deleted in another tab. A project
+that is open in another tab cannot be opened here, and a notice says so.
 
 An app that always has a project open goes on instead to the workspace's last-opened
 record, then to the first project not open in another tab, and creates one if there is
@@ -168,6 +171,10 @@ uses the store.
 - **microbit-sim** uses only the default collection and no workspace screen. Projects
   stored in it before start over with the new database. It gets profile workspaces when
   it gets sign-in.
+- **An app that gets a home screen** takes the groups of projects and the introduction from
+  `packages/ui`, the assistant's part of the introduction from `assistant-panel`, and
+  opening, closing, duplicating and following the collection from `app-host`. It adds its own
+  header and words, and sets `allowsNoProject`.
 - **Folder mode** has one fixed collection holding one project, and no sign-in.
   That collection has the default id, which is the one the project manager opens.
   `WorkspaceFolderProjectStore` refuses any other, as it refuses creating a project.
@@ -206,5 +213,4 @@ These follow from the design but have not been ruled on one by one.
    for each workspace.
 2. **Link profiles.** Done, with Hugging Face sign-in: profile workspaces,
    sign-out across tabs, and copying in.
-3. **Home screen.** Done, as `docs/specs/home-screen.md` describes, with the duplicate at
-   sign-in.
+3. **Home screen.** Done, with the duplicate at sign-in.

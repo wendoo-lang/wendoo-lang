@@ -1,5 +1,5 @@
 import { Button } from "@wendoo/ui/ui/button";
-import { type ReactNode, useId, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, type ReactNode, useId, useRef, useState, useSyncExternalStore } from "react";
 import type { Assistant } from "../assistant/assistant";
 import { AssistantGlyph } from "../panel/glyphs";
 import { ProvidersDialog } from "../setup/ProvidersDialog";
@@ -14,12 +14,13 @@ export interface AssistantIntroductionProps {
 }
 
 /**
- * What an app's home screen says of the assistant. While no provider is in use
+ * What an app's home screen says of the assistant, with the providers the app
+ * offers by name. While no provider is in use
  * it offers the providers dialog, which opens over the screen.
  */
 export function AssistantIntroduction({ assistant, exampleRequest, renderGuide }: AssistantIntroductionProps) {
   const { providers } = assistant;
-  const { inUse } = useSyncExternalStore(providers.subscribe, providers.getState, providers.getState);
+  const { all, inUse } = useSyncExternalStore(providers.subscribe, providers.getState, providers.getState);
   /** Whether the dialog is open; absent until it is first opened. */
   const [isSettingUp, setIsSettingUp] = useState<boolean>();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -41,6 +42,18 @@ export function AssistantIntroduction({ assistant, exampleRequest, renderGuide }
           <p className="mt-0.5 text-muted-foreground">
             Open a brain and say what you want, such as "{exampleRequest}". The assistant can change the rules, explain
             what a brain does, or suggest what to add next. It runs on an AI provider you choose.
+          </p>
+          <p className="mt-1.5 text-muted-foreground">
+            Providers:
+            {all.map(({ listed }, index) => (
+              <Fragment key={listed.id}>
+                {" "}
+                <span className="whitespace-nowrap">
+                  {listed.displayName}
+                  {index < all.length - 1 && ","}
+                </span>
+              </Fragment>
+            ))}
           </p>
         </div>
       </div>
