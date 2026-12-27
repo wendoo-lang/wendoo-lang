@@ -18,7 +18,7 @@ export const maxOutputTokens = 16_000;
 
 /** What the runner takes from outside. */
 export interface Surroundings {
-  /** Holds a folder per live invocation, the spending file of each vendor, and the address of the key page. */
+  /** Holds a folder per live invocation, the spending file of each vendor, the allowance, and the address of the key page. */
   readonly resultsDir: string;
   readonly print: (line: string) => void;
   /** Makes the access to the models of `vendor`. Called in a live invocation on them alone. Rejects, in words for the person, when there is none. */

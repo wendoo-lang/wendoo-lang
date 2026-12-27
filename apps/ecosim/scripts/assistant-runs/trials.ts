@@ -10,5 +10,4 @@ export const ecosimTrials: Trials = {
 complaints asked as questions, small asks, and which rule stands where, timing
 at how long, how often and how many times`,
   firstTry: ["add-flee", "adjust-speed", "fix-never-eats", "explain-herbivore", "follow-up-faster"],
-  approved: { anthropic: 50, openai: 20, huggingface: 10 },
 };

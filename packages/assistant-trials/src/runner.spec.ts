@@ -62,12 +62,12 @@ test("without --live, no client is made and nothing is written", async (context)
   assert.deepEqual(readdirSync(around.resultsDir), []);
 });
 
-test("where nothing is approved for a vendor, no live run on it is taken", () => {
-  const unapproved = { ...trials, approved: { ...trials.approved, openai: 0 } };
+test("where nothing is allowed for a vendor, no live run on it is taken", () => {
+  const disallowed = { ...trials, allowance: { ...trials.allowance, openai: 0 } };
   const argv = ["--models", "gpt-6.2-sol", "--limit", "0.01"];
-  assert.throws(() => readOptions([...argv, "--live"], unapproved));
-  assert.throws(() => readOptions(["--models", "gpt-6.2-sol", "--live"], unapproved));
-  assert.ok(readOptions(["--models", "gpt-6.2-sol"], unapproved).plans.length > 0, "a dry one is");
+  assert.throws(() => readOptions([...argv, "--live"], disallowed));
+  assert.throws(() => readOptions(["--models", "gpt-6.2-sol", "--live"], disallowed));
+  assert.ok(readOptions(["--models", "gpt-6.2-sol"], disallowed).plans.length > 0, "a dry one is");
 });
 
 test("the written requests of a spec are sound, and an unsound one is told", () => {
@@ -83,18 +83,18 @@ test("--live is refused without a limit", () => {
   assert.throws(() => readOptions(["--live", "--limit", "0"], trials));
 });
 
-test("one invocation runs the models of one vendor, within the total approved for it", () => {
+test("one invocation runs the models of one vendor, within the total allowed for it", () => {
   const limited = (models: string, limit: string) =>
     readOptions(["--models", models, "--live", "--limit", limit], trials);
-  for (const [models, vendor, approved] of [
+  for (const [models, vendor, allowed] of [
     ["claude-opus-5-6,claude-sonnet-5-6", "anthropic", 50],
     ["gpt-6.3-astra,gpt-6.2-sol,gpt-6.1-terra,gpt-6-luna", "openai", 20],
     ["zai-org/GLM-5.4,moonshotai/Kimi-K3.1-Pro", "huggingface", 10],
   ] as const) {
-    const options = limited(models, String(approved));
+    const options = limited(models, String(allowed));
     assert.ok("vendor" in options);
-    assert.deepEqual([options.vendor, options.liveLimit], [vendor, approved]);
-    assert.throws(() => limited(models, String(approved + 0.01)));
+    assert.deepEqual([options.vendor, options.liveLimit], [vendor, allowed]);
+    assert.throws(() => limited(models, String(allowed + 0.01)));
   }
   assert.throws(() => readOptions(["--models", "claude-sonnet-5-6,gpt-6-luna"], trials));
   assert.throws(() => readOptions(["--models", "gpt-6-luna,zai-org/GLM-5.4"], trials));

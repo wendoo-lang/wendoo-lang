@@ -1,3 +1,5 @@
+import type { AllowedTrials } from "./allowance";
+import { readAllowance } from "./allowance";
 import { huggingFaceAccess } from "./hugging-face-access";
 import { startKeyPage } from "./key-page/server";
 import type { ModelAccess } from "./model-access";
@@ -19,22 +21,23 @@ function asCommand(work: Promise<void>): void {
 /**
  * The command line an app tries its assistant with, over its own `trials`. Dry unless it is told `--live`.
  *
- * @param resultsDir Where results, spending files and the key page's address stand. Keep it out of version
- * control, and one per app: what is spent is counted there.
+ * @param resultsDir Where results, spending files, the allowance and the key page's address stand. Keep it out of
+ * version control, and one per app: what is spent is counted there.
  */
 export function trialsCommand(argv: readonly string[], trials: Trials, resultsDir: string): void {
-  if (argv.includes("--help")) {
-    console.log(usageOf(trials));
-    return;
-  }
   const access: Readonly<Record<Vendor, () => Promise<ModelAccess>>> = {
     anthropic: () => anthropicAccess(resultsDir),
     openai: () => openaiAccess(resultsDir),
     huggingface: () => huggingFaceAccess(resultsDir),
   };
-  const run = async (): Promise<void> =>
-    runInvocation(
-      readOptions(argv, trials),
+  const run = async (): Promise<void> => {
+    const allowed: AllowedTrials = { ...trials, allowance: readAllowance(resultsDir) };
+    if (argv.includes("--help")) {
+      console.log(usageOf(allowed));
+      return;
+    }
+    await runInvocation(
+      readOptions(argv, allowed),
       {
         resultsDir,
         print: (line) => console.log(line),
@@ -50,6 +53,7 @@ export function trialsCommand(argv: readonly string[], trials: Trials, resultsDi
       },
       trials.shelf
     );
+  };
   asCommand(run());
 }
 

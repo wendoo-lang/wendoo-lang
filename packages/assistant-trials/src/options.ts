@@ -1,9 +1,10 @@
 import { parseArgs } from "node:util";
 import type { ModelEffort } from "@wendoo/assistant-harness";
 import { anthropicModelId } from "@wendoo/assistant-providers/anthropic";
+import type { AllowedTrials } from "./allowance";
 import { modelsOf, vendorOf } from "./prices";
 import type { RunPlan } from "./run";
-import type { TrialRequest, Trials } from "./trials";
+import type { TrialRequest } from "./trials";
 import { allRequestsOf, requestKinds } from "./trials";
 import type { Vendor } from "./vendors";
 import { vendors } from "./vendors";
@@ -14,7 +15,7 @@ const efforts: readonly ModelEffort[] = ["low", "medium", "high", "xhigh", "max"
 const defaultSilenceMinutes = 10;
 
 /** The help on the command line for the trials of an app. */
-export function usageOf({ approved, firstTry, sets, setsHelp }: Trials): string {
+export function usageOf({ allowance, firstTry, sets, setsHelp }: AllowedTrials): string {
   const setNames = Object.keys(sets);
   return `Sends the app's written requests through the assistant.
 Without --live it only checks them and estimates the cost.
@@ -37,8 +38,8 @@ ${setsHelp.replace(/^/gm, " ".repeat(20))}
   --reasoning       record summaries of the model's reasoning
   --live            call the models, which costs money; needs --limit
   --limit n         dollars all live invocations on the vendor may cost together, earlier ones included;
-                    at most ${approved.anthropic} for Claude, ${approved.openai} for OpenAI and ${approved.huggingface} for Hugging Face,
-                    which is what is approved for this app
+                    at most ${allowance.anthropic} for Claude, ${allowance.openai} for OpenAI and ${allowance.huggingface} for Hugging Face,
+                    which is what allowance.json in the results folder allows on this computer
 
 Live runs on Claude, OpenAI and Hugging Face go through a page in your browser, which alone holds your key or token.
 Start it in another terminal with \`npm run assistant:key-page\`, open the address it prints, paste the key and leave
@@ -119,7 +120,7 @@ function serverOf(address: string): string {
 }
 
 /** Read the command line for `trials`. Throws, in words for the person, for anything it does not understand. */
-export function readOptions(argv: readonly string[], trials: Trials): RunnerOptions {
+export function readOptions(argv: readonly string[], trials: AllowedTrials): RunnerOptions {
   const allRequests = allRequestsOf(trials);
   const setNames = Object.keys(trials.sets);
   const { values } = parseArgs({
@@ -190,12 +191,12 @@ export function readOptions(argv: readonly string[], trials: Trials): RunnerOpti
   const limit = values.limit === undefined ? undefined : numberOf("limit", values.limit);
   const vendor = vendorOf(models);
   const { name } = vendors[vendor];
-  const approved = trials.approved[vendor];
-  if (limit !== undefined && limit > approved) {
+  const allowed = trials.allowance[vendor];
+  if (limit !== undefined && limit > allowed) {
     throw new Error(
-      approved === 0
-        ? `no live run on ${name} is approved for this app yet`
-        : `--limit may be ${approved} at most: that is what is approved for ${name} in all`
+      allowed === 0
+        ? `no live run on ${name} is allowed here: allowance.json in the results folder names no dollars for ${vendor}`
+        : `--limit may be ${allowed} at most: that is what allowance.json allows for ${name} in all`
     );
   }
   return {

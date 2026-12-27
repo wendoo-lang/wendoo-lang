@@ -2,7 +2,6 @@ import type { AuthoringWorkspace, TargetFacts } from "@wendoo/assistant-bridge";
 import { compileBrain, findTile, readProject, tileCatalogsOf } from "@wendoo/assistant-bridge";
 import { numberedRules } from "./brain-rules";
 import type { Expectations } from "./expectations";
-import type { Vendor } from "./vendors";
 
 /** What sort of request it is. */
 export const requestKinds = [
@@ -53,8 +52,6 @@ export interface Trials {
   readonly setsHelp: string;
   /** Names of a few requests that make a good first try of a model. */
   readonly firstTry: readonly string[];
-  /** Dollars the owner has approved for all live invocations on each vendor together. `0` allows none. */
-  readonly approved: Readonly<Record<Vendor, number>>;
 }
 
 /** The requests of every set. */

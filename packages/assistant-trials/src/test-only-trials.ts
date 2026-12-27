@@ -6,7 +6,8 @@
 import type { AuthoringWorkspace } from "@wendoo/assistant-bridge";
 import { createAuthoringWorkspace } from "@wendoo/assistant-bridge";
 import { createTargetAdapter, FakeActionKeys, FakeTileIds } from "@wendoo/assistant-bridge/testing";
-import type { BrainShelf, Trials } from "./trials";
+import type { AllowedTrials } from "./allowance";
+import type { BrainShelf } from "./trials";
 import type { WrittenRule } from "./written-brain";
 import { writeOnePage } from "./written-brain";
 
@@ -30,7 +31,7 @@ const shelf: BrainShelf = {
   },
 };
 
-export const trials: Trials = {
+export const trials: AllowedTrials = {
   shelf,
   sets: {
     first: [
@@ -49,5 +50,5 @@ export const trials: Trials = {
   },
   setsHelp: "first is small, harder is not",
   firstTry: ["add", "explain"],
-  approved: { anthropic: 50, openai: 20, huggingface: 10 },
+  allowance: { anthropic: 50, openai: 20, huggingface: 10 },
 };
