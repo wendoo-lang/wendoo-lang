@@ -3,7 +3,9 @@
  * expects a number or a text. TypeScript types `m || 5` as the enum with the
  * literal and takes a member for a value of its number or its text, so the place
  * holds the member's number or text, or the literal. The value decides: only a
- * member is converted. A place that names the enum itself holds the member.
+ * member is converted. A place that names the enum itself holds the member. An
+ * operator, a `switch`, a template literal and `typeof` take such a value for the
+ * member's number or text, or for the literal.
  *
  * A literal to the right of `||` or `??` after a value of an enum, and one cast to
  * an enum, stands for the member whose value is its text; one that is the value of no
@@ -330,25 +332,72 @@ test("at a place of the value's own type the member stays a member", () => {
   assert.equal(run({ body: `${text} return held as T;`, returns: "T" }), "Word");
 });
 
-/** TypeScript accepts each source. */
-describe("the refusals of a value of an enum", () => {
-  for (const [name, { e, truthy, literal }] of Object.entries(KINDS)) {
-    const value = `(id<${e}>(${truthy}) || ${literal})`;
+/** An operator takes a member in such a value for its number or its text, and the literal as it is. */
+describe("a member with a literal as an operand", () => {
+  for (const [name, kind] of Object.entries(KINDS)) {
+    const { e, prim, truthy, truthyValue, falsy, literal, literalValue } = kind;
+    const cases = [
+      [truthy, truthyValue],
+      [falsy, literalValue],
+    ] as const;
+    const operandOf = (member: string): string => `(id<${e}>(${member}) || ${literal})`;
+
     test(`an operator on a member with a literal, ${name}`, () => {
-      for (const body of [
-        `const r = ${value} + ${literal}; return 1;`,
-        `return ${value} === ${literal} ? 1 : 0;`,
-        `switch ${value} { case ${truthy}: return 1; default: return 2; }`,
-      ]) {
-        assertRefused({ body }, LoweringDiagCode.NoOperatorOverload);
+      for (const [member, value] of cases) {
+        const operand = operandOf(member);
+        const sum = typeof value === "number" ? value + Number(literalValue) : `${value}${literalValue}`;
+        assert.equal(run({ body: `return ${operand} + ${literal};`, returns: prim }), sum, member);
+        const isLiteral = value === literalValue ? 1 : 0;
+        assert.equal(run({ body: `return ${operand} === ${literal} ? 1 : 0;` }), isLiteral, member);
+        const body = `switch ${operand} { case ${truthy}: return 1; default: return 2; }`;
+        assert.equal(run({ body }), value === truthyValue ? 1 : 2, member);
       }
     });
 
     test(`a template literal of a member with a literal, ${name}`, () => {
-      const body = `return \`\${${value}}\`;`;
-      assertRefused({ body, returns: "string" }, LoweringDiagCode.NoConversionToString);
+      for (const [member, value] of cases) {
+        assert.equal(run({ body: `return \`\${${operandOf(member)}}\`;`, returns: "string" }), String(value), member);
+      }
     });
   }
+
+  test("`typeof` of a variable that holds a member is that of its value", () => {
+    const number = (member: string): string =>
+      `const q = id<N>(${member}) || 1; if (typeof q === "number") return q; return -1;`;
+    assert.equal(run({ body: number("N.Two") }), 2);
+    assert.equal(run({ body: number("N.Zero") }), 1);
+    const text = (member: string): string =>
+      `const q = id<T>(${member}) || "other"; if (typeof q === "string") return q; return "no text";`;
+    assert.equal(run({ body: text("T.Word"), returns: "string" }), "word");
+    assert.equal(run({ body: text("T.None"), returns: "string" }), "other");
+  });
+});
+
+/** TypeScript accepts each source. */
+describe("the refusals of a value of an enum", () => {
+  for (const [name, { e, prim, truthy, literal }] of Object.entries(KINDS)) {
+    test(`a compound assignment of a member with a literal, ${name}`, () => {
+      const body = `let r: ${prim} = ${literal}; r += id<${e}>(${truthy}) || ${literal}; return 1;`;
+      assertRefused({ body }, LoweringDiagCode.NoOperatorOverload);
+    });
+  }
+
+  /** The type has no one kind to compute as: a member is a number or a text there. */
+  test("a value that admits an enum of numbers and one of texts, under `+` and in a template literal", () => {
+    const declared = "const c = id<boolean>(true); const x = c ? id<N>(N.Two) : id<T>(T.Word);";
+    assertRefused({ body: `${declared} const r = x + "!"; return 1;` }, LoweringDiagCode.NoOperatorOverload);
+    assertRefused({ body: `${declared} return \`\${x}\`;`, returns: "string" }, LoweringDiagCode.NoConversionToString);
+  });
+
+  /** Core's `+` takes two numbers or two texts, and either operand could be converted. */
+  test("text `+` of a text and a number, one of them a member with a literal", () => {
+    for (const body of [
+      'const r = (id<T>(T.Word) || "other") + 1; return 1;',
+      'const r = "v" + (id<N>(N.Two) || 5); return 1;',
+    ]) {
+      assertRefused({ body }, LoweringDiagCode.AmbiguousImplicitBinaryConversion);
+    }
+  });
 
   test("a place that names the enum and is wider than the value's own type", () => {
     for (const [place, value] of [
@@ -468,18 +517,6 @@ describe("a string literal that is the value of no member is a string", () => {
 });
 
 describe("limits of a value of an enum with a literal", () => {
-  /** A limit: TypeScript's `typeof` of a member is that of its value: 2 and "word" are given for the members here. */
-  test("`typeof` of a variable that holds a member is not that of its value", () => {
-    const number = (member: string): string =>
-      `const q = id<N>(${member}) || 1; if (typeof q === "number") return q; return -1;`;
-    assert.equal(run({ body: number("N.Two") }), -1);
-    assert.equal(run({ body: number("N.Zero") }), 1);
-    const text = (member: string): string =>
-      `const q = id<T>(${member}) || "other"; if (typeof q === "string") return q; return "no text";`;
-    assert.equal(run({ body: text("T.Word"), returns: "string" }), "no text");
-    assert.equal(run({ body: text("T.None"), returns: "string" }), "other");
-  });
-
   /** A limit: TypeScript types `q` as the enum, because it takes an index read for present, and `held` is the text "b" there. */
   test("a text literal after an index read of a list of an enum of numbers is a string, and its conversion to a number faults", () => {
     const declared = 'const es: N[] = []; const q = es[0] ?? "b";';

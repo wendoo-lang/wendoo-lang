@@ -1329,6 +1329,60 @@ function describeBinaryOperatorCandidate(candidate: BinaryOperatorResolution): s
   return `${candidate.conversion.operand} operand ${candidate.conversion.fromTypeId} -> ${candidate.conversion.toTypeId}`;
 }
 
+/**
+ * The number or the text type a value of type `typeId` computes as. There is one where
+ * the type admits one or more enums whose members all have numbers, and beside them at
+ * most `number`, and in the same way for enums of texts and `string`. Undefined for any
+ * other type, one that admits nothing (`undefined`) included. The value on the stack can
+ * be a member or no member: convert it with {@link emitMemberForView}.
+ */
+function enumOperandView(typeId: TypeId | undefined, ctx: LowerContext): TypeId | undefined {
+  const defs = admittedTypeDefs(typeId, ctx.services);
+  const enums = defs.filter((def) => def.coreType === NativeType.Enum);
+  if (enums.length === 0) return undefined;
+  if (typeId !== undefined && ctx.services.runtime.types.get(typeId)?.nullable) return undefined;
+  for (const [target, valueType] of [
+    [CoreTypeIds.Number, "number"],
+    [CoreTypeIds.String, "string"],
+  ] as const) {
+    const isOfTarget = (def: TypeDef): boolean => {
+      if (def.coreType !== NativeType.Enum) return def.typeId === target;
+      const symbols = (def as EnumTypeDef).symbols;
+      return symbols.size() > 0 && typeof symbols.get(0).value === valueType;
+    };
+    if (defs.every(isOfTarget)) return target;
+  }
+  return undefined;
+}
+
+/** True when the type `typeId` admits an enum, alone or beside other types. */
+function admitsEnumType(typeId: TypeId | undefined, ctx: LowerContext): boolean {
+  return admittedTypeDefs(typeId, ctx.services).some((def) => def.coreType === NativeType.Enum);
+}
+
+/** Converts the value on top of the stack to its number or its text where it is a member of an enum, of any enum. */
+function emitMemberToOwnValue(ctx: LowerContext): void {
+  emitEnumResultConversion(ENUM_TO_VALUE_FN, ctx);
+}
+
+/**
+ * Converts the value on top of the stack, an operand with the view `view`
+ * ({@link enumOperandView}), where it is a member of an enum, of any enum: to the text of
+ * its value for the view `string`, and to its own value for `number`.
+ */
+function emitMemberForView(view: TypeId, ctx: LowerContext): void {
+  if (view === CoreTypeIds.String) {
+    emitEnumMemberToText(ctx);
+  } else {
+    emitMemberToOwnValue(ctx);
+  }
+}
+
+/**
+ * Emits the operator `opId` on the two operands on the stack, the values of `leftNode`
+ * and `rightNode`, by the static types of the two. Returns false, with a diagnostic at
+ * `diagNode`, where a type is not known or no overload takes the operands.
+ */
 function emitBinaryOperatorForNodes(
   opId: string,
   leftNode: ts.Expression,
@@ -1346,6 +1400,26 @@ function emitBinaryOperatorForNodes(
     return false;
   }
 
+  return emitBinaryOperatorForTypes(opId, lhsTypeId, rhsTypeId, leftNode, rightNode, diagNode, ctx);
+}
+
+/**
+ * Emits the operator `opId` on the two operands on the stack, of types `lhsTypeId` and
+ * `rhsTypeId`: an overload that takes them, or one that takes them once a single operand
+ * is converted. Where there is neither and an operand has a view as a number or a text
+ * ({@link enumOperandView}), a member in it is converted for that view and the operator is
+ * that of the viewed types. Returns false, with a diagnostic at `diagNode`, where no
+ * overload is found or the conversion is ambiguous.
+ */
+function emitBinaryOperatorForTypes(
+  opId: string,
+  lhsTypeId: TypeId,
+  rhsTypeId: TypeId,
+  leftNode: ts.Expression,
+  rightNode: ts.Expression,
+  diagNode: ts.Node,
+  ctx: LowerContext
+): boolean {
   const directResolution = resolveOperatorWithExpansion(opId, [lhsTypeId, rhsTypeId], ctx.services);
   if (directResolution) {
     emitHandOverAll([lhsTypeId, rhsTypeId], [leftNode, rightNode], ctx);
@@ -1369,6 +1443,25 @@ function emitBinaryOperatorForNodes(
 
   const resolved = rightCandidate ?? leftCandidate;
   if (!resolved) {
+    const leftView = enumOperandView(lhsTypeId, ctx);
+    const rightView = enumOperandView(rhsTypeId, ctx);
+    if (leftView || rightView) {
+      if (rightView) emitMemberForView(rightView, ctx);
+      if (leftView) {
+        ctx.ir.push({ kind: "Swap" });
+        emitMemberForView(leftView, ctx);
+        ctx.ir.push({ kind: "Swap" });
+      }
+      return emitBinaryOperatorForTypes(
+        opId,
+        leftView ?? lhsTypeId,
+        rightView ?? rhsTypeId,
+        leftNode,
+        rightNode,
+        diagNode,
+        ctx
+      );
+    }
     ctx.diagnostics.push(
       makeDiag(
         LoweringDiagCode.NoOperatorOverload,
@@ -9110,6 +9203,7 @@ function lowerPrefixUnary(expr: ts.PrefixUnaryExpression, ctx: LowerContext): vo
       ctx.ir.push({ kind: "PushConst", value: mkNumberValue(-Number(expr.operand.text)) });
     } else {
       lowerExpression(expr.operand, ctx);
+      if (admitsEnumType(resolveExpressionTypeId(expr.operand, ctx), ctx)) emitMemberToOwnValue(ctx);
       const fnName = resolveOperator(CoreOpId.Negate, [CoreTypeIds.Number], ctx.services);
       if (!fnName) {
         ctx.diagnostics.push(makeDiag(LoweringDiagCode.NoOperatorOverload, "No operator overload for negation", expr));
@@ -9152,6 +9246,7 @@ function lowerPrefixUnary(expr: ts.PrefixUnaryExpression, ctx: LowerContext): vo
     lowerPrefixIncDec(expr, ctx);
   } else if (expr.operator === ts.SyntaxKind.TildeToken) {
     lowerExpression(expr.operand, ctx);
+    if (admitsEnumType(resolveExpressionTypeId(expr.operand, ctx), ctx)) emitMemberToOwnValue(ctx);
     const fnName = resolveOperator(CoreOpId.BitwiseNot, [CoreTypeIds.Number], ctx.services);
     if (!fnName) {
       ctx.diagnostics.push(makeDiag(LoweringDiagCode.NoOperatorOverload, "No operator overload for bitwise NOT", expr));
@@ -9918,8 +10013,18 @@ function lowerNullishCoalescing(expr: ts.BinaryExpression, ctx: LowerContext): v
   ctx.ir.push({ kind: "Label", labelId: endLabel });
 }
 
+/**
+ * Converts the value of `exprNode`, on top of the stack, to a string as a part of a
+ * template literal. Where the type is no enum alone and has a view as a number or a text
+ * ({@link enumOperandView}), a member is converted for that view, and the result to a
+ * string as a value of the viewed type is.
+ */
 function emitToStringIfNeeded(exprNode: ts.Expression, ctx: LowerContext): void {
-  emitConversionToString(resolveExpressionTypeId(exprNode, ctx), exprNode, ctx);
+  const typeId = resolveExpressionTypeId(exprNode, ctx);
+  const isEnumAlone = typeId !== undefined && ctx.services.runtime.types.get(typeId)?.coreType === NativeType.Enum;
+  const view = isEnumAlone ? undefined : enumOperandView(typeId, ctx);
+  if (view) emitMemberForView(view, ctx);
+  emitConversionToString(view ?? typeId, exprNode, ctx);
 }
 
 /**
@@ -10006,6 +10111,13 @@ function typeofStringToNativeType(s: string): number | undefined {
   }
 }
 
+/**
+ * Lowers `typeof x === "T"`, with any of `===`, `!==`, `==` and `!=` and the literal on
+ * either side, to a test of the kind of `x`. For `"number"` and `"string"`, where the
+ * static type of `x` admits an enum, a member of any enum is tested as its number or its
+ * text. Returns false, with nothing emitted, where `expr` is no such comparison. A kind
+ * that has no test is diagnosed.
+ */
 function lowerTypeofComparison(expr: ts.BinaryExpression, ctx: LowerContext): boolean {
   const op = expr.operatorToken.kind;
   if (
@@ -10045,10 +10157,11 @@ function lowerTypeofComparison(expr: ts.BinaryExpression, ctx: LowerContext): bo
   }
 
   lowerExpression(typeofExpr.expression, ctx);
-  // The VM has no general typeof instruction. `typeof x === "T"` is recognized
-  // as a pattern at lowering time and compiled directly to a TypeCheck opcode.
-  // Unsupported type strings (e.g. "object", "function") produce a diagnostic
-  // above rather than falling through to the generic binary-op path.
+  if (nativeType === NativeType.Number || nativeType === NativeType.String) {
+    if (admitsEnumType(resolveExpressionTypeId(typeofExpr.expression, ctx), ctx)) emitMemberToOwnValue(ctx);
+  }
+  // The VM has no general typeof instruction. `typeof x === "T"` is recognized as a
+  // pattern at lowering time and compiled directly to a TypeCheck opcode.
   ctx.ir.push({ kind: "TypeCheck", nativeType });
 
   if (op === ts.SyntaxKind.ExclamationEqualsEqualsToken || op === ts.SyntaxKind.ExclamationEqualsToken) {

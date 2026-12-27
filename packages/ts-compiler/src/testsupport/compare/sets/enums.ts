@@ -8,6 +8,8 @@
  * The item `family` names the family, and every row has a `use`:
  *
  * - `member`: a member, by its `source`.
+ * - `operand`: a member of an `enum` computed with, by how it is `held`: alone, or in a
+ *   value whose type is the enum with a literal; and the literal, held in such a value.
  * - `heldKey`: a member of an `enum` as a key and as a separator, by how the key
  *   is `held`.
  * - `numberEntry`: an entry of a record by how it is `stored`, under the number 1,
@@ -179,6 +181,57 @@ const members = Object.entries(SOURCES).flatMap(([source, s]) =>
         body: `${s.bind ?? ""} ${u.use(s.member, s)}`,
       })
     )
+);
+
+/** The enums whose member is an operand: the member, the enum's other member, a literal that is the value of neither, and what the enum's values are. */
+const OPERAND_ENUMS: Record<string, { member: string; other: string; literal: string; values: "numbers" | "texts" }> = {
+  US: { member: "US.B", other: "US.A", literal: '"none"', values: "texts" },
+  UN: { member: "UN.B", other: "UN.A", literal: "5", values: "numbers" },
+  HX: { member: "HX.b", other: "HX.a", literal: '"none"', values: "texts" },
+  HN: { member: "HN.b", other: "HN.a", literal: "5", values: "numbers" },
+};
+/** The statements that declare the operand `k`. */
+const OPERAND_HELD: Record<string, (e: string, member: string, literal: string) => string> = {
+  alone: (e, member) => `const k = same<${e}>(${member});`,
+  withLiteral: (e, member, literal) => `const k = same<boolean>(true) ? same<${e}>(${member}) : ${literal};`,
+  literalTaken: (e, _member, literal) => `const u = same<${e} | undefined>(undefined); const k = u ?? ${literal};`,
+};
+/** What is computed with `k`. `only` marks a use of a number or of a text alone. */
+const OPERAND_USES: Record<
+  string,
+  { use: (member: string, other: string) => string; returns?: string; only?: "numbers" | "texts" }
+> = {
+  typeofNumber: { use: () => 'return typeof k === "number" ? 1 : 0;' },
+  typeofText: { use: () => 'return typeof k === "string" ? 1 : 0;' },
+  typeofNumberBranch: { use: () => 'if (typeof k === "number") return k + 1; return -1;', only: "numbers" },
+  typeofTextBranch: {
+    use: () => 'if (typeof k === "string") return k + "!"; return "";',
+    returns: "string",
+    only: "texts",
+  },
+  plus: { use: () => "return k + 1;", only: "numbers" },
+  plusText: { use: () => 'return k + "!";', returns: "string", only: "texts" },
+  times: { use: () => "return 3 * k;", only: "numbers" },
+  less: { use: () => "return k < 2 ? 1 : 0;", only: "numbers" },
+  lessThanMember: { use: (_member, other) => `return ${other} < k ? 1 : 0;`, only: "numbers" },
+  switch: { use: (member) => `switch (k) { case ${member}: return 1; default: return 2; }` },
+  negate: { use: () => "return -k;", only: "numbers" },
+  template: { use: () => `return \`<\${k}>\`;`, returns: "string" },
+};
+const operands = Object.entries(OPERAND_ENUMS).flatMap(([name, { member, other, literal, values }]) =>
+  Object.entries(OPERAND_HELD).flatMap(([held, declare]) =>
+    Object.entries(OPERAND_USES)
+      .filter(([, { only }]) => only === undefined || only === values)
+      .map(
+        ([use, u]): Row => ({
+          title: `operand ${name} ${held} ${use}`,
+          items: { family: "operand", enum: name, held, use },
+          above: ENUMS,
+          returns: u.returns ?? "number",
+          body: `${declare(name, member, literal)} ${u.use(member, other)}`,
+        })
+      )
+  )
 );
 
 /** How a string becomes a value of an enum: the statements before the use, the expression, the member of that value, and a function that takes one. */
@@ -404,6 +457,7 @@ const noMemberKeys = Object.entries(NO_MEMBER_KEYS).flatMap(([literal, text]) =>
 /** The rows of every family. */
 export const rows: Row[] = [
   ...members,
+  ...operands,
   ...heldKeys,
   ...numberEntries,
   ...casts,

@@ -165,6 +165,34 @@ nullable type and a union taken apart, and `emitJumpOnTruthiness` emits the test
 
   The conversion is 4 instructions in the program, and 4 in a run on a member or 3 on any
   other value.
+- A member is computed with as its number or its text, by a test of the value as at a store.
+  A type has a VIEW (`enumOperandView`) where it admits one or more enums whose members all
+  have numbers, and beside them at most `number`: the view is `number`. In the same way the
+  view is `string` for enums of texts and `string`. Any other type has none: one that also
+  admits nothing, a boolean, a struct or a value of the other kind. The conversion takes a
+  member of any enum, whatever enum the static type names. At a binary operator and in a
+  template literal (`emitMemberForView`) it gives the text of the member's value where the
+  view is `string`, and the member's own value where the view is `number`. Under unary `-`,
+  `~` and `typeof` it gives the own value (`emitMemberToOwnValue`). The sites:
+  - A binary operator, and the equality a `switch` makes with each case
+    (`emitBinaryOperatorForTypes`): where no overload takes the operands, also with one of
+    them converted, a member in each operand that has a view is converted and the operator is
+    that of the viewed types. So `(e || 1) + 1`, `(c ? e : f) > 2` and `e1 < e2` compute as in
+    TypeScript.
+  - Unary `-` and `~`: a member is converted where the type of the operand admits an enum,
+    with or without a view.
+  - A part of a template literal whose type has a view and is no enum alone: a member is
+    converted, and the number or text is then written as one of its type is.
+  - `typeof x === "number"` and `typeof x === "string"`, also with `!==`, `==`, `!=` and the
+    literal on the left: a member is converted before the test where the static type of `x`
+    admits an enum, beside whatever else.
+- The conversion at an operand is 4 instructions in the program, and 4 in a run on a member or
+  3 on any other value. The left operand of a binary operator takes 2 more, in the program and
+  in a run. A `switch` on a value that is converted converts it again for each case it
+  compares: 6 in the program for each case, and 6 or 5 in a run for each case up to the one
+  taken. A case that is a member is converted there too, for 4 more. A `switch` on an enum
+  alone with cases that are members converts nothing. A loop of several hundred such
+  operations spends a run's instruction budget sooner than the same loop on a number.
 - The cost of a test, in instructions beyond the VM's own jump:
 
   | The type | In the program | Run |
@@ -211,15 +239,28 @@ nullable type and a union taken apart, and `emitJumpOnTruthiness` emits the test
   list or an object of the enum (`const xs: number[] = [...es]`); a list of the enum given to
   `concat` of a list of numbers (`ks.concat(es)`); a rest argument (`sum(e, e)` with
   `...ns: number[]`); a store under a key of two names whose fields are a number and the enum
-  (`o[key] = e`); and the result of `reduce<number>` and `map<number>`. Arithmetic and text
-  `+` on it give nothing, a comparison with a number or a text is false, a template literal of
-  it does not have its value, and `!` and every test take it for truthy whatever its value is.
-  A member in a value of an enum with a literal (`sum(e || 1)`) stays one by each of these
-  ways. No diagnostic reports it.
+  (`o[key] = e`); and the result of `reduce<number>` and `map<number>`. Arithmetic, text `+`,
+  unary `-` and `~` on it give nothing, a comparison with a number or a text is false, a
+  `switch` finds no case of its value, `typeof` of it is not `"number"` or `"string"`, a
+  template literal of it does not have its value, and `!` and every test take it for truthy
+  whatever its value is. A member in a value of an enum with a literal (`sum(e || 1)`) stays
+  one by each of these ways. No diagnostic reports it.
+- Limit: `typeof` of a member held under a type that admits no enum, such as `unknown` or a
+  type parameter without a constraint, is not `"number"` or `"string"`. A `typeof` can narrow
+  a type to such a one: with a member of an enum of texts under `string | E`, by the ways
+  above, `typeof y === "number" ? 1 : typeof y === "string" ? 2 : 3` gives 3, where TypeScript
+  gives 2, because the first test leaves `y` typed `string` and the second converts nothing.
+  No diagnostic reports it.
 - Limit: a value whose type admits two enums, stored where the place names one of them and a
   number or a text, keeps a member of the other enum too: with `x` of type `E | S`, a member
-  of `E` in a list of `number | S` stays a member, and `typeof` of it is not `"number"`. No
-  diagnostic reports it.
+  of `E` in a list of `number | S` stays a member. The ways above bring one there as well
+  (`const ys: (number | S)[] = [...es]`). `typeof` of it is that of its value, and the branch
+  it chooses computes with the member under `number` or `string`: after
+  `typeof y === "number"`, arithmetic and unary `-` give nothing, and after
+  `typeof y === "string"`, with a member of an enum of texts under `string | E`, text `+`
+  gives nothing. A comparison is false and a template literal does not have its value in
+  both. So `if (typeof y === "number") return y > 2 ? 1 : 0; return 1;` gives 0 for a member
+  whose value is 3, where TypeScript gives 1. No diagnostic reports it.
 - Limit: a value whose type admits two enums, given where the expected type names one of
   them and a text or a number (`c ? e : (s || "x")` under `E | string`), is refused with
   `NoConversionToTargetType`, where TypeScript accepts it.
@@ -239,18 +280,73 @@ nullable type and a union taken apart, and `emitJumpOnTruthiness` emits the test
   a member under `number` or `string` (above): in `const xs: E[] = [wide(f)]`, with
   `wide<T extends number>(v: T): number`, and for an enum of texts where a list of it is
   written through a list of texts (`const ps: string[] = ts; ps[0] = wide(s)`, with a `wide`
-  over `string`). `||`, `&&` and every test compare it with the falsy members of the static
-  enum alone, so a member of the other enum whose value is `0` or `""` is taken for truthy:
-  `xs[0] || 1` gives its number 0, where TypeScript gives 1. No diagnostic reports it.
-- Limit: TypeScript takes an index read for present, so it types `es[0] ?? "b"`, with a list
-  `es` of an enum of numbers, as the enum alone. Past the end of the list the value is the
-  text under the enum's type, and its conversion to a number faults
-  (`const q = es[0] ?? "b"; const h: number = q`), where TypeScript's `h` holds the text. No
-  diagnostic reports it.
-- Limit: an arithmetic operator, text `+`, a comparison or a `switch` on a value of an enum
-  with a literal (`(e || 1) + 1`) is refused with `NoOperatorOverload`, and a template
-  literal of it, or its use as a key of an object with declared fields, with
-  `NoConversionToString`. TypeScript accepts each.
+  over `string`). An operator, a template literal and `typeof` compute with its own value.
+  `||`, `&&` and every test compare it with the falsy members of the static enum alone, so a
+  member of the other enum whose value is `0` or `""` is taken for truthy: `xs[0] || 1` gives
+  its number 0, where TypeScript gives 1, and an operator computes with it, so
+  `(xs[0] || 1) + 1` gives 1, where TypeScript gives 2. No diagnostic reports it.
+- Limit: TypeScript takes an index read for present, so it types `es[0] ?? x`, with a list
+  `es` of an enum, as the enum alone where `x` is a literal or a member of another enum. Past
+  the end of the list the value is `x` under the enum's type. No diagnostic reports what
+  follows:
+  - Under an enum of numbers, with `q` a text (`es[0] ?? "b"`), a member of an enum of texts
+    (`es[0] ?? s`) or a boolean (`es[0] ?? true`): unary `-` and `~` of `q`, and arithmetic on
+    `q || 5`, give nothing; `q < e`, the other orders with a member, and `(q || 5) === 5` are
+    false, and so is `(q || 5) !== 5`. TypeScript computes with the value, reading the text
+    `"5"` or `true` as a number, and joins a text and a number under `+`. A template literal
+    of `q || 5` has the value.
+  - A conversion of such a `q` to a number faults, where TypeScript goes on with the value:
+    `const h: number = q`, `q + 1`, and `q < 9` with a literal.
+  - Under an enum of texts, with `t` a member of an enum of numbers (`ss[0] ?? e`): text `+`,
+    a template literal, and `===`, `!==` and a `switch` of `t || "d"` compute with the text of
+    its number, as TypeScript's template literal does, and its `+` with a text. Three results
+    differ:
+    - The member equals the text that spells its number: for a member whose value is 3,
+      `(t || "3") === "3"` is true, `(t || "3") !== "3"` is false and a `switch` takes
+      `case "3"`, where TypeScript has the 3 and the text unequal.
+    - `+` of two such members joins the texts of their numbers, where TypeScript adds the
+      numbers: `t + t` gives `"33"` for a value of 3, where TypeScript gives 6. The same holds
+      for members held under two enums of texts, and for `(t || "d") + (t || "d")`.
+    - `||` takes a member whose value is 0 for truthy (the limit above): `(t || "d") + "!"`
+      gives `"0!"`, where TypeScript gives `"d!"`, a template literal and `===` see the text
+      `"0"` too, and a `switch` does not take `case "d"`.
+  - Under an enum of texts, with `t` a number (`ss[0] ?? 5`) or a boolean (`ss[0] ?? true`):
+    text `+` of `t` with a member, and text `+` and a template literal of `t || "d"`, give
+    nothing, and `(t || "d") !== "d"` is false. Text `+` with a literal and a template literal
+    of a number `t` alone have its value. With `t` the number 0, `t || "d"` is `"d"`, as in
+    TypeScript.
+  - `q !== E.O`, with a member of the enum, is false where `q` is a member of an enum of the
+    other kind or a boolean, and right where it is a text or a number. A template literal of
+    a boolean under either enum alone, and text `+` with one under an enum of texts, fault.
+- Limit: these uses of a member, or of a value of an enum with a literal, are refused where
+  TypeScript accepts them:
+  - a compound assignment (`n += e`, `n += e || 1`, `w += s || "d"`), with
+    `NoOperatorOverload`;
+  - a value whose type admits an enum and has no view, as an enum of numbers with one of texts
+    (`c ? e : s`), with a text (`c ? e : "x"`), with a boolean or with `undefined`: an
+    equality with a literal, a `switch` with a case that is a literal, and text `+`, with
+    `NoOperatorOverload`, and a template literal with `NoConversionToString`. An equality with
+    a member and a `switch` with cases that are members are refused in the same way, but for
+    an enum with `undefined` alone: with `eu: E | undefined`, `eu === E.O` and
+    `switch (eu) { case E.O: ... }` compile. After a `typeof` that leaves one kind, the value
+    computes;
+  - text `+` of a text and a number, where one is a member of an enum of texts (`s + 1`,
+    `s + e`) or is in a value of an enum with a literal (`(s || "d") + 1`, `"v" + (e || 1)`),
+    with `AmbiguousImplicitBinaryConversion`, as with any text and number. A text with a
+    member of an enum of numbers alone (`"v" + e`) compiles;
+  - an order (`<`, `<=`, `>`, `>=`) of two members of an enum of texts, with
+    `NoOperatorOverload`, as of any two texts;
+  - a value of an enum with a literal as a key of an object with declared fields
+    (`o[s || "d"]`), with `NoConversionToString`;
+  - a method of a number or a text on such a value (`(e || 1).toString()`), with
+    `BuiltinMethodCallNotSupported`; its `length`, with `BuiltinMemberReadNotSupported`; and
+    a search of a list of numbers or texts for it (`xs.includes(e || 1)`), with
+    `CannotResolveOperatorForArrayMethod`;
+  - unary `+`, with `UnsupportedPrefixOperator`, as on any value.
+- Limit: unary `-` and `~` of a value that is no number and no member with a number give
+  nothing: `-(c ? e : s)`, `-(c ? e : "x")` and `-(c ? e : false)` give the number of `e` with
+  the sign turned where `c` is true, and nothing where it is false. TypeScript gives
+  not-a-number for `"x"`, -5 for `"5"` and 0 for `false`. No diagnostic reports it.
 - Limit: a member given to a built-in that is no site of a store stays a member there:
   `Math.floor` and `Math.max` of it give not-a-number, and the `indexOf` of a text does not
   find its text, also where it is in a value of an enum with a literal
@@ -274,20 +370,24 @@ nullable type and a union taken apart, and `emitJumpOnTruthiness` emits the test
   (`const r = (q[0] = n || E.O)`, `const r = (q ||= n || E.O)`), and a default in a list
   pattern over a list of the enum (`const [r = n || E.O] = es`). No diagnostic reports it.
 - Limit: a cast of a member to its number or string type (`e as number`, `s as string`)
-  converts nothing by itself. Where the cast is used directly, a unary `-` of it gives
-  nothing, `Math.floor` and `Math.max` of it give not-a-number, `typeof` of it is not
-  `"number"` or `"string"`, `includes` and `indexOf` do not find it in a list, and `length`,
-  `toUpperCase` and `indexOf` of it read the member's key. `+`, `-` and `*` with a number,
-  text `+`, a comparison, a template literal and a test compute with its value. A variable
-  initialized with the cast (`const n = e as number`) holds the value. No diagnostic reports
-  it.
-- Limit: a unary `-` of a member gives nothing, also in a value of an enum with a literal
-  (`-(e || 1)`). No diagnostic reports it.
-- Limit: a cast of a value of an enum with a literal (`(e || 1) as number`) keeps the member
-  at every place: a declaration, an argument, a `return` and a store hold it. Arithmetic and
-  text `+` on the cast give nothing, a comparison is false, a template literal does not have
-  its value, and `!` and every test take it for truthy whatever its value is. No diagnostic
-  reports it.
+  converts nothing by itself. What is computed with it depends on the operand of the cast:
+  - A variable or a parameter typed as the enum: arithmetic, text `+`, a comparison, a
+    `switch`, unary `-` and `~`, `typeof`, a template literal and a test compute with its
+    value, and a variable initialized with the cast (`const n = e as number`) holds the value.
+    `Math.floor` and `Math.max` of the cast give not-a-number, `includes` and `indexOf` do not
+    find it in a list, and `length`, `toUpperCase` and `indexOf` of it read the member's key.
+  - Any other operand, such as a call (`f() as number`), a field (`o.m as number`), an element
+    (`es[0] as number`), a member by its name (`E.O as number`) or a `?:`, and a variable typed
+    `E | undefined`: the cast is the member under `number` or `string`, with the results the
+    limit on such a member states (above), also where a variable is initialized with it.
+
+  No diagnostic reports it.
+- Limit: a cast of a value of an enum with a literal (`(e || 1) as number`, `q as number`)
+  keeps the member at every place: a declaration, an argument, a `return` and a store hold it.
+  Arithmetic, text `+`, unary `-` and `~` on the cast give nothing, a comparison is false, a
+  `switch` finds no case of its value, `typeof` of it is not `"number"` or `"string"`, a
+  template literal does not have its value, and `!` and every test take it for truthy whatever
+  its value is. No diagnostic reports it.
 - Limit: a number put where an enum is declared stays a number. It gets there in a list, a
   field or a map, also as a member an operator or a call has turned into a number
   (`[id<number>(n || E.O)]` under `E[]`), where TypeScript infers the number type of a
@@ -299,10 +399,6 @@ nullable type and a union taken apart, and `emitJumpOnTruthiness` emits the test
   type `{}` or of a type parameter. A falsy member of an enum, or a `0`, that the `&&` keeps
   is then tested as the type of `y` says: the member is truthy where `y` is a boolean, and
   the `0` where `y` is a list. No diagnostic reports it.
-- Limit: `typeof e === "number"` is false for a member of an enum of numbers. So is `typeof`
-  of a variable that holds a member as a value of an enum with a literal, of numbers or of
-  texts: `const q = e || 1; if (typeof q === "number") return q; return -1;` gives -1 for a
-  member, where TypeScript gives its number. No diagnostic reports it.
 - A cast can put a value of another kind under `boolean`, such as the count a modifier's slot
   holds: `(args.red as number | boolean | undefined) as boolean`. `!` and every test go by
   the count's value. Core's comparisons of booleans give false for an operand that is no

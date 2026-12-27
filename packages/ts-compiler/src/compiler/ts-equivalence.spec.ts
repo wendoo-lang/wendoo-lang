@@ -708,6 +708,9 @@ export default Sensor({
 `,
     },
     entry: "entry.ts",
+    expectWorks: (o) => {
+      assert.deepEqual(makeRunner(o)(), { t: NativeType.Boolean, v: true });
+    },
   },
   {
     name: "enum-declared-below-referencing-class",
