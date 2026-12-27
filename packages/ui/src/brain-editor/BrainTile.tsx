@@ -8,6 +8,7 @@ import { BrainBadge, problemBadgeClasses } from "./BrainBadge";
 import { useBrainEditorConfig } from "./BrainEditorContext";
 import { kRuleChromeLayer, kRuleContentLayer } from "./editor-layers";
 import { kPageGridSelectionAttribute } from "./page-grid-selection";
+import { kTileBoxAttribute } from "./rule-elements";
 import { customLiteralValueNode, TileValue } from "./TileValue";
 import type { TileBadge } from "./tile-badges";
 import {
@@ -36,9 +37,6 @@ export const kTileValueFrameAttribute = "data-tile-value-frame";
  * icon's own colors. Valued empty.
  */
 export const kTileCornerIconAttribute = "data-tile-corner-icon";
-
-/** Attribute marking the box around a tile's button, which its badges stand on. Valued empty. */
-export const kTileBoxAttribute = "data-tile-box";
 
 /** The font a tile's label is laid out in, which its measurement reproduces. */
 const kTileLabelFontSize = "0.875rem";

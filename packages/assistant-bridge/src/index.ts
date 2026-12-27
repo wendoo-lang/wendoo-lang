@@ -134,6 +134,7 @@ export type {
   AuthoringWorkspaceOptions,
   BrainEditHistory,
   LandedEdit,
+  LandedTiles,
   LocatedRule,
   ScopedTileCatalog,
   ScopedTiles,

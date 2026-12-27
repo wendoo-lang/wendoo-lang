@@ -54,7 +54,7 @@ import { ArmedTargetProvider, useArmedTargetState } from "./ArmedTargetContext";
 import { keyboardIsInCandidateStrip } from "./BrainCandidateStrip";
 import { useBrainEditorConfig } from "./BrainEditorContext";
 import { BrainEditorSidePanel } from "./BrainEditorSidePanel";
-import { BrainPageEditor, type RuleReveal } from "./BrainPageEditor";
+import { BrainPageEditor } from "./BrainPageEditor";
 import { BrainPrintDialog } from "./BrainPrintDialog";
 import { LatchedBrainRulesRegion } from "./BrainRulesRegion";
 import {
@@ -65,6 +65,7 @@ import {
 } from "./brain-clipboard";
 import { hasDiscardableEdits } from "./discard-guard";
 import { type EditedBrainPlace, EditedBrainProvider } from "./EditedBrainContext";
+import { addEditMarks, type EditMarks, watchEditMarks } from "./edit-marks";
 import { createEditTelemetryBatcher } from "./edit-telemetry";
 import { kDialogChromeLayer } from "./editor-layers";
 import { deriveEditorMode, type EditorMode } from "./editor-mode";
@@ -84,8 +85,8 @@ import {
 } from "./editor-session";
 import { decideHistoryShortcut } from "./history-shortcut";
 import { takePageGridKeyboard } from "./page-grid-selection";
-import { addPlacement, type TilePlacement, watchPlacedTiles } from "./placed-tiles";
 import { RulePickupProvider, useRulePickupState } from "./RulePickupContext";
+import type { RuleReveal } from "./rule-reveal";
 import { kSidePanelLayoutClasses, kSidePanelRegionId, sidePanelToggleLabel } from "./side-panel";
 
 // Top-edge brand accent. Uses each app's signature strip tokens when defined
@@ -202,8 +203,8 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
   // The rule the editor has been asked to bring into view, which the page
   // showing it scrolls to as it renders.
   const [revealRule, setRevealRule] = useState<RuleReveal | undefined>(undefined);
-  // What the latest edits placed, on whichever page they placed it.
-  const [tilePlacements, setTilePlacements] = useState<readonly TilePlacement[] | undefined>(undefined);
+  // What the latest edits placed and removed, on whichever page they did.
+  const [editMarks, setEditMarks] = useState<readonly EditMarks[] | undefined>(undefined);
   const brainDefRef = useRef(brainDef);
   brainDefRef.current = brainDef;
 
@@ -213,7 +214,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
     for (let index = 0; index < pages.size(); index++) {
       if ((pages.get(index) as BrainPageDef).pageId() !== place.pageId) continue;
       setCurrentPageNumber(index + 1);
-      if (place.ruleId !== undefined) setRevealRule({ ruleId: place.ruleId });
+      if (place.ruleId !== undefined) setRevealRule({ ruleId: place.ruleId, tiles: place.tiles });
       return;
     }
   }, []);
@@ -294,13 +295,13 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
 
   useEffect(() => {
     if (brainDef === undefined) return;
-    const stopWatching = watchPlacedTiles(commandHistory, brainDef, (tiles) => {
-      const placement: TilePlacement = { tiles, placedAt: performance.now() };
-      setTilePlacements((current) => addPlacement(current ?? [], placement));
+    const stopWatching = watchEditMarks(commandHistory, brainDef, (marks) => {
+      const edit: EditMarks = { marks, landedAt: performance.now() };
+      setEditMarks((current) => addEditMarks(current ?? [], edit));
     });
     return () => {
       stopWatching();
-      setTilePlacements(undefined);
+      setEditMarks(undefined);
     };
   }, [brainDef, commandHistory]);
 
@@ -434,7 +435,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
               commandHistory={commandHistory}
               zoom={zoom}
               revealRule={revealRule}
-              tilePlacements={tilePlacements}
+              editMarks={editMarks}
             />
           </RulePickupProvider>
         </ArmedTargetProvider>

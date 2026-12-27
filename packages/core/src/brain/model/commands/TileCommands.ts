@@ -1,11 +1,13 @@
 import type { IBrainDef, IBrainTileDef, RuleSide } from "../../interfaces";
 import type { BrainRuleDef } from "../ruledef";
-import type { BrainCommand } from "./BrainCommand";
+import type { BrainCommand, TouchedTile } from "./BrainCommand";
 
 /**
  * Command to add a tile to a rule.
  */
 export class AddTileCommand implements BrainCommand {
+  private appendedAt?: number;
+
   constructor(
     private rule: BrainRuleDef,
     private side: RuleSide,
@@ -13,7 +15,9 @@ export class AddTileCommand implements BrainCommand {
   ) {}
 
   execute(): void {
-    this.rule.side(this.side).appendTile(this.tileDef);
+    const side = this.rule.side(this.side);
+    this.appendedAt = side.tiles().size();
+    side.appendTile(this.tileDef);
   }
 
   undo(): void {
@@ -26,6 +30,11 @@ export class AddTileCommand implements BrainCommand {
 
   getDescription(): string {
     return `Add tile to ${this.side}`;
+  }
+
+  touchedTile(): TouchedTile | undefined {
+    if (this.appendedAt === undefined) return undefined;
+    return { ruleId: this.rule.ruleId(), side: this.side, tileIndex: this.appendedAt };
   }
 }
 
@@ -50,6 +59,10 @@ export class InsertTileCommand implements BrainCommand {
 
   getDescription(): string {
     return `Insert tile at index ${this.tileIndex} in ${this.side}`;
+  }
+
+  touchedTile(): TouchedTile {
+    return { ruleId: this.rule.ruleId(), side: this.side, tileIndex: this.tileIndex };
   }
 }
 
@@ -84,6 +97,10 @@ export class ReplaceTileCommand implements BrainCommand {
   getDescription(): string {
     return `Replace tile at index ${this.tileIndex} in ${this.side}`;
   }
+
+  touchedTile(): TouchedTile {
+    return { ruleId: this.rule.ruleId(), side: this.side, tileIndex: this.tileIndex };
+  }
 }
 
 /**
@@ -115,6 +132,10 @@ export class RemoveTileCommand implements BrainCommand {
 
   getDescription(): string {
     return `Remove tile from ${this.side}`;
+  }
+
+  touchedTile(): TouchedTile {
+    return { ruleId: this.rule.ruleId(), side: this.side, tileIndex: this.tileIndex };
   }
 }
 
@@ -155,5 +176,9 @@ export class PasteTileBeforeCommand implements BrainCommand {
 
   getDescription(): string {
     return "Paste tile before";
+  }
+
+  touchedTile(): TouchedTile {
+    return { ruleId: this.rule.ruleId(), side: this.side, tileIndex: this.tileIndex };
   }
 }

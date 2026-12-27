@@ -84,6 +84,7 @@ import { useRuleDragController } from "./RuleDragContext";
 import { useRulePickup } from "./RulePickupContext";
 import { useRuleSelection } from "./RuleSelectionContext";
 import { copyRuleToClipboard, deserializeAllRulesFromClipboard, hasRuleInClipboard } from "./rule-clipboard";
+import { kSideEndAttribute } from "./rule-elements";
 import {
   kRuleMoveMarkerCorners,
   kRuleMoveMarkerShape,
@@ -1047,7 +1048,7 @@ function BrainRuleEditorCard({
               the oracle offers nothing at keeps the button's footprint and hides
               the button in it: nothing right of it moves, and the control is
               unclickable, unfocusable, and unannounced. */}
-          <div className="flex items-center">
+          <div {...{ [kSideEndAttribute]: RuleSide.When }} className="relative flex items-center">
             <button
               type="button"
               className={`${kAddButtonClasses}${appendable.whenSide ? "" : " invisible"}`}
@@ -1095,7 +1096,7 @@ function BrainRuleEditorCard({
             ))}
           {/* + Add tile button for do side */}
           {appendable.doSide && (
-            <div className="flex items-center">
+            <div {...{ [kSideEndAttribute]: RuleSide.Do }} className="relative flex items-center">
               <button
                 type="button"
                 className={kAddButtonClasses}

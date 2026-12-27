@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { AuthoringWorkspace, ProposalResult, ToolCallOutcome } from "@wendoo/assistant-bridge";
-import { executeToolCall } from "@wendoo/assistant-bridge";
+import { executeToolCall, toRuleSide } from "@wendoo/assistant-bridge";
 import { ruleIdAt } from "@wendoo/assistant-bridge/testing";
 import type { EditedBrainWorkspaces, PersonActivity } from "@wendoo/assistant-panel";
 import {
@@ -199,7 +199,7 @@ describe("a turn's edits served over the standing working copy", () => {
     assert.deepEqual(ruleSideTileIds(source, "when"), [], "the project's own brain takes no edit of the turn's");
   });
 
-  test("tell the editor's reveal the page and rule each of them landed on", async () => {
+  test("tell the editor's reveal the page, rule and tiles each of them landed on", async () => {
     const stand = appStand();
     const source = projectBrain(stand, "herbivore");
     const revealed: EditedBrainPlace[] = [];
@@ -211,7 +211,13 @@ describe("a turn's edits served over the standing working copy", () => {
     const page = edited.brainDef.pages().get(0) as BrainPageDef;
     const rule = page.children().get(0) as BrainRuleDef;
     const place = { pageId: page.pageId(), ruleId: rule.ruleId() };
-    assert.deepEqual(revealed, [place, place]);
+    assert.deepEqual(
+      revealed,
+      authoringCalls.map(({ side, tileIds }) => ({
+        ...place,
+        tiles: { side: toRuleSide(side), tileIndex: 0, count: tileIds.length },
+      }))
+    );
   });
 
   test("stop landing anywhere once the editor is gone", async () => {

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { RuleSide } from "@wendoo/core/brain";
 import { ParseDiagCode } from "@wendoo/core/brain/compiler";
 import { createTargetAdapter } from "../testing/index.js";
 import type { BatchAccepted, BatchResult, ProposalRejected, ProposalUnresolved } from "./propose-edit.js";
@@ -420,14 +421,86 @@ describe("what a watching workspace is told about landed edits", () => {
     return ws.brainDef.pages().get(pageIndex).pageId();
   }
 
-  test("names the page and rule one accepted proposal landed on", () => {
+  test("names the page, the rule and the tiles one accepted proposal landed on", () => {
     const { ws, landed } = watched();
     const ruleId = firstRuleId(ws);
 
     const result = proposeEdit(ws, { op: "placeTiles", ruleId, side: "when", tileIds: [tiles.sensor] });
 
     assert.equal(result.ok, true, JSON.stringify(result));
-    assert.deepEqual(landed, [{ pageId: pageIdAt(ws, 0), ruleId }]);
+    assert.deepEqual(landed, [
+      { pageId: pageIdAt(ws, 0), ruleId, tiles: { side: RuleSide.When, tileIndex: 0, count: 1 } },
+    ]);
+  });
+
+  test("names a whole run placed at once, and where a tile was replaced", () => {
+    const { ws, landed } = watched();
+    const ruleId = firstRuleId(ws);
+    const run = proposeEdit(ws, {
+      op: "placeTiles",
+      ruleId,
+      side: "do",
+      tileIds: [tiles.actuator, tiles.parameter, { tileId: tiles.numberFactory, value: 5 }],
+    });
+    assert.equal(run.ok, true, JSON.stringify(run));
+
+    const swap = proposeEdit(ws, {
+      op: "replaceTile",
+      ruleId,
+      side: "do",
+      position: 2,
+      tileId: { tileId: tiles.numberFactory, value: 6 },
+    });
+
+    assert.equal(swap.ok, true, JSON.stringify(swap));
+    assert.deepEqual(
+      landed.map((edit) => edit.tiles),
+      [
+        { side: RuleSide.Do, tileIndex: 0, count: 3 },
+        { side: RuleSide.Do, tileIndex: 2, count: 1 },
+      ]
+    );
+  });
+
+  test("names the gap a removed tile left, and no tiles for a change of trigger", () => {
+    const { ws, landed } = watched();
+    const ruleId = firstRuleId(ws);
+    proposeEdit(ws, { op: "placeTiles", ruleId, side: "when", tileIds: [tiles.sensor] });
+    landed.length = 0;
+
+    const removal = proposeEdit(ws, { op: "deleteTile", ruleId, side: "when", position: 0 });
+
+    const trigger = proposeEdit(ws, { op: "setRuleTrigger", ruleId, trigger: "when" });
+
+    assert.equal(removal.ok, true, JSON.stringify(removal));
+    assert.equal(trigger.ok, true, JSON.stringify(trigger));
+    assert.deepEqual(landed, [
+      { pageId: pageIdAt(ws, 0), ruleId, tiles: { side: RuleSide.When, tileIndex: 0, count: 0 } },
+      { pageId: pageIdAt(ws, 0), ruleId },
+    ]);
+  });
+
+  test("names the one tile each step of a replayed run places", async () => {
+    const { ws, landed } = watched();
+    const ruleId = firstRuleId(ws);
+
+    const result = await proposeEditBatch(ws, {
+      op: "batch",
+      commands: [
+        {
+          op: "placeTiles",
+          ruleId,
+          side: "do",
+          tileIds: [tiles.actuator, tiles.parameter, { tileId: tiles.numberFactory, value: 5 }],
+        },
+      ],
+    });
+
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.deepEqual(
+      landed.map((edit) => edit.tiles),
+      [0, 1, 2].map((tileIndex) => ({ side: RuleSide.Do, tileIndex, count: 1 }))
+    );
   });
 
   test("names the page a rule made away from the shown one stands on", () => {
@@ -467,10 +540,10 @@ describe("what a watching workspace is told about landed edits", () => {
     const pageId = pageIdAt(ws, 0);
     const madeRuleId = locateRules(ws.brainDef)[1]!.ruleId;
     assert.deepEqual(landed, [
-      { pageId, ruleId },
-      { pageId, ruleId },
+      { pageId, ruleId, tiles: { side: RuleSide.When, tileIndex: 0, count: 1 } },
+      { pageId, ruleId, tiles: { side: RuleSide.Do, tileIndex: 0, count: 1 } },
       { pageId, ruleId: madeRuleId },
-      { pageId, ruleId: madeRuleId },
+      { pageId, ruleId: madeRuleId, tiles: { side: RuleSide.Do, tileIndex: 0, count: 1 } },
     ]);
   });
 });

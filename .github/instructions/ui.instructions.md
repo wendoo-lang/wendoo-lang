@@ -27,7 +27,7 @@ apps resolve the TypeScript source directly via Vite aliases and tsconfig path m
 ```
 src/
   index.ts                  Top-level barrel export
-  scroll-into-scroller.ts   Brings an element into view by scrolling one scroller alone, never an ancestor of it
+  scroll-into-scroller.ts   Brings an element into view by scrolling one scroller alone, never an ancestor of it; decides how far
   lib/                      Utility functions
     utils.ts                cn() -- Tailwind class merge (clsx + tailwind-merge)
     color.ts                adjustColor(), saturateColor(), HSL helpers
@@ -74,8 +74,10 @@ src/
     rule-clipboard.ts        Serialize/deserialize rules for clipboard
     tile-clipboard.ts        Serialize/deserialize tiles for clipboard
     tile-badges.ts           Tile badge rendering helpers
-    placed-tiles.ts          Which tiles an edit placed, read by comparing the brain before and after it
-    placed-tile-outline.ts   Starts and ends the fading outline of a placed tile
+    rule-reveal.ts           Brings a rule asked for into view, and across to the tiles of it that were named
+    edit-marks.ts            What an edit placed and removed, read by comparing the brain before and after it
+    edit-mark-display.ts     Starts and ends the marks that fade where an edit placed or removed something
+    rule-elements.ts         Finds a rule's card, a tile's box and the place of a gap among the page's elements
     tile-offering.ts         Whether the oracle offers a tile at a side's end or at a position
     candidate-strip-model.ts Candidate grouping, filtering, cursor geometry, ranker seam
     strip-input-model.ts     The strip's keyboard: one reducer from key tokens to effects
@@ -288,8 +290,8 @@ canvas and the rule cards, which are GRADIENT PAIRS and have no flat token --
 `linear-gradient` in a style prop, so `bg-brain-desk` and `bg-brain-rule` do not
 exist and resolve to nothing; `desk-shade` (the shade cast onto the desk: the
 desk's inner-edge vignette and the offering panel's drop shadow);
-`tile-border` and `armed`, `placed` (the outline that fades around a tile just
-placed), `accent` / `on-accent`, `ink` and `recess`,
+`tile-border` and `armed`, `edit-mark` (what fades for a moment where a tile
+was placed, or a tile or a rule removed), `accent` / `on-accent`, `ink` and `recess`,
 `inline-ink` (the label an inline chip carries in documentation prose),
 `amber` / `amber-ink`, `warn` / `warn-edge` / `warn-ink` (the badge of a
 problem the brain still builds with), `timed` / `timed-ink` (the badge on an
@@ -499,38 +501,80 @@ copy up is not a command, so undo never reaches below it, and undoing back to
 it reads clean again -- `hasDiscardableEdits` compares the undo depth with the
 depth the editor opened at, and nothing else.
 
-## The Outline of a Placed Tile
+## Edit Marks
 
-A tile an edit places shows an outline that fades (`--color-brain-placed`,
-`--brain-placed-duration`), the same whoever placed it. It is for the eye alone
-and tells a screen reader nothing.
+Where an edit placed or removed something, a mark shows for a moment and fades
+(`--color-brain-edit-mark`, `--brain-edit-mark-duration`): an outline around a
+placed tile, an upright bar in the gap a removed tile left, and a line across
+where a removed rule stood. It is the same whoever made the edit, is for the eye
+alone, and tells a screen reader nothing. What was removed goes at once; the bar
+stands in the layout that follows and takes no room in it.
 
-- `watchPlacedTiles` (`brain-editor/placed-tiles.ts`) finds the tiles by
-  comparing the tile ids of every rule before and after an edit of the history.
-  Rules match by rule id, so a moved rule places nothing, and tiles that shifted
-  are matched in order. Where equal tiles stand side by side the last of the run
-  is the one read as placed, and a tile replaced by an equal one places nothing.
+- `watchEditMarks` (`brain-editor/edit-marks.ts`) finds the marks by comparing
+  the tile ids of every rule before and after an edit of the history. Rules match
+  by rule id, so a moved rule leaves none, and tiles that shifted are matched in
+  order. A tile replaced by an equal one leaves none.
+- Where equal tiles stand side by side the states do not say which of them is
+  meant, and the place the command touched does (`BrainCommand.touchedTile` in
+  `packages/core`). Where no one place is known -- several commands run at once,
+  or a batch of several undone or redone -- the last of the run is taken.
+- Tiles removed side by side leave one gap. A tile that took the place of another
+  is outlined and leaves no gap. A removed rule is one line, whatever it held and
+  whatever was nested under it; a removed page leaves none.
 - Each step of a batch counts as it lands, so a proposal the assistant replays
-  step by step outlines its tiles one after another. An undo or redo that brings
-  a tile back counts. Editor-origin changes, a load of a whole brain, and the
-  tiles an aborted batch restores do not.
-- Editing a literal in place is not a placement. An edit that swaps the
-  literal's tile for one of another id runs as `EditPlacedLiteralCommand`
+  step by step shows its marks one after another. An undo or redo counts for what
+  it brings back and takes away. Editor-origin changes, a load of a whole brain,
+  and the taking back of an aborted batch do not.
+- Editing a literal in place leaves no mark. An edit that swaps the literal's
+  tile for one of another id runs as `EditPlacedLiteralCommand`
   (`brain-editor/tile-menu-model.ts`), which is what tells it from a
-  replacement; use it for any new edit of that kind. Inside an open batch the
-  two are not told apart, and the edit shows the outline.
-- `outlinePlacedTiles` (`brain-editor/placed-tile-outline.ts`) starts the
-  outline once the tile is in view of the rules, and gives up on a tile that
-  does not come into view soon after the edit. Each edit's tiles wait on their
-  own; a later edit does not end the wait, and only the editor closing or the
-  page turning ends them all. A tile no longer standing where it was placed when
-  its outline would start is left out. It sets `data-tile-placed` on the
-  tile's box directly, so no rule card renders for it, and the end of the fade
-  takes it off.
-- The outline is a `::before` of the tile's box, not of its button, which clips
-  what it holds. It stands outside the selection's outline and the armed ring;
-  a change to either one's width or offset has to be carried to the offsets
-  under "Placed tile" in `src/ui.css`.
+  replacement; use it for any new edit of that kind.
+- `showEditMarks` (`brain-editor/edit-mark-display.ts`) starts a mark once its
+  place is in view of the rules, and gives up on one that does not come into view
+  soon after the edit. Each edit's marks wait on their own; a later edit does not
+  end the wait, and only the editor closing or the page turning ends them all. A
+  mark that no longer holds when it would start is left out: its tile or the
+  tiles around its gap have changed, or its rule is back.
+- A mark is an attribute set directly on an element that stands already, so it
+  adds no element and renders no rule card, and the end of the fade takes it off.
+  The outline is a `::before` (`data-edit-placed`) of the tile's box, not of its
+  button, which clips what it holds. The bar is an `::after` (`data-edit-gap`) of
+  what stands beside the gap: the box of the tile before it, or at the start of a
+  side the tile after it or the side's end; for a rule the card above, or the card
+  below or the end of the page.
+- The outline stands outside the selection's outline and the armed ring; a change
+  to either one's width or offset has to be carried to the offsets under "Edit
+  marks" in `src/ui.css`. The bar is drawn over the selection's outline and past
+  its ends, and is centred in the 4px between two tiles and between two rules.
+
+## Bringing an Edit into View
+
+`EditedBrain.reveal(place)` is the one way into the rules from outside the
+editor. A place names a page, a rule, and the tiles of that rule to show, or the
+gap between two of them. The assistant's landed edits name the tiles they placed
+or the gap they left (`LandedEdit.tiles` in `packages/assistant-bridge`). Whether
+a landed edit moves the view at all is decided once, before `reveal` is called,
+by the assistant panel's workspaces. The person's own placing, undo and redo do
+not go through it.
+
+`showReveal` (`brain-editor/rule-reveal.ts`) carries it out in the page:
+
+- It runs on the frame after the render, when a tile just placed has taken the
+  width of its label.
+- Down goes by the rule's card, or for a rule that is gone by the card next to
+  the place it left. Across goes by the tiles, or by what stands on either side
+  of the gap, through `acrossOffset` (`src/scroll-into-scroller.ts`): not at all
+  while they are in view, back to the start of the rules where that shows them,
+  and otherwise by the least it takes. Tiles that do not all fit show from the
+  first.
+- A rule named without tiles goes across to its start only after a pause longer
+  than a step of an assistant's batch. The next reveal replaces it, so a change of
+  trigger followed by a placement further along does not swing the view.
+- Every move is a single jump, never a smooth scroll, so steps in quick
+  succession have no running motion to fight with and reduced motion needs no
+  case of its own.
+- A press or a key in the rules gives up a move still due. A page rendered anew
+  does not repeat one already carried out.
 
 ## Usage Events
 

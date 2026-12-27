@@ -6,7 +6,7 @@ export {
   SetRuleCommentCommand,
   SetRuleTriggerCommand,
 } from "./AttributeCommands";
-export type { BrainCommand } from "./BrainCommand";
+export type { BrainChangeListener, BrainCommand, TouchedTile } from "./BrainCommand";
 export { BrainChangeKind, BrainCommandHistory, BrainEditOrigin } from "./BrainCommand";
 export { ReplaceBrainCommand } from "./BrainCommands";
 export {

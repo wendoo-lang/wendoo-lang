@@ -1,5 +1,15 @@
 import { Error } from "../../../platform/error";
 import { List } from "../../../platform/list";
+import type { RuleSide } from "../../interfaces";
+
+/** The place of the one tile a command acts on. */
+export interface TouchedTile {
+  /** Id of the rule holding the place. */
+  readonly ruleId: string;
+  readonly side: RuleSide;
+  /** Index among the tiles of that side the tile is placed at or taken from. */
+  readonly tileIndex: number;
+}
 
 /**
  * Base interface for all brain editing commands.
@@ -20,6 +30,14 @@ export interface BrainCommand {
    * Get a human-readable description of this command for debugging/UI.
    */
   getDescription(): string;
+
+  /**
+   * The place of the tile this command places, replaces or removes, the same
+   * after an execute as after an undo. Absent, or returning undefined, for a
+   * command that acts on anything else, or whose place is not settled until it
+   * first runs.
+   */
+  touchedTile?(): TouchedTile | undefined;
 }
 
 /**
@@ -46,6 +64,12 @@ class BatchedCommand implements BrainCommand {
 
   getDescription(): string {
     return this.description;
+  }
+
+  /** The place its one member touches; undefined for a batch of several. */
+  touchedTile(): TouchedTile | undefined {
+    if (this.members.size() !== 1) return undefined;
+    return this.members.get(0).touchedTile?.();
   }
 }
 
@@ -86,6 +110,19 @@ export const BrainChangeKind = {
 export type BrainChangeKind = (typeof BrainChangeKind)[keyof typeof BrainChangeKind];
 
 /**
+ * What a {@link BrainCommandHistory} calls on each change, with the origin the
+ * change was run under, the kind of change it was, and the command that was run,
+ * recorded, undone or redone. `command` is undefined for a change that ran none:
+ * a batch closing, whose commands were each told of as they joined it, and a
+ * cleared history.
+ */
+export type BrainChangeListener = (
+  origin: BrainEditOrigin,
+  kind: BrainChangeKind,
+  command: BrainCommand | undefined
+) => void;
+
+/**
  * Manages the undo/redo stack for brain editing commands.
  *
  * Commands normally take one entry each. While a batch opened with
@@ -100,7 +137,7 @@ export type BrainChangeKind = (typeof BrainChangeKind)[keyof typeof BrainChangeK
 export class BrainCommandHistory {
   private readonly undoStack = new List<BrainCommand>();
   private readonly redoStack = new List<BrainCommand>();
-  private readonly listeners = new List<(origin: BrainEditOrigin, kind: BrainChangeKind) => void>();
+  private readonly listeners = new List<BrainChangeListener>();
   // The commands gathered by the open batch, or undefined while none is open.
   private batch?: List<BrainCommand>;
   private batchDescription = "";
@@ -135,7 +172,7 @@ export class BrainCommandHistory {
     command.execute();
     if (this.batch !== undefined) {
       this.batch.push(command);
-      this.notifyChange(BrainChangeKind.Execute);
+      this.notifyChange(BrainChangeKind.Execute, command);
       return;
     }
     this.undoStack.push(command);
@@ -146,7 +183,7 @@ export class BrainCommandHistory {
       this.undoStack.shift();
     }
 
-    this.notifyChange(BrainChangeKind.Execute);
+    this.notifyChange(BrainChangeKind.Execute, command);
   }
 
   /**
@@ -218,7 +255,7 @@ export class BrainCommandHistory {
   recordCommand(command: BrainCommand): void {
     if (this.batch !== undefined) {
       this.batch.push(command);
-      this.notifyChange(BrainChangeKind.Execute);
+      this.notifyChange(BrainChangeKind.Execute, command);
       return;
     }
     this.undoStack.push(command);
@@ -228,7 +265,7 @@ export class BrainCommandHistory {
       this.undoStack.shift();
     }
 
-    this.notifyChange(BrainChangeKind.Execute);
+    this.notifyChange(BrainChangeKind.Execute, command);
   }
 
   /**
@@ -240,7 +277,7 @@ export class BrainCommandHistory {
     if (command) {
       command.undo();
       this.redoStack.push(command);
-      this.notifyChange(BrainChangeKind.Undo);
+      this.notifyChange(BrainChangeKind.Undo, command);
     }
   }
 
@@ -253,7 +290,7 @@ export class BrainCommandHistory {
     if (command) {
       command.execute();
       this.undoStack.push(command);
-      this.notifyChange(BrainChangeKind.Redo);
+      this.notifyChange(BrainChangeKind.Redo, command);
     }
   }
 
@@ -291,15 +328,14 @@ export class BrainCommandHistory {
   }
 
   /**
-   * Register `callback` to be notified when the history changes, with the
-   * origin the change was run under and the kind of change it was. A command
+   * Register `callback` to be notified when the history changes. A command
    * joining an open batch notifies while the batch stays open, and the batch
    * notifies once more as it closes. Several callbacks may be registered at
    * once, and each change notifies them in the order they registered. Call the
    * returned function to stop notifying this callback; it leaves every other
    * registration standing, and calling it twice does nothing further.
    */
-  onChange(callback: (origin: BrainEditOrigin, kind: BrainChangeKind) => void): () => void {
+  onChange(callback: BrainChangeListener): () => void {
     this.listeners.push(callback);
     let registered = true;
     return () => {
@@ -310,9 +346,9 @@ export class BrainCommandHistory {
     };
   }
 
-  private notifyChange(kind: BrainChangeKind): void {
+  private notifyChange(kind: BrainChangeKind, command?: BrainCommand): void {
     for (let i = 0; i < this.listeners.size(); i++) {
-      this.listeners.get(i)(this.origin, kind);
+      this.listeners.get(i)(this.origin, kind, command);
     }
   }
 

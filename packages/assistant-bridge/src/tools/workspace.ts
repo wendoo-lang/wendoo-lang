@@ -41,6 +41,18 @@ export interface BrainEditHistory {
   onChange(callback: (origin: BrainEditOrigin) => void): () => void;
 }
 
+/**
+ * What an edit did to the tiles on one side of the rule it touched: the tiles it
+ * placed, standing next to one another, or the gap it left by removing one.
+ */
+export interface LandedTiles {
+  readonly side: RuleSide;
+  /** Index of the first tile placed among that side's tiles; for a gap, of the tile that follows it. */
+  readonly tileIndex: number;
+  /** How many the edit placed; zero names a gap. */
+  readonly count: number;
+}
+
 /** Where one accepted edit came to rest in the document. */
 export interface LandedEdit {
   /**
@@ -55,6 +67,8 @@ export interface LandedEdit {
    * it, so the editor can show the place it stood.
    */
   readonly ruleId?: string;
+  /** Where on that rule the edit placed or removed tiles. Absent for an edit that did neither. */
+  readonly tiles?: LandedTiles;
 }
 
 /** One catalog of an authoring workspace, under the scope it holds tiles for. */

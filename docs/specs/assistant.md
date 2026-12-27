@@ -855,8 +855,10 @@ is no moment in a turn with nothing moving.
   effect: a rule the turn added and removed again is not in it. A blank rule counts
   as none, so filling one in adds a rule. Tapping a row brings a rule that still
   stands into view.
-- As an edit lands, its rule is brought into view unless the person is working
-  on the rules at that moment (`PersonActivity.isInteracting`).
+- As an edit lands, its rule is brought into view, and across to the tiles it
+  placed or the gap it left, unless the person is working on the rules at that
+  moment (`PersonActivity.isInteracting`). For a rule it removed, the rule next to
+  that place is shown.
 - A request sent during a turn waits for it to end. The person can take it
   back or have it sent at once, which stops the current turn.
 - Libraries the assistant offers stand as cards after the final message. Adding

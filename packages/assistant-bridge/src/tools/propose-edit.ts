@@ -27,7 +27,7 @@ import { refusalDetail } from "./refusal-detail.js";
 import { decideProposal, rejectionParams } from "./rejection-policy.js";
 import type { ProposeEditBatchInput, ProposeEditInput, RuleTriggerName, TileRunEntry } from "./tool-schemas.js";
 import { batchPageTileIndex, batchRuleIndex } from "./tool-schemas.js";
-import type { AuthoringWorkspace, LandedEdit } from "./workspace.js";
+import type { AuthoringWorkspace, LandedEdit, LandedTiles } from "./workspace.js";
 import {
   findPage,
   findPageById,
@@ -318,13 +318,19 @@ function pageOf(brainDef: BrainDef, rule: BrainRuleDef): ProjectPageRef | undefi
   return { pageId: page.pageId(), pageIndex: brainDef.pages().indexOf(page), name: page.name() };
 }
 
-/** The landing of an edit that leaves `located` standing and shows it where it is. */
-function ruleLanding(brainDef: BrainDef, located: RuleRef): EditLanding {
+/**
+ * The landing of an edit that leaves `located` standing and shows it where it
+ * is, with the `tiles` the edit placed on it or the gap it left there. An edit
+ * that places tiles runs one command per tile, in the order the tiles stand.
+ */
+function ruleLanding(brainDef: BrainDef, located: RuleRef, tiles?: LandedTiles): EditLanding {
   const onPage = pageOf(brainDef, located.rule);
   return {
     judged: located,
     outcome: onPage === undefined ? {} : { onPage },
-    ...(onPage === undefined ? {} : { landed: { pageId: onPage.pageId, ruleId: located.ruleId } }),
+    ...(onPage === undefined
+      ? {}
+      : { landed: { pageId: onPage.pageId, ruleId: located.ruleId, ...(tiles === undefined ? {} : { tiles }) } }),
   };
 }
 
@@ -413,12 +419,16 @@ function buildEdit(
 
   const side = toRuleSide(input.side);
   const tileCount = located.rule.side(side).tiles().size();
-  const land = () => ruleLanding(workspace.brainDef, located);
+  const landAt = (tileIndex: number, count: number) => () =>
+    ruleLanding(workspace.brainDef, located, { side, tileIndex, count });
 
   if (input.op === "deleteTile") {
     if (input.position >= tileCount)
       return { ok: false, error: "position_out_of_range", named: String(input.position) };
-    return { commands: [new RemoveTileCommand(located.rule, side, input.position)], land };
+    return {
+      commands: [new RemoveTileCommand(located.rule, side, input.position)],
+      land: landAt(input.position, 0),
+    };
   }
 
   if (input.op === "placeTiles") return tileRunEdit(workspace, input, located, side, tileCount, madePages);
@@ -429,12 +439,18 @@ function buildEdit(
   if (input.op === "replaceTile") {
     if (input.position >= tileCount)
       return { ok: false, error: "position_out_of_range", named: String(input.position) };
-    return { commands: [new ReplaceTileCommand(located.rule, side, input.position, tile)], land };
+    return {
+      commands: [new ReplaceTileCommand(located.rule, side, input.position, tile)],
+      land: landAt(input.position, 1),
+    };
   }
 
   const position = input.position ?? tileCount;
   if (position > tileCount) return { ok: false, error: "position_out_of_range", named: String(position) };
-  return { commands: [placementCommand(located.rule, side, position, tileCount, tile)], land };
+  return {
+    commands: [placementCommand(located.rule, side, position, tileCount, tile)],
+    land: landAt(position, 1),
+  };
 }
 
 /**
@@ -572,7 +588,7 @@ function tileRunEdit(
   );
   return {
     commands,
-    land: () => ruleLanding(workspace.brainDef, located),
+    land: () => ruleLanding(workspace.brainDef, located, { side, tileIndex: position, count: tiles.length }),
     historyLabel: commands.length === 1 ? "Place tile" : `Place ${commands.length} tiles`,
   };
 }
@@ -833,6 +849,12 @@ function reportLanded(workspace: AuthoringWorkspace, landed: LandedEdit | undefi
   workspace.onEditLanded?.(landed);
 }
 
+/** Where the `nth` command, counted from zero, of the edit that came to rest at `landed` leaves the document. */
+function stepLanded(landed: LandedEdit | undefined, nth: number): LandedEdit | undefined {
+  if (landed?.tiles === undefined || landed.tiles.count === 0) return landed;
+  return { ...landed, tiles: { ...landed.tiles, tileIndex: landed.tiles.tileIndex + nth, count: 1 } };
+}
+
 /** What an accepted landing reports back, reading its rule as the document holds it now. */
 function outcomeOf(workspace: AuthoringWorkspace, landing: EditLanding): EditOutcome {
   if (!landing.judged) return landing.outcome;
@@ -1010,9 +1032,10 @@ export async function proposeEditBatch(
   const standing = standingRules(workspace, input);
   const before = proposalDiagnostics(workspace, standing);
 
-  // Each editor command, under the index of the batch command that built it, so
-  // the replay can say where the step it just took came to rest.
-  const applied: { readonly command: BrainCommand; readonly at: number }[] = [];
+  // Each editor command, under the index of the batch command that built it and
+  // its place among the commands that one built, so the replay can say where the
+  // step it just took came to rest.
+  const applied: { readonly command: BrainCommand; readonly at: number; readonly nth: number }[] = [];
   const landings: EditLanding[] = [];
   const made = new Map<number, RuleRef>();
   const madePages = new Map<number, string>();
@@ -1037,9 +1060,9 @@ export async function proposeEditBatch(
       return { ...built, commandIndex: index };
     }
 
-    for (const editorCommand of built.commands) {
+    for (const [nth, editorCommand] of built.commands.entries()) {
       editorCommand.execute();
-      applied.push({ command: editorCommand, at: index });
+      applied.push({ command: editorCommand, at: index, nth });
     }
 
     const landing = built.land();
@@ -1067,7 +1090,7 @@ export async function proposeEditBatch(
   for (const [index, step] of applied.entries()) {
     if (index > 0) await pause(batchReplayStepMs);
     workspace.history.executeCommand(step.command);
-    reportLanded(workspace, landings[step.at]?.landed);
+    reportLanded(workspace, stepLanded(landings[step.at]?.landed, step.nth));
   }
   workspace.history.endBatch();
 

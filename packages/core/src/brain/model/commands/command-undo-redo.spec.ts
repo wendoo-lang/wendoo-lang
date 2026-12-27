@@ -529,6 +529,38 @@ describe("BrainCommandHistory", () => {
     assert.deepEqual(kinds, [BrainChangeKind.Discard, BrainChangeKind.Discard]);
   });
 
+  test("hands listeners the command each change ran, and none where a change ran none", () => {
+    const history = new BrainCommandHistory();
+    const [ran, recorded, first, second] = [1, 2, 3, 4].map(() => new CounterCommand({ value: 0 }));
+    const seen: (BrainCommand | undefined)[] = [];
+    history.onChange((_origin, _kind, command) => {
+      seen.push(command);
+    });
+
+    history.executeCommand(ran);
+    history.recordCommand(recorded);
+    history.undo();
+    history.redo();
+    assert.deepEqual(seen, [ran, recorded, recorded, recorded]);
+
+    seen.length = 0;
+    history.beginBatch("counting");
+    history.executeCommand(first);
+    history.recordCommand(second);
+    history.endBatch();
+    history.beginBatch("aborted");
+    history.abortBatch();
+    assert.deepEqual(seen, [first, second, undefined, undefined], "a closing batch runs no command of its own");
+
+    seen.length = 0;
+    history.undo();
+    history.redo();
+    history.clear();
+    assert.equal(seen[0]?.getDescription(), "counting", "a batch is undone as one command");
+    assert.equal(seen[1], seen[0]);
+    assert.equal(seen[2], undefined);
+  });
+
   test("notifies every registered callback, in registration order", () => {
     const history = new BrainCommandHistory();
     const notified: string[] = [];
@@ -1556,6 +1588,56 @@ const workingCopyIsolationCases: WorkingCopyIsolationCase[] = [
     },
   },
 ];
+
+describe("the tile a command touches", () => {
+  /** A rule whose DO side holds two actuator tiles. */
+  function twoTiles() {
+    const brain = newBrain();
+    const rule = firstRule(brain);
+    rule.do().appendTile(actuatorTile());
+    rule.do().appendTile(actuatorTile());
+    return { brain, rule, place: (tileIndex: number) => ({ ruleId: rule.ruleId(), side: RuleSide.Do, tileIndex }) };
+  }
+
+  test("each tile command names its place, the same after an undo", () => {
+    const { rule, place } = twoTiles();
+    const commands: [BrainCommand, number][] = [
+      [new AddTileCommand(rule, RuleSide.Do, actuatorTile()), 2],
+      [new InsertTileCommand(rule, RuleSide.Do, 1, actuatorTile()), 1],
+      [new ReplaceTileCommand(rule, RuleSide.Do, 0, actuatorTile()), 0],
+      [new RemoveTileCommand(rule, RuleSide.Do, 1), 1],
+      [new PasteTileBeforeCommand(rule, RuleSide.Do, 1, () => actuatorTile()), 1],
+    ];
+    for (const [command, tileIndex] of commands) {
+      command.execute();
+      assert.deepEqual(command.touchedTile?.(), place(tileIndex), command.getDescription());
+      command.undo();
+      assert.deepEqual(command.touchedTile?.(), place(tileIndex), command.getDescription());
+    }
+  });
+
+  test("an append names no place until it has run", () => {
+    const { rule } = twoTiles();
+    assert.equal(new AddTileCommand(rule, RuleSide.Do, actuatorTile()).touchedTile(), undefined);
+  });
+
+  test("a batch names the place of its one command, and none when it holds several", () => {
+    const { rule, place } = twoTiles();
+    const history = new BrainCommandHistory();
+    const remove = () => history.executeCommand(new RemoveTileCommand(rule, RuleSide.Do, 0));
+    history.beginBatch("one");
+    remove();
+    history.endBatch();
+    assert.deepEqual(history.peekUndo()?.touchedTile?.(), place(0));
+    history.undo();
+
+    history.beginBatch("two");
+    remove();
+    remove();
+    history.endBatch();
+    assert.equal(history.peekUndo()?.touchedTile?.(), undefined);
+  });
+});
 
 describe("commands run against a working copy leave the source brain untouched", () => {
   for (const testCase of workingCopyIsolationCases) {
