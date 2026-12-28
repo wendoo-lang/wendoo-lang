@@ -63,7 +63,7 @@ export function HomeBand({ assistant, onCreate, isBusy, isPageReady }: HomeBandP
         <div
           ref={textRef}
           inert={isBusy}
-          className={cn("relative isolate max-w-[36rem] lg:pointer-events-auto", isBusy && "opacity-60")}
+          className={cn("relative isolate max-w-[37rem] lg:pointer-events-auto", isBusy && "opacity-60")}
         >
           {/* Shades the world from the left edge of the screen to past the text. */}
           <div
@@ -72,11 +72,11 @@ export function HomeBand({ assistant, onCreate, isBusy, isPageReady }: HomeBandP
           />
           <h2
             id={titleId}
-            className="text-[2.0625rem] leading-[1.08] font-bold tracking-tight text-balance lg:text-[2.75rem]"
+            className="text-[clamp(1.625rem,8.1vw,2.0625rem)] leading-[1.08] font-bold tracking-tight text-balance lg:text-[2.75rem]"
           >
             Program the creatures of a small world
           </h2>
-          <p className="mt-4 text-[1.0625rem] leading-relaxed text-foreground/90">
+          <p className="mt-4 text-[1.0625rem] leading-relaxed text-pretty text-foreground/90">
             Carnivores, herbivores and plants each follow a brain you can change. Build it from tiles instead of typing,
             or ask the{" "}
             <AssistantProvidersButton

@@ -89,6 +89,8 @@ apps/ecosim/
     assets/
       brain/
         icons/                   # Tile icons (SVG)
+      fonts/
+        lexend/                  # The interface font, Lexend, and its license
       favicon.png
   src/
     main.tsx                     # React entry; routes /docs -> DocsPage, else -> App
@@ -850,7 +852,7 @@ App.tsx polls `scene.getScoreSnapshot()` every 250ms. Uses smart dedup: only tri
 
 ### Theme
 
-OKLch color space tokens for light/dark modes. Key tokens: background, foreground, primary, secondary, muted, accent, destructive, border, ring. Font: Roboto Mono with system monospace fallbacks. Border radius: 0.5rem.
+OKLch color space tokens for light/dark modes. Key tokens: background, foreground, primary, secondary, muted, accent, destructive, border, ring. Interface text is set in Lexend, which the app ships in `public/assets/fonts/lexend` with its license, with the system font behind it; `globals.css` sets it as `--font-sans`. Tile labels and other monospaced text are set in Roboto Mono, with system monospace fallbacks. Border radius: 0.5rem.
 
 ---
 

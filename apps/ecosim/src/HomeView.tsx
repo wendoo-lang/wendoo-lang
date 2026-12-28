@@ -76,7 +76,7 @@ export function HomeView({ assistant, projectActions, arrivalRef }: HomeViewProp
                 arrivalRef.current = element;
               }}
               tabIndex={-1}
-              className="text-[0.8125rem] font-semibold tracking-tight outline-none max-[22.5rem]:leading-tight sm:text-base"
+              className="text-[0.8125rem] font-semibold outline-none max-[22.5rem]:leading-tight sm:text-base"
             >
               Ecosystem Simulator
             </h1>

@@ -56,16 +56,18 @@ export function ArchetypeCard({
   const headingId = `${archetype}-heading`;
   const averageEnergy = score && score.aliveCount > 0 ? score.totalEnergy / score.aliveCount : 0;
   return (
-    <section aria-labelledby={headingId} className="rounded-2xl bg-card px-3.5 py-3 text-card-foreground">
+    <section aria-labelledby={headingId} className="@container rounded-2xl bg-card px-3.5 py-3 text-card-foreground">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="group relative flex min-h-11 flex-1 items-center gap-2.5">
-          <img src={`${ICON_BASE}/${archetype}.svg`} alt="" className="size-11 shrink-0" />
+        <div className="group relative flex min-h-11 flex-1 items-center gap-2.5 @max-[16rem]:gap-2">
+          <img src={`${ICON_BASE}/${archetype}.svg`} alt="" className="size-11 shrink-0 @max-[16rem]:size-9" />
           <div>
-            <h2 id={headingId} className="text-lg leading-tight font-semibold">
+            <h2 id={headingId} className="text-lg leading-tight font-semibold @max-[16rem]:text-[1.0625rem]">
               <FoldButton label={name} isFolded={isFolded} onToggleFolded={onToggleFolded} />
             </h2>
             <div className="mt-0.5 flex items-center gap-1 text-[0.9375rem] leading-tight tabular-nums">
-              <span data-testid="alive-count">{score?.aliveCount ?? "--"} alive</span>
+              <span data-testid="alive-count" className="whitespace-nowrap">
+                {score?.aliveCount ?? "--"} alive
+              </span>
               <FoldArrow isFolded={isFolded} />
             </div>
           </div>
@@ -74,7 +76,7 @@ export function ArchetypeCard({
           onClick={onEditBrain}
           disabled={!canEditBrain}
           aria-label={`Edit Brain of ${name}`}
-          className="h-10 rounded-xl bg-panel-action px-3 text-[0.9375rem] font-semibold text-foreground hover:bg-panel-action-hover disabled:bg-secondary disabled:text-muted-foreground disabled:opacity-100"
+          className="h-10 rounded-xl bg-panel-action px-3 @max-[16rem]:px-2.5 text-[0.9375rem] font-semibold text-foreground hover:bg-panel-action-hover disabled:bg-secondary disabled:text-muted-foreground disabled:opacity-100"
         >
           Edit Brain
         </Button>
@@ -94,7 +96,7 @@ export function ArchetypeCard({
 
       {!isFolded && (
         <>
-          <dl className="mt-2.5 grid grid-cols-[repeat(auto-fit,minmax(5.6em,1fr))] gap-x-2 gap-y-1 text-[0.8125rem]">
+          <dl className="mt-2.5 grid grid-cols-[repeat(auto-fit,minmax(5.6em,1fr))] gap-x-2 gap-y-1 text-[0.8125rem] @max-[16rem]:gap-x-1">
             <Figure label="Average life" value={score ? formatTime(score.avgLifespan) : "--"} />
             <Figure label="Longest" value={score && score.deaths > 0 ? formatTime(score.longestLife) : "--"} />
             <Figure label="Energy" value={score ? `${Math.round(averageEnergy)}%` : "--"} />

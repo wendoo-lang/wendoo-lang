@@ -15,7 +15,7 @@ export function PlaybackSection({ isPlaying, onTogglePlay, timeSpeed, onTimeSpee
   return (
     <section
       aria-label="Playback"
-      className="flex flex-wrap items-center gap-x-2.5 rounded-2xl bg-panel py-1.5 pr-3.5 pl-2"
+      className="flex flex-wrap items-center gap-x-2 rounded-2xl bg-panel py-1.5 pr-3.5 pl-2"
     >
       <button
         type="button"
