@@ -1,7 +1,7 @@
 import type { BrainDef, Vector2 } from "@wendoo/core/app";
 import { Scene } from "phaser";
 import type { Actor, Archetype } from "@/brain/actor";
-import { ARCHETYPES, type ArchetypePhysicsConfig } from "@/brain/archetypes";
+import { ARCHETYPE_NAMES, ARCHETYPES, type ArchetypePhysicsConfig } from "@/brain/archetypes";
 import type { Blip } from "@/brain/blip";
 import { BLIP_RADIUS } from "@/brain/blip";
 import { type BrainLoadFailure, toBrainLoadFailure } from "@/brain/brain-load-failure";
@@ -23,6 +23,7 @@ import {
 } from "@/brain/world-definition";
 import { takeGamePicture } from "@/game/game-picture";
 import { STORE_REGISTRY_KEY } from "@/game/main";
+import { scaleBrightness } from "@/lib/color";
 import type { EcosimEnvironmentStore } from "@/services/ecosim-environment-store";
 /**
  * Registry key where `StartGame` stores its brain-state callback.
@@ -57,6 +58,55 @@ const sceneRandom: WorldRandom = {
   unit: () => Phaser.Math.FloatBetween(0, 1),
 };
 
+/** Where the light on the creatures comes from: up, and a little to the right. In radians, as Phaser turns. */
+const LIGHT_ANGLE = -Math.PI / 2 + 0.55;
+/** How far toward the light the lit circle of a body is moved, as a part of the body's radius. */
+const LIT_CIRCLE_SHIFT = 0.3;
+/** Brightness of the shaded part of a body, as a part of the body color's own. */
+const SHADE_BRIGHTNESS = 0.72;
+
+/** Texture of a kind's body, drawn upright. */
+const bodyTextureKey = (archetype: Archetype) => `tex_${archetype}_body`;
+/** Texture of a kind's eyes, facing right. Blank for a plant. */
+const eyesTextureKey = (archetype: Archetype) => `tex_${archetype}_eyes`;
+
+/**
+ * Draw a body that fills a square texture of side `2 * radius`: the part of its
+ * circle inside an equal circle moved toward the light in `color`, and the
+ * crescent left over in a darker tone.
+ */
+function drawBody(graphics: Phaser.GameObjects.Graphics, { radius, color }: ArchetypePhysicsConfig): void {
+  const shift = radius * LIT_CIRCLE_SHIFT;
+  // The two circles cross at this angle to either side of the light.
+  const tip = Math.acos(shift / 2 / radius);
+
+  // The rim in the shade, closed by the straight line between the crossings.
+  // The lit part covers that line.
+  graphics.fillStyle(scaleBrightness(color, SHADE_BRIGHTNESS), 1);
+  graphics.beginPath();
+  graphics.arc(radius, radius, radius, LIGHT_ANGLE + tip, LIGHT_ANGLE - tip + 2 * Math.PI);
+  graphics.fillPath();
+
+  // The rim in the light, then the edge of the moved circle back across the body.
+  const litX = radius + shift * Math.cos(LIGHT_ANGLE);
+  const litY = radius + shift * Math.sin(LIGHT_ANGLE);
+  graphics.fillStyle(color, 1);
+  graphics.beginPath();
+  graphics.arc(radius, radius, radius, LIGHT_ANGLE - tip, LIGHT_ANGLE + tip);
+  graphics.arc(litX, litY, radius, LIGHT_ANGLE + Math.PI - tip, LIGHT_ANGLE + Math.PI + tip);
+  graphics.fillPath();
+}
+
+/** Draw the eyes of an animal of `radius`, near the front to show which way it faces. */
+function drawEyes(graphics: Phaser.GameObjects.Graphics, radius: number): void {
+  graphics.fillStyle(0xffffff, 1);
+  graphics.fillCircle(2 * radius - 7.2, radius - 4.5, 5);
+  graphics.fillCircle(2 * radius - 7.2, radius + 4.5, 5);
+  graphics.fillStyle(0x000000, 1);
+  graphics.fillCircle(2 * radius - 5, radius - 3.6, 1.5);
+  graphics.fillCircle(2 * radius - 5, radius + 3.6, 1.5);
+}
+
 type ObstacleBody = MatterJS.BodyType & { _obstacleSize: { width: number; height: number } };
 
 export class Playground extends Scene {
@@ -67,6 +117,12 @@ export class Playground extends Scene {
   private unsubProjectLoaded?: () => void;
   private unsubExternalProjectData?: () => void;
   private obstacleBodies: ObstacleBody[] = [];
+  /**
+   * The body image of each living creature, by the sprite it belongs to. The
+   * sprite carries the physics and the eyes and turns; the image stays upright,
+   * so its shade is always at the bottom.
+   */
+  private readonly bodyImages = new Map<Phaser.Physics.Matter.Sprite, Phaser.GameObjects.Image>();
   /** Matter world whose steps drive the gameplay, from `create` until the scene shuts down. */
   private steppedWorld?: Phaser.Physics.Matter.World;
 
@@ -82,37 +138,20 @@ export class Playground extends Scene {
     // Set physics world bounds (creates boundary walls)
     this.matter.world.setBounds(0, 0, WORLD_WIDTH, WORLD_HEIGHT, WALL_THICKNESS, true, true, true, true);
 
-    // Create Actor textures
-    const createActorTexture = (archetype: Archetype, config: ArchetypePhysicsConfig) => {
-      const graphics = this.add.graphics();
-      graphics.fillStyle(config.color, 1);
-      graphics.fillCircle(config.radius, config.radius, config.radius);
-      if (archetype !== "plant") {
-        // eyes near the front to indicate orientation
-        graphics.fillStyle(0xffffff, 1);
-        graphics.fillCircle(2 * config.radius - 7.2, config.radius - 4.5, 5);
-        graphics.fillCircle(2 * config.radius - 7.2, config.radius + 4.5, 5);
-        graphics.fillStyle(0x000000, 1);
-        graphics.fillCircle(2 * config.radius - 5, config.radius - 3.6, 1.5);
-        graphics.fillCircle(2 * config.radius - 5, config.radius + 3.6, 1.5);
-      }
-      graphics.generateTexture(`tex_${archetype}`, config.radius * 2, config.radius * 2);
-      graphics.destroy();
-    };
-
-    // Create textures for all archetypes using their configs
-    Object.entries(ARCHETYPES).forEach(([archetype, config]) => {
-      createActorTexture(archetype as Archetype, config.physics);
-    });
-
-    // Create blip (projectile) texture -- small white circle
-    {
-      const g = this.add.graphics();
-      g.fillStyle(0xffffff, 1);
-      g.fillCircle(BLIP_RADIUS, BLIP_RADIUS, BLIP_RADIUS);
-      g.generateTexture("tex_blip", BLIP_RADIUS * 2, BLIP_RADIUS * 2);
-      g.destroy();
+    for (const archetype of ARCHETYPE_NAMES) {
+      const { physics } = ARCHETYPES[archetype];
+      const size = physics.radius * 2;
+      this.createTexture(bodyTextureKey(archetype), size, (graphics) => drawBody(graphics, physics));
+      this.createTexture(eyesTextureKey(archetype), size, (graphics) => {
+        if (archetype !== "plant") drawEyes(graphics, physics.radius);
+      });
     }
+
+    // Blip (projectile) -- small white circle
+    this.createTexture("tex_blip", BLIP_RADIUS * 2, (graphics) => {
+      graphics.fillStyle(0xffffff, 1);
+      graphics.fillCircle(BLIP_RADIUS, BLIP_RADIUS, BLIP_RADIUS);
+    });
 
     // Create the project's static obstacles.
     const store = this.game.registry.get(STORE_REGISTRY_KEY) as EcosimEnvironmentStore;
@@ -308,6 +347,15 @@ export class Playground extends Scene {
     );
   }
 
+  /** Create a square texture from what `draw` draws. Textures outlive a scene restart, so one that exists is kept. */
+  private createTexture(key: string, size: number, draw: (graphics: Phaser.GameObjects.Graphics) => void): void {
+    if (this.textures.exists(key)) return;
+    const graphics = this.add.graphics();
+    draw(graphics);
+    graphics.generateTexture(key, size, size);
+    graphics.destroy();
+  }
+
   /**
    * Push this scene's brain availability, read from the engine, to the
    * {@link SCENE_BRAIN_STATE_KEY} callback. Does nothing when no callback is
@@ -357,11 +405,13 @@ export class Playground extends Scene {
     this.engine.tick(timestamp, delta);
   }
 
-  /** Redraw what follows the actors, once for each screen refresh. */
+  /** Redraw what follows the actors, once for each screen refresh, after its physics steps and before it is drawn. */
   update(): void {
+    for (const [sprite, image] of this.bodyImages) image.setPosition(sprite.x, sprite.y);
+
     this.engine.placeChatBubbles();
 
-    // Update sprite tints to reflect each actor's current energy level.
+    // Redraw each actor's energy bar.
     this.engine.updateEnergyVisuals();
 
     // Always update debug vision cones (clears them when debug is off)
@@ -396,10 +446,12 @@ export class Playground extends Scene {
   public spawn(actor: Actor): Phaser.Physics.Matter.Sprite {
     const config = ARCHETYPES[actor.archetype].physics;
     const pos = this.randomPositionWithinBounds(config.radius);
-    const textureKey = `tex_${actor.archetype}`;
+
+    // Made right before the sprite, so it lies under its own eyes and over every earlier creature.
+    const bodyImage = this.add.image(pos.X, pos.Y, bodyTextureKey(actor.archetype)).setScale(config.scale);
 
     // Create a Matter sprite with a circular body
-    const sprite = this.matter.add.sprite(pos.X, pos.Y, textureKey, undefined, {
+    const sprite = this.matter.add.sprite(pos.X, pos.Y, eyesTextureKey(actor.archetype), undefined, {
       shape: {
         type: "circle",
         radius: actorBodyRadiusBeforeScale(config),
@@ -408,6 +460,12 @@ export class Playground extends Scene {
     });
 
     sprite.setScale(config.scale);
+
+    this.bodyImages.set(sprite, bodyImage);
+    sprite.once("destroy", () => {
+      this.bodyImages.delete(sprite);
+      bodyImage.destroy();
+    });
 
     // Set initial random facing direction
     sprite.setRotation(randomFacing(sceneRandom));

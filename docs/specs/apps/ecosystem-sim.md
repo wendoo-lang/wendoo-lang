@@ -407,14 +407,14 @@ The engine creates typed queries for each archetype: `world.where(a => a.archety
 
 All actor textures are procedurally generated via Phaser Graphics (no image assets):
 
-- **Carnivore/Herbivore**: Filled circle in archetype color + two white eye circles near the front + two black pupils (1.5px radius) inside the eyes. Pupils animate to track gaze direction (smoothed turn intent).
-- **Plant**: Filled circle in archetype color, no eyes.
-- Each archetype's texture is generated once and shared across all instances.
+- **Body**: A filled circle in archetype color, shaded in a darker tone of it (each channel times 0.72) with a hard edge. The shade is the part of the circle outside an equal circle moved toward the light by 0.3 of the radius. The light comes from above and a little to the right (0.55 radians clockwise of straight up), so the shade is a crescent along the bottom that leans left.
+- **Eyes**: Carnivores and herbivores have two white circles near the front, each with a black pupil (1.5px radius). The pupils are fixed in the eyes. A plant has none; its eye texture is blank.
+- An actor is drawn as two game objects of one size. The Matter sprite carries the physics body and the eyes, and turns as the actor turns. The body is an image right under it that never turns, so the shade is at the bottom whichever way the actor faces. `Playground.update` puts each image where its sprite stands, after the refresh's physics steps and before it is drawn, and the image is destroyed with the sprite.
+- Each archetype has one body texture and one eye texture, generated once for the game and shared across all instances.
 
 Additional per-actor visuals:
 
 - **Health bar**: 26x4px bar floating 5px above actor. Background: dark gray (0x222222, 75% alpha). Fill color interpolated via `heatColor(1 - energyRatio)`: green (full) -> yellow (half) -> red (empty). Fill width proportional to energy ratio. Redrawn every frame.
-- **Energy tint**: Sprite tint shifts from white (full energy) to dark gray (0x444444, zero energy) via `energyTint()`.
 - **Chat bubble**: White rounded-rect with text + triangle pointer below. Positioned above sprite. Auto-dismisses after 5 seconds (or custom duration). Triggered by the Say actuator.
 
 ### Tick Loop

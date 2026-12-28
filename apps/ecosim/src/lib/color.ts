@@ -94,6 +94,14 @@ export function adjustColor(hex: string, percent: number): string {
   return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
 }
 
+/** Multiply each channel of a packed 0xRRGGBB color by `factor`, from 0 (black) to 1 (the color itself). */
+export function scaleBrightness(color: number, factor: number): number {
+  const r = Math.round(((color >> 16) & 0xff) * factor);
+  const g = Math.round(((color >> 8) & 0xff) * factor);
+  const b = Math.round((color & 0xff) * factor);
+  return (r << 16) | (g << 8) | b;
+}
+
 /**
  * Return a Phaser-style tint color (packed 0xRRGGBB) for an actor at the given energy ratio.
  *
