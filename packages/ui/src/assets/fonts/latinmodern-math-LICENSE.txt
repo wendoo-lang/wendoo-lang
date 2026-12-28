@@ -1,0 +1,48 @@
+Latin Modern Math 1.959, in the file latinmodern-math.woff2
+
+Copyright 2012--2014 for Latin Modern Math OTF by B. Jackowski,
+P. Strzelczyk and P. Pianowski (on behalf of TeX users groups).
+
+This work is released under the GUST Font License, whose text follows the
+dividing line.
+
+Changes: the original is an OpenType file (.otf). This copy is in the woff2
+format and keeps the font's name. It has not been compared with the original
+for other differences.
+
+The complete original can be had from its makers and from CTAN:
+https://www.gust.org.pl/projects/e-foundry/lm-math
+https://ctan.org/pkg/lm-math
+
+The makers of the original do not provide support for this copy.
+
+-----------------------------------------------------------
+% This is version 1.0, dated 22 June 2009, of the GUST Font License.
+% (GUST is the Polish TeX Users Group, https://www.gust.org.pl)
+%
+% For the most recent version of this license see
+% https://www.gust.org.pl/fonts/licenses/GUST-FONT-LICENSE.txt
+% or
+% https://tug.org/fonts/licenses/GUST-FONT-LICENSE.txt
+%
+% This work may be distributed and/or modified under the conditions
+% of the LaTeX Project Public License, either version 1.3c of this
+% license or (at your option) any later version.
+% 
+% Please also observe the following clause:
+% 1) it is requested, but not legally required, that derived works be
+%    distributed only after changing the names of the fonts comprising this
+%    work and given in an accompanying "manifest", and that the
+%    files comprising the Work, as listed in the manifest, also be given
+%    new names. Any exceptions to this request are also given in the
+%    manifest.
+%    
+%    We recommend the manifest be given in a separate file named
+%    MANIFEST-<fontid>.txt, where <fontid> is some unique identification
+%    of the font family. If a separate "readme" file accompanies the Work, 
+%    we recommend a name of the form README-<fontid>.txt.
+%
+% The latest version of the LaTeX Project Public License is in
+% https://www.latex-project.org/lppl.txt and version 1.3c or later
+% is part of all distributions of LaTeX version 2006/05/20 or later.
+
