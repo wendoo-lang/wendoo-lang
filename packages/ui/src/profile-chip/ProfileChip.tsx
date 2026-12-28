@@ -129,7 +129,7 @@ export function ProfileChip({
             data-profile-chip={person ? "signed-in" : (pending?.state ?? "signed-out")}
             title={label}
             aria-label={person ? `Profile: ${label}` : label}
-            className="h-7 min-w-0 max-w-full gap-1.5 px-1.5 text-xs"
+            className="h-7 min-w-0 max-w-full gap-1.5 px-1.5 text-[0.8125rem]"
           >
             {person ? (
               <Avatar name={person.name} pictureUrl={person.pictureUrl} />

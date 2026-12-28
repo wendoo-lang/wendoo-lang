@@ -15,6 +15,8 @@ the panel and the settings row are shown, and where a person's access is kept.
   the providers dialog
 - **Introduction** (`AssistantIntroduction`) -- what an app's home screen says of the
   assistant, with the way to the providers dialog while no provider is in use
+- **Providers button** (`AssistantProvidersButton`) -- a button the app names and styles,
+  which opens the providers dialog from anywhere, a line of text included
 - **Settings** (`AssistantSettings`) -- the assistant's row of an app's settings,
   which opens the providers dialog without a brain open
 - **Edited brain** (`createEditedBrainWorkspaces`, `createPersonActivity`,
@@ -200,7 +202,8 @@ in the box. With another provider in use nothing is held.
 
 The providers dialog, where access is given, changed and removed, is a modal of its
 own. The panel opens it over the editor, `AssistantSettings`, one row of the app's
-settings, over those, and `AssistantIntroduction` over the home screen. Showing its list contacts no provider.
+settings, over those, and `AssistantIntroduction` or an `AssistantProvidersButton` over the
+home screen. Showing its list contacts no provider.
 
 ```tsx
 <AssistantSettings
@@ -291,6 +294,7 @@ src/
     providers.ts                    The providers, the access to each and the one in use, followed across tabs
     provider-storage.ts             What an app's storage of access and choice is
     browser-provider-storage.ts     That storage in a browser, followed across tabs
+    ProvidersButton.tsx             A button of the app's own look that opens the dialog
     ProvidersDialog.tsx             The dialog: the list, or the view of one provider
     ProviderList.tsx                The providers by what the person can do with them
     KeyView.tsx                     The view of a provider reached with a key

@@ -138,6 +138,26 @@ function persistDevPanelCollapsed(value: boolean): void {
   }
 }
 
+// -- Paused world of the home screen (global, not per-project) --
+
+const HOME_WORLD_PAUSED_KEY = `${simName}:home-world-paused`;
+
+function loadHomeWorldPaused(): boolean {
+  try {
+    return localStorage.getItem(HOME_WORLD_PAUSED_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function persistHomeWorldPaused(value: boolean): void {
+  try {
+    localStorage.setItem(HOME_WORLD_PAUSED_KEY, String(value));
+  } catch {
+    // storage full or unavailable
+  }
+}
+
 function loadUiPreferences(projectId: string): UiPreferences {
   try {
     const raw = localStorage.getItem(`${UI_PREFS_KEY_PREFIX}${projectId}`);
@@ -201,6 +221,7 @@ export class EcosimEnvironmentStore {
   private readonly _uiPreferencesListeners = new Set<() => void>();
   private _collapsedSections: Record<string, boolean> = loadCollapsedSections();
   private _devPanelCollapsed: boolean = loadDevPanelCollapsed();
+  private _homeWorldPaused: boolean = loadHomeWorldPaused();
 
   private readonly _desiredCounts: DesiredCounts;
 
@@ -872,6 +893,17 @@ export class EcosimEnvironmentStore {
   updateDevPanelCollapsed(value: boolean): void {
     this._devPanelCollapsed = value;
     persistDevPanelCollapsed(value);
+  }
+
+  // -- Paused world of the home screen (global) --
+
+  getHomeWorldPaused(): boolean {
+    return this._homeWorldPaused;
+  }
+
+  updateHomeWorldPaused(value: boolean): void {
+    this._homeWorldPaused = value;
+    persistHomeWorldPaused(value);
   }
 
   // -- Desired population counts (per-project) --

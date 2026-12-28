@@ -153,9 +153,16 @@ const target = getRuleTarget(ctx);
   and the brain editor are mounted only in the project view, and the Phaser game is created and destroyed
   with it: whatever a scene subscribes to is let go of on both `shutdown` and `destroy`. The focus goes to
   the element at `arrivalRef` when the view changes.
-- `components/HomeIntroduction.tsx` is what home says of the app and the assistant, laid out by `Introduction`
-  of `@wendoo/ui` and `AssistantIntroduction` of `@wendoo/assistant-panel`. Its rule is
-  `docs/introduction-rule.ts`, drawn as the documentation draws rules
+- Home, from the top: `components/home/HomeBand.tsx`, what the app is over the live world; and `ProjectGroups` of
+  `@wendoo/ui`, with the person's projects, the examples and the shared projects. The band's rule is
+  `docs/introduction-rule.ts`, drawn as the documentation draws rules. Its text names the AI assistant, by an
+  `AssistantProvidersButton` of `@wendoo/assistant-panel` that opens the providers dialog. The band stays mounted
+  while the projects load anew, since a sign-in can come from that dialog
+- Live world of home: `components/home/LiveWorld.tsx` mounts it and holds its pause button, `game/home/home-world.ts`
+  is its game and `game/home/home-drift.ts` the motion, which knows nothing of Phaser. It runs no `Engine`, brain or
+  physics and reads no project. It shares `Ground`, `game/creature-drawing.ts` and `game/world-look.ts` with the
+  Playground scene, so draw creatures there and nowhere else. Its loop sleeps while it is paused or scrolled out of
+  view; end any game with `destroyGame` (`game/destroy-game.ts`), which a sleeping loop needs to go at all
 - `ProjectHeader.tsx` stands over the simulation: one toolbar with Home, Settings and the project
   menu, which has Libraries and Export, and beside it the project's name. Below `md`, where the dashboard
   collapses, Home and Settings are items of the menu, switched by CSS alone. It holds the Libraries and Settings

@@ -115,12 +115,12 @@ function ProjectCard({ project, action, onSelect, deletion }: ProjectCardProps) 
         <button
           tabIndex={-1}
           type="button"
-          className="absolute right-2 top-2 z-10 flex h-7 w-7 items-center justify-center rounded bg-black/30 text-white outline-none transition-opacity hover:bg-black/50 focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-inset sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+          className="absolute right-2.5 top-2.5 z-10 flex size-8 items-center justify-center rounded-lg bg-black/45 text-white outline-none transition-opacity hover:bg-black/65 focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-inset sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
           data-project-delete
           aria-label={`Delete ${project.title}`}
           onClick={deletion.onStart}
         >
-          <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+          <Trash2 aria-hidden="true" className="size-4" />
         </button>
       )}
 
@@ -129,11 +129,13 @@ function ProjectCard({ project, action, onSelect, deletion }: ProjectCardProps) 
         <div
           role="group"
           aria-label={`Confirm deletion of ${project.title}`}
-          className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-background/95 p-4"
+          className="absolute -inset-1 z-20 flex flex-col items-center justify-center gap-2 rounded-[1.25rem] border border-border bg-panel p-3 text-panel-foreground"
         >
-          <p className="text-center text-sm font-medium">Delete &ldquo;{project.title}&rdquo;?</p>
-          <p className="text-center text-xs text-muted-foreground">This cannot be undone.</p>
-          <div className="flex gap-2">
+          <p className="line-clamp-3 max-w-full text-center text-[0.9375rem] leading-snug font-medium wrap-break-word">
+            Delete &ldquo;{project.title}&rdquo;?
+          </p>
+          <p className="text-center text-[0.8125rem] text-muted-foreground">This cannot be undone.</p>
+          <div className="flex flex-wrap justify-center gap-2">
             <Button
               ref={cancelRef}
               variant="ghost"
@@ -172,7 +174,12 @@ export interface ProjectCardsProps {
   action: string;
   onSelect: (id: string) => void;
   /** The way to create a project, as a card before the others. Absent stands none. */
-  creation?: { onCreate: () => void; buttonRef: React.Ref<HTMLButtonElement> };
+  creation?: {
+    onCreate: () => void;
+    buttonRef: React.Ref<HTMLButtonElement>;
+    /** A line under the card's name, on what a new project holds. */
+    note?: string;
+  };
   /** The way to delete a project from its card, which asks first. Absent offers none. */
   deletion?: {
     /** The project whose card asks whether to delete it, or null when none does. */
@@ -192,28 +199,28 @@ export function ProjectCards({
   creation,
   deletion,
 }: ProjectCardsProps) {
+  const id = React.useId();
   const sorted = React.useMemo(() => lastUsedFirst(projects), [projects]);
   return (
     <CardGrid aria-labelledby={labelledBy} aria-describedby={describedBy}>
       {creation && (
-        <li className="relative list-none">
-          {/* Holds the place of a card, so that this one has a card's size when it stands alone. */}
-          <div aria-hidden="true" className="invisible border">
-            <CardPicture src={undefined} />
-            <CardText title="">{null}</CardText>
-          </div>
-          <button
+        <CardFrame>
+          <CardPicture src={undefined} blankClassName="grid place-items-center border-dashed bg-panel">
+            <span className="grid size-14 place-items-center rounded-full bg-secondary text-secondary-foreground">
+              <Plus className="size-7" />
+            </span>
+          </CardPicture>
+          <CardText title="New Project">
+            {creation.note !== undefined && <span id={`${id}-create-note`}>{creation.note}</span>}
+          </CardText>
+          <CardButton
             ref={creation.buttonRef}
-            type="button"
             data-project-create
-            className="absolute inset-0 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-muted-foreground/30 bg-card text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary sm:hover:scale-[1.02]"
             aria-label="Create new project"
+            aria-describedby={creation.note === undefined ? undefined : `${id}-create-note`}
             onClick={creation.onCreate}
-          >
-            <Plus aria-hidden="true" className="h-8 w-8" />
-            <span className="text-sm font-medium">New Project</span>
-          </button>
-        </li>
+          />
+        </CardFrame>
       )}
       {sorted.map((project) => (
         <ProjectCard

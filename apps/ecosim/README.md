@@ -62,7 +62,7 @@ Opens at `http://localhost:8080`.
 src/
   main.tsx              React entry point
   App.tsx               The home screen or the open project, with the documentation panel
-  HomeView.tsx          Home screen: what the app is, and the projects to choose from
+  HomeView.tsx          Home screen: what the app is over a live world, and the projects to choose from
   ProjectView.tsx       Open project: Phaser canvas + sidebar + brain editor
   PhaserGame.tsx        React <-> Phaser bridge
   bootstrap.ts          Startup: logger, services, brain registration
@@ -87,6 +87,8 @@ src/
 
   game/                 Phaser game layer
     main.ts               Phaser Game config + StartGame factory
+    creature-drawing.ts   Draws the creatures, in the simulation and on the home screen
+    home/                 The live world of the home screen, and how its creatures drift
     ground.ts             The drifting ground of the world
     obstacle-block.ts     Draws an obstacle as a solid block
     energy-gauge.ts       The gauge that shows a hungry creature's energy
@@ -94,6 +96,7 @@ src/
     scenes/               Boot -> Playground
 
   components/           React UI
+    home/                   The band at the top of the home screen
     Sidebar.tsx             Dashboard (playback, Liveliness, kinds, Dev Panel)
     dashboard/              The sections of the Dashboard, and the chart's history
 

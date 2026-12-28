@@ -890,8 +890,9 @@ Each provider keeps its own access, so several can stand ready at once. One of t
 is in use. Access is deleted only by the person, for the provider they remove it from.
 
 **The providers dialog** is the one place where access is given, changed and
-removed. It is a modal of its own. It opens over the brain editor from the panel, and
-over Settings from its Assistant row, and closing it returns to what stood under it,
+removed. It is a modal of its own. It opens over the brain editor from the panel,
+over Settings from its Assistant row, and over the home screen from the words "AI
+assistant" in its text. Closing it returns to what stood under it,
 as it was left. What is done in it takes effect at once.
 
 Its list has three groups, each shown only when it holds something:
@@ -973,6 +974,7 @@ the name stays the same.
 | `App.tsx` | builds the identity providers, the `CurrentIdentity` and the model provider list, and passes the manifest and tile docs of `ecosimTargetFacts` |
 | `AssistantSidePanel` | mounts the same region with the new surface |
 | `SettingsDialog` | an Assistant row in place of "Assistant Service URL": the provider in use, and a button that opens the providers dialog |
+| `HomeBand` | the home screen's text names the AI assistant, and those words are a button that opens the providers dialog |
 | `AppSettings` | drops `assistantServiceUrl`. The provider in use is kept in a storage entry of its own, since these settings are written as a whole and a Save would undo a choice made elsewhere |
 | `Sidebar` toolbar | the profile chip, at the left; about and documentation at the right. The home screen's header carries the same, with Settings. In a project, Settings is on the toolbar over the simulation, and at phone width in its menu |
 

@@ -4,6 +4,7 @@ import type { EcosimEnvironmentStore } from "@/services/ecosim-environment-store
 import { keepCanvasFitted } from "./canvas-fit";
 import { Boot } from "./scenes/Boot";
 import { Playground, SCENE_BRAIN_STATE_KEY, type SceneBrainState } from "./scenes/Playground";
+import { worldLook } from "./world-look";
 
 export { SCENE_BRAIN_STATE_KEY };
 
@@ -15,7 +16,7 @@ export const gameConfig: Phaser.Types.Core.GameConfig = {
   width: WORLD_WIDTH,
   height: WORLD_HEIGHT,
   parent: "game-container",
-  backgroundColor: "#2d3561",
+  ...worldLook,
   fps: { target: WORLD_FPS },
   scale: {
     mode: Scale.NONE,
@@ -24,8 +25,6 @@ export const gameConfig: Phaser.Types.Core.GameConfig = {
     resizeInterval: 0,
   },
   callbacks: { postBoot: keepCanvasFitted },
-  // For the generated textures, which are drawn several times smaller than they are.
-  render: { mipmapFilter: "LINEAR_MIPMAP_LINEAR" },
   physics: {
     default: "matter",
     matter: {

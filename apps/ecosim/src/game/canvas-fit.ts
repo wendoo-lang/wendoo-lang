@@ -2,11 +2,11 @@ import type { Game } from "phaser";
 import { WORLD_WIDTH } from "@/brain/world-definition";
 
 /**
- * Most pixels across the game's canvas: three for each pixel of the world. A
+ * Most pixels across the canvas of a game that shows the world: three for each pixel of the world. A
  * canvas shown with more pixels than this is stretched to them, so the cost of
  * drawing the world stops growing with the screen.
  */
-const MAX_CANVAS_WIDTH = 3 * WORLD_WIDTH;
+export const MAX_CANVAS_WIDTH = 3 * WORLD_WIDTH;
 
 /** The canvas is 4 to 3, as the world is, in whole pixels both ways. */
 const CANVAS_STEP = { width: 4, height: 3 } as const;

@@ -27,6 +27,8 @@ export type { AssistantSettingsProps } from "./settings/AssistantSettings";
 export { AssistantSettings } from "./settings/AssistantSettings";
 export type { BrowserProviderStorageOptions, StorageSignIn } from "./setup/browser-provider-storage";
 export { createBrowserProviderStorage } from "./setup/browser-provider-storage";
+export type { AssistantProvidersButtonProps } from "./setup/ProvidersButton";
+export { AssistantProvidersButton } from "./setup/ProvidersButton";
 export type {
   KeptConnection,
   ProviderChange,

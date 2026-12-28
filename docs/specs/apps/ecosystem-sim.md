@@ -146,6 +146,12 @@ apps/ecosim/
     game/                        # Phaser game layer
       main.ts                    # Phaser Game config factory (Matter, scenes, scaling)
       canvas-fit.ts              # Keeps the canvas at the size and pixel density of its place on the screen
+      world-look.ts              # The background and rendering settings every game of the app shares
+      creature-drawing.ts        # Draws the creatures, for the Playground and the home screen
+      destroy-game.ts            # Ends a game and gives its WebGL context back
+      home/
+        home-world.ts            # The live world of the home screen, a game of its own
+        home-drift.ts            # The calm motion of its creatures
       scenes/
         Boot.ts                  # Minimal boot -> starts Playground
         Playground.ts            # Main scene: spawning, rendering, collisions, input
@@ -164,6 +170,7 @@ apps/ecosim/
       color.ts                   # heatColor(), color space helpers
 
     components/
+      home/                      # The band at the top of the home screen, and the live world in it
       ProjectHeader.tsx          # Project menu, project name and rename
       Sidebar.tsx                # Dashboard: playback, Liveliness, archetype cards, Dev Panel
       dashboard/                 # The sections of the dashboard, and the history its chart draws
@@ -220,10 +227,17 @@ starter file reaches no project that exists. In folder mode, a folder project th
 brains, counts or obstacles is given the starter's three when it opens; one that stores any
 of them is left as it is.
 
-The home screen shows the examples (Meadow, Fish School, Pinball, Freeze Tag) under the person's own
-projects and above "On this computer", signed in or not. A card shows the example's picture,
-name and description, and is the size of a project's card. Choosing one creates a project from its document in the active
-collection, as New Project does from the starter, named as the example or "Name 2",
+The home screen has, from the top: a band with the live world, over which stand what the app is, one
+rule as a picture, New Project, and links to the documentation and to Wendoo on a micro:bit; the person's
+projects; the examples; and, when signed in, the projects "On this computer". The band's text says that the
+AI assistant can write the rules, and those words open the assistant's providers dialog, with a provider in
+use or without. The header stays in view.
+
+The home screen shows the examples (Meadow, Fish School, Pinball, Freeze Tag) under the
+person's own projects and above "On this computer", signed in or not. A card shows the
+example's picture with its name and description under it. The cards of all lists stand in
+one grid, with pictures of one size. Choosing one creates a project from its document in the
+active collection, as New Project does from the starter, named as the example or "Name 2",
 "Name 3" when that is taken, and opens it. Each choice makes another project; the shipped
 document is never stored or changed.
 
@@ -240,6 +254,29 @@ The picture is stored in the browser with the project's app data, as a JPEG data
 the key `picture`. A copy made inside the app has it too, and deleting the project deletes
 it. It is not part of the project a person exports: neither a `.wendoo` file nor
 `wendoo.json` holds it, the VS Code bridge does not send it, and folder mode takes none.
+
+### The Live World of the Home Screen
+
+A few creatures drift slowly over the ground of the simulation, as decoration: five herbivores, eight
+plants and a carnivore, or three, five and one where there is little room. Nothing hunts, eats, speaks,
+hungers or dies, and there are no gauges or obstacles. A herbivore glides off when the carnivore comes
+near, plants sway where they stand, and no two bodies touch.
+
+- `game/home/home-world.ts` is a small Phaser game of its own, without `Engine`, brains, physics or input. It
+  draws with the `Ground` and the creature drawing (`game/creature-drawing.ts`) of the Playground scene.
+  `game/home/home-drift.ts` moves the creatures. Their places follow from a fixed seed, so every visit
+  begins alike
+- The camera covers the band at 1.5 to 2 CSS pixels to a world pixel, by the room the creatures have. A band
+  wider than the whole world comes to at that scale is shown larger. The canvas has one pixel for each pixel
+  of the screen, up to the limit of the simulation's canvas (`MAX_CANVAS_WIDTH`)
+- On a wide screen the world fills the band, the creatures keep to the right of the text, and a shade lies
+  under the text. On a narrow one the world stands above the text
+- It drifts whatever `prefers-reduced-motion` says. A button in its corner pauses it, and the browser
+  remembers that, in `localStorage`
+- It starts once the projects have loaded and been painted. Its loop sleeps while it is paused or scrolled out
+  of view, and the browser gives a hidden page no frames. It is destroyed when the home screen goes
+- Without WebGL, or when it fails to start, the band is plain navy and has no pause button
+- Screen readers get one image description. It takes no pointer and no keyboard focus
 
 ### React <-> Phaser Bridge
 
@@ -420,9 +457,9 @@ All actor textures are procedurally generated via Phaser Graphics (no image asse
 
 - **Body**: A filled circle in archetype color, shaded in a darker tone of it (each channel times 0.72) with a hard edge. The shade is the part of the circle outside an equal circle moved toward the light by 0.3 of the radius. The light comes from above and a little to the right (0.55 radians clockwise of straight up), so the shade is a crescent along the bottom that leans left.
 - **Eyes**: Carnivores and herbivores have two white circles near the front, each with a black pupil (1.5px radius). The pupils are fixed in the eyes. A plant has none; its eye texture is blank.
-- An actor is drawn as two game objects of one size. The Matter sprite carries the physics body and the eyes, and turns as the actor turns. The body is an image right under it that never turns, so the shade is at the bottom whichever way the actor faces. `Playground.update` puts each image where its sprite stands, after the refresh's physics steps and before it is drawn, and the image is destroyed with the sprite.
+- `game/creature-drawing.ts` makes the textures of bodies and eyes. An actor is drawn as two game objects of one size. The Matter sprite carries the physics body and the eyes, and turns as the actor turns. The body is an image right under it that never turns, so the shade is at the bottom whichever way the actor faces. `Playground.update` puts each image where its sprite stands, after the refresh's physics steps and before it is drawn, and the image is destroyed with the sprite.
 - Each archetype has one body texture and one eye texture, generated once for the game and shared across all instances.
-- The textures of bodies, eyes and blips are 128 pixels square whatever the size of the canvas, more than the largest canvas shows any of them with, and the browser keeps smaller copies of each (mipmaps) for where it is shown smaller. The scale that brings a texture to its size in the world is the picture's alone and does not reach the physics body.
+- The textures of bodies, eyes and blips are 128 pixels square whatever the size of the canvas, more than the largest canvas of the simulation shows any of them with, and the browser keeps smaller copies of each (mipmaps) for where it is shown smaller. The scale that brings a texture to its size in the world is the picture's alone and does not reach the physics body.
 
 Additional per-actor visuals:
 

@@ -4,49 +4,53 @@ import { cn } from "../lib/utils";
 
 /** The grid every list of cards stands in, so that the cards of all lists are one size. */
 export function CardGrid(props: React.ComponentProps<"ul">) {
-  return <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4" {...props} />;
+  return <ul className="grid grid-cols-2 gap-x-3.5 gap-y-6 sm:gap-x-5 md:grid-cols-4" {...props} />;
 }
 
-/** The frame every card of a home screen stands in, as an item of its list. Its pictures and words come first, then its {@link CardButton}. */
+/** One card of a home screen, as an item of its list. Its {@link CardPicture} and {@link CardText} come first, then its {@link CardButton}. */
 export function CardFrame({ className, ...props }: React.ComponentProps<"li">) {
-  return (
-    <li
-      className={cn(
-        "group relative list-none overflow-hidden rounded-lg border bg-card text-card-foreground shadow-sm transition-all sm:hover:scale-[1.02] sm:hover:shadow-md",
-        className
-      )}
-      {...props}
-    />
-  );
+  return <li className={cn("group relative list-none", className)} {...props} />;
 }
 
+const PICTURE_CLASSES =
+  "block aspect-4/3 w-full rounded-2xl border-2 border-border object-cover transition group-hover:border-ring sm:group-hover:-translate-y-0.5";
+
 /**
- * The picture at the top of a card, as an image 4 wide to 3 high, whose top
- * and bottom are cut off on a narrow screen. Without `src` a block of the same
- * shape stands there, painted by `blankClassName`. Decoration: screen readers
- * pass it over.
+ * The framed picture at the top of a card, as an image 4 wide to 3 high.
+ * Without `src` a block of the same shape stands there, painted by
+ * `blankClassName` and holding `children`. Decoration: screen readers pass it
+ * over.
  */
-export function CardPicture({ src, blankClassName }: { src: string | undefined; blankClassName?: string }) {
-  const shape = "block aspect-video w-full object-cover sm:aspect-4/3";
+export function CardPicture({
+  src,
+  blankClassName,
+  children,
+}: {
+  src: string | undefined;
+  blankClassName?: string;
+  children?: React.ReactNode;
+}) {
   return src === undefined ? (
-    <div aria-hidden="true" className={cn(shape, blankClassName)} />
+    <div aria-hidden="true" className={cn(PICTURE_CLASSES, blankClassName)}>
+      {children}
+    </div>
   ) : (
-    <img src={src} alt="" className={shape} />
+    <img src={src} alt="" className={PICTURE_CLASSES} />
   );
 }
 
 /**
- * The words under a card's picture, in an area of one height for every card: a
- * title of one line, and up to three small lines under it. Screen readers pass
- * over the title, which the {@link CardButton} says.
+ * The words under a card's picture: a title of one line, and up to three
+ * smaller lines under it. Screen readers pass over the title, which the
+ * {@link CardButton} says.
  */
-export function CardText({ title, children }: { title: string; children: React.ReactNode }) {
+export function CardText({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
-    <div className="h-24 p-3">
-      <div aria-hidden="true" className="truncate text-sm font-medium">
+    <div className="mt-3 min-h-18">
+      <div aria-hidden="true" className="truncate text-[1.0625rem] leading-snug font-semibold">
         {title}
       </div>
-      <div className="mt-1 line-clamp-3 text-xs text-muted-foreground">{children}</div>
+      <div className="mt-1 line-clamp-3 text-[0.9375rem] leading-snug text-muted-foreground">{children}</div>
     </div>
   );
 }
@@ -56,7 +60,7 @@ export function CardButton(props: React.ComponentProps<"button">) {
   return (
     <button
       type="button"
-      className="absolute inset-0 z-0 cursor-pointer rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      className="absolute -inset-1 z-0 cursor-pointer rounded-[1.25rem] outline-none focus-visible:ring-2 focus-visible:ring-ring"
       {...props}
     />
   );

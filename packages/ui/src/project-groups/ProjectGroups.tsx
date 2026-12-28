@@ -40,6 +40,8 @@ export interface ProjectGroupsProps {
   /** Called after the person confirmed on the card. */
   onDelete: (id: string) => void;
   onCreate: () => void;
+  /** A line on the card that creates a project, on what a new one holds. */
+  createNote?: string;
   onImport: () => void;
   /** The app's examples, under the person's own projects. */
   examples?: ProjectExamples;
@@ -48,6 +50,9 @@ export interface ProjectGroupsProps {
   /** Whether a choice is being carried out. The groups then take no pointer and read as busy. */
   isBusy?: boolean;
 }
+
+const HEADING_CLASSES = "text-2xl leading-tight font-semibold tracking-tight";
+const NOTE_CLASSES = "mt-1.5 text-[0.9375rem] leading-normal text-muted-foreground";
 
 /**
  * The projects of an app's home screen, as cards: the person's own with a card
@@ -62,6 +67,7 @@ export function ProjectGroups({
   onOpen,
   onDelete,
   onCreate,
+  createNote,
   onImport,
   examples,
   copySource,
@@ -88,28 +94,33 @@ export function ProjectGroups({
           if (e.key === "Escape") setConfirmingId(null);
         }}
       >
-        <div className="flex items-center justify-between gap-3">
-          <h2 id={`${id}-title`} className="text-base font-semibold">
+        <div className="flex items-center justify-between gap-4">
+          <h2 id={`${id}-title`} className={HEADING_CLASSES}>
             {title}
           </h2>
-          <Button variant="outline" size="sm" data-project-import onClick={onImport}>
+          <Button
+            variant="outline"
+            className="h-11 shrink-0 rounded-xl text-[0.9375rem] text-foreground"
+            data-project-import
+            onClick={onImport}
+          >
             <Upload aria-hidden="true" />
             Import
           </Button>
         </div>
         {note !== undefined && (
-          <p id={`${id}-note`} className="mt-1 text-sm text-muted-foreground">
+          <p id={`${id}-note`} className={cn(NOTE_CLASSES, "mt-0.5")}>
             {note}
           </p>
         )}
-        <div className="mt-3">
+        <div className="mt-5">
           <ProjectCards
             projects={projects}
             labelledBy={`${id}-title`}
             describedBy={note === undefined ? undefined : `${id}-note`}
             action="Open"
             onSelect={onOpen}
-            creation={{ onCreate, buttonRef: createRef }}
+            creation={{ onCreate, buttonRef: createRef, note: createNote }}
             deletion={{
               confirmingId,
               onConfirmingChange: setConfirmingId,
@@ -123,11 +134,11 @@ export function ProjectGroups({
         </div>
       </section>
       {examples && (
-        <section data-project-examples aria-labelledby={`${id}-examples-title`} className="mt-8 border-t pt-6">
-          <h2 id={`${id}-examples-title`} className="text-base font-semibold">
+        <section data-project-examples aria-labelledby={`${id}-examples-title`} className="mt-12">
+          <h2 id={`${id}-examples-title`} className={HEADING_CLASSES}>
             {examples.title}
           </h2>
-          <p id={`${id}-examples-note`} className="mt-1 mb-3 text-sm text-muted-foreground">
+          <p id={`${id}-examples-note`} className={cn(NOTE_CLASSES, "mb-5")}>
             {examples.note}
           </p>
           <ExampleCards
@@ -139,11 +150,11 @@ export function ProjectGroups({
         </section>
       )}
       {copySource && copySource.projects.length > 0 && (
-        <section data-project-copy-source aria-labelledby={`${id}-copy-title`} className="mt-8 border-t pt-6">
-          <h2 id={`${id}-copy-title`} className="text-base font-semibold">
+        <section data-project-copy-source aria-labelledby={`${id}-copy-title`} className="mt-12">
+          <h2 id={`${id}-copy-title`} className={HEADING_CLASSES}>
             {copySource.title}
           </h2>
-          <p id={`${id}-copy-note`} className="mt-1 mb-3 text-sm text-muted-foreground">
+          <p id={`${id}-copy-note`} className={cn(NOTE_CLASSES, "mb-5")}>
             {copySource.note}
           </p>
           <ProjectCards
