@@ -92,10 +92,9 @@ export async function addOffer(
 
 /**
  * `offers` with every install that put a library in the project telling
- * `onAdded` the coordinate it added, so whoever stands the session can carry the
- * news. An attempt that added nothing -- a refusal, a failure, or a library the
- * project already held -- tells nobody. Answers `undefined` for `undefined`,
- * which leaves every offer inert as it was.
+ * `onAdded` the coordinate it added. An attempt that added nothing -- a refusal,
+ * a failure, or a library the project already held -- tells nobody. Answers
+ * `undefined` for `undefined`, which leaves every offer inert.
  *
  * @param offers - The shelf and install the host stands, from {@link LibraryOffers}.
  * @param onAdded - Called with the coordinate of each library an install added.

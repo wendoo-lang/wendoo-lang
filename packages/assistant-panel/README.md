@@ -18,11 +18,8 @@ the panel and the settings row are shown, and where a person's access is kept.
 - **Settings** (`AssistantSettings`) -- the assistant's row of an app's settings,
   which opens the providers dialog without a brain open
 - **Edited brain** (`createEditedBrainWorkspaces`, `createPersonActivity`,
-  `brainSurfaceOf`, `brainPlacesOf`) -- what connects either way of running the
-  assistant to the app's brain editor
-- **A session with a service** (`AssistantProvider`, `AssistantSurface`,
-  `createWebSocketConnect`) -- a conversation a remote service answers over the
-  `@wendoo/assistant-relay` messages, with a surface of its own
+  `brainSurfaceOf`, `brainPlacesOf`) -- what connects the assistant to the
+  app's brain editor
 
 An app that does not import this package has no assistant in its tree at all.
 
@@ -55,10 +52,6 @@ resolve: {
 ```
 
 ## Integration
-
-An app runs the assistant in its own page, or connects to a service.
-
-### In the page
 
 Build the assistant once, over the app's editor, its storage and its `TargetFacts`
 from `@wendoo/assistant-bridge` (`target` below), and mount its panel in the
@@ -130,7 +123,7 @@ What a turn did is read from the harness's `TurnEvent`s, and the panel shows
 neither the tool calls nor a proposal the editor refused. The copy control in the
 header writes all of it out for diagnosis.
 
-#### Providers
+### Providers
 
 The app lists the providers it offers, each with what a person is told before its
 code is loaded: a name, what a request costs them, and a `load` that imports the
@@ -149,7 +142,7 @@ the dialog and the settings row all draw from it.
   place until the person chooses.
 - Where no choice was ever stored, the first listed provider with access is in use.
 
-#### Whose access is
+### Whose access is
 
 In an app with a sign-in, access and choice belong to whoever is signed in as they are
 given. What is given while nobody is belongs to everyone who uses the browser: it is
@@ -171,7 +164,7 @@ stopped using the provider they had (`hasStopped`).
 does when the storage reads a `CurrentIdentity`, which is subscribed to the sign-in from
 its creation.
 
-#### A provider reached with a sign-in
+### A provider reached with a sign-in
 
 List such a provider with a `session`: the `SessionAccess` of the app's own sign-in,
 and what signs the person out. Both are read before the provider's code is loaded.
@@ -218,7 +211,7 @@ settings, over those, and `AssistantIntroduction` over the home screen. Showing 
 
 What is done in it takes effect at once, whatever the app's Save does.
 
-#### Access and the app's open tabs
+### Access and the app's open tabs
 
 The app keeps the access and the choice in its own `ProviderStorage`. `subscribe`
 is how one tab hears what another did. The news names the provider and says whether
@@ -241,7 +234,7 @@ no turn on another provider. What waits is dropped when no provider is left in u
 The conversations stay, and carry on once one is. An app whose storage cannot carry
 news returns an unsubscribe function and never calls the listener.
 
-#### The change list
+### The change list
 
 `changeList` works out what a turn did to the brain from the commands it landed
 and the brain it found: which rules it added, changed and removed, and which
@@ -262,37 +255,6 @@ it, counts as no rule.
 | emptied a rule that still stands | one changed row |
 | added a page | a row for the page |
 | removed a page | one row, saying how many rules went with it, blank ones left out |
-
-### With a service
-
-Wrap the app mount in `AssistantProvider`, supplying the channel factory, the
-tool manifest the handshake declares, and the workspace a brain's tool calls run
-against. Nothing connects until a brain's session is opened or its first `send`.
-When the manifest declares `simulate`, also pass the `adapter` those calls rehearse
-in; without one they are answered with an error.
-
-```tsx
-import { AssistantProvider, AssistantSurface, createWebSocketConnect } from "@wendoo/assistant-panel";
-
-<AssistantProvider
-  connect={createWebSocketConnect(serviceUrl)}
-  manifest={manifest}
-  workspace={workspaceFor}
->
-  <App />
-</AssistantProvider>;
-```
-
-Mount the surface anywhere under the provider, naming the entity whose brain is
-open:
-
-```tsx
-<AssistantSurface name={editedBrain.name()} />
-```
-
-```tsx
-const { status, record, send, stop, setActiveBrain, openSession } = useAssistant();
-```
 
 ## Package Layout
 
@@ -338,7 +300,7 @@ src/
     fields.tsx                      The fields and notes the views share
     LoadAgain.tsx                   What to do about a provider that did not load
     words.ts                        What the setup and the settings say
-  conversation/                     Drawing shared by both ways, and the relay record
+  conversation/                     The pieces a conversation is drawn from
     brain-places.tsx                Where the rules and pages of the open brain stand
     tile-visuals.tsx                How the brain's tiles look
     TileChip.tsx                    A tile, rule or page drawn as the chip that names it
@@ -347,26 +309,12 @@ src/
     library-offers.tsx, LibraryCard.tsx  An offered library and the card it is added from
     RequestBox.tsx                  The box a request is typed in, with Send or Stop
     WaitingAskView.tsx              A request that waits for the running turn
-    CopyControl.tsx, Fold.tsx, bubbles.tsx, following-scroll.ts
-```
-
-Only a session with a service uses these, and they go together when no app
-connects to one:
-
-```
-src/
-  AssistantProvider.tsx, AssistantSurface.tsx, ConversationView.tsx, assistant-context.ts
-  app/service-url.ts
-  conversation/                     activity, blocks, call-identity, edit-story, export, run,
-                                    standing, store, tool-payloads
-  session/
-  testing/
+    CopyControl.tsx, FoldChevron.tsx, bubbles.tsx, following-scroll.ts
 ```
 
 ## Dependencies
 
 - **@wendoo/assistant-harness** -- the conversations the assistant runs in the page
-- **@wendoo/assistant-relay** -- the messages and conversation record of a session with a service
 - **@wendoo/assistant-providers** -- what a model provider is; its root entry only
 - **@wendoo/assistant-bridge** -- the tools a turn's calls are served with
 - **React 19** (peer dependency)

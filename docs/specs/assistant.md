@@ -970,7 +970,7 @@ the name stays the same.
 
 | Place | Change |
 | --- | --- |
-| `App.tsx` | builds the identity providers, the `CurrentIdentity` and the model provider list, and passes the manifest and tile docs of `ecosimTargetFacts` in place of the relay connection and rehearsal adapter |
+| `App.tsx` | builds the identity providers, the `CurrentIdentity` and the model provider list, and passes the manifest and tile docs of `ecosimTargetFacts` |
 | `AssistantSidePanel` | mounts the same region with the new surface |
 | `SettingsDialog` | an Assistant row in place of "Assistant Service URL": the provider in use, and a button that opens the providers dialog |
 | `AppSettings` | drops `assistantServiceUrl`. The provider in use is kept in a storage entry of its own, since these settings are written as a whole and a Save would undo a choice made elsewhere |
@@ -1158,7 +1158,7 @@ holds.
 
 ## Order of work
 
-1. **Harness, Anthropic, and today's panel.** In this order:
+1. **Harness and Anthropic.** Done. In this order:
    - The harness package: the loop, the prompt and the scripted transport.
      `simulate` is off the tool list, and the prompt and tile docs do not speak
      of rehearsal. `docs/specs/proposals/llm-brain-generation.md`, which
@@ -1169,25 +1169,15 @@ holds.
    - A runner that sends a fixed list of requests through the harness in Node and
      records the brains, the refused proposals and the cost. It is how the
      prompt, the model and the effort are chosen.
-   - ecosim's existing panel over the harness. The harness answers the panel's
-     `connect` option in the page, speaking the `assistant-relay` messages the
-     panel already reads. Done when a person can enter an Anthropic key and have
-     a brain edited.
-2. **The panel of this design.** Turn events in place of the relay messages, the
+2. **The panel of this design.** Done. It draws from the harness's turn events: the
    activity indicator, the change list, setup and Settings. Then, in this order:
    - the providers dialog and the switcher, with the local model as the second provider;
    - target facts in place of the adapter;
    - OpenAI.
-
-   Done when a person can switch between a Claude key and a local model in ecosim, and
-   nothing in ecosim uses `assistant-relay` or loads the rehearsal world.
-3. **Hugging Face.** In this order:
+3. **Hugging Face.** Done. In this order:
    - `identity` with Hugging Face as its only provider, and the profile chip;
    - the model provider, with its model chosen by trial runs;
    - the profile's own projects, as `docs/specs/profile-workspaces.md` describes.
-
-   Done when one sign-in from the chip leaves the assistant ready with the open project
-   kept, and the original still among the shared ones.
 4. **Hosted for partners.** First the service: the account contract, sign-in,
    accounts, the wallet, invites, then the model proxy. Then the app's side:
    `identity/wendoo-account` and the hosted provider. Done when an invited
@@ -1198,8 +1188,7 @@ holds.
 
 Nothing in steps 1 to 3 needs a Wendoo account or a service of ours.
 
-`assistant-relay` stays until no app connects through it, then is removed. A
-model is chosen for a provider only after a fixed set of requests has been
+A model is chosen for a provider only after a fixed set of requests has been
 run on it and judged on whether turns finish, how many proposals are refused,
 whether the expected rules and tiles are present, a person's reading of the
 result, and cost.

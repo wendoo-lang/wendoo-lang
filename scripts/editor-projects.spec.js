@@ -164,13 +164,13 @@ describe("editor project coverage", () => {
   }
 
   test("a package source file still belongs to its build project", async () => {
-    const controlFile = join(repoRoot, "packages", "assistant-relay", "src", "session.ts");
+    const controlFile = join(repoRoot, "packages", "join-codes", "src", "triplet.ts");
     server.notify("open", { file: controlFile });
     const info = await server.request("projectInfo", { file: controlFile, needFileNameList: false });
     server.notify("close", { file: controlFile });
     assert.equal(
       relative(repoRoot, info.body?.configFileName ?? "(none)"),
-      join("packages", "assistant-relay", "tsconfig.json")
+      join("packages", "join-codes", "tsconfig.json")
     );
   });
 });

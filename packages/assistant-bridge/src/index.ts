@@ -86,7 +86,7 @@ export type {
 } from "./tools/propose-edit.js";
 export { batchReplayStepMs, proposeEdit, proposeEditBatch, resolveRunEntry } from "./tools/propose-edit.js";
 export type { CatalogGroup, CatalogTile, CatalogView } from "./tools/read-catalog.js";
-export { catalogTiles, catalogTilesInScope, readCatalog } from "./tools/read-catalog.js";
+export { catalogTiles, catalogTilesInScope, environmentTiles, readCatalog } from "./tools/read-catalog.js";
 export type { LibraryShelfEntry, LibraryShelfView } from "./tools/read-libraries.js";
 export { readLibraries } from "./tools/read-libraries.js";
 export type {

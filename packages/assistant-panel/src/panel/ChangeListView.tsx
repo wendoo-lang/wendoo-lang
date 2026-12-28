@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useRef } from "react";
 import type { ChangeList, PageChange, RuleChange, RuleChangeKind } from "../assistant/change-list";
 import { useBrainPlaces } from "../conversation/brain-places";
-import { FoldChevron } from "../conversation/Fold";
+import { FoldChevron } from "../conversation/FoldChevron";
 import { RuleCard } from "../conversation/RuleCard";
 import { showing } from "../conversation/references";
 import { changeHeading, rulesGoneWords } from "./change-words";

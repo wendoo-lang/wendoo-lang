@@ -1,8 +1,5 @@
 import type { RuleSideName } from "@wendoo/assistant-bridge";
-import { assertUnreachable } from "@wendoo/core";
 import type { IBrainTileDef, ITileCatalog } from "@wendoo/core/brain";
-import { isActionTileDef } from "@wendoo/core/brain";
-import type { ActionKind } from "@wendoo/core/runtime";
 import type { BrainEditorConfig } from "@wendoo/ui/brain-editor/BrainEditorContext";
 import { kDefaultTileHue, resolveTileVisualFrom } from "@wendoo/ui/brain-editor/tile-visual-utils";
 import type { TileVisual } from "@wendoo/ui/brain-editor/types";
@@ -91,54 +88,6 @@ export function useTileLooks(): ReadTileLook {
         const tileDef = catalog.get(tileId);
         if (tileDef === undefined) continue;
         return lookOf(surface, tileDef, side);
-      }
-      return undefined;
-    },
-    [surface]
-  );
-}
-
-/** How one host call reads on screen, and what the call does. */
-export interface CallLook extends TileLook {
-  /** `true` where the call reaches out to the world, as an actuator's does; `false` for every other call. */
-  readonly acts: boolean;
-}
-
-/** Whether a call of an action of `kind` reaches out to the world: true for an actuator, false for every other kind. */
-function actsOnTheWorld(kind: ActionKind): boolean {
-  switch (kind) {
-    case "actuator":
-      return true;
-    case "sensor":
-    case "shaper":
-    case "conversion":
-      return false;
-    default:
-      return assertUnreachable(kind);
-  }
-}
-
-/**
- * How the tile a host call is made by reads, looked up by the stable action key
- * the call reports. Answers `undefined` where no tile of the brain declares that
- * action, which {@link unresolvedTileLook} gives the caller's own word for.
- */
-export type ReadCallLook = (action: string) => CallLook | undefined;
-
-/**
- * Reads how the tile behind a host call looks, against the brain the host
- * stands. Where the host stands none, every call answers `undefined`.
- */
-export function useCallLooks(): ReadCallLook {
-  const surface = useContext(BrainSurfaceContext);
-
-  return useCallback<ReadCallLook>(
-    (action) => {
-      for (const catalog of surface?.tileCatalogs ?? []) {
-        const tileDef = catalog.find((held) => isActionTileDef(held) && held.action.key === action);
-        if (tileDef === undefined) continue;
-        const acts = isActionTileDef(tileDef) && actsOnTheWorld(tileDef.action.kind);
-        return { ...lookOf(surface, tileDef, undefined), acts };
       }
       return undefined;
     },

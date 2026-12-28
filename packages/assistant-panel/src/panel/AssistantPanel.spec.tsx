@@ -226,6 +226,7 @@ describe("a finished turn", () => {
     assert.doesNotMatch(tagOf(markup, "data-assistant-changes")!, /\sopen/);
     assert.equal(tagOf(markup, "data-assistant-activity"), undefined);
     assert.ok(isUsable(markup, "data-assistant-export"));
+    assert.match(tagOf(markup, "data-assistant-export")!, /="ready"/);
   });
 
   test("that changed nothing stands no list", async () => {

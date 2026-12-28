@@ -36,7 +36,6 @@ Wendoo draws inspiration from other tile-based programming systems past and pres
 | [@wendoo/assistant-bridge](packages/assistant-bridge/) | Assistant bridge -- the open tool contract, catalog digest, trace summarizer, target adapter interface, and rehearsal adapter kit |
 | [@wendoo/assistant-harness](packages/assistant-harness/) | Assistant harness -- the agent loop, system prompt, conversation and turn events, and the transport contract a model provider implements |
 | [@wendoo/assistant-providers](packages/assistant-providers/) | Assistant providers -- what a model provider of the assistant is, and the providers themselves, each under its own entry |
-| [@wendoo/assistant-relay](packages/assistant-relay/) | Assistant relay protocol -- the session handshake, turn events, and tool-call wire an assistant service speaks with a client |
 | [@wendoo/identity](packages/identity/) | Who is signed in to an app -- what an identity provider is, the current identity, and sign-in with Hugging Face |
 | [@wendoo/api-contract](packages/api-contract/) | The open contract of the Wendoo API service -- account session, connection tickets, the cross-site handoff, and their client-side support |
 | [@wendoo/service-api](packages/service-api/) | Request/response schemas, shared enums, error shapes, and serialization formats for backend service APIs |

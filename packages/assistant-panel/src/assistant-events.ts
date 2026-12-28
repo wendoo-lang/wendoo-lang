@@ -15,8 +15,8 @@ export interface AssistantEventProps {
   "assistant.provider.select": { provider: string };
   /** Access the person gave in the assistant was not taken, or a sign-in begun there failed. */
   "assistant.provider.fail": { provider: string; code: AccessFailure };
-  /** A request of the person's went to the provider in use, once per request. A session with a service names none. */
-  "assistant.send": { provider: string } | undefined;
+  /** A request of the person's went to the provider in use, once per request. */
+  "assistant.send": { provider: string };
   /** A turn failed, once per turn: the provider it ran on, and why. */
   "assistant.turn.fail": { provider: string; code: ProviderErrorCode | "tool-failed" };
 }

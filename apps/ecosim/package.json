@@ -82,8 +82,6 @@
         "../../packages/service-api/dist/**",
         "../../packages/app-host/package.json",
         "../../packages/app-host/dist/**",
-        "../../packages/assistant-relay/package.json",
-        "../../packages/assistant-relay/dist/**",
         "../../packages/assistant-bridge/package.json",
         "../../packages/assistant-bridge/dist/**",
         "../../packages/assistant-harness/package.json",

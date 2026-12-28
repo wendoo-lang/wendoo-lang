@@ -12,12 +12,13 @@ import {
   type ShaperDomain,
 } from "@wendoo/core/runtime";
 import { CATALOG_TEXT_LIMITS, sanitizeArgsText, sanitizeCatalogTile } from "../catalog/sanitize.js";
-import type { CatalogScope } from "../catalog/scope.js";
+import { CatalogScope } from "../catalog/scope.js";
 import { createValueLabeler, renderValue } from "../kit/value-text.js";
+import type { TargetFacts } from "../target/target-facts.js";
 import { admitsLongFormDocs } from "./featuring.js";
 import { assistantSectionFromMarkdown, descriptionFromMarkdown } from "./tile-descriptions.js";
 import type { ToolInput } from "./tool-schemas.js";
-import { type AuthoringWorkspace, tileCatalogsOf, tilesByScope } from "./workspace.js";
+import { type AuthoringWorkspace, createAuthoringWorkspace, tileCatalogsOf, tilesByScope } from "./workspace.js";
 
 /** One tile as `read_catalog` describes it. */
 export interface CatalogTile {
@@ -415,4 +416,16 @@ export function readCatalog(workspace: AuthoringWorkspace, input: ToolInput<"rea
     if (tiles.length > 0) groups.push({ scope: group.scope, tiles });
   }
   return { groups, total };
+}
+
+/** Name of the empty document {@link environmentTiles} reads the catalog over. */
+const catalogBrainName = "catalog";
+
+/**
+ * The tiles a fresh authoring environment for `target` lists, core's and the
+ * target's own, sorted by tile id. No tile minted into a document is among them.
+ */
+export function environmentTiles(target: Pick<TargetFacts, "modules" | "tileDocs">): readonly CatalogTile[] {
+  const workspace = createAuthoringWorkspace(target, catalogBrainName);
+  return catalogTilesInScope(readCatalog(workspace, {}), CatalogScope.Environment);
 }

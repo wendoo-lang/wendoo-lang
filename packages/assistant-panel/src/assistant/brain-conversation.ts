@@ -340,7 +340,7 @@ export class BrainConversation {
 
   private reportSent(): void {
     const { inUse } = this.options.providers.getState();
-    trackAssistantEvent(this.options.telemetry, "assistant.send", inUse && { provider: inUse.listed.id });
+    if (inUse) trackAssistantEvent(this.options.telemetry, "assistant.send", { provider: inUse.listed.id });
   }
 
   /** Run one turn from its start to its end, once `after` has settled, on the provider in use as it starts. */

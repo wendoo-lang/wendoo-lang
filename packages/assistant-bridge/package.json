@@ -53,10 +53,6 @@
       "types": "./dist/kit/node.d.ts",
       "import": "./dist/kit/node.js"
     },
-    "./relay": {
-      "types": "./dist/relay/index.d.ts",
-      "import": "./dist/relay/index.js"
-    },
     "./testing": {
       "types": "./dist/testing/index.d.ts",
       "import": "./dist/testing/index.js"
@@ -92,7 +88,6 @@
       "command": "tsc --build tsconfig.prod.json",
       "dependencies": [
         "../app-host:build:prod",
-        "../assistant-relay:build:prod",
         "../core:build:prod"
       ],
       "files": [
@@ -112,7 +107,6 @@
   },
   "dependencies": {
     "@wendoo/app-host": "file:../app-host",
-    "@wendoo/assistant-relay": "file:../assistant-relay",
     "@wendoo/core": "file:../core",
     "zod": "^4.3.6"
   },

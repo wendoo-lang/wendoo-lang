@@ -26,7 +26,7 @@ import type { CatalogFeaturing } from "./featuring.js";
 import { admitsLongFormDocs } from "./featuring.js";
 import { proposeEdit } from "./propose-edit.js";
 import type { CatalogTile, CatalogView } from "./read-catalog.js";
-import { catalogTiles, catalogTilesInScope, readCatalog } from "./read-catalog.js";
+import { catalogTiles, catalogTilesInScope, environmentTiles, readCatalog } from "./read-catalog.js";
 import type { AuthoringWorkspace } from "./workspace.js";
 import { createAuthoringWorkspace } from "./workspace.js";
 
@@ -117,6 +117,26 @@ describe("the scopes read_catalog groups tiles under", () => {
 
     assert.deepEqual(view.groups, []);
     assert.ok(view.total > 0);
+  });
+});
+
+describe("the tiles a target's environment lists", () => {
+  test("are the environment scope of a document's catalog, and nothing the document minted", () => {
+    const view = readCatalog(workspace(), {});
+
+    const tiles = environmentTiles(createTargetAdapter());
+
+    assert.ok(tiles.some((tile) => tile.tileId === installedSensor));
+    assert.deepEqual(tiles, catalogTilesInScope(view, CatalogScope.Environment));
+    assert.ok(catalogTiles(view).length > tiles.length, "the document lists a page tile of its own");
+  });
+
+  test("digest to the same text for every build of the same target", () => {
+    const [first, second] = [createTargetAdapter(), createTargetAdapter()].map(
+      (adapter) => catalogDigest(environmentTiles(adapter)).text
+    );
+
+    assert.equal(first, second);
   });
 });
 

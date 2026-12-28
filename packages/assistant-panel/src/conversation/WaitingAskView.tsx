@@ -34,8 +34,8 @@ function SendNowGlyph() {
  * One ask waiting its turn, drawn in the bubble the person speaks from and
  * dimmed for as long as it waits, with the control that takes it now standing
  * beside it. Tapping the bubble takes the ask back and tapping the control sends
- * it ahead of everything else waiting; each takes no tap where the host takes
- * none.
+ * it ahead of everything else waiting. The control takes no tap without
+ * `onSendNow`.
  */
 export function WaitingAskView({
   ask,
@@ -43,7 +43,7 @@ export function WaitingAskView({
   onSendNow,
 }: {
   ask: WaitingAsk;
-  onCancelAsk?: ((id: string) => void) | undefined;
+  onCancelAsk: (id: string) => void;
   onSendNow?: ((id: string) => void) | undefined;
 }) {
   return (
@@ -62,9 +62,7 @@ export function WaitingAskView({
       <button
         type="button"
         data-assistant-pending={ask.id}
-        data-assistant-bubble="ask"
-        disabled={onCancelAsk === undefined}
-        onClick={onCancelAsk === undefined ? undefined : () => onCancelAsk(ask.id)}
+        onClick={() => onCancelAsk(ask.id)}
         className={`${askBubbleClasses} ${waitingAskClasses} text-left text-sm text-foreground pointer-coarse:min-h-11`}
       >
         {ask.text}

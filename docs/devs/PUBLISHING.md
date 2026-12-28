@@ -12,17 +12,16 @@ api-contract      (no local deps)
 bridge-protocol   (no local deps)
 core              (no local deps)
 identity          (no local deps)
-assistant-relay   -> core
 service-api       -> core
 ui                -> core
 app-host          -> core, service-api
 docs              -> core, ui
 ts-compiler       -> core, service-api
 bridge-client     -> bridge-protocol, core, service-api
-assistant-bridge  -> app-host, assistant-relay, core
+assistant-bridge  -> app-host, core
 assistant-harness -> assistant-bridge, core
 assistant-providers -> assistant-harness, assistant-bridge (dev)
-assistant-panel   -> assistant-bridge, assistant-harness, assistant-providers, assistant-relay, core, ui
+assistant-panel   -> assistant-bridge, assistant-harness, assistant-providers, core, ui
 bridge-app        -> app-host, bridge-client, bridge-protocol, core, ts-compiler
 wendoo            -> app-host, assistant-bridge, service-api
 ```

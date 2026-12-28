@@ -18,8 +18,6 @@ orchestration, no keys -- a harness supplies those.
 - `@wendoo/assistant-bridge/kit/node` -- the conformance suite a target runs
   against its own adapter, and the readers of its identity and its tile
   documentation. Node only.
-- `@wendoo/assistant-bridge/relay` -- serves the tool calls of a remote service
-  over the `@wendoo/assistant-relay` messages.
 - `@wendoo/assistant-bridge/testing` -- a fake target adapter over the
   kit, for exercising the tools and the suite without a target. Node only.
 
@@ -31,7 +29,7 @@ from the last two, and every tool but `simulate` runs on the workspace alone.
 
 `simulate` rehearses a brain in the target's world, so it also takes a
 `TargetAdapter`, which is the facts and a way to run that world. Give one to
-`executeToolCall` or `serveToolCalls` to serve `simulate` calls; without it they
+`executeToolCall` to serve `simulate` calls; without it they
 are refused with `serving_failed`.
 
 ## Implementing a rehearsal adapter
