@@ -65,13 +65,25 @@ const LIT_CIRCLE_SHIFT = 0.3;
 /** Brightness of the shaded part of a body, as a part of the body color's own. */
 const SHADE_BRIGHTNESS = 0.72;
 
+/**
+ * Side in pixels of the texture a circle is drawn on, a body, its eyes or a
+ * blip. It has more pixels than the largest canvas shows any of them with. A
+ * power of two, the only sizes a browser makes the smaller copies for that keep
+ * a texture smooth where it is shown much smaller.
+ */
+const TEXTURE_SIZE = 128;
+/** Clear space in a texture around the circle, in units of the circle's radius. */
+const TEXTURE_MARGIN = 1;
+/** Pixels of the texture to one unit of the radius of a circle of `radius`. */
+const textureDensity = (radius: number) => TEXTURE_SIZE / (2 * (radius + TEXTURE_MARGIN));
+
 /** Texture of a kind's body, drawn upright. */
 const bodyTextureKey = (archetype: Archetype) => `tex_${archetype}_body`;
 /** Texture of a kind's eyes, facing right. Blank for a plant. */
 const eyesTextureKey = (archetype: Archetype) => `tex_${archetype}_eyes`;
 
 /**
- * Draw a body that fills a square texture of side `2 * radius`: the part of its
+ * Draw a body in the square from (0, 0) of side `2 * radius`: the part of its
  * circle inside an equal circle moved toward the light in `color`, and the
  * crescent left over in a darker tone.
  */
@@ -97,7 +109,7 @@ function drawBody(graphics: Phaser.GameObjects.Graphics, { radius, color }: Arch
   graphics.fillPath();
 }
 
-/** Draw the eyes of an animal of `radius`, near the front to show which way it faces. */
+/** Draw the eyes over a body of `radius` drawn by {@link drawBody}, near the front to show which way it faces. */
 function drawEyes(graphics: Phaser.GameObjects.Graphics, radius: number): void {
   graphics.fillStyle(0xffffff, 1);
   graphics.fillCircle(2 * radius - 7.2, radius - 4.5, 5);
@@ -135,20 +147,24 @@ export class Playground extends Scene {
     // class fields populated below would otherwise accumulate across reloads.
     this.obstacleBodies = [];
 
+    this.cameras.main.setOrigin(0, 0);
+    this.fitCamera();
+    this.scale.on("resize", this.fitCamera, this);
+
     // Set physics world bounds (creates boundary walls)
     this.matter.world.setBounds(0, 0, WORLD_WIDTH, WORLD_HEIGHT, WALL_THICKNESS, true, true, true, true);
 
     for (const archetype of ARCHETYPE_NAMES) {
       const { physics } = ARCHETYPES[archetype];
-      const size = physics.radius * 2;
-      this.createTexture(bodyTextureKey(archetype), size, (graphics) => drawBody(graphics, physics));
-      this.createTexture(eyesTextureKey(archetype), size, (graphics) => {
-        if (archetype !== "plant") drawEyes(graphics, physics.radius);
+      const { radius } = physics;
+      this.createTexture(bodyTextureKey(archetype), radius, (graphics) => drawBody(graphics, physics));
+      this.createTexture(eyesTextureKey(archetype), radius, (graphics) => {
+        if (archetype !== "plant") drawEyes(graphics, radius);
       });
     }
 
     // Blip (projectile) -- small white circle
-    this.createTexture("tex_blip", BLIP_RADIUS * 2, (graphics) => {
+    this.createTexture("tex_blip", BLIP_RADIUS, (graphics) => {
       graphics.fillStyle(0xffffff, 1);
       graphics.fillCircle(BLIP_RADIUS, BLIP_RADIUS, BLIP_RADIUS);
     });
@@ -347,12 +363,28 @@ export class Playground extends Scene {
     );
   }
 
-  /** Create a square texture from what `draw` draws. Textures outlive a scene restart, so one that exists is kept. */
-  private createTexture(key: string, size: number, draw: (graphics: Phaser.GameObjects.Graphics) => void): void {
+  /** Have the camera show the world, 1 unit to a world pixel, on the whole of the canvas. */
+  private fitCamera(): void {
+    const camera = this.cameras.main;
+    camera.setZoom(this.scale.width / WORLD_WIDTH);
+    // A drag asks the camera where the pointer is before the next frame is drawn.
+    camera.preRender();
+  }
+
+  /**
+   * Create the texture of a circle of `radius` from what `draw` draws in the
+   * square from (0, 0) of side `2 * radius`. Show it at `1 / textureDensity(radius)`
+   * for its size in the world. Textures outlive a scene restart, so one that
+   * exists is kept.
+   */
+  private createTexture(key: string, radius: number, draw: (graphics: Phaser.GameObjects.Graphics) => void): void {
     if (this.textures.exists(key)) return;
     const graphics = this.add.graphics();
+    const density = textureDensity(radius);
+    graphics.scaleCanvas(density, density);
+    graphics.translateCanvas(TEXTURE_MARGIN, TEXTURE_MARGIN);
     draw(graphics);
-    graphics.generateTexture(key, size, size);
+    graphics.generateTexture(key, TEXTURE_SIZE, TEXTURE_SIZE);
     graphics.destroy();
   }
 
@@ -371,6 +403,7 @@ export class Playground extends Scene {
   private shutdown() {
     this.events.off("shutdown", this.shutdown, this);
     this.events.off("destroy", this.shutdown, this);
+    this.scale.off("resize", this.fitCamera, this);
     this.withdrawPictureSource?.();
     this.withdrawPictureSource = undefined;
     this.unsubProjectUnloading?.();
@@ -409,7 +442,7 @@ export class Playground extends Scene {
   update(): void {
     for (const [sprite, image] of this.bodyImages) image.setPosition(sprite.x, sprite.y);
 
-    this.engine.placeChatBubbles();
+    this.engine.placeChatBubbles(this.cameras.main.zoom);
 
     // Redraw each actor's energy bar.
     this.engine.updateEnergyVisuals();
@@ -443,23 +476,44 @@ export class Playground extends Scene {
     return randomSpawnPosition(sceneRandom, this.obstacleBodies, radius);
   }
 
+  /**
+   * Add a Matter sprite with a circular body of `radius`, body and picture then
+   * scaled by `scale`. `key` names a texture made by {@link createTexture}.
+   * Leave the scale of the sprite as it is: `setScale` would take the density of
+   * the texture for a size of the body.
+   */
+  private addCircleSprite(
+    x: number,
+    y: number,
+    key: string,
+    radius: number,
+    scale: number,
+    options: Phaser.Types.Physics.Matter.MatterBodyConfig
+  ): Phaser.Physics.Matter.Sprite {
+    // Scaled before it has a body, so the density of the texture does not reach the body.
+    const picture = this.add.sprite(x, y, key).setScale(scale / textureDensity(radius));
+    const shape = { type: "circle", radius };
+    const sprite = this.matter.add.gameObject(picture, { ...options, shape }) as Phaser.Physics.Matter.Sprite;
+    this.matter.body.scale(sprite.body as MatterJS.BodyType, scale, scale);
+    return sprite;
+  }
+
   public spawn(actor: Actor): Phaser.Physics.Matter.Sprite {
     const config = ARCHETYPES[actor.archetype].physics;
     const pos = this.randomPositionWithinBounds(config.radius);
 
     // Made right before the sprite, so it lies under its own eyes and over every earlier creature.
-    const bodyImage = this.add.image(pos.X, pos.Y, bodyTextureKey(actor.archetype)).setScale(config.scale);
+    const bodyImage = this.add.image(pos.X, pos.Y, bodyTextureKey(actor.archetype));
+    bodyImage.setScale(config.scale / textureDensity(config.radius));
 
-    // Create a Matter sprite with a circular body
-    const sprite = this.matter.add.sprite(pos.X, pos.Y, eyesTextureKey(actor.archetype), undefined, {
-      shape: {
-        type: "circle",
-        radius: actorBodyRadiusBeforeScale(config),
-      },
-      ...actorBodyOptions(config),
-    });
-
-    sprite.setScale(config.scale);
+    const sprite = this.addCircleSprite(
+      pos.X,
+      pos.Y,
+      eyesTextureKey(actor.archetype),
+      actorBodyRadiusBeforeScale(config),
+      config.scale,
+      actorBodyOptions(config)
+    );
 
     this.bodyImages.set(sprite, bodyImage);
     sprite.once("destroy", () => {
@@ -501,12 +555,7 @@ export class Playground extends Scene {
   public activateBlip(blip: Blip, x: number, y: number, velX: number, velY: number): void {
     if (!blip.sprite) {
       // First activation -- create the sprite once; it will be reused.
-      const sprite = this.matter.add.sprite(x, y, "tex_blip", undefined, {
-        shape: { type: "circle", radius: BLIP_RADIUS },
-        ...blipBodyOptions(),
-      });
-
-      sprite.setScale(1);
+      const sprite = this.addCircleSprite(x, y, "tex_blip", BLIP_RADIUS, 1, blipBodyOptions());
       sprite.setFixedRotation();
 
       sprite.setDataEnabled();

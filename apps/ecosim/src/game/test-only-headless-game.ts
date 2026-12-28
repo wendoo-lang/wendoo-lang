@@ -64,15 +64,29 @@ export const gameScreen = {
   },
 };
 
+/**
+ * The page's screen: the size in CSS pixels of the element the game stands in,
+ * and the pixels of the screen to one of them. A case may change it as the game
+ * runs; the game looks at it on each refresh.
+ */
+export const pageScreen = { width: 1024, height: 768, devicePixelRatio: 1 };
+
+/** An element as large as {@link pageScreen}, or placed and sized by its style where that says so. */
 function pageElement(): object {
+  const style: Record<string, string> = {};
+  const styled = (property: string, otherwise: number) => Number.parseFloat(style[property] ?? "") || otherwise;
   return {
-    style: {},
+    style,
     getContext: () => canvasContext,
     toDataURL: () => gameScreen.encode(),
     addEventListener: () => {},
     removeEventListener: () => {},
     appendChild: () => {},
-    getBoundingClientRect: () => ({ x: 0, y: 0, left: 0, top: 0, width: 1024, height: 768 }),
+    getBoundingClientRect: () => {
+      const [x, y] = [styled("marginLeft", 0), styled("marginTop", 0)];
+      const [width, height] = [styled("width", pageScreen.width), styled("height", pageScreen.height)];
+      return { x, y, left: x, top: y, width, height };
+    },
   };
 }
 
@@ -107,7 +121,10 @@ function installPage(): void {
     focus: () => {},
   };
   Object.assign(globalThis, page);
-  const window = Object.create(globalThis, { performance: { value: { now: () => pageTime } } });
+  const window = Object.create(globalThis, {
+    performance: { value: { now: () => pageTime } },
+    devicePixelRatio: { get: () => pageScreen.devicePixelRatio },
+  });
   Object.assign(globalThis, { window });
 }
 

@@ -25,12 +25,23 @@ export function takeGamePicture(game: Game): string | undefined {
   game.scene.render(renderer);
   renderer.postRender();
 
-  const picture = document.createElement("canvas");
-  picture.width = PICTURE_WIDTH;
-  picture.height = PICTURE_HEIGHT;
-  const context = picture.getContext("2d");
+  // Not every browser averages all the pixels it leaves out, which it need not
+  // where it draws at half the size or more. So the canvas is halved until then.
+  let picture = game.canvas;
+  while (picture.width > 2 * PICTURE_WIDTH) {
+    picture = drawnAt(picture, Math.ceil(picture.width / 2), Math.ceil(picture.height / 2));
+  }
+  return drawnAt(picture, PICTURE_WIDTH, PICTURE_HEIGHT).toDataURL(PICTURE_TYPE, PICTURE_QUALITY);
+}
+
+/** A new canvas of `width` by `height` with all of `source` on it. */
+function drawnAt(source: HTMLCanvasElement, width: number, height: number): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
   if (!context) throw new Error("no 2D canvas to draw the picture on");
   context.imageSmoothingQuality = "high";
-  context.drawImage(game.canvas, 0, 0, PICTURE_WIDTH, PICTURE_HEIGHT);
-  return picture.toDataURL(PICTURE_TYPE, PICTURE_QUALITY);
+  context.drawImage(source, 0, 0, width, height);
+  return canvas;
 }

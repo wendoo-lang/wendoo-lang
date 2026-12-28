@@ -196,7 +196,6 @@ interface WorldListener {
  * world construction draws.
  */
 class HeadlessScene {
-  readonly scale = { width: WORLD_WIDTH, height: WORLD_HEIGHT };
   readonly matterEngine: MatterJS.Engine;
   /** The obstacles standing in this world. */
   readonly obstacleBodies: MatterJS.BodyType[] = [];

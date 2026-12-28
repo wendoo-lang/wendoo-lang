@@ -12,10 +12,19 @@
   }
 }
 
-/* Phaser game container -- fills parent so Scale.FIT can measure it */
+/* Phaser game container -- fills parent, which the canvas is fitted to */
 #game-container {
   width: 100%;
   height: 100%;
+}
+
+/*
+ * The game measures the canvas right after it sizes it. A transition, even the
+ * instant one that reduced motion gives every element, would have it measure
+ * the size before.
+ */
+#game-container canvas {
+  transition-property: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

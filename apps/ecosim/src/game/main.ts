@@ -1,6 +1,7 @@
 import { AUTO, Game, Scale } from "phaser";
 import { WORLD_FPS, WORLD_GRAVITY, WORLD_HEIGHT, WORLD_WIDTH } from "@/brain/world-definition";
 import type { EcosimEnvironmentStore } from "@/services/ecosim-environment-store";
+import { keepCanvasFitted } from "./canvas-fit";
 import { Boot } from "./scenes/Boot";
 import { Playground, SCENE_BRAIN_STATE_KEY, type SceneBrainState } from "./scenes/Playground";
 
@@ -17,9 +18,14 @@ export const gameConfig: Phaser.Types.Core.GameConfig = {
   backgroundColor: "#2d3561",
   fps: { target: WORLD_FPS },
   scale: {
-    mode: Scale.FIT,
+    mode: Scale.NONE,
     autoCenter: Scale.CENTER_BOTH,
+    // Look at the size of the parent element on every step.
+    resizeInterval: 0,
   },
+  callbacks: { postBoot: keepCanvasFitted },
+  // For the generated textures, which are drawn several times smaller than they are.
+  render: { mipmapFilter: "LINEAR_MIPMAP_LINEAR" },
   physics: {
     default: "matter",
     matter: {

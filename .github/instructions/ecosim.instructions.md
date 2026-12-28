@@ -223,6 +223,11 @@ const target = getRuleTarget(ctx);
   `docs/source-tile-docs.ts`, from any other file under `src/` that is not a spec
 - Phaser bridge: `PhaserGame.tsx` calls `StartGame()` from `game/main.ts`, passing the store
   through the Phaser registry and reporting scene brain state through a callback
+- World and canvas: the world is `WORLD_WIDTH` by `WORLD_HEIGHT` (`brain/world-definition.ts`) in its own pixels.
+  The canvas has the pixels of its place on the screen, set by `game/canvas-fit.ts`, and the Playground camera
+  zooms from one to the other. Never read the world's size from `scene.scale` or the canvas, and take a pointer's
+  place in the world from the camera. A sprite with a dense texture and a body comes from `addCircleSprite`:
+  `setScale` on a Matter sprite scales the body too
 - Physics: Matter.js, zero gravity, top-down 2D; actors use `Mover` from `brain/movement.ts`
   for steering. An actor steers only as its rules say; `move wander` alone keeps clear of obstacles
   and walls by itself

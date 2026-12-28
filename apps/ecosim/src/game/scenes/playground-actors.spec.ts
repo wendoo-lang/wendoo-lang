@@ -11,7 +11,13 @@ import type { Actor, Archetype } from "@/brain/actor";
 import { ARCHETYPES } from "@/brain/archetypes";
 import { type HeadlessGame, startHeadlessGame } from "../test-only-headless-game";
 
+/** Clear space around the circle on a creature's textures, in units of its radius. */
+const TEXTURE_MARGIN = 1;
+
 const KINDS: readonly Archetype[] = ["carnivore", "herbivore", "plant"];
+
+const assertClose = (actual: number, expected: number, message: string) =>
+  assert.ok(Math.abs(actual - expected) < 1e-9, `${message}: ${actual} is not ${expected}`);
 
 describe("a creature on the screen", () => {
   let game: HeadlessGame;
@@ -46,10 +52,13 @@ describe("a creature on the screen", () => {
   test("is drawn at the size and place of its physics body, from the refresh it appears on", () => {
     for (const kind of KINDS) {
       const actor = creature(kind)!;
-      const radius = ARCHETYPES[kind].physics.radius * ARCHETYPES[kind].physics.scale;
-      assert.equal((actor.sprite.body as MatterJS.BodyType).circleRadius, radius, kind);
+      const { radius, scale, mass } = ARCHETYPES[kind].physics;
+      const body = actor.sprite.body as MatterJS.BodyType;
+      assert.equal(body.circleRadius, radius * scale, kind);
+      // Matter keeps the density of a body it scales, so the mass follows the area.
+      assertClose(body.mass, mass * scale ** 2, kind);
       for (const part of [actor.sprite, bodyUnder(actor)]) {
-        assert.equal(part.displayWidth, 2 * radius, kind);
+        assertClose(part.displayWidth, 2 * (radius + TEXTURE_MARGIN) * scale, kind);
         assert.deepEqual([part.originX, part.originY], [0.5, 0.5], kind);
       }
       assertTogether(actor);

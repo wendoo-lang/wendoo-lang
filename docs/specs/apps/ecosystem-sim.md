@@ -144,7 +144,8 @@ apps/ecosim/
         data-type-icons.ts       # Type ID -> SVG icon + display name maps
 
     game/                        # Phaser game layer
-      main.ts                    # Phaser Game config factory (1024x768, Matter, FIT scaling)
+      main.ts                    # Phaser Game config factory (Matter, scenes, scaling)
+      canvas-fit.ts              # Keeps the canvas at the size and pixel density of its place on the screen
       scenes/
         Boot.ts                  # Minimal boot -> starts Playground
         Playground.ts            # Main scene: spawning, rendering, collisions, input
@@ -297,8 +298,9 @@ The brain editor UI (`@wendoo/ui`) is decoupled from app-specific data via a con
 
 ### World
 
-- Canvas: 1024x768 pixels, dark blue background (#2d3561)
-- Scale mode: `FIT` with `CENTER_BOTH` (responsive, maintains aspect ratio)
+- World: 1024x768 world pixels. Physics, brains, stored obstacles and every size in this spec are in them, whatever the size of the canvas
+- Canvas: as large as fits its place at 4 to 3, centered, dark blue background (#2d3561). It has one pixel for each pixel of the screen, up to 3072x2304, three to a world pixel; shown larger, it is stretched
+- `game/canvas-fit.ts` looks at the size of the place and at `devicePixelRatio` before each step of the game, and sizes the canvas anew when they change. The scale manager's size and the place of a pointer are in canvas pixels. The Playground camera zooms by the canvas width over the world width, and turns a pointer's place into one in the world
 - Physics: Matter.js with zero gravity (top-down 2D)
 - World bounds: 32px wall margin on all 4 sides (static boundary bodies)
 - Rectangular obstacles as the project stores them (gray at 80% opacity); a project may have none. The starter project has four
@@ -411,11 +413,12 @@ All actor textures are procedurally generated via Phaser Graphics (no image asse
 - **Eyes**: Carnivores and herbivores have two white circles near the front, each with a black pupil (1.5px radius). The pupils are fixed in the eyes. A plant has none; its eye texture is blank.
 - An actor is drawn as two game objects of one size. The Matter sprite carries the physics body and the eyes, and turns as the actor turns. The body is an image right under it that never turns, so the shade is at the bottom whichever way the actor faces. `Playground.update` puts each image where its sprite stands, after the refresh's physics steps and before it is drawn, and the image is destroyed with the sprite.
 - Each archetype has one body texture and one eye texture, generated once for the game and shared across all instances.
+- The textures of bodies, eyes and blips are 128 pixels square whatever the size of the canvas, more than the largest canvas shows any of them with, and the browser keeps smaller copies of each (mipmaps) for where it is shown smaller. The scale that brings a texture to its size in the world is the picture's alone and does not reach the physics body.
 
 Additional per-actor visuals:
 
 - **Health bar**: 26x4px bar floating 5px above actor. Background: dark gray (0x222222, 75% alpha). Fill color interpolated via `heatColor(1 - energyRatio)`: green (full) -> yellow (half) -> red (empty). Fill width proportional to energy ratio. Redrawn every frame.
-- **Chat bubble**: White rounded-rect with text + triangle pointer below. Positioned above sprite. Auto-dismisses after 5 seconds (or custom duration). Triggered by the Say actuator.
+- **Chat bubble**: White rounded-rect with text + triangle pointer below. Positioned above sprite. Auto-dismisses after 5 seconds (or custom duration). Triggered by the Say actuator. Its text is drawn at the density of the canvas, and again when that changes.
 
 ### Tick Loop
 
@@ -858,7 +861,7 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 - `globals.css` with Tailwind imports and OKLch theme tokens
 - `postcss.config.js` with Tailwind plugin
 - `biome.json` configured (120 char, 2-space indent)
-- `PhaserGame.tsx` creating a Phaser game instance (1024x768, Matter.js, FIT scaling, dark blue background)
+- `PhaserGame.tsx` creating a Phaser game instance (Matter.js, canvas fitted to its place, dark blue background)
 - Boot scene that transitions to an empty Playground scene
 - App.tsx layout: game canvas fills available space
 - `package.json` with all dependencies and scripts
@@ -1133,8 +1136,9 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 | PLANT_SPRING_C               | 12              | archetypes.ts   |
 | SCORE_POLL_INTERVAL          | 250ms           | App.tsx         |
 | POPULATION_DEBOUNCE          | 200ms           | Sidebar.tsx     |
-| CANVAS_WIDTH                 | 1024            | main.ts         |
-| CANVAS_HEIGHT                | 768             | main.ts         |
+| WORLD_WIDTH                  | 1024            | world-definition.ts |
+| WORLD_HEIGHT                 | 768             | world-definition.ts |
+| MAX_CANVAS_WIDTH             | 3072            | canvas-fit.ts   |
 | WORLD_MARGIN                 | 32              | Playground.ts   |
 | OBSTACLE_COUNT               | 4               | Playground.ts   |
 | OBSTACLE_MIN_SIZE            | 30              | Playground.ts   |

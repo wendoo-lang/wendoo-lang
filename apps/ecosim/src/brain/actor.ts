@@ -153,6 +153,7 @@ export class Actor {
   /** Simulation time in ms at which the chat bubble closes. */
   private chatBubbleExpiresAt = 0;
   private chatBubbleText?: string;
+  private chatBubbleTextObject?: Phaser.GameObjects.Text;
   readonly animalComp?: AnimalComp;
   readonly plantComp?: PlantComp;
   bornAt: number = 0;
@@ -347,9 +348,14 @@ export class Actor {
     if (this.chatBubble && this.engine.simTime >= this.chatBubbleExpiresAt) this.clearDisplayString();
   }
 
-  /** Put the chat bubble, if one is open, above the sprite. */
-  placeChatBubble(): void {
+  /** Put the chat bubble, if one is open, above the sprite, its text drawn at `resolution` pixels to a world pixel. */
+  placeChatBubble(resolution: number): void {
     this.chatBubble?.setPosition(this.sprite.x, this.sprite.y - 20);
+    const text = this.chatBubbleTextObject;
+    if (!text || text.style.resolution === resolution) return;
+    text.setResolution(resolution);
+    // Phaser's canvas renderer, used where there is no WebGL, reads it here.
+    text.frame.source.resolution = resolution;
   }
 
   /**
@@ -428,6 +434,7 @@ export class Actor {
 
     this.chatBubble = container;
     this.chatBubbleText = text;
+    this.chatBubbleTextObject = textObj;
     this.chatBubbleExpiresAt = this.engine.simTime + dismissMs;
   }
 
@@ -438,6 +445,7 @@ export class Actor {
       this.chatBubble = undefined;
     }
     this.chatBubbleText = undefined;
+    this.chatBubbleTextObject = undefined;
     this.chatBubbleExpiresAt = 0;
   }
 

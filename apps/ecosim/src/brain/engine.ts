@@ -20,6 +20,7 @@ import {
   refreshObstaclesFromBodies,
   type SightResult,
 } from "./vision";
+import { WORLD_HEIGHT, WORLD_WIDTH } from "./world-definition";
 
 export class Engine {
   private world: ECS.World<Actor>;
@@ -39,11 +40,11 @@ export class Engine {
   }
 
   get worldWidth(): number {
-    return this.scene.scale.width;
+    return WORLD_WIDTH;
   }
 
   get worldHeight(): number {
-    return this.scene.scale.height;
+    return WORLD_HEIGHT;
   }
 
   /** Spatial grid rebuilt each tick for fast proximity queries */
@@ -320,9 +321,13 @@ export class Engine {
     actor.destroy();
   }
 
-  /** Put every open chat bubble above its actor. Call once per rendered frame. */
-  placeChatBubbles(): void {
-    for (const actor of this.world.entities) actor.placeChatBubble();
+  /**
+   * Put every open chat bubble above its actor. Call once per rendered frame.
+   *
+   * @param resolution - Canvas pixels to a pixel of the world, which the text is drawn at.
+   */
+  placeChatBubbles(resolution: number): void {
+    for (const actor of this.world.entities) actor.placeChatBubble(resolution);
   }
 
   /**

@@ -361,7 +361,7 @@ export function ProjectView({
   return (
     <div className="h-screen flex bg-background overflow-hidden">
       <h1 className="sr-only">Wendoo Simulation</h1>
-      {/* Game Canvas -- flex-1 lets the Phaser Scale.FIT fill available space */}
+      {/* Game Canvas -- flex-1 gives the canvas the available space to fit */}
       <main
         ref={arrivalRef}
         tabIndex={-1}

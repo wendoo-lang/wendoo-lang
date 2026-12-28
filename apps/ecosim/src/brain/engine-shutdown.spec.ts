@@ -72,7 +72,6 @@ function stubMatterWorld() {
 function stubScene() {
   const graphics: StubGraphics[] = [];
   const scene = {
-    scale: { width: 800, height: 600 },
     matter: { world: stubMatterWorld() as unknown as Phaser.Physics.Matter.World | null },
     add: {
       graphics: () => {
