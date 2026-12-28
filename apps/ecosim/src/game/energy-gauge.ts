@@ -44,10 +44,10 @@ const SIDE_PIECES = 14;
 const END_PIECES = 8;
 
 /**
- * The energy of a creature, as a short curved gauge under it: a colored fill on
- * a dark, translucent track, which begins at the left and shortens as energy falls. Hidden
- * while the creature is well fed. Call {@link update} before each drawing of the
- * scene.
+ * The energy of a creature, as a short curved gauge under it: on a dark,
+ * translucent track lies a colored fill, which begins at the left and shortens
+ * as energy falls. Hidden while the creature is well fed. Call {@link update}
+ * before each drawing of the scene.
  */
 export class EnergyGauge {
   private readonly gauge: Phaser.GameObjects.Container;

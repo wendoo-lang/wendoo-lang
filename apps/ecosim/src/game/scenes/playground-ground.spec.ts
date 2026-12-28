@@ -1,6 +1,6 @@
 /**
  * The ground is the one object of the scene that everything else is drawn over.
- * It moves by itself, on a clock of its own that stops with the simulation.
+ * It moves by itself, by the time of the simulation, and stops with it.
  * Its places come from fixed numbers: a draw from the scene's random source
  * would shift every place drawn after it. The game has no renderer here, so the
  * dots of the ground stand for all of it.
@@ -53,6 +53,15 @@ describe("the ground of the world", () => {
   const places = () =>
     (groundOf(drawn()).list as Phaser.GameObjects.Image[]).map(({ x, y }): [number, number] => [x, y]);
 
+  function assertNear(actual: [number, number][], expected: [number, number][], tolerance: number): void {
+    assert.equal(actual.length, expected.length);
+    for (const [i, [x, y]] of actual.entries()) {
+      const [toX, toY] = expected[i]!;
+      const distance = Math.hypot(x - toX, y - toY);
+      assert.ok(distance < tolerance, `dot ${i} is ${distance} off`);
+    }
+  }
+
   test("lies under everything, after a restart too", async () => {
     assertUnderAll();
     game.scene.scene.restart();
@@ -77,22 +86,39 @@ describe("the ground of the world", () => {
     assert.notDeepEqual(places(), moved);
   });
 
-  test("moves alike at every time scale", () => {
-    const run = (timeScale: number) => {
+  test("moves by simulated time, whatever the time scale", () => {
+    const run = (timeScale: number, frames: number) => {
       game.scene.scene.restart();
       game.refresh(60, 1);
       game.scene.scene.resume();
       game.scene.setTimeSpeed(timeScale);
-      game.refresh(60, 30);
+      game.refresh(60, frames);
       return places();
     };
-    assert.deepEqual(run(2), run(0.5));
+    const expected = run(1, 60);
+    assertNear(run(2, 30), expected, 1e-6);
+    assertNear(run(0.5, 120), expected, 1e-6);
+  });
+
+  test("goes on from where it is at a new speed when the time scale changes", () => {
+    /** How far each dot goes on the next frame. */
+    const step = () => {
+      const before = places();
+      game.refresh(60, 1);
+      return places().map(([x, y], i): [number, number] => [x - before[i]![0], y - before[i]![1]]);
+    };
+    // A ground whose whole time was scaled anew would jump by all it has moved so far.
+    game.refresh(60, 600);
+    const slow = step();
+    game.scene.setTimeSpeed(2);
+    const doubled = slow.map(([x, y]): [number, number] => [2 * x, 2 * y]);
+    assertNear(step(), doubled, 1e-3);
   });
 
   test("takes no draw from the random sources of the scene", (t) => {
     const random = t.mock.method(Math, "random");
     const phaserState = Phaser.Math.RND.state();
-    new Ground(game.scene).advance(16);
+    new Ground(game.scene).advance(16, 1);
     assert.equal(random.mock.callCount(), 0);
     assert.equal(Phaser.Math.RND.state(), phaserState);
   });

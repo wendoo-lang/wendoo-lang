@@ -89,7 +89,7 @@ src/
     main.ts               Phaser Game config + StartGame factory
     ground.ts             The drifting ground of the world
     obstacle-block.ts     Draws an obstacle as a solid block
-    energy-gauge.ts        The gauge that shows a hungry creature's energy
+    energy-gauge.ts       The gauge that shows a hungry creature's energy
     game-picture.ts       Takes the picture of a project's world that its card shows
     scenes/               Boot -> Playground
 

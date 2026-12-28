@@ -450,7 +450,7 @@ export class Playground extends Scene {
    * for each screen refresh, after its physics steps and before it is drawn.
    */
   update(_time: number, delta: number): void {
-    if (!this.gameplayPaused) this.ground.advance(delta);
+    if (!this.gameplayPaused) this.ground.advance(delta, this.matter.world.engine.timing.timeScale);
 
     for (const block of this.obstacleBlocks) block.follow();
     for (const [sprite, image] of this.bodyImages) image.setPosition(sprite.x, sprite.y);

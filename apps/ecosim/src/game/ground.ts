@@ -4,7 +4,7 @@ import { WORLD_HEIGHT, WORLD_WIDTH } from "@/brain/world-definition";
 /** Name of the ground among the objects of its scene. */
 export const GROUND_NAME = "ground";
 
-/** Most time in ms one frame moves the ground by, so that it does not jump after a long one. */
+/** Most real time in ms one frame moves the ground by, so that it does not jump after a long one. */
 const MAX_FRAME_MS = 100;
 
 interface Point {
@@ -137,9 +137,9 @@ export class Ground {
     this.place();
   }
 
-  /** Move on by a frame of `delta` ms. */
-  advance(delta: number): void {
-    this.seconds += Math.min(delta, MAX_FRAME_MS) / 1000;
+  /** Move on by a frame of `delta` ms of real time, `timeScale` times as fast as at 1. */
+  advance(delta: number, timeScale: number): void {
+    this.seconds += (Math.min(delta, MAX_FRAME_MS) / 1000) * timeScale;
     this.place();
   }
 
