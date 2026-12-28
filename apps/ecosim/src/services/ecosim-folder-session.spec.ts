@@ -5,8 +5,9 @@
  * the folder session's store, against a fake folder host.
  */
 
+import "./test-only-vite-modules";
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { ProjectManager } from "@wendoo/app-host";
 import type { FolderAppMessage, FolderHostMessage, FolderHostPort, FolderHostSession } from "@wendoo/bridge-app";
@@ -19,17 +20,6 @@ import type { EcosimEnvironmentStore, ExternalProjectDataChange } from "./ecosim
 import { connectEcosimFolderSession } from "./folder-host-mode";
 import type { EcosimAppChunk } from "./project-io";
 
-// Resolves `virtual:wendoo-embedded-extensions` to the empty stub bundle. The
-// store module must be imported only after this hook is registered.
-const VIRTUAL_EMBEDDED_EXTENSIONS = "virtual:wendoo-embedded-extensions";
-registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier === VIRTUAL_EMBEDDED_EXTENSIONS) {
-      return { url: new URL("./embedded-extensions-stub.mjs", import.meta.url).href, shortCircuit: true };
-    }
-    return nextResolve(specifier, context);
-  },
-});
 const { EcosimEnvironmentStore: StoreClass } = await import("./ecosim-environment-store");
 
 function memoryStorage(): Storage {
@@ -136,6 +126,17 @@ function lastManifestWrite(folderHost: FakeFolderHost): Record<string, unknown> 
   return JSON.parse(last.payload.content) as Record<string, unknown>;
 }
 
+/** A manifest whose project holds population counts, and so is not given the starter project's content. */
+const MANIFEST_WITH_COUNTS = {
+  name: "Folder Project",
+  version: "0.1.0",
+  app: { [simName]: { actors: [{ archetype: "plant", brain: null, desiredCount: 3 }] } satisfies EcosimAppChunk },
+};
+
+/** The starter project's manifest, read from the file the app ships. */
+const STARTER_MANIFEST = JSON.parse(readFileSync(new URL("../../projects/starter.wendoo", import.meta.url), "utf8"))
+  .manifest as { brains: Record<string, unknown>; app: Record<string, EcosimAppChunk> };
+
 describe("sim store in folder host mode", () => {
   it("opens the folder's project and persists app data to the folder's wendoo.json", async () => {
     const folderHost = fakeFolderHost({ name: "Folder Project", version: "0.1.0" });
@@ -163,7 +164,7 @@ describe("sim store in folder host mode", () => {
   });
 
   it("applies an external wendoo.json edit to the running app", async () => {
-    const folderHost = fakeFolderHost({ name: "Folder Project", version: "0.1.0" });
+    const folderHost = fakeFolderHost(MANIFEST_WITH_COUNTS);
     const store = await folderBackedStore(folderHost);
     try {
       await store.initialize();
@@ -227,4 +228,65 @@ describe("sim store in folder host mode", () => {
       store.dispose();
     }
   });
+});
+
+describe("a folder project at open", () => {
+  it("is given the starter's brains, counts and obstacles before it is shown when it holds none of them", async () => {
+    const folderHost = fakeFolderHost({ name: "Folder Project", version: "0.1.0" });
+    const store = await folderBackedStore(folderHost);
+    let brainsWhenShown: readonly string[] | undefined;
+    store.subscribeToView(() => {
+      brainsWhenShown = [...store.host.getCachedBrainKeys()].sort();
+    });
+    try {
+      await store.initialize();
+
+      const written = lastManifestWrite(folderHost);
+      assert.deepStrictEqual(brainsWhenShown, ["carnivore", "herbivore", "plant"]);
+      assert.strictEqual(written.name, "Folder Project");
+      assert.deepStrictEqual(written.brains, STARTER_MANIFEST.brains);
+      assert.deepStrictEqual(written.app, STARTER_MANIFEST.app);
+      assert.deepStrictEqual(store.getObstacles(), STARTER_MANIFEST.app[simName]?.obstacles);
+    } finally {
+      store.dispose();
+    }
+  });
+
+  it("is given nothing once it has been given the starter's content", async () => {
+    const firstHost = fakeFolderHost({ name: "Folder Project", version: "0.1.0" });
+    const first = await folderBackedStore(firstHost);
+    await first.initialize();
+    first.dispose();
+
+    const folderHost = fakeFolderHost(lastManifestWrite(firstHost));
+    const store = await folderBackedStore(folderHost);
+    try {
+      await store.initialize();
+
+      assert.ok(!folderHost.posted.some((message) => message.type === "folder:manifestWrite"));
+    } finally {
+      store.dispose();
+    }
+  });
+
+  const partlyFilled: { holding: string; manifest: Record<string, unknown> }[] = [
+    { holding: "only a brain", manifest: { brains: { plant: STARTER_MANIFEST.brains.plant } } },
+    { holding: "only counts", manifest: { app: MANIFEST_WITH_COUNTS.app } },
+    { holding: "only an empty obstacle list", manifest: { app: { [simName]: { obstacles: [] } } } },
+  ];
+  for (const { holding, manifest } of partlyFilled) {
+    it(`is left as it is when it holds ${holding}`, async () => {
+      const folderHost = fakeFolderHost({ name: "Folder Project", version: "0.1.0", ...manifest });
+      const store = await folderBackedStore(folderHost);
+      try {
+        await store.initialize();
+
+        assert.deepStrictEqual(store.host.getCachedBrainKeys(), Object.keys(manifest.brains ?? {}));
+        assert.deepStrictEqual(store.getObstacles(), []);
+        assert.ok(!folderHost.posted.some((message) => message.type === "folder:manifestWrite"));
+      } finally {
+        store.dispose();
+      }
+    });
+  }
 });

@@ -1,15 +1,17 @@
 --[[
-	Runs the three shipped brains on the emitted Luau for 660 scripted frames.
+	Runs three brains, one per archetype, on the emitted Luau for 660 scripted
+	frames, and loads the three brains the app ships.
 
 	The environment is built from core's `coreModule` plus this app's compiled
-	`createEcosimModule`, the brain assets are deserialized through the same
-	entry point the server uses, and the real `Actor`, `Mover`, and vision
+	`createEcosimModule`, the brains are deserialized through the same entry
+	point the server uses, and the real `Actor`, `Mover`, and vision
 	modules drive a headless host. Stimuli are injected in fixed frame windows
 	so every assertion is a behavioural consequence of a rule firing: energy
 	transferred, steering queued, a blip spawned, a speech bubble raised.
 ]]
 
 local Host = require("../stubs/host")
+local LivelyBrains = require("../lib/lively-brains")
 
 local Suite = {}
 
@@ -136,14 +138,27 @@ function Suite.run(world, expect)
 		return originalCreateBrain(selfEnv, definition, options)
 	end
 
+	-- The brains the app ships, with the number of top-level rules of each.
+	for archetype, ruleCount in { carnivore = 4, herbivore = 4, plant = 3 } do
+		local plain = world.shared("brains", "default-" .. archetype)
+		local definition = environment:deserializeBrainJsonFromPlain(deepCopy(plain), NAMESPACE)
+		expect:equal(string.format("%s brain asset deserializes to one page", archetype), definition:pages():size(), 1)
+		expect:equal(
+			string.format("%s brain asset page has its rules", archetype),
+			definition:pages():get(0):children():size(),
+			ruleCount
+		)
+		expect:ok(
+			string.format("%s brain asset builds a brain", archetype),
+			environment:createBrain(definition, {}) ~= nil
+		)
+	end
+
 	local brainDefs = {}
-	for archetype, assetName in
-		{ carnivore = "default-carnivore", herbivore = "default-herbivore", plant = "default-plant" }
-	do
-		local plain = world.shared("brains", assetName)
+	for archetype, plain in LivelyBrains do
 		local definition = environment:deserializeBrainJsonFromPlain(deepCopy(plain), NAMESPACE)
 		brainDefs[archetype] = definition
-		expect:equal(string.format("%s brain asset deserializes to one page", archetype), definition:pages():size(), 1)
+		expect:equal(string.format("%s brain deserializes to one page", archetype), definition:pages():size(), 1)
 		expect:greater(
 			string.format("%s brain page has rules", archetype),
 			definition:pages():get(0):children():size(),

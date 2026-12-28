@@ -13,8 +13,6 @@ import {
   blipBodyOptions,
   blipCollisionFilter,
   CollisionCategory,
-  generateObstacles,
-  type ObstaclePlacement,
   obstacleBodyOptions,
   randomFacing,
   randomSpawnPosition,
@@ -62,12 +60,13 @@ type ObstacleBody = MatterJS.BodyType & { _obstacleSize: { width: number; height
 
 export class Playground extends Scene {
   private engine: Engine;
-  private timeSpeed: number = 1;
   private gameplayPaused: boolean = false;
   private unsubProjectUnloading?: () => void;
   private unsubProjectLoaded?: () => void;
   private unsubExternalProjectData?: () => void;
   private obstacleBodies: ObstacleBody[] = [];
+  /** Matter world whose steps drive the gameplay, from `create` until the scene shuts down. */
+  private steppedWorld?: Phaser.Physics.Matter.World;
 
   constructor() {
     super("Playground");
@@ -113,27 +112,11 @@ export class Playground extends Scene {
       g.destroy();
     }
 
-    // Create static obstacles. Use the project's persisted obstacle set if
-    // one exists; otherwise generate a fresh random set and persist it so
-    // the same obstacles are restored on subsequent loads of this project.
+    // Create the project's static obstacles.
     const store = this.game.registry.get(STORE_REGISTRY_KEY) as EcosimEnvironmentStore;
     const brownColor = 0x6c757d;
 
-    const persisted = store.getObstacles();
-    // A persisted obstacle's rotation is its saved angle in radians, 0 when
-    // the record carries none.
-    const obstacleData: ObstaclePlacement[] =
-      persisted && persisted.length > 0
-        ? persisted.map((o) => ({
-            x: o.x,
-            y: o.y,
-            width: o.width,
-            height: o.height,
-            rotation: o.rotation ?? 0,
-          }))
-        : generateObstacles(sceneRandom);
-
-    for (const { x, y, width, height, rotation } of obstacleData) {
+    for (const { x, y, width, height, rotation = 0 } of store.getObstacles()) {
       const rect = this.add.rectangle(x, y, width, height, brownColor, 0.8);
       const obstacleGO = this.matter.add.gameObject(rect, {
         shape: { type: "rectangle", width, height },
@@ -149,10 +132,6 @@ export class Playground extends Scene {
       obstacleBody._obstacleSize = { width, height };
       this.matter.body.setStatic(obstacleBody, true);
       this.obstacleBodies.push(obstacleBody);
-    }
-
-    if (!persisted || persisted.length === 0) {
-      this.persistObstacles();
     }
 
     this.engine = new Engine(this, this.obstacleBodies, store);
@@ -295,9 +274,10 @@ export class Playground extends Scene {
 
     this.engine.start();
 
-    // After scene.restart(), the new Matter world's timing.timeScale resets
-    // to 1. Re-apply the persisted timeSpeed so blips (which integrate via
-    // Matter) stay in sync with actor movement (which uses scaledDelta).
+    this.steppedWorld = this.matter.world;
+    this.steppedWorld.on("beforeupdate", this.tickGameplay, this);
+
+    // Each scene.restart() builds a new Matter world, whose time scale is 1.
     this.setTimeSpeed(store.getUiPreferences().timeScale);
 
     // Clean up when the scene restarts, and when the game is destroyed, which
@@ -344,14 +324,25 @@ export class Playground extends Scene {
     this.unsubProjectLoaded = undefined;
     this.unsubExternalProjectData?.();
     this.unsubExternalProjectData = undefined;
+    // The scene has let go of `this.matter.world` when the game is destroyed.
+    this.steppedWorld?.off("beforeupdate", this.tickGameplay, this);
+    this.steppedWorld = undefined;
     this.engine.shutdown();
   }
 
-  update(time: number, delta: number): void {
-    if (!this.gameplayPaused) {
-      const scaledDelta = delta * this.timeSpeed;
-      this.engine.tick(time, scaledDelta);
-    }
+  /**
+   * Run one gameplay tick ahead of the physics step about to be taken, over
+   * the step's own `delta`: milliseconds of simulation time, the world's time
+   * scale included. A screen refresh takes any number of steps, zero included.
+   */
+  private tickGameplay({ timestamp, delta }: { timestamp: number; delta: number }): void {
+    if (this.gameplayPaused) return;
+    this.engine.tick(timestamp, delta);
+  }
+
+  /** Redraw what follows the actors, once for each screen refresh. */
+  update(): void {
+    this.engine.placeChatBubbles();
 
     // Update sprite tints to reflect each actor's current energy level.
     this.engine.updateEnergyVisuals();
@@ -476,9 +467,8 @@ export class Playground extends Scene {
     this.gameplayPaused = paused;
   }
 
-  // Method to set time scale for the simulation
+  /** Set how much simulation time each physics step, and the gameplay tick ahead of it, covers: 1 is real time. */
   setTimeSpeed(speed: number) {
-    this.timeSpeed = speed;
     this.matter.world.engine.timing.timeScale = speed;
   }
 

@@ -66,11 +66,9 @@
                 "tile.parameter->parameter.duration",
                 "tile.literal->number:<number>->0.5[time_seconds]"
               ],
-              "children": [],
-              "comment": "...say \"nom!\" briefly"
+              "children": []
             }
-          ],
-          "comment": "When I bump a plant, take a bite. Also run child rules"
+          ]
         },
         {
           "version": 1,
@@ -95,11 +93,9 @@
                 "tile.parameter->parameter.duration",
                 "tile.literal->number:<number>->0.5[time_seconds]"
               ],
-              "children": [],
-              "comment": "...and say \"yikes!\""
+              "children": []
             }
-          ],
-          "comment": "If a carnivore bumps me, flee!"
+          ]
         },
         {
           "version": 1,
@@ -129,14 +125,11 @@
                     "tile.actuator->switch-page",
                     "tile.sensor->current-page"
                   ],
-                  "children": [],
-                  "comment": "if i saw a plant, then I'm moving toward it, so don't run any more rules."
+                  "children": []
                 }
-              ],
-              "comment": "if i see a plant, move toward it"
+              ]
             }
-          ],
-          "comment": "if my energy is below 75%, run the child rules"
+          ]
         },
         {
           "version": 1,
@@ -148,8 +141,7 @@
             "tile.modifier->modifier.slowly",
             "tile.modifier->modifier.slowly"
           ],
-          "children": [],
-          "comment": "Default behavior: wander around the map very slowly"
+          "children": []
         },
         {
           "version": 1,

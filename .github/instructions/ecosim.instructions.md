@@ -116,6 +116,14 @@ const target = getRuleTarget(ctx);
   `@wendoo/app-host` over an IndexedDB store in the browser, or over the folder session's
   workspace-folder store in folder host mode (below); `localStorage` holds only app settings,
   UI preferences, and the bridge's, the assistant's and the sign-in's credentials, each under an entry of its own
+- Starter project: `projects/starter.wendoo` is the project a new project is a copy of: brains, population
+  counts and obstacles, in the format Export writes. It is authored source, bundled with `?raw` by
+  `services/starter-project.ts`. To change a shipped project, import its file, edit the project, export it and
+  replace the file; then copy changed brains to `apps/ecosim-rbx` (`ecosim-rbx.instructions.md`, "Brain
+  Assets"). `store.createProject()` creates from it with app-host's `createProjectFromDocument`, as import
+  does, so a project holds everything before it opens and nothing is filled in later: absent obstacles mean
+  none, as an empty list does, and a kind with no stored brain runs an empty one. "Load Default Brain" loads
+  the starter's brain. A spec that imports the store in Node imports `services/test-only-vite-modules.ts` first
 - Population counts: `services/desired-counts.ts` holds the open project's counts and saves a change
   after a short delay. It saves a pending change to the project it was made in when that project is
   about to close (`onProjectUnloading`), and at `store.flushPendingSaves()`, which `main.tsx` calls
@@ -192,8 +200,8 @@ const target = getRuleTarget(ctx);
   `scripts/assistant-runs` all take them from `ecosimTargetFacts(content)`. The page hands it
   `appTileDocContent` from `docs/docs-registry.ts`; code that runs in Node hands it
   `sourceTileDocContent()` from `docs/source-tile-docs.ts`
-- Rehearsal: `src/rehearsal/` runs the world headlessly behind a `TargetAdapter`, for its specs and
-  for the artifact `npm run build:headless` builds. Only `vite/config.headless.mjs` defines the
+- Rehearsal: `src/rehearsal/` runs the world headlessly, with the starter project's brains, behind a
+  `TargetAdapter`, for its specs and for the artifact `npm run build:headless` builds. Only `vite/config.headless.mjs` defines the
   content it is built with. The page loads none of it: `biome.json` refuses an import of it, or of
   `docs/source-tile-docs.ts`, from any other file under `src/` that is not a spec
 - Phaser bridge: `PhaserGame.tsx` calls `StartGame()` from `game/main.ts`, passing the store
@@ -201,6 +209,11 @@ const target = getRuleTarget(ctx);
 - Physics: Matter.js, zero gravity, top-down 2D; actors use `Mover` from `brain/movement.ts`
   for steering. An actor steers only as its rules say; `move wander` alone keeps clear of obstacles
   and walls by itself
+- Stepping: the scene runs one `Engine.tick` on the Matter world's `beforeupdate`, so exactly one before each
+  physics step of 1/60 second, with the step's `delta` (the time scale included). Phaser's Matter runner takes
+  zero, one or more steps on a screen refresh, so nothing that moves the simulation goes in the scene's
+  `update`, which only draws. `game/scenes/playground-stepping.spec.ts` runs the real game in Node over
+  `game/test-only-headless-game.ts`, at several refresh rates
 - Obstacles and walls: `brain/barrier.ts` holds them as `Barrier`s, which `see` and `bump` sense and an
   `ActorRef` value or a rule's target can stand for. Code that reads a target handles both an `Actor`
   and a `Barrier` (`Referent`), and takes the point to act on from `aimPoint`
@@ -229,6 +242,9 @@ session contract is in `bridge-app.instructions.md` and the host end in
   `brains` key, and the desired counts (`DESIRED_COUNTS_KEY`) and obstacles (`OBSTACLES_KEY`)
   as the sim's chunk under `app["@wendoo/ecosim"]`, in the same shape a `.wendoo` export
   carries (`buildEcosimAppChunk` / `translateEcosimAppChunk` in `services/project-io.ts`).
+- A folder project that stores no brains, no counts and no obstacles, as a fresh `wendoo.json` skeleton does,
+  is given the starter project's three before it opens (`seedFolderProject` in `services/starter-project.ts`).
+  One that stores any of them is given nothing.
 - `initialize()` applies each host-observed change with `applyExternalProjectFileChange`. An
   external `wendoo.json` write also reconciles the brain cache, reloads the desired counts
   and obstacles, and notifies `onExternalProjectDataChange` listeners when a brain or the

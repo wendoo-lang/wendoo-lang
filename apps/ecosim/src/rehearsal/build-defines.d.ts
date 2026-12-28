@@ -13,12 +13,11 @@ declare const TARGET_IDENTITY: string;
 declare const TILE_DOC_CONTENT: Readonly<Record<string, string>>;
 
 /**
- * The brain document the app ships for each archetype, base64-encoded and keyed
- * by archetype name, replaced at build time so the artifact carries the shipped
- * brains inside itself. Undeclared in a source run, so read it through a
- * `typeof` guard.
+ * The persisted brain JSON of the starter project, keyed by archetype name,
+ * replaced at build time so the artifact carries the brains inside itself.
+ * Undeclared in a source run, so read it through a `typeof` guard.
  */
-declare const SHIPPED_BRAIN_DEFS: Readonly<Record<string, string>>;
+declare const SHIPPED_BRAIN_DEFS: Readonly<Record<string, unknown>>;
 
 /**
  * The language build the headless adapter artifact bundles, replaced at build

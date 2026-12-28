@@ -10,6 +10,7 @@ import { createEcosimModule } from "@/brain/index";
 import { TileIds } from "@/brain/tileids";
 import { createTargetAdapter } from "./adapter";
 import { sourceRehearsalContent } from "./source-content";
+import { livelyBrains } from "./test-only-lively-brains";
 import { createRehearsalWorld } from "./world";
 
 /** Fixed-step thinks each rehearsal covers. */
@@ -112,14 +113,14 @@ function traceStep(actors: readonly Actor[]): string {
     .join("|");
 }
 
-/** Stage a whole world seeded by `seed`, running the brains the app ships. */
+/** Stage a whole world seeded by `seed`, running {@link livelyBrains}. */
 function stageWorld(seed: number) {
   const next = createSeededRng(seed);
   return createRehearsalWorld({
     environment: createRehearsalEnvironment({ modules: [createEcosimModule()], rng: next }),
     next,
     observer: {},
-    shippedBrains: CONTENT.shippedBrains,
+    shippedBrains: livelyBrains,
   });
 }
 

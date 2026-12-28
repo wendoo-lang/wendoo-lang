@@ -8,11 +8,11 @@ import { name as simName } from "../../package.json";
 /** Project app-data key holding the desired population per archetype, as a JSON record. */
 export const DESIRED_COUNTS_KEY = "actors";
 
-/** Project app-data key holding the scene's obstacles, as a JSON array. */
+/** Project app-data key holding the scene's obstacles, as a JSON array. Empty and absent both mean none. */
 export const OBSTACLES_KEY = "obstacles";
 
 /** Project app-data key holding the stored brains, keyed by archetype. */
-const BRAINS_KEY = "brains";
+export const BRAINS_KEY = "brains";
 
 /** One actor roster entry of the sim's session chunk in a shared `.wendoo` document. */
 export interface EcosimAppChunkActor {
@@ -105,12 +105,11 @@ function parseBrainRecord(raw: string | undefined): Record<string, unknown> {
 
 /**
  * Builds the sim's session chunk: one roster entry per archetype, naming the
- * archetype as its brain when `brains` holds one, plus the obstacles when
- * there are any.
+ * archetype as its brain when `brains` holds one, plus the obstacles.
  *
  * @param brains - Stored brains keyed by archetype.
  * @param desiredCounts - Live instance count per archetype; a missing archetype counts 0.
- * @param obstacles - Scene obstacles; omitted from the chunk when empty.
+ * @param obstacles - Scene obstacles; the chunk names none when undefined.
  */
 export function buildEcosimAppChunk(
   brains: Readonly<Record<string, unknown>>,
@@ -127,7 +126,7 @@ export function buildEcosimAppChunk(
   }
 
   const chunk: EcosimAppChunk = { actors };
-  if (obstacles && obstacles.length > 0) {
+  if (obstacles) {
     chunk.obstacles = obstacles.map((obstacle) => ({
       x: obstacle.x,
       y: obstacle.y,
@@ -165,16 +164,27 @@ export function ecosimAppChunkFromAppData(appData: ReadonlyMap<string, string>):
  * Translates the sim's session chunk from a shared document or a project
  * manifest into app-data entries: the roster's desired counts (rounded and
  * clamped to 0-100) and the obstacles. A chunk with no actor roster yields an
- * error diagnostic and no app data; unknown archetypes and malformed obstacle
- * data yield warnings.
+ * error diagnostic beside the obstacles it holds; unknown archetypes and
+ * malformed obstacle data yield warnings.
  */
 export function translateEcosimAppChunk(app: unknown): ImportAppChunkResult {
   const diagnostics: { severity: "error" | "warning"; message: string }[] = [];
-  const appData = app as { actors?: unknown[]; obstacles?: unknown } | null;
+  const importedAppData: Record<string, string> = {};
+  const appData = app as { actors?: unknown[]; obstacles?: unknown } | null | undefined;
+  if (appData?.obstacles !== undefined) {
+    const obstacles = parseObstacles(appData.obstacles);
+    if (obstacles) {
+      importedAppData[OBSTACLES_KEY] = JSON.stringify(obstacles);
+    } else {
+      diagnostics.push({
+        severity: "warning",
+        message: "Ignored malformed obstacle data in the sim's app chunk.",
+      });
+    }
+  }
   if (!appData?.actors || !Array.isArray(appData.actors) || appData.actors.length === 0) {
-    return {
-      diagnostics: [{ severity: "error", message: "No actor data found in the sim's app chunk." }],
-    };
+    diagnostics.push({ severity: "error", message: "No actor data found in the sim's app chunk." });
+    return { diagnostics, appData: importedAppData };
   }
 
   const counts: Record<string, number> = {};
@@ -192,18 +202,7 @@ export function translateEcosimAppChunk(app: unknown): ImportAppChunkResult {
     }
   }
 
-  const importedAppData: Record<string, string> = { [DESIRED_COUNTS_KEY]: JSON.stringify(counts) };
-  if (appData.obstacles !== undefined) {
-    const obstacles = parseObstacles(appData.obstacles);
-    if (obstacles) {
-      importedAppData[OBSTACLES_KEY] = JSON.stringify(obstacles);
-    } else {
-      diagnostics.push({
-        severity: "warning",
-        message: "Ignored malformed obstacle data in the sim's app chunk.",
-      });
-    }
-  }
+  importedAppData[DESIRED_COUNTS_KEY] = JSON.stringify(counts);
 
   return {
     diagnostics,
@@ -219,7 +218,7 @@ export function translateEcosimAppChunk(app: unknown): ImportAppChunkResult {
  *
  * @param projectManager - Manager holding the active project to export.
  * @param desiredCounts - Live instance count per archetype for the roster.
- * @param obstacles - Scene obstacles; omitted from the chunk when empty.
+ * @param obstacles - Scene obstacles; the chunk names none when undefined.
  */
 export async function buildEcosimExportDocument(
   projectManager: ProjectManager,

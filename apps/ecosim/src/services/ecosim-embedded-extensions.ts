@@ -8,7 +8,6 @@ export {
   ECOSIM_LIB_COORDINATE,
   ECOSIM_LIB_REFERENCE,
   ECOSIM_TELEPORT_EXT_COORDINATE,
-  ecosimDefaultExtensions,
 } from "./ecosim-extension-coordinates";
 
 /**
@@ -16,8 +15,8 @@ export {
  * references. Each bundle is assembled at build time from its own extension's
  * `wendoo.json` `files` list; the app registers coordinates in its Vite
  * config and never enumerates an extension's files. The layer stack is
- * core <- sim; seeding the sim layer alone resolves both layers transitively
- * through the sim layer's bundled `wendoo.json` edge. The Teleport and Detect
- * add-ons are installable-on-demand entries and are not seeded by default.
+ * core <- sim; the ecosim target alone resolves both layers transitively through
+ * the bundled `wendoo.json` edges. The Teleport and Detect add-ons are entries a
+ * person installs on demand.
  */
 export const ecosimEmbeddedExtensions: readonly EmbeddedExtension[] = embeddedExtensionBundles;

@@ -134,20 +134,26 @@ export type {
 } from "./project-file-snapshot.js";
 export type { ProjectFileSystem } from "./project-file-system.js";
 export type {
+  CreateProjectFromDocumentOptions,
   ExportAppChunk,
   ImportAppChunkCallback,
   ImportAppChunkResult,
   ImportDiagnostic,
   ImportResult,
+  ProjectDocumentContent,
+  ProjectDocumentReading,
+  ReadProjectDocumentOptions,
   WendooProjectDocument,
   WendooProjectExtensions,
 } from "./project-io.js";
 export {
   buildActiveProjectExportDocument,
   buildProjectExportDocument,
+  createProjectFromDocument,
   DEFAULT_MAX_FILE_SIZE,
   ImportDiagnosticCode,
   importProjectDocument,
+  readProjectDocument,
 } from "./project-io.js";
 export type { ProjectLock, ProjectLockHandle } from "./project-lock.js";
 export { createWebLocksProjectLock } from "./project-lock.js";

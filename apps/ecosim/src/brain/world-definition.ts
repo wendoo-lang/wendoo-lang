@@ -30,18 +30,6 @@ export const CollisionCategory = {
   Blip: 0x0004,
 } as const;
 
-/** Static obstacles a world without a persisted obstacle set is generated with. */
-const OBSTACLE_COUNT = 4;
-
-/** Shortest edge, in pixels, a generated obstacle may have. */
-const OBSTACLE_MIN_SIZE = 30;
-
-/** Longest edge, in pixels, a generated obstacle may have. */
-const OBSTACLE_MAX_SIZE = 120;
-
-/** Pixels from each world edge within which no generated obstacle is centred. */
-const OBSTACLE_MARGIN = 100;
-
 /** Pixels from each world edge within which nothing is spawned. */
 const SPAWN_INSET = 40;
 
@@ -134,19 +122,6 @@ export function boundaryWalls(): WallRect[] {
 /** A facing in radians, drawn from `random`. */
 export function randomFacing(random: WorldRandom): number {
   return random.unit() * Math.PI * 2;
-}
-
-/** The obstacle set a world without a persisted one is generated with, drawn from `random`. */
-export function generateObstacles(random: WorldRandom): ObstaclePlacement[] {
-  const obstacles: ObstaclePlacement[] = [];
-  for (let i = 0; i < OBSTACLE_COUNT; i++) {
-    const width = random.int(OBSTACLE_MIN_SIZE, OBSTACLE_MAX_SIZE);
-    const height = random.int(OBSTACLE_MIN_SIZE, OBSTACLE_MAX_SIZE);
-    const x = random.int(OBSTACLE_MARGIN, WORLD_WIDTH - OBSTACLE_MARGIN);
-    const y = random.int(OBSTACLE_MARGIN, WORLD_HEIGHT - OBSTACLE_MARGIN);
-    obstacles.push({ x, y, width, height, rotation: randomFacing(random) });
-  }
-  return obstacles;
 }
 
 /** Whether a circle of `clearance` radius at (x, y) reaches into any of `obstacles`. */
@@ -245,7 +220,7 @@ export function obstacleBodyOptions(rotation: number): ObstacleBodyOptions {
   };
 }
 
-/** The population each archetype is kept at in a world with no saved counts. */
+/** The population each archetype is kept at in a project that stores no counts. */
 export function defaultDesiredCounts(): Record<Archetype, number> {
   const counts = {} as Record<Archetype, number>;
   for (const archetype of ARCHETYPE_NAMES) {

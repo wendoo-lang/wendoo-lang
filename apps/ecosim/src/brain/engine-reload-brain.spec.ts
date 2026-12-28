@@ -11,20 +11,12 @@ function fakeScene(): Playground {
   return {} as unknown as Playground;
 }
 
-/**
- * A store stand-in over a mutable per-archetype project brain record and a
- * default brain per archetype. Saved brains land in the record.
- */
-function fakeStore(
-  env: WendooEnvironment,
-  project: Partial<Record<Archetype, BrainDef>>,
-  defaults: Record<Archetype, BrainDef>
-): EcosimEnvironmentStore {
+/** A store stand-in over a mutable per-archetype project brain record. Saved brains land in the record. */
+function fakeStore(env: WendooEnvironment, project: Partial<Record<Archetype, BrainDef>>): EcosimEnvironmentStore {
   return {
     env,
     getDesiredCounts: () => ({ carnivore: 0, herbivore: 0, plant: 0 }),
     loadBrainFromProject: async (archetype: Archetype) => project[archetype],
-    getDefaultBrain: (archetype: Archetype) => defaults[archetype],
     saveBrainForArchetype: async (archetype: Archetype, brain: BrainDef) => {
       project[archetype] = brain;
     },
@@ -43,7 +35,7 @@ describe("engine reloads one archetype's brain from the project", () => {
   test("a loaded archetype takes the project's current brain", async () => {
     const env = createWendooEnvironment({ modules: [coreModule(), createEcosimModule()] });
     const project: Partial<Record<Archetype, BrainDef>> = emptyBrains(env);
-    const engine = new Engine(fakeScene(), [], fakeStore(env, project, emptyBrains(env)));
+    const engine = new Engine(fakeScene(), [], fakeStore(env, project));
     await engine.loadBrains();
 
     const edited = BrainDef.emptyBrainDef(env.brainServices, "edited carnivore");
@@ -53,26 +45,31 @@ describe("engine reloads one archetype's brain from the project", () => {
     assert.strictEqual(engine.getBrainDef("carnivore"), edited);
   });
 
-  test("an archetype the project no longer holds falls back to its default brain, saved to the project", async () => {
+  test("an archetype the project holds no brain for runs an empty brain, saved to the project", async () => {
     const env = createWendooEnvironment({ modules: [coreModule(), createEcosimModule()] });
     const project: Partial<Record<Archetype, BrainDef>> = emptyBrains(env);
-    const defaults = emptyBrains(env);
-    const engine = new Engine(fakeScene(), [], fakeStore(env, project, defaults));
+    delete project.herbivore;
+    const engine = new Engine(fakeScene(), [], fakeStore(env, project));
     await engine.loadBrains();
-
     delete project.plant;
     await engine.reloadBrain("plant");
 
-    const reloaded = engine.getBrainDef("plant");
-    assert.ok(reloaded, "the archetype still runs a brain");
-    assert.notStrictEqual(reloaded, defaults.plant, "the default is cloned, not shared");
-    assert.strictEqual(reloaded.name(), defaults.plant.name());
-    assert.strictEqual(project.plant, reloaded, "the fallback brain is saved to the project");
+    for (const archetype of ["herbivore", "plant"] as const) {
+      const brain = engine.getBrainDef(archetype);
+      assert.ok(brain, "the archetype still runs a brain");
+      assert.strictEqual(brain.pages().size(), 1);
+      const rules = brain.pages().get(0)!.children().toArray();
+      assert.ok(
+        rules.every((rule) => rule.when().tiles().size() === 0 && rule.do().tiles().size() === 0),
+        "the brain holds no tile"
+      );
+      assert.strictEqual(project[archetype], brain, "the brain is saved to the project");
+    }
   });
 
   test("an engine still loading its brains is left to the load", async () => {
     const env = createWendooEnvironment({ modules: [coreModule(), createEcosimModule()] });
-    const engine = new Engine(fakeScene(), [], fakeStore(env, emptyBrains(env), emptyBrains(env)));
+    const engine = new Engine(fakeScene(), [], fakeStore(env, emptyBrains(env)));
 
     await engine.reloadBrain("carnivore");
 

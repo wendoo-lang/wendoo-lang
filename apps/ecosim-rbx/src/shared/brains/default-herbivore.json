@@ -1,7 +1,32 @@
 {
   "version": 1,
+  "id": "f1ck6sgzRo9SUy0U",
   "name": "Herbivore Brain",
   "catalog": [
+    {
+      "version": 2,
+      "kind": "literal",
+      "valueType": "number:<number>",
+      "value": 10,
+      "valueLabel": "10",
+      "displayFormat": "default"
+    },
+    {
+      "version": 2,
+      "kind": "literal",
+      "valueType": "string:<string>",
+      "value": "eek!",
+      "valueLabel": "eek!",
+      "displayFormat": "default"
+    },
+    {
+      "version": 2,
+      "kind": "literal",
+      "valueType": "number:<number>",
+      "value": 1,
+      "valueLabel": "1",
+      "displayFormat": "time_seconds"
+    },
     {
       "version": 2,
       "kind": "literal",
@@ -14,39 +39,54 @@
       "version": 2,
       "kind": "literal",
       "valueType": "number:<number>",
-      "value": 0.75,
-      "valueLabel": "0.75",
+      "value": 0.6,
+      "valueLabel": "0.6",
       "displayFormat": "percent"
     },
     {
       "version": 2,
-      "kind": "literal",
-      "valueType": "number:<number>",
-      "value": 0.5,
-      "valueLabel": "0.5",
-      "displayFormat": "time_seconds"
-    },
-    {
-      "version": 2,
-      "kind": "literal",
-      "valueType": "string:<string>",
-      "value": "yikes!",
-      "valueLabel": "yikes!",
-      "displayFormat": "default"
-    },
-    {
-      "version": 2,
       "kind": "page",
-      "pageId": "0ETTuuSOeiZ93G7y",
-      "label": "Forage & Survive"
+      "pageId": "BG8RCGo5b9YE8C60",
+      "label": "Graze"
     }
   ],
   "pages": [
     {
       "version": 2,
-      "pageId": "0ETTuuSOeiZ93G7y",
-      "name": "Forage & Survive",
+      "pageId": "BG8RCGo5b9YE8C60",
+      "name": "Graze",
       "rules": [
+        {
+          "version": 1,
+          "when": [
+            "tile.sensor->sensor.see",
+            "tile.modifier->modifier.actor_kind.carnivore",
+            "tile.modifier->modifier.distance.nearby"
+          ],
+          "do": [
+            "tile.actuator->actuator.move",
+            "tile.modifier->modifier.movement.awayfrom",
+            "tile.modifier->modifier.quickly",
+            "tile.modifier->modifier.quickly",
+            "tile.parameter->parameter.priority",
+            "tile.literal->number:<number>->10"
+          ],
+          "children": [
+            {
+              "version": 1,
+              "when": [],
+              "do": [
+                "tile.actuator->actuator.say",
+                "tile.literal->string:<string>->eek!",
+                "tile.parameter->parameter.duration",
+                "tile.literal->number:<number>->1[time_seconds]"
+              ],
+              "children": [],
+              "ruleId": "BRwXqXVNDXmOMOf1"
+            }
+          ],
+          "ruleId": "Caz7EtuoYbfHi1QN"
+        },
         {
           "version": 1,
           "when": [
@@ -64,79 +104,32 @@
                 "tile.actuator->actuator.say",
                 "tile.literal->string:<string>->nom!",
                 "tile.parameter->parameter.duration",
-                "tile.literal->number:<number>->0.5[time_seconds]"
+                "tile.literal->number:<number>->1[time_seconds]"
               ],
               "children": [],
-              "comment": "...say \"nom!\" briefly"
+              "ruleId": "05a4NKhmhdbj9zrg"
             }
           ],
-          "comment": "When I bump a plant, take a bite. Also run child rules"
+          "ruleId": "hMyPYak15kYzmmSt",
+          "trigger": "otherwise"
         },
         {
           "version": 1,
           "when": [
-            "tile.sensor->sensor.bump",
-            "tile.modifier->modifier.actor_kind.carnivore"
-          ],
-          "do": [
-            "tile.actuator->actuator.move",
-            "tile.modifier->modifier.movement.awayfrom",
-            "tile.modifier->modifier.quickly",
-            "tile.modifier->modifier.quickly",
-            "tile.modifier->modifier.quickly"
-          ],
-          "children": [
-            {
-              "version": 1,
-              "when": [],
-              "do": [
-                "tile.actuator->actuator.say",
-                "tile.literal->string:<string>->yikes!",
-                "tile.parameter->parameter.duration",
-                "tile.literal->number:<number>->0.5[time_seconds]"
-              ],
-              "children": [],
-              "comment": "...and say \"yikes!\""
-            }
-          ],
-          "comment": "If a carnivore bumps me, flee!"
-        },
-        {
-          "version": 1,
-          "when": [
+            "tile.sensor->sensor.see",
+            "tile.modifier->modifier.actor_kind.plant",
+            "tile.op->and",
             "tile.literal->struct:<ActorRef>->me",
             "tile.accessor->struct:<ActorRef>->energy pct",
             "tile.op->lt",
-            "tile.literal->number:<number>->0.75[percent]"
+            "tile.literal->number:<number>->0.6[percent]"
           ],
-          "do": [],
-          "children": [
-            {
-              "version": 1,
-              "when": [
-                "tile.sensor->sensor.see",
-                "tile.modifier->modifier.actor_kind.plant"
-              ],
-              "do": [
-                "tile.actuator->actuator.move",
-                "tile.modifier->modifier.movement.toward"
-              ],
-              "children": [
-                {
-                  "version": 1,
-                  "when": [],
-                  "do": [
-                    "tile.actuator->switch-page",
-                    "tile.sensor->current-page"
-                  ],
-                  "children": [],
-                  "comment": "if i saw a plant, then I'm moving toward it, so don't run any more rules."
-                }
-              ],
-              "comment": "if i see a plant, move toward it"
-            }
+          "do": [
+            "tile.actuator->actuator.move",
+            "tile.modifier->modifier.movement.toward"
           ],
-          "comment": "if my energy is below 75%, run the child rules"
+          "children": [],
+          "ruleId": "5yPMDhNI3W99XzMC"
         },
         {
           "version": 1,
@@ -145,17 +138,11 @@
             "tile.actuator->actuator.move",
             "tile.modifier->modifier.movement.wander",
             "tile.modifier->modifier.slowly",
-            "tile.modifier->modifier.slowly",
             "tile.modifier->modifier.slowly"
           ],
           "children": [],
-          "comment": "Default behavior: wander around the map very slowly"
-        },
-        {
-          "version": 1,
-          "when": [],
-          "do": [],
-          "children": []
+          "ruleId": "yegSjPzIRPs26g44",
+          "trigger": "otherwise"
         }
       ]
     }

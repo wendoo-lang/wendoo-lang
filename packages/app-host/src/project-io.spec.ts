@@ -11,6 +11,7 @@ import {
   AppHostErrorCode,
   buildActiveProjectExportDocument,
   buildProjectExportDocument,
+  createProjectFromDocument,
   DEFAULT_MAX_FILE_SIZE,
   DEFAULT_PROJECT_COLLECTION_ID,
   DEFAULT_PROJECT_NAME,
@@ -532,6 +533,52 @@ describe("importProjectDocument", () => {
     assert.strictEqual(result.success, false);
     assert.ok(hasDiagnosticCode(result.diagnostics, "error", ImportDiagnosticCode.IMPORT_UNEXPECTED_ERROR));
     assert.deepStrictEqual(await store.listProjects(DEFAULT_PROJECT_COLLECTION_ID), []);
+  });
+});
+
+describe("createProjectFromDocument", () => {
+  let store: MemoryProjectStore;
+  let pm: ProjectManager;
+
+  beforeEach(async () => {
+    store = new MemoryProjectStore();
+    pm = new ProjectManager(store);
+    await pm.init();
+  });
+
+  afterEach(async () => {
+    await pm.close();
+  });
+
+  it("stores the document's project under the name the caller gives, without opening it", async () => {
+    const openBefore = pm.activeProject?.manifest.id;
+    const doc = makeDocument({ brains: { carnivore: { name: "c" } } });
+
+    const result = await createProjectFromDocument(JSON.stringify(doc), "test-app", pm, {
+      name: "Project 7",
+      appChunkCallback: () => ({ diagnostics: [], appData: { actors: "{}" } }),
+    });
+
+    assert.deepStrictEqual(result.diagnostics, []);
+    const id = result.projectId!;
+    assert.strictEqual((await store.getProject(id))?.name, "Project 7");
+    assert.deepStrictEqual(JSON.parse((await store.loadAppData(id, "brains"))!), { carnivore: { name: "c" } });
+    assert.strictEqual(await store.loadAppData(id, "actors"), "{}");
+    assert.strictEqual(pm.activeProject?.manifest.id, openBefore);
+  });
+
+  it("gives the project the document's own name when the caller gives none", async () => {
+    const result = await createProjectFromDocument(JSON.stringify(makeDocument()), "test-app", pm);
+
+    assert.strictEqual((await store.getProject(result.projectId!))?.name, "Shared Project");
+  });
+
+  it("refuses an invalid document without writing a project", async () => {
+    const result = await createProjectFromDocument("{}", "test-app", pm, { name: "Project 7" });
+
+    assert.strictEqual(result.success, false);
+    assert.ok(result.diagnostics.some(({ severity }) => severity === "error"));
+    await assertOnlyOpenProjectStored(store, pm);
   });
 });
 

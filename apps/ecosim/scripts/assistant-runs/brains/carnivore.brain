@@ -50,11 +50,9 @@
                 "tile.parameter->parameter.duration",
                 "tile.literal->number:<number>->0.5[time_seconds]"
               ],
-              "children": [],
-              "comment": "Say \"chomp!\" briefly"
+              "children": []
             }
-          ],
-          "comment": "When I bump a herbivore, eat it. Also run child rules"
+          ]
         },
         {
           "version": 1,
@@ -75,11 +73,9 @@
                 "tile.actuator->switch-page",
                 "tile.sensor->current-page"
               ],
-              "children": [],
-              "comment": "...and stop executing rules. restart at the top of the page in the next frame"
+              "children": []
             }
-          ],
-          "comment": "When I see a herbivore, move toward it"
+          ]
         },
         {
           "version": 1,
@@ -88,8 +84,7 @@
             "tile.actuator->actuator.move",
             "tile.modifier->modifier.movement.wander"
           ],
-          "children": [],
-          "comment": "Default behavior: wander around the map"
+          "children": []
         },
         {
           "version": 1,

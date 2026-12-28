@@ -6,7 +6,7 @@ Every actor of one kind runs the same brain, each with its own copy. A brain is 
 
 ## Getting Started
 
-1. **Watch.** Let the world run and see how each kind behaves with the brain it starts with.
+1. **Watch.** Let the world run and see how each kind behaves with the brain it starts with. In a new project, herbivores graze when their energy is low and run from a carnivore nearby, carnivores hunt herbivores, and plants shoot at a carnivore that comes near.
 2. **Edit a brain.** Select **Edit Brain** in the section of one kind. Add tiles to build a rule, then select **OK** to save: every actor of that kind starts the saved brain at once.
 3. **Change the world.** Move a kind's **Population** slider to change how many of that kind the world keeps, and the **Time Scale** slider to run the simulation slower or faster.
 

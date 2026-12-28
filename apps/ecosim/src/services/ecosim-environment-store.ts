@@ -1,6 +1,7 @@
 import {
   createIdbProjectStore,
   createJsDelivrExtensionTransport,
+  createProjectFromDocument,
   createWebLocksProjectLock,
   DEFAULT_PROJECT_NAME,
   followProjectCollection,
@@ -51,12 +52,13 @@ import { name as simName } from "../../package.json";
 import { type AppSettings, loadAppSettings, normalizeAppSettings, persistAppSettings } from "./app-settings";
 import { loadBindingToken, saveBindingToken } from "./binding-token-persistence";
 import { DesiredCounts } from "./desired-counts";
-import { ecosimDefaultExtensions, ecosimEmbeddedExtensions } from "./ecosim-embedded-extensions";
+import { ecosimEmbeddedExtensions } from "./ecosim-embedded-extensions";
 import { ecosimApprovedCatalogEntry, ecosimLibraryCatalogMoves } from "./ecosim-extension-browser";
 import { type AppChrome, appChromeForMode, connectEcosimFolderSession, isFolderHostMode } from "./folder-host-mode";
 import { projectCollectionIdOf } from "./identity-projects";
 import { buildEcosimExportDocument, OBSTACLES_KEY, parseObstacles, translateEcosimAppChunk } from "./project-io";
 import { nextProjectName } from "./project-name";
+import { seedFolderProject, starterBrainJson, starterDocument } from "./starter-project";
 
 /**
  * Platform content mounts for the sim, applied at the workspace root. Empty:
@@ -175,7 +177,7 @@ export interface EcosimEnvironmentStoreOptions {
 export type AppView = "home" | "project";
 
 function sameObstacles(a: readonly Obstacle[] | undefined, b: readonly Obstacle[] | undefined): boolean {
-  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  return JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
 }
 
 export class EcosimEnvironmentStore {
@@ -316,7 +318,7 @@ export class EcosimEnvironmentStore {
         next = parseObstacles(parsed);
       }
     } catch {
-      // corrupted or missing data -- leave undefined so the scene reseeds
+      // corrupted or missing data -- the scene has no obstacles
     }
     this._obstacles = next;
     this._obstaclesProjectId = projectId;
@@ -342,7 +344,6 @@ export class EcosimEnvironmentStore {
           shouldExclude: (path) => isCompilerControlledPath(path, ecosimMounts),
         },
         ...(folderSession ? {} : { lock: createWebLocksProjectLock(simName), allowsNoProject: true }),
-        defaultExtensions: ecosimDefaultExtensions,
       }),
       modules: [coreModule(), createEcosimModule()],
       localizer: createDefaultLocalizer(),
@@ -397,11 +398,16 @@ export class EcosimEnvironmentStore {
   /**
    * Opens the project this tab had open before a reload, when it is among those
    * of whoever is signed in, and follows changes of who that is. In folder host
-   * mode it opens the workspace folder's project, applies each change the host
-   * observes in the folder and publishes the generated project files to the host.
+   * mode it opens the workspace folder's project, first giving one that holds no
+   * brains, counts or obstacles those of the starter project, applies each change
+   * the host observes in the folder and publishes the generated project files to
+   * the host.
    * A page that shows no project does not call it.
    */
   async initialize(): Promise<void> {
+    if (this._folderSession) {
+      await seedFolderProject(this._folderSession.store, this._folderSession.projectId);
+    }
     await this.host.initialize(DEFAULT_PROJECT_NAME, projectCollectionIdOf(this._identity?.profile()));
     if (this.host.activeProjectManifest) {
       this.takeUpProject();
@@ -557,12 +563,12 @@ export class EcosimEnvironmentStore {
     return this.host.loadBrainFromProject(archetype) as Promise<BrainDef | undefined>;
   }
 
-  setDefaultBrain(archetype: Archetype, brainDef: BrainDef): void {
-    this.host.setDefaultBrain(archetype, brainDef);
-  }
-
+  /** A new copy of the starter project's brain for `archetype`, or undefined while no project is open. */
   getDefaultBrain(archetype: Archetype): BrainDef | undefined {
-    return this.host.getDefaultBrain(archetype) as BrainDef | undefined;
+    const projectId = this.activeProjectManifest?.id;
+    return projectId === undefined
+      ? undefined
+      : (this.env.deserializeBrainJsonFromPlain(starterBrainJson(archetype), projectId) as BrainDef);
   }
 
   /** Subscribes to brain-diagnostics revision changes for `useSyncExternalStore`. Returns an unsubscribe function. */
@@ -625,11 +631,18 @@ export class EcosimEnvironmentStore {
 
   // Each of these resolves once the project it opens is shown.
 
-  /** Create a project under the next free name and open it. */
+  /** Create a copy of the starter project under the next free name and open it. */
   async createProject(): Promise<void> {
     const projects = await this.projectManager.listProjects();
-    await this.host.createProject(nextProjectName(projects.map(({ name }) => name)));
-    await this._projectDataReloadPromise;
+    const name = nextProjectName(projects.map((project) => project.name));
+    const { projectId, diagnostics } = await createProjectFromDocument(starterDocument, simName, this.projectManager, {
+      name,
+      appChunkCallback: translateEcosimAppChunk,
+    });
+    if (projectId === undefined) {
+      throw new Error(`the starter project was not created: ${diagnostics[0]?.message}`);
+    }
+    await this.switchProject(projectId);
   }
 
   /** Open a project of the active project collection. */
@@ -796,15 +809,11 @@ export class EcosimEnvironmentStore {
     return this._desiredCounts.onReloaded(listener);
   }
 
-  // -- Obstacles (per-project, persisted on first generation) --
+  // -- Obstacles (per-project) --
 
-  /**
-   * Returns the cached obstacles for the active project. `undefined` means
-   * no obstacles have been persisted yet -- the scene should generate a
-   * fresh set and call {@link setObstacles}.
-   */
-  getObstacles(): Obstacle[] | undefined {
-    return this._obstacles;
+  /** The open project's obstacles, empty when it has none. */
+  getObstacles(): readonly Obstacle[] {
+    return this._obstacles ?? [];
   }
 
   setObstacles(obstacles: ReadonlyArray<Obstacle>): void {

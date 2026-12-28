@@ -82,13 +82,12 @@ apps/ecosim/
   vite/
     config.dev.mjs               # Dev server config (port 8080, aliases, HMR)
     config.prod.mjs              # Prod build config (Terser, manual chunks, dedup)
+  projects/
+    starter.wendoo               # The project a new project is a copy of
   public/
     assets/
       brain/
-        defs/
-          default-carnivore.brain   # Pre-built default brain (binary)
-          default-herbivore.brain
-          default-plant.brain
+        icons/                   # Tile icons (SVG)
       favicon.png
   src/
     main.tsx                     # React entry; routes /docs -> DocsPage, else -> App
@@ -145,13 +144,13 @@ apps/ecosim/
     game/                        # Phaser game layer
       main.ts                    # Phaser Game config factory (1024x768, Matter, FIT scaling)
       scenes/
-        Boot.ts                  # Minimal boot -> starts Preloader
-        Preloader.ts             # Loads .brain assets, progress bar, starts Playground
+        Boot.ts                  # Minimal boot -> starts Playground
         Playground.ts            # Main scene: spawning, rendering, collisions, input
 
     services/
-      index.ts                   # Barrel exports
-      brain-persistence.ts       # Save/load brain defs (binary + base64, localStorage)
+      ecosim-environment-store.ts # The page's projects, environment and settings
+      project-io.ts              # The sim's part of a .wendoo document
+      starter-project.ts         # The starter project, and seeding a folder project from it
 
     lib/
       color.ts                   # heatColor(), energyTint(), color space helpers
@@ -180,7 +179,7 @@ apps/ecosim/
 main.tsx
   |-- bootstrap.ts (side-effect: registers core + app brain components)
   |-- App.tsx
-  |     |-- PhaserGame.tsx -> game/main.ts -> scenes/Boot -> Preloader -> Playground
+  |     |-- PhaserGame.tsx -> game/main.ts -> scenes/Boot -> Playground
   |     |-- components/ProjectHeader.tsx -> @wendoo/app-host project APIs
   |     |-- components/Sidebar.tsx
   |     |-- brain-editor-config.tsx -> @wendoo/ui (BrainEditorDialog)
@@ -200,11 +199,17 @@ with the same prefix, and builds one `ProjectManager`. `ProjectManager` owns the
 project, the tab's session, project locking, and creating, opening, copying and deleting
 projects.
 
-The tab opens the project it had open, else the last opened one, else the first that no
-other tab has open, else a new one.
+The tab opens the project it had open, else the home screen. The home screen creates,
+imports, opens and deletes projects; the project header exports the open one and shows its
+name, which can be edited there.
 
-The project header offers new, browse, export and import in one menu, and shows the
-project's name, which can be edited there.
+A new project is a copy of `projects/starter.wendoo`, a document in the export format that
+is bundled into the app, under the next free "Project N" name. It is created by the same
+function as an imported project (`createProjectFromDocument` of `@wendoo/app-host`), so it
+stores its brains, population counts and obstacles before it opens, and a change of the
+starter file reaches no project that exists. In folder mode, a folder project that stores no
+brains, counts or obstacles is given the starter's three when it opens; one that stores any
+of them is left as it is.
 
 ### React <-> Phaser Bridge
 
@@ -259,7 +264,7 @@ The brain editor UI (`@wendoo/ui`) is decoupled from app-specific data via a con
 - `dataTypeNames`: maps type IDs to display names ("boolean", "number", "text", "vec2", "actor")
 - `isAppVariableFactoryTileId`: predicate identifying app-specific variable factory tiles
 - `customLiteralTypes`: array containing the Vector2 custom literal type (X/Y number inputs, validation, parsing)
-- `getDefaultBrain()`: loads default brain from localStorage or pre-loaded `.brain` asset
+- `getDefaultBrain()`: a copy of the starter project's brain for the archetype
 
 ---
 
@@ -271,7 +276,7 @@ The brain editor UI (`@wendoo/ui`) is decoupled from app-specific data via a con
 - Scale mode: `FIT` with `CENTER_BOTH` (responsive, maintains aspect ratio)
 - Physics: Matter.js with zero gravity (top-down 2D)
 - World bounds: 32px wall margin on all 4 sides (static boundary bodies)
-- 4 randomly placed rectangular obstacles (30-120px each dimension, gray at 80% opacity)
+- Rectangular obstacles as the project stores them (gray at 80% opacity); a project may have none. The starter project has four
 
 ### Collision Categories
 
@@ -389,10 +394,10 @@ Additional per-actor visuals:
 
 ### Tick Loop
 
-The engine tick runs each frame with time scaled by the UI's time-speed slider:
+The world advances in physics steps of 1/60 second. Phaser's Matter runner takes them, zero, one or more on each screen refresh, so that they keep pace with the clock. One engine tick runs immediately before each step, on the Matter world's `beforeupdate` event, so each force an actor applies acts for one step and a contact is reported to every tick it lasts. The UI's time-speed slider sets the Matter engine's `timeScale`: a step, and the tick before it, then cover 1/60 second times that scale of simulation time. The headless world ticks the engine and steps Matter in the same order.
 
 ```
-Engine.tick(time, scaledDelta):
+Engine.tick(time, dt):   // dt: the simulation time of the step, in ms
   1. Rebuild spatial grid (clear + re-insert all actors, O(N))
   2. Increment tickCount (monotonic, for vision phase staggering)
   3. For each actor, call actor.tick(time, dt):
@@ -414,8 +419,9 @@ Engine.tick(time, scaledDelta):
   8. Blip tick: expire blips older than BLIP_MAX_LIFETIME_MS (3000ms)
 ```
 
-After `engine.tick()`, the Playground scene calls:
+Once per screen refresh, after the refresh's physics steps, the Playground scene calls:
 
+- `engine.placeChatBubbles()` -- puts each open chat bubble above its actor
 - `engine.updateEnergyVisuals()` -- redraws all health bars
 - `engine.drawDebugVisionCones()` -- renders debug overlays if enabled
 
@@ -445,7 +451,7 @@ A `Barrier` (`barrier.ts`) is an obstacle or one of the four walls, as a brain s
 
 The `Mover` class implements a blended steering system on top of Matter.js:
 
-**Per-frame step:**
+**Step, once per tick:**
 
 1. Collect all steering contributions queued by the brain this tick.
 2. **Arbitrate**: If any contribution is `exclusive`, pick the highest-weight exclusive. Otherwise, blend all contributions using exponentiated weights (`weight^weightExponent`, default exponent=2, so priority 10 vs 0.5 gives ~400:1 influence).
@@ -513,7 +519,7 @@ Plants are excluded (passive regen makes their lifespans incomparable). The scor
 
 ### Population Management
 
-- `desiredCounts` per archetype stored in Engine, synced to/from localStorage.
+- `desiredCounts` per archetype stored in Engine and saved in the project. A project that stores no counts uses each archetype's initial spawn count.
 - UI population sliders (0-100 range) update desired counts with 200ms debounce.
 - When an actor dies, a respawn is scheduled after the archetype's `respawnDelay`.
 - If population is below target and no pending respawns cover the deficit, up to `MAX_SPAWNS_PER_TICK = 3` actors are spawned immediately.
@@ -675,13 +681,9 @@ A barrier reads as follows: id and Number, its negative id; position and Vector2
 
 ## Brain Persistence
 
-Brain programs are saved per-archetype to localStorage.
+Brain programs are saved in the project, as persisted brain JSON keyed by archetype in its `brains` app data.
 
-**Storage key format**: `brain-archetype-{archetype}` (e.g., `brain-archetype-carnivore`)
-
-**Serialization**: `BrainDef.serialize(MemoryStream)` produces compact binary -> encoded as base64 for localStorage. Legacy JSON format detected and supported for reading (first byte 0x7B = '{').
-
-**Load chain**: localStorage -> pre-loaded `.brain` asset from Preloader -> empty BrainDef fallback.
+An archetype the project stores no brain for runs an empty brain, which is saved to the project.
 
 ---
 
@@ -819,7 +821,7 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 - `engine.ts` with Engine class: miniplex ECS world, typed archetype queries, tick loop (energy update, mover step, death/respawn), spawn/kill lifecycle, desired count management.
 - `spatial-grid.ts` with SpatialGrid: 150px cells, clear/insert/rebuild.
 - `score.ts` with ScoreTracker: per-archetype stats, ecosystem score formula, snapshot emission.
-- Playground scene: random obstacle generation (4 obstacles), collision category setup, dynamic texture generation (circles + eyes), actor spawning, collision events (actor-actor bump queuing), calling engine.tick() each frame, energy visual updates.
+- Playground scene: the project's obstacles, collision category setup, dynamic texture generation (circles + eyes), actor spawning, collision events (actor-actor bump queuing), calling engine.tick() before each physics step, energy visual updates each frame.
 - `lib/color.ts` with heatColor() and energyTint().
 
 **Verification**:
@@ -966,9 +968,8 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 
 - `components/Sidebar.tsx`: complete dashboard with all sections (time slider, per-archetype stats, population sliders, edit brain buttons, footer stats, debug toggle, GitHub link). Mobile responsive (slide-in panel, backdrop).
 - `brain-editor-config.tsx`: BrainEditorConfig builder with data type icons, names, variable factory predicate, Vector2 custom literal type (dual number inputs with validation), getDefaultBrain() loader
-- App.tsx: full layout wiring -- scene ready callback, score polling (250ms + dedup), time speed sync, population count sync (load from localStorage on startup), brain editor open/close state, mobile sidebar toggle
-- `services/brain-persistence.ts`: binary serialize -> base64 -> localStorage save/load, JSON legacy detection, default brain cache, clear functions
-- Preloader scene: load `.brain` binary assets, deserialize, cache defaults
+- App.tsx: full layout wiring -- scene ready callback, score polling (250ms + dedup), time speed sync, population count sync (load from the project), brain editor open/close state, mobile sidebar toggle
+- `services/starter-project.ts`: the starter project, its brains for `getDefaultBrain()`, and seeding a folder project from it
 - `PhaserGame.tsx`: useLayoutEffect for game creation, SCENE_READY_KEY callback, cleanup on unmount
 
 **Verification**:
@@ -976,12 +977,12 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 - Sidebar displays live ecosystem score, per-archetype alive counts, avg lifespan, best life, avg energy
 - Time slider (0-2x) correctly speeds up/slows down simulation
 - Population sliders change desired counts; actors spawn/despawn to match
-- Population counts persist across page reloads (localStorage)
+- Population counts persist across page reloads
 - Edit Brain button opens the brain editor dialog for the correct archetype
 - Brain changes in editor are applied to all actors of that archetype immediately
-- Brain changes persist to localStorage
+- Brain changes persist to the project
 - Closing and reopening the editor restores the last saved brain
-- Default `.brain` assets load correctly as fallbacks
+- "Load Default Brain" loads the starter project's brain for the archetype
 - Mobile sidebar slides in/out with backdrop
 - Score polling dedup prevents unnecessary React re-renders
 

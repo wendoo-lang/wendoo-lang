@@ -261,7 +261,7 @@ export class Actor {
 
   tick(time: number, dt: number) {
     if (this.isBeingDragged) {
-      this.updateChatBubble();
+      this.expireChatBubble();
       return;
     }
 
@@ -297,7 +297,7 @@ export class Actor {
     this.plantComp?.gameplayTick(time, dt);
     this.animalComp?.gameplayTick(time, dt);
 
-    this.updateChatBubble();
+    this.expireChatBubble();
 
     // Clear event queues (sightQueue is cleared at start of next
     // queryVisibleActors call. Due to phase staggering, we want to keep stale
@@ -342,14 +342,14 @@ export class Actor {
     this.bumpQueue.add(otherActorId);
   }
 
-  /** Close the chat bubble once its simulation time is up; otherwise keep it above the sprite. */
-  private updateChatBubble(): void {
-    if (!this.chatBubble) return;
-    if (this.engine.simTime >= this.chatBubbleExpiresAt) {
-      this.clearDisplayString();
-      return;
-    }
-    this.chatBubble.setPosition(this.sprite.x, this.sprite.y - 20);
+  /** Close the chat bubble once its simulation time is up. */
+  private expireChatBubble(): void {
+    if (this.chatBubble && this.engine.simTime >= this.chatBubbleExpiresAt) this.clearDisplayString();
+  }
+
+  /** Put the chat bubble, if one is open, above the sprite. */
+  placeChatBubble(): void {
+    this.chatBubble?.setPosition(this.sprite.x, this.sprite.y - 20);
   }
 
   /**

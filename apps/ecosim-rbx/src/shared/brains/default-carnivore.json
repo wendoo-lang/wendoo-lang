@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "id": "MEZXaRzqQEyufN3H",
   "name": "Carnivore Brain",
   "catalog": [
     {
@@ -14,21 +15,45 @@
       "version": 2,
       "kind": "literal",
       "valueType": "number:<number>",
-      "value": 0.5,
-      "valueLabel": "0.5",
+      "value": 1,
+      "valueLabel": "1",
       "displayFormat": "time_seconds"
     },
     {
       "version": 2,
+      "kind": "literal",
+      "valueType": "number:<number>",
+      "value": 10,
+      "valueLabel": "10",
+      "displayFormat": "default"
+    },
+    {
+      "version": 2,
+      "kind": "literal",
+      "valueType": "number:<number>",
+      "value": 0.7,
+      "valueLabel": "0.7",
+      "displayFormat": "percent"
+    },
+    {
+      "version": 2,
+      "kind": "literal",
+      "valueType": "string:<string>",
+      "value": "shhh...",
+      "valueLabel": "shhh...",
+      "displayFormat": "default"
+    },
+    {
+      "version": 2,
       "kind": "page",
-      "pageId": "1KQvjJVmrZZ2BqOd",
+      "pageId": "biZ9PBGoa0p7n4BD",
       "label": "Hunt"
     }
   ],
   "pages": [
     {
       "version": 2,
-      "pageId": "1KQvjJVmrZZ2BqOd",
+      "pageId": "biZ9PBGoa0p7n4BD",
       "name": "Hunt",
       "rules": [
         {
@@ -48,54 +73,75 @@
                 "tile.actuator->actuator.say",
                 "tile.literal->string:<string>->chomp!",
                 "tile.parameter->parameter.duration",
-                "tile.literal->number:<number>->0.5[time_seconds]"
+                "tile.literal->number:<number>->1[time_seconds]"
               ],
               "children": [],
-              "comment": "Say \"chomp!\" briefly"
+              "ruleId": "6GCnfRFreDKJUpJ5"
             }
           ],
-          "comment": "When I bump a herbivore, eat it. Also run child rules"
+          "ruleId": "ks1ZndF78rEf6Wr6"
         },
         {
           "version": 1,
           "when": [
             "tile.sensor->sensor.see",
-            "tile.modifier->modifier.actor_kind.herbivore"
+            "tile.modifier->modifier.actor_kind.herbivore",
+            "tile.modifier->modifier.distance.nearby"
           ],
           "do": [
             "tile.actuator->actuator.move",
             "tile.modifier->modifier.movement.toward",
-            "tile.modifier->modifier.quickly"
+            "tile.modifier->modifier.quickly",
+            "tile.parameter->parameter.priority",
+            "tile.literal->number:<number>->10"
+          ],
+          "children": [],
+          "ruleId": "cxvLv0VRxfsx2679"
+        },
+        {
+          "version": 1,
+          "when": [
+            "tile.sensor->sensor.see",
+            "tile.modifier->modifier.actor_kind.herbivore",
+            "tile.op->and",
+            "tile.literal->struct:<ActorRef>->me",
+            "tile.accessor->struct:<ActorRef>->energy pct",
+            "tile.op->lt",
+            "tile.literal->number:<number>->0.7[percent]"
+          ],
+          "do": [
+            "tile.actuator->actuator.move",
+            "tile.modifier->modifier.movement.toward",
+            "tile.modifier->modifier.slowly"
           ],
           "children": [
             {
               "version": 1,
               "when": [],
               "do": [
-                "tile.actuator->switch-page",
-                "tile.sensor->current-page"
+                "tile.actuator->actuator.say",
+                "tile.literal->string:<string>->shhh...",
+                "tile.parameter->parameter.duration",
+                "tile.literal->number:<number>->1[time_seconds]"
               ],
               "children": [],
-              "comment": "...and stop executing rules. restart at the top of the page in the next frame"
+              "ruleId": "OV0VnFQrF1eCQBIj"
             }
           ],
-          "comment": "When I see a herbivore, move toward it"
+          "ruleId": "CQ0adC2DlEnlpaD7",
+          "trigger": "otherwise"
         },
         {
           "version": 1,
           "when": [],
           "do": [
             "tile.actuator->actuator.move",
-            "tile.modifier->modifier.movement.wander"
+            "tile.modifier->modifier.movement.wander",
+            "tile.modifier->modifier.slowly"
           ],
           "children": [],
-          "comment": "Default behavior: wander around the map"
-        },
-        {
-          "version": 1,
-          "when": [],
-          "do": [],
-          "children": []
+          "ruleId": "nddGPMIqbYhHQMus",
+          "trigger": "otherwise"
         }
       ]
     }

@@ -34,8 +34,7 @@
             "tile.parameter->parameter.rate",
             "tile.literal->number:<number>->0.5"
           ],
-          "children": [],
-          "comment": "Shoot carnivores. We don't like them!"
+          "children": []
         },
         {
           "version": 1,

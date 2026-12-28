@@ -1,5 +1,5 @@
 import type { ScenarioInput, ScenarioInputKind } from "@wendoo/assistant-bridge";
-import type { IBrainDef, Vector2, WendooEnvironment } from "@wendoo/core/app";
+import type { BrainDef, IBrainDef, Vector2, WendooEnvironment } from "@wendoo/core/app";
 import MatterBodyModule from "phaser/src/physics/matter-js/lib/body/Body.js";
 import MatterCompositeModule from "phaser/src/physics/matter-js/lib/body/Composite.js";
 import MatterEngineModule from "phaser/src/physics/matter-js/lib/core/Engine.js";
@@ -27,10 +27,8 @@ import {
   type WorldRandom,
 } from "@/brain/world-definition";
 import type { Playground } from "@/game/scenes/Playground";
-import { deserializeBrainFromArrayBuffer } from "@/services/brain-persistence";
 import type { EcosimEnvironmentStore } from "@/services/ecosim-environment-store";
 import type { ShippedBrainDefs } from "./content";
-import { shippedBrainBytes } from "./content";
 
 // -- Matter.js, loaded without Phaser -------------------------------------------
 
@@ -43,7 +41,7 @@ const MatterComposite = MatterCompositeModule as typeof MatterJS.Composite;
 /** Fixed simulation step in milliseconds: one frame at the world's frame rate. */
 export const STEP_MS = 1000 / WORLD_FPS;
 
-/** Project namespace the shipped brain documents deserialize under. */
+/** Project namespace the starter project's brains deserialize under. */
 const PROJECT_NAMESPACE = "ecosim-rehearsal";
 
 /** The world-construction draws of one run, taken from its seeded stream. */
@@ -275,8 +273,7 @@ class HeadlessScene {
 
   /**
    * Advance the world one fixed step: gameplay first (brains think, steering is
-   * applied), then physics, in the order the scene's update and the Matter
-   * plugin run in.
+   * applied), then physics, as the scene does.
    */
   step(time: number): void {
     this.engine.tick(time, STEP_MS);
@@ -413,29 +410,25 @@ class HeadlessScene {
 
 // -- World content --------------------------------------------------------------
 
-/** The brain the app ships for each archetype, deserialized through the app's own loader. */
+/** The starter project's brain of each archetype. */
 function loadShippedBrains(env: WendooEnvironment, shipped: ShippedBrainDefs): Record<Archetype, IBrainDef> {
   const brains: Partial<Record<Archetype, IBrainDef>> = {};
   for (const archetype of ARCHETYPE_NAMES) {
-    const brain = deserializeBrainFromArrayBuffer(env, shippedBrainBytes(shipped, archetype), PROJECT_NAMESPACE);
-    if (!brain) throw new Error(`the shipped ${archetype} brain did not deserialize`);
-    brains[archetype] = brain;
+    // Loading migrates the JSON it is given in place.
+    brains[archetype] = env.deserializeBrainJsonFromPlain(structuredClone(shipped[archetype]), PROJECT_NAMESPACE);
   }
   return brains as Record<Archetype, IBrainDef>;
 }
 
 /**
  * The environment-store surface the engine reads: the live environment, the
- * fresh-project population targets, and the per-archetype brains, with no
- * project override.
+ * default population counts, and a project that holds `brains`.
  */
 function headlessStore(env: WendooEnvironment, brains: Record<Archetype, IBrainDef>): EcosimEnvironmentStore {
   return {
     env,
     getDesiredCounts: () => defaultDesiredCounts(),
-    loadBrainFromProject: async () => undefined,
-    getDefaultBrain: (archetype: Archetype) => brains[archetype],
-    saveBrainForArchetype: async () => {},
+    loadBrainFromProject: async (archetype: Archetype) => (brains[archetype] as BrainDef).clone(),
     flushPendingBrainRebuilds: () => {},
   } as unknown as EcosimEnvironmentStore;
 }
@@ -595,9 +588,9 @@ export interface RehearsalWorldOptions {
    */
   readonly next: () => number;
   readonly observer: WorldObserver;
-  /** The brain document the app ships for each archetype, which the world populates from. */
+  /** The starter project's brains, which the world populates from. */
   readonly shippedBrains: ShippedBrainDefs;
-  /** Brains to run in place of the shipped defaults, built against {@link environment}. */
+  /** Brains to run in place of the starter project's, built against {@link environment}. */
   readonly brains?: Partial<Record<Archetype, IBrainDef>>;
   /** Obstacles standing in the world, which has none when absent. */
   readonly obstacles?: readonly ObstaclePlacement[];
@@ -618,7 +611,7 @@ export interface RehearsalWorld {
 }
 
 /**
- * Stage a whole ecosim world headlessly: the app's shipped brains loaded into
+ * Stage a whole ecosim world headlessly: the starter project's brains loaded into
  * `options.environment`, and a Matter world stepped directly. The world is
  * populated by its first {@link RehearsalWorld.step}.
  */

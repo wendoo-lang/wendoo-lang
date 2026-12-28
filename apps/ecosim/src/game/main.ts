@@ -3,15 +3,13 @@ import { WORLD_FPS, WORLD_GRAVITY, WORLD_HEIGHT, WORLD_WIDTH } from "@/brain/wor
 import type { EcosimEnvironmentStore } from "@/services/ecosim-environment-store";
 import { Boot } from "./scenes/Boot";
 import { Playground, SCENE_BRAIN_STATE_KEY, type SceneBrainState } from "./scenes/Playground";
-import { Preloader } from "./scenes/Preloader";
 
 export { SCENE_BRAIN_STATE_KEY };
 
 export const STORE_REGISTRY_KEY = "__simStore";
 
-//  Find out more information about the Game Config at:
-//  https://docs.phaser.io/api-documentation/typedef/types-core#gameconfig
-const config: Phaser.Types.Core.GameConfig = {
+/** Configuration of the game: its size, its physics and its scenes. */
+export const gameConfig: Phaser.Types.Core.GameConfig = {
   type: AUTO,
   width: WORLD_WIDTH,
   height: WORLD_HEIGHT,
@@ -29,7 +27,7 @@ const config: Phaser.Types.Core.GameConfig = {
       debug: false,
     },
   },
-  scene: [Boot, Preloader, Playground],
+  scene: [Boot, Playground],
 };
 
 const StartGame = (
@@ -37,7 +35,7 @@ const StartGame = (
   store: EcosimEnvironmentStore,
   onSceneBrainState?: (state: SceneBrainState) => void
 ) => {
-  const game = new Game({ ...config, parent });
+  const game = new Game({ ...gameConfig, parent });
   game.registry.set(STORE_REGISTRY_KEY, store);
   if (onSceneBrainState) {
     game.registry.set(SCENE_BRAIN_STATE_KEY, onSceneBrainState);

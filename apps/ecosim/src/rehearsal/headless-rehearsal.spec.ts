@@ -7,14 +7,11 @@ import type { Actor, Archetype } from "@/brain/actor";
 import { ARCHETYPE_NAMES, ARCHETYPES } from "@/brain/archetypes";
 import { createEcosimModule } from "@/brain/index";
 import { WORLD_HEIGHT, WORLD_WIDTH } from "@/brain/world-definition";
-import { sourceRehearsalContent } from "./source-content";
+import { livelyBrains } from "./test-only-lively-brains";
 import { createRehearsalWorld, STEP_MS, type WorldObserver } from "./world";
 
 /** Number of fixed steps a rehearsal runs. */
 const RUN_TICKS = 600;
-
-/** The app's own assets, read from the tree these specs run in. */
-const CONTENT = sourceRehearsalContent();
 
 /** Population role a scripted run puts under study. */
 const SCRIPTED_SUBJECT: Archetype = "herbivore";
@@ -106,7 +103,7 @@ function traceTick(tick: number, actors: readonly Actor[], obs: RunObservations)
 }
 
 /**
- * Run one whole-world rehearsal: stage the shipped world, populate it to the
+ * Run one whole-world rehearsal: stage a world of {@link livelyBrains}, populate it to the
  * app's default counts, and step gameplay and physics at a fixed timestep for
  * `ticks` steps, recording a trace line per tick.
  *
@@ -123,7 +120,7 @@ async function runRehearsal(seed: number, ticks: number, inputs: readonly Scenar
     environment,
     next,
     observer: obs,
-    shippedBrains: CONTENT.shippedBrains,
+    shippedBrains: livelyBrains,
     ...(inputs.length > 0 ? { scripted: { inputs, subject: () => obs.subject } } : {}),
   });
 
@@ -183,7 +180,7 @@ function formatDispatch(totals: Map<string, number>): string {
 }
 
 describe("headless whole-world rehearsal", () => {
-  test("runs the shipped world at a fixed timestep and reproduces it from the same seed", async () => {
+  test("runs the world at a fixed timestep and reproduces it from the same seed", async () => {
     const first = await runRehearsal(20260805, RUN_TICKS);
     const second = await runRehearsal(20260805, RUN_TICKS);
     const other = await runRehearsal(20260806, RUN_TICKS);
@@ -225,6 +222,8 @@ describe("headless whole-world rehearsal", () => {
     assert.ok(first.observations.thinks > 0, "brains thought during the run");
     assert.ok(first.observations.totalDispatch.has("sensor.see"), "brains sensed each other");
     assert.ok(first.observations.totalDispatch.has("actuator.move"), "brains acted on the world");
+    assert.ok(first.observations.says > 0, "a child rule spoke");
+    assert.ok(first.observations.blipsFired > 0, "a plant shot");
     assert.equal(first.trace.length, RUN_TICKS, "one trace line per tick");
     assert.equal(divergence, -1, verdict);
     assert.equal(first.hash, second.hash, "identical seeds produce byte-identical traces");

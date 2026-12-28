@@ -47,7 +47,7 @@ src/
   wendoo-json.spec.ts
   wendoo-json-sync.ts          # sync manifest <-> wendoo.json in project files
   wendoo-json-sync.spec.ts
-  examples.ts                     # ExampleDefinition types, EXAMPLES_FOLDER constant
+  project-io.ts                   # `.wendoo` documents: export, read, create a project from one
 ```
 
 ## Key Exports
@@ -72,6 +72,10 @@ src/
   from the ids the app hands it. This package knows nothing else of sign-in.
 - `createWebLocksProjectLock` -- prevents the same project from being opened in
   multiple browser tabs.
+- `readProjectDocument` / `createProjectFromDocument` / `importProjectDocument` -- validate and
+  extract a `.wendoo` document, create a project from its text (under a name the caller may
+  give), and do so from a file a person chose. Each is built on the one before, so validation and
+  extraction are in `readProjectDocument` alone. None opens the project.
 - `syncManifestToWendooJson` / `diffWendooJsonToManifest` -- keep the
   `wendoo.json` file in sync with the project manifest.
 

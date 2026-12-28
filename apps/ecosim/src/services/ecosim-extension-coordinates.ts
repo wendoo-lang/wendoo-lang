@@ -36,14 +36,3 @@ export const ECOSIM_TELEPORT_EXT_COORDINATE = "wendoo-lang/lib-ecosim-teleport";
  * repo segment is human-readable and never parsed by code.
  */
 export const ECOSIM_DETECT_EXT_COORDINATE = "wendoo-lang/lib-ecosim-detect";
-
-/**
- * Extensions seeded into every new apps/ecosim project's manifest, keyed by
- * coordinate. Seeding the ecosim target alone is enough: its bundled
- * `wendoo.json` declares the edge to the sim layer, which declares the edge to
- * the core layer, so transitive resolution pulls the target and both layers into
- * the project.
- */
-export const ecosimDefaultExtensions: Readonly<Record<string, string>> = {
-  [ECOSIM_TARGET_COORDINATE]: ECOSIM_TARGET_REFERENCE,
-};

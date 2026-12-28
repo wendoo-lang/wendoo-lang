@@ -157,9 +157,10 @@ export class Engine {
   }
 
   /**
-   * Load each archetype's brain from the active project, falling back to the
-   * default asset or a generated brain. Until this resolves the engine has no
-   * brains and {@link getBrainDef} returns undefined.
+   * Load each archetype's brain from the active project. An archetype the
+   * project holds no brain for gets an empty one, saved to the project. Until
+   * this resolves the engine has no brains and {@link getBrainDef} returns
+   * undefined.
    */
   async loadBrains(): Promise<void> {
     this.brains = {
@@ -214,12 +215,19 @@ export class Engine {
     const fromProject = await this.store.loadBrainFromProject(archetype);
     if (fromProject) return fromProject;
 
-    const fromAsset = this.store.getDefaultBrain(archetype);
-    const brain = fromAsset ? fromAsset.clone() : createArchetypeFallbackBrain(this.env, archetype);
+    const brain = createArchetypeFallbackBrain(this.env, archetype);
     await this.store.saveBrainForArchetype(archetype, brain);
     return brain;
   }
 
+  /**
+   * Advance the gameplay by one tick: actors sense, think and steer, the dead
+   * are removed and replaced, and blips expire. Call exactly once ahead of
+   * each physics step, so each force an actor applies acts for one step.
+   *
+   * @param time - Clock time in ms, handed to the actors.
+   * @param dt - Simulation time in ms that the physics step covers.
+   */
   tick(time: number, dt: number) {
     if (this._isShutdown) return;
     this.store.flushPendingBrainRebuilds();
@@ -309,6 +317,11 @@ export class Engine {
     this.world.remove(actor);
     actor.sprite.destroy();
     actor.destroy();
+  }
+
+  /** Put every open chat bubble above its actor. Call once per rendered frame. */
+  placeChatBubbles(): void {
+    for (const actor of this.world.entities) actor.placeChatBubble();
   }
 
   /**
@@ -411,9 +424,8 @@ export class Engine {
   }
 
   /**
-   * Reload the archetype's brain from the active project -- falling back to
-   * the default asset or a generated brain, saved to the project, when the
-   * project holds none -- and push it onto every live actor of that
+   * Reload the archetype's brain from the active project, as
+   * {@link loadBrains} loads it, and push it onto every live actor of that
    * archetype. Does nothing until {@link loadBrains} has resolved.
    */
   async reloadBrain(archetype: Archetype): Promise<void> {

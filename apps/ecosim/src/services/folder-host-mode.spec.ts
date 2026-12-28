@@ -70,6 +70,15 @@ describe("ecosimFolderAppDataCodec", () => {
     assert.deepStrictEqual(JSON.parse(restored[OBSTACLES_KEY] ?? "null"), OBSTACLES);
   });
 
+  it("keeps an empty obstacle list, and none where there is no list", () => {
+    const counts = [DESIRED_COUNTS_KEY, JSON.stringify(COUNTS)] as const;
+    const roundTrip = (appData: ReadonlyMap<string, string>) =>
+      ecosimFolderAppDataCodec.appDataFromChunk(ecosimFolderAppDataCodec.chunkFromAppData(appData));
+
+    assert.strictEqual(roundTrip(new Map([counts, [OBSTACLES_KEY, "[]"]]))[OBSTACLES_KEY], "[]");
+    assert.strictEqual(OBSTACLES_KEY in roundTrip(new Map([counts])), false);
+  });
+
   it("writes the export chunk shape, naming the archetypes whose brain the project stores", () => {
     const appData = new Map<string, string>([
       ["brains", JSON.stringify({ carnivore: { pages: [] } })],

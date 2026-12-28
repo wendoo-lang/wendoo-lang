@@ -13,17 +13,18 @@ Studio-authored content and no place file in the repo.
 You spawn on the west edge of a walled arena roughly 107 by 80 studs, with four
 crates scattered through it. Sharing the arena are twelve creatures: two red
 carnivores, five orange herbivores, and five small green plants. Each one runs a
-real Wendoo brain -- the same `.brain` assets the ecosim webapp ships, loaded
+real Wendoo brain -- the brains of the ecosim webapp's starter project, loaded
 unmodified -- so what you watch is the brain program executing, not a scripted
 routine.
 
-Herbivores wander, look for plants, and graze on them; carnivores hunt
-herbivores; plants photosynthesise, stay rooted to a springy anchor, and shoot
-glowing blips at carnivores that get close. Every creature carries an energy bar
-that shifts green to red as it drains, and pops a speech bubble when its brain
-runs the `say` actuator. Energy that reaches zero kills the creature, and the
-engine respawns a replacement after the archetype's delay, so the population
-holds steady while individuals come and go.
+Herbivores wander, head for plants when their energy is low, and flee a
+carnivore that gets close; carnivores hunt herbivores; plants photosynthesise,
+stay rooted to a springy anchor, and shoot glowing blips at carnivores that get
+close. Every creature carries an energy bar that shifts green to red as it
+drains, and pops a speech bubble when its brain runs the `say` actuator. Energy
+that reaches zero kills the creature, and the engine respawns a replacement
+after the archetype's delay, so the population holds steady while individuals
+come and go.
 
 The crates block line of sight, so a creature loses track of prey that ducks
 behind one. A wandering creature steers around them, and around the walls.
@@ -94,8 +95,9 @@ builds one Wendoo environment from each app's `createEcosimModule`, and
 compares what the two register: tile catalogs, host actions and their resolved
 call-definition slots, the type registry, host functions, operators,
 conversions, the brain-JSON migration, and the three shipped brain assets loaded
-through both. It also asserts that `abi-ids.ts`, `tileids.ts`, and the brain
-assets are byte-identical to their ecosim originals. Display metadata -- labels
+through both. It also asserts that `abi-ids.ts` and `tileids.ts` are
+byte-identical to their ecosim originals, and that the brain assets hold exactly
+the brains of `apps/ecosim/projects/starter.wendoo`. Display metadata -- labels
 and icon urls -- is deliberately excluded. Run it after touching any mirrored
 file or ecosim's brain module.
 
@@ -116,8 +118,8 @@ and roblox-ts's module-init ordering all run exactly as they do in Studio.
 the app that touches Roblox instances -- while the real `Actor`, `Mover`, and
 `vision` modules are loaded from `out/` and run unchanged.
 
-The run deserializes the three shipped brains, spawns one actor per archetype,
-and ticks 660 frames through four stimulus windows: a free run, a sight window
+The run loads the three shipped brains. It then spawns one actor per archetype,
+running the brains of `test-luau/lib/lively-brains.luau`, and ticks 660 frames through four stimulus windows: a free run, a sight window
 with the actors held in each other's vision cones, a grazing window, and a
 predation window. Assertions are behavioural -- energy transferred by a bite,
 steering queued by a movement rule, a blip spawned by the plant, a speech

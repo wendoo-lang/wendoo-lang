@@ -1,47 +1,135 @@
 {
   "version": 1,
+  "id": "EtMLRNRYxD8ABYMH",
   "name": "Plant Brain",
   "catalog": [
     {
       "version": 2,
       "kind": "literal",
       "valueType": "number:<number>",
-      "value": 0.5,
-      "valueLabel": "0.5",
+      "value": 1,
+      "valueLabel": "1",
       "displayFormat": "default"
     },
     {
       "version": 2,
+      "kind": "literal",
+      "valueType": "string:<string>",
+      "value": "shoo!",
+      "valueLabel": "shoo!",
+      "displayFormat": "default"
+    },
+    {
+      "version": 2,
+      "kind": "literal",
+      "valueType": "number:<number>",
+      "value": 1,
+      "valueLabel": "1",
+      "displayFormat": "time_seconds"
+    },
+    {
+      "version": 2,
+      "kind": "literal",
+      "valueType": "string:<string>",
+      "value": "ouch!",
+      "valueLabel": "ouch!",
+      "displayFormat": "default"
+    },
+    {
+      "version": 2,
+      "kind": "literal",
+      "valueType": "number:<number>",
+      "value": 9,
+      "valueLabel": "9",
+      "displayFormat": "time_seconds"
+    },
+    {
+      "version": 2,
+      "kind": "literal",
+      "valueType": "string:<string>",
+      "value": "la la la",
+      "valueLabel": "la la la",
+      "displayFormat": "default"
+    },
+    {
+      "version": 2,
+      "kind": "literal",
+      "valueType": "number:<number>",
+      "value": 2,
+      "valueLabel": "2",
+      "displayFormat": "time_seconds"
+    },
+    {
+      "version": 2,
       "kind": "page",
-      "pageId": "dZZHT33qjL1pDuLw",
-      "label": "Protect"
+      "pageId": "6CBxweQ41I1dT3N6",
+      "label": "Grow"
     }
   ],
   "pages": [
     {
       "version": 2,
-      "pageId": "dZZHT33qjL1pDuLw",
-      "name": "Protect",
+      "pageId": "6CBxweQ41I1dT3N6",
+      "name": "Grow",
       "rules": [
         {
           "version": 1,
           "when": [
             "tile.sensor->sensor.see",
-            "tile.modifier->modifier.actor_kind.carnivore"
+            "tile.modifier->modifier.actor_kind.carnivore",
+            "tile.modifier->modifier.distance.nearby"
           ],
           "do": [
             "tile.actuator->actuator.shoot",
             "tile.parameter->parameter.rate",
-            "tile.literal->number:<number>->0.5"
+            "tile.literal->number:<number>->1"
           ],
-          "children": [],
-          "comment": "Shoot carnivores. We don't like them!"
+          "children": [
+            {
+              "version": 1,
+              "when": [],
+              "do": [
+                "tile.actuator->actuator.say",
+                "tile.literal->string:<string>->shoo!",
+                "tile.parameter->parameter.duration",
+                "tile.literal->number:<number>->1[time_seconds]"
+              ],
+              "children": [],
+              "ruleId": "IBFhCide7n1zGrhD"
+            }
+          ],
+          "ruleId": "FRZmvValJxu9ypTb"
         },
         {
           "version": 1,
-          "when": [],
-          "do": [],
-          "children": []
+          "when": [
+            "tile.sensor->sensor.bump",
+            "tile.modifier->modifier.actor_kind.herbivore"
+          ],
+          "do": [
+            "tile.actuator->actuator.say",
+            "tile.literal->string:<string>->ouch!",
+            "tile.parameter->parameter.duration",
+            "tile.literal->number:<number>->1[time_seconds]"
+          ],
+          "children": [],
+          "ruleId": "c78MOwmQiAWiYiQ6",
+          "trigger": "otherwise"
+        },
+        {
+          "version": 1,
+          "when": [
+            "tile.sensor->sensor.timeout",
+            "tile.literal->number:<number>->9[time_seconds]"
+          ],
+          "do": [
+            "tile.actuator->actuator.say",
+            "tile.literal->string:<string>->la la la",
+            "tile.parameter->parameter.duration",
+            "tile.literal->number:<number>->2[time_seconds]"
+          ],
+          "children": [],
+          "ruleId": "ijSMxsKb2LjobvNl"
         }
       ]
     }

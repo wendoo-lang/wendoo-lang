@@ -33,7 +33,7 @@ import {
 const RBX_APP_ROOT = path.resolve(__dirname, "..");
 const ECOSIM_APP_ROOT = path.resolve(__dirname, "../../ecosim");
 
-/** Project namespace the ecosim webapp loads a project's brain assets under. */
+/** Project namespace the starter project's brains load under on the ecosim side. */
 const WEB_PROJECT_NAMESPACE = "ecosim";
 
 const ARCHETYPES = ["carnivore", "herbivore", "plant"] as const;
@@ -42,10 +42,6 @@ const ARCHETYPES = ["carnivore", "herbivore", "plant"] as const;
 const BYTE_IDENTICAL_FILES: readonly { readonly web: string; readonly rbx: string }[] = [
   { web: "src/brain/abi-ids.ts", rbx: "src/server/brain/abi-ids.ts" },
   { web: "src/brain/tileids.ts", rbx: "src/server/brain/tileids.ts" },
-  ...ARCHETYPES.map((archetype) => ({
-    web: `public/assets/brain/defs/default-${archetype}.brain`,
-    rbx: `src/shared/brains/default-${archetype}.json`,
-  })),
 ];
 
 /**
@@ -157,13 +153,19 @@ function legacyBrainJson(): unknown {
   };
 }
 
-function loadBrain(env: WendooEnvironment, archetype: string, namespace: string): IBrainDef {
+/** The persisted JSON of the brain this app ships for `archetype`. */
+function readRbxBrain(archetype: string): unknown {
   const assetPath = path.join(RBX_APP_ROOT, "src/shared/brains", `default-${archetype}.json`);
-  const plain: unknown = JSON.parse(readFileSync(assetPath, "utf8"));
-  return env.deserializeBrainJsonFromPlain(plain, namespace);
+  return JSON.parse(readFileSync(assetPath, "utf8"));
 }
 
-describe("ecosim-rbx mirrors ecosim's brain source files byte for byte", () => {
+/** The persisted JSON of the brain ecosim's starter project holds for `archetype`. */
+function readStarterBrain(archetype: string): unknown {
+  const document = JSON.parse(readFileSync(path.join(ECOSIM_APP_ROOT, "projects/starter.wendoo"), "utf8"));
+  return document.manifest.brains[archetype];
+}
+
+describe("ecosim-rbx mirrors ecosim's ABI source files byte for byte", () => {
   for (const pair of BYTE_IDENTICAL_FILES) {
     it(`${pair.rbx} matches ${pair.web}`, () => {
       const webBytes = readFileSync(path.join(ECOSIM_APP_ROOT, pair.web));
@@ -269,11 +271,15 @@ describe("both hosts migrate persisted brain JSON identically", () => {
   });
 });
 
-describe("the shipped brain assets load in both hosts", () => {
+describe("the shipped brain assets are the starter project's brains", () => {
   for (const archetype of ARCHETYPES) {
+    it(`default-${archetype} holds the same content, every field included`, () => {
+      assert.deepStrictEqual(readRbxBrain(archetype), readStarterBrain(archetype));
+    });
+
     it(`default-${archetype} deserializes identically`, () => {
-      const web = brainShape(loadBrain(webEnv, archetype, WEB_PROJECT_NAMESPACE));
-      const rbx = brainShape(loadBrain(rbxEnv, archetype, ECOSIM_RBX_NAMESPACE));
+      const web = brainShape(webEnv.deserializeBrainJsonFromPlain(readStarterBrain(archetype), WEB_PROJECT_NAMESPACE));
+      const rbx = brainShape(rbxEnv.deserializeBrainJsonFromPlain(readRbxBrain(archetype), ECOSIM_RBX_NAMESPACE));
       assertSnapshotsEqual(web, rbx, `brain[default-${archetype}]`);
     });
   }

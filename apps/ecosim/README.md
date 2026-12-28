@@ -86,24 +86,31 @@ src/
 
   game/                 Phaser game layer
     main.ts               Phaser Game config + StartGame factory
-    scenes/               Boot -> Preloader -> Playground
+    scenes/               Boot -> Playground
 
   components/           React UI
     Sidebar.tsx             Dashboard (stats, time scale, population)
 
   services/             Platform services
-    brain-persistence.ts    localStorage save/load for brains (binary + base64)
+    project-io.ts           The sim's part of a `.wendoo` document
+    starter-project.ts      The project a new project is a copy of
     population-persistence.ts  localStorage save/load for desired population counts
 
   lib/                  Sim-specific utilities
     color.ts              heatColor(), energyTint() for Phaser rendering
 ```
 
+## The Starter Project
+
+`projects/starter.wendoo` is the project a new project is a copy of: its brains, population
+counts and obstacles. It is a document in the format the app exports. To change it, import it,
+edit the project, export it, and replace the file.
+
 ## Brain Editor Integration
 
 The brain editor UI lives in `@wendoo/ui`. The sim provides app-specific configuration via `BrainEditorProvider`:
 
-- `brain-editor-config.tsx` builds a `BrainEditorConfig` with data type icons, tile visuals, a Vector2 custom literal type, and an archetype-scoped `getDefaultBrain` factory
+- `brain-editor-config.tsx` builds a `BrainEditorConfig` with data type icons, tile visuals, a Vector2 custom literal type, and a `getDefaultBrain` that gives the starter project's brain for the archetype
 - `ProjectView.tsx` wraps the `BrainEditorDialog` in a `<BrainEditorProvider>` with this config
 
 UI primitives (Button, Slider, etc.) are also imported from `@wendoo/ui` rather than local shadcn/ui copies.

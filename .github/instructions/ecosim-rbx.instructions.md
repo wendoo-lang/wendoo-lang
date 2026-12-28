@@ -64,7 +64,8 @@ single process and compares the registered artifacts -- tile catalogs, host
 actions and their resolved call-definition slot layouts, the type registry,
 host functions, operators, conversions, `migrateBrainJson`, and the three
 shipped brain assets deserialized through both -- plus the byte identity of
-`abi-ids.ts`, `tileids.ts`, and the brain assets. Comparisons use machine ids
+`abi-ids.ts` and `tileids.ts`, and the content of the brain assets against the
+starter project's, every field included. Comparisons use machine ids
 only; labels and icon urls are excluded by design, so the mirror's dropped
 `iconUrl` is not a failure.
 
@@ -91,8 +92,9 @@ half is stubbed in `test-luau/stubs/host.luau`: the mirror's brain closure is
 Roblox-instance-free, so only `src/server/world/` needs standing in. The real
 `Actor`, `Mover`, and `vision` modules are loaded from `out/` and run unchanged.
 
-What it covers: the three shipped brains deserialized through
-`deserializeBrainJsonFromPlain`, 660 scripted frames across four stimulus
+What it covers: the three shipped brains loaded and built through
+`deserializeBrainJsonFromPlain`, 660 scripted frames of the brains in
+`test-luau/lib/lively-brains.luau` across four stimulus
 windows, and assertions that a bump landed a bite, that a child rule raised a
 speech bubble, that vision-gated rules queued steering, and that a plant fired a
 blip -- plus zero fiber faults, zero logged errors, direct sentinels for
@@ -301,9 +303,10 @@ throttle).
 
 ## Brain Assets
 
-The three shipped brains live in `src/shared/brains/*.json`, byte-identical
-copies of `apps/ecosim/public/assets/brain/defs/*.brain`. They are excluded from
-Biome in the app's `biome.json` so formatting cannot alter them. They are
+The three shipped brains live in `src/shared/brains/*.json`: the brains of ecosim's
+starter project, `apps/ecosim/projects/starter.wendoo`, one file per entry of its
+manifest's `brains`. Copy them again when that file's brains change; the parity test
+compares the content. They are excluded from Biome in the app's `biome.json`. They are
 imported as JSON modules (`resolveJsonModule`), which Rojo materialises as
 ModuleScripts. Module tables are shared across requires and migrations mutate
 what they are given, so `Engine.loadBrains` deep-copies each table before

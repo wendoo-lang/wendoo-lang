@@ -1,4 +1,5 @@
 import { createRehearsalEnvironment, createSeededRng } from "@wendoo/assistant-bridge/kit";
+import type { WendooEnvironment } from "@wendoo/core/app";
 import type { IBrainTileDef } from "@wendoo/core/brain";
 import { mkAccessorTileId, mkLiteralTileId, mkModifierTileId, mkOperatorTileId } from "@wendoo/core/brain";
 import type { BrainPageDef, BrainRuleDef } from "@wendoo/core/brain/model";
@@ -100,10 +101,7 @@ export interface StagedCreature {
 }
 
 /** The brain holding `rules`, built against `environment`. */
-function buildBrain(
-  environment: ReturnType<typeof createRehearsalEnvironment>,
-  rules: readonly StagedRule[]
-): BrainDef {
+export function buildBrain(environment: WendooEnvironment, rules: readonly StagedRule[]): BrainDef {
   const brainDef = BrainDef.emptyBrainDef(environment.brainServices, "Staged Brain");
   const page = brainDef.pages().get(0) as BrainPageDef;
   const made = new Map<string, IBrainTileDef>();

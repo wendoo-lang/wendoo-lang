@@ -15,7 +15,7 @@ import {
 import { AppHostErrorCode, appHostError } from "./app-host-error.js";
 import type { ProjectContentManifest, ProjectContentManifestErrorCode } from "./project-content-manifest.js";
 import { projectContentManifestToJson, validateProjectContentManifest } from "./project-content-manifest.js";
-import type { ProjectFileSystemEntry } from "./project-file-snapshot.js";
+import type { ProjectFileSnapshot, ProjectFileSystemEntry } from "./project-file-snapshot.js";
 import type { ProjectFileSystem } from "./project-file-system.js";
 import type { ProjectManager } from "./project-manager.js";
 import { DEFAULT_PROJECT_NAME } from "./project-manager.js";
@@ -51,7 +51,7 @@ export interface ImportDiagnostic {
   message: string;
 }
 
-/** Result of {@link importProjectDocument}. */
+/** Result of {@link importProjectDocument} and {@link createProjectFromDocument}. */
 export interface ImportResult {
   /** `true` when the project was created. `false` if any error diagnostics were produced. */
   success: boolean;
@@ -70,7 +70,7 @@ export interface ImportAppChunkResult {
 }
 
 /**
- * Hook invoked by {@link importProjectDocument} to validate and translate the
+ * Hook invoked by {@link readProjectDocument} to validate and translate the
  * importing app's session chunk into project app-data.
  *
  * @param appChunk - The importing app's entry in the manifest's `app` chunk
@@ -185,25 +185,66 @@ export async function buildActiveProjectExportDocument(
 /** Default upper bound on import file size, in bytes (5 MB). */
 export const DEFAULT_MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
 
-function errorResult(code: ImportDiagnosticCode, message: string): ImportResult {
-  return { success: false, projectId: undefined, diagnostics: [{ severity: "error", code, message }] };
+/** What a `.wendoo` document holds of a project, ready to be stored. */
+export interface ProjectDocumentContent {
+  /** The document's project name, trimmed; {@link DEFAULT_PROJECT_NAME} when it is blank. */
+  readonly name: string;
+  readonly description: string;
+  readonly version: string;
+  readonly thumbnailUrl?: string;
+  /** Extension references by coordinate; undefined when the document names none. */
+  readonly extensions?: WendooProjectExtensions;
+  readonly targets?: ProjectContentManifest["targets"];
+  readonly files: ProjectFileSnapshot;
+  /** App-data entries: the brains, the app chunks, and what the app made of its own chunk. */
+  readonly appData: Readonly<Record<string, string>>;
 }
 
-function validationErrorResult(
+/** Result of {@link readProjectDocument}. Without `content`, `diagnostics` holds an error. */
+export interface ProjectDocumentReading {
+  readonly content: ProjectDocumentContent | undefined;
+  readonly diagnostics: ImportDiagnostic[];
+}
+
+/** Options for {@link readProjectDocument}. */
+export interface ReadProjectDocumentOptions {
+  /** Hook to validate and translate the app's session chunk into app data. */
+  appChunkCallback?: ImportAppChunkCallback;
+}
+
+/** Options for {@link createProjectFromDocument}. */
+export interface CreateProjectFromDocumentOptions extends ReadProjectDocumentOptions {
+  /** Name of the new project, in place of the document's own. */
+  name?: string;
+}
+
+function refusal(code: ImportDiagnosticCode, message: string): ProjectDocumentReading {
+  return { content: undefined, diagnostics: [{ severity: "error", code, message }] };
+}
+
+function validationRefusal(
   errors: readonly (
     | WendooProjectDocumentValidationError
     | { code: ProjectContentManifestErrorCode; path: string; message: string }
   )[]
-): ImportResult {
+): ProjectDocumentReading {
   return {
-    success: false,
-    projectId: undefined,
+    content: undefined,
     diagnostics: errors.map((error) => ({
       severity: "error",
       code: error.code,
       message: `${error.path}: ${error.message}`,
     })),
   };
+}
+
+function failedImport(diagnostics: ImportDiagnostic[]): ImportResult {
+  return { success: false, projectId: undefined, diagnostics };
+}
+
+function unexpectedFailure(error: unknown): ImportResult {
+  const message = error instanceof Error ? error.message : "An unexpected error occurred during import.";
+  return failedImport([{ severity: "error", code: ImportDiagnosticCode.IMPORT_UNEXPECTED_ERROR, message }]);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -236,10 +277,109 @@ function mapAppChunkDiagnostics(diagnostics: readonly ImportDiagnostic[]): Impor
 }
 
 /**
- * Import a project from a `.wendoo` document: the embedded content manifest
- * is validated and extracted, its brains and app chunks are seeded into the
- * new project's app data, and the document's contents become the project's
- * files. The new project gets a freshly minted store id.
+ * Validate a `.wendoo` document and extract what it holds of a project, without
+ * storing anything.
+ *
+ * @param documentText - The document's text.
+ * @param hostName - Reading app's identifier; selects its entry in the
+ *   manifest's `app` chunk map.
+ */
+export function readProjectDocument(
+  documentText: string,
+  hostName: string,
+  options?: ReadProjectDocumentOptions
+): ProjectDocumentReading {
+  const parsed = parseWendooProjectDocument(documentText);
+  if (!parsed.ok) {
+    return validationRefusal(parsed.errors);
+  }
+
+  const manifestResult = validateProjectContentManifest(parsed.document.manifest);
+  if (!manifestResult.ok) {
+    return validationRefusal(manifestResult.errors);
+  }
+  const manifest = manifestResult.manifest;
+
+  const { brains = {}, app: appChunks = {} } = manifest.extras ?? {};
+  if (!isRecord(brains)) {
+    return refusal(
+      ImportDiagnosticCode.IMPORT_INVALID_BRAINS,
+      'The manifest\'s "brains" chunk must be an object keyed by brain key.'
+    );
+  }
+  if (!isRecord(appChunks)) {
+    return refusal(
+      ImportDiagnosticCode.IMPORT_INVALID_APP_CHUNKS,
+      'The manifest\'s "app" chunk must be an object keyed by app name.'
+    );
+  }
+
+  const appResult = options?.appChunkCallback?.(appChunks[hostName]);
+  const diagnostics = appResult ? mapAppChunkDiagnostics(appResult.diagnostics) : [];
+  if (diagnostics.some((diagnostic) => diagnostic.severity === "error")) {
+    return { content: undefined, diagnostics };
+  }
+
+  return {
+    content: {
+      name: manifest.name.trim() || DEFAULT_PROJECT_NAME,
+      description: manifest.description ?? "",
+      version: manifest.version,
+      thumbnailUrl: manifest.thumbnailUrl,
+      extensions: normalizeExtensions(manifest.extensions),
+      targets: manifest.targets,
+      files: buildSnapshotFromContents(parsed.document.contents),
+      appData: {
+        ...appResult?.appData,
+        ...(Object.keys(appChunks).length > 0 ? { [APP_CHUNKS_APP_DATA_KEY]: JSON.stringify(appChunks) } : {}),
+        ...(Object.keys(brains).length > 0 ? { [BRAINS_APP_DATA_KEY]: JSON.stringify(brains) } : {}),
+      },
+    },
+    diagnostics,
+  };
+}
+
+/**
+ * Create a project from the text of a `.wendoo` document: what
+ * {@link readProjectDocument} extracts from it, stored under a freshly minted
+ * id in the active project collection. The project is not opened. Never
+ * rejects; a failure is an error diagnostic of the result.
+ *
+ * @param documentText - The document's text.
+ * @param hostName - Importing app's identifier; selects its entry in the
+ *   manifest's `app` chunk map.
+ * @param projectManager - Manager used to create the new project.
+ */
+export async function createProjectFromDocument(
+  documentText: string,
+  hostName: string,
+  projectManager: ProjectManager,
+  options?: CreateProjectFromDocumentOptions
+): Promise<ImportResult> {
+  try {
+    const { content, diagnostics } = readProjectDocument(documentText, hostName, options);
+    if (!content) {
+      return failedImport(diagnostics);
+    }
+    const created = await projectManager.createFromSnapshot(
+      options?.name ?? content.name,
+      content.description,
+      content.files,
+      content.appData,
+      content.thumbnailUrl,
+      content.extensions,
+      content.version,
+      content.targets
+    );
+    return { success: true, projectId: created.id, diagnostics };
+  } catch (error) {
+    return unexpectedFailure(error);
+  }
+}
+
+/**
+ * Import a project from a `.wendoo` file a person chose, with
+ * {@link createProjectFromDocument}.
  *
  * @param file - The user-selected export file.
  * @param hostName - Importing app's identifier; selects its entry in the
@@ -261,74 +401,18 @@ export async function importProjectDocument(
   try {
     const maxSize = options?.maxFileSize ?? DEFAULT_MAX_FILE_SIZE;
     if (file.size > maxSize) {
-      return errorResult(
-        ImportDiagnosticCode.IMPORT_FILE_TOO_LARGE,
-        `File exceeds the maximum size of ${maxSize} bytes.`
-      );
+      return failedImport([
+        {
+          severity: "error",
+          code: ImportDiagnosticCode.IMPORT_FILE_TOO_LARGE,
+          message: `File exceeds the maximum size of ${maxSize} bytes.`,
+        },
+      ]);
     }
-
-    const parsed = parseWendooProjectDocument(await file.text());
-    if (!parsed.ok) {
-      return validationErrorResult(parsed.errors);
-    }
-
-    const manifestResult = validateProjectContentManifest(parsed.document.manifest);
-    if (!manifestResult.ok) {
-      return validationErrorResult(manifestResult.errors);
-    }
-    const manifest = manifestResult.manifest;
-
-    const rawBrains = manifest.extras?.brains;
-    if (rawBrains !== undefined && !isRecord(rawBrains)) {
-      return errorResult(
-        ImportDiagnosticCode.IMPORT_INVALID_BRAINS,
-        'The manifest\'s "brains" chunk must be an object keyed by brain key.'
-      );
-    }
-    const brains = (rawBrains as Record<string, unknown> | undefined) ?? {};
-
-    const rawAppChunks = manifest.extras?.app;
-    if (rawAppChunks !== undefined && !isRecord(rawAppChunks)) {
-      return errorResult(
-        ImportDiagnosticCode.IMPORT_INVALID_APP_CHUNKS,
-        'The manifest\'s "app" chunk must be an object keyed by app name.'
-      );
-    }
-    const appChunks = (rawAppChunks as Record<string, unknown> | undefined) ?? {};
-
-    const appResult = options?.appChunkCallback?.(appChunks[hostName]);
-    const appDiagnostics = appResult ? mapAppChunkDiagnostics(appResult.diagnostics) : [];
-    const errors = appDiagnostics.filter((diagnostic) => diagnostic.severity === "error");
-    if (errors.length > 0) {
-      return { success: false, projectId: undefined, diagnostics: appDiagnostics };
-    }
-
-    const appData: Record<string, string> = {
-      ...appResult?.appData,
-      ...(Object.keys(appChunks).length > 0 ? { [APP_CHUNKS_APP_DATA_KEY]: JSON.stringify(appChunks) } : {}),
-      ...(Object.keys(brains).length > 0 ? { [BRAINS_APP_DATA_KEY]: JSON.stringify(brains) } : {}),
-    };
-
-    const name = manifest.name.trim() ? manifest.name.trim() : DEFAULT_PROJECT_NAME;
-    const snapshot = buildSnapshotFromContents(parsed.document.contents);
-    const created = await projectManager.createFromSnapshot(
-      name,
-      manifest.description ?? "",
-      snapshot,
-      appData,
-      manifest.thumbnailUrl,
-      normalizeExtensions(manifest.extensions),
-      manifest.version,
-      manifest.targets
-    );
-
-    return { success: true, projectId: created.id, diagnostics: appDiagnostics };
-  } catch (e) {
-    const message = e instanceof Error ? e.message : "An unexpected error occurred during import.";
-    return {
-      success: false,
-      projectId: undefined,
-      diagnostics: [{ severity: "error", code: ImportDiagnosticCode.IMPORT_UNEXPECTED_ERROR, message }],
-    };
+    return await createProjectFromDocument(await file.text(), hostName, projectManager, {
+      appChunkCallback: options?.appChunkCallback,
+    });
+  } catch (error) {
+    return unexpectedFailure(error);
   }
 }

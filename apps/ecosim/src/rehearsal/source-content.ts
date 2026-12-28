@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readTargetIdentity } from "@wendoo/assistant-bridge/kit/node";
@@ -8,28 +8,18 @@ import type { RehearsalContent, ShippedBrainDefs } from "./content";
 /** The app directory, from this module's own location. */
 const APP_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-/** Directory holding the brain documents the app ships for its archetypes. */
-const BRAIN_DEF_DIR = join(APP_DIR, "public", "assets", "brain", "defs");
+/** The project a new project starts as. */
+const STARTER_PROJECT = join(APP_DIR, "projects", "starter.wendoo");
 
-/** File-name prefix and extension of the brain document the app ships for an archetype. */
-const SHIPPED_PREFIX = "default-";
-const BRAIN_EXTENSION = ".brain";
-
-/** The brain document the app ships for each archetype, read from the app tree. */
+/** The starter project's brains, read from the app tree. */
 function shippedBrainDefs(): ShippedBrainDefs {
-  return Object.fromEntries(
-    readdirSync(BRAIN_DEF_DIR)
-      .filter((file) => file.startsWith(SHIPPED_PREFIX) && file.endsWith(BRAIN_EXTENSION))
-      .map((file) => [
-        file.slice(SHIPPED_PREFIX.length, -BRAIN_EXTENSION.length),
-        readFileSync(join(BRAIN_DEF_DIR, file)).toString("base64"),
-      ])
-  );
+  const document = JSON.parse(readFileSync(STARTER_PROJECT, "utf8")) as { manifest: { brains: ShippedBrainDefs } };
+  return document.manifest.brains;
 }
 
 /**
  * The rehearsal content of the app tree this module sits in, read from disk.
- * Throws when the app's manifest, tile documentation, or brain documents cannot
+ * Throws when the app's manifest, tile documentation, or starter project cannot
  * be read.
  */
 export function sourceRehearsalContent(): RehearsalContent {

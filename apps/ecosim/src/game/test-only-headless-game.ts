@@ -1,0 +1,169 @@
+/**
+ * Runs the app's real game in Node: Phaser's own scene manager, scene clock and
+ * Matter runner, with the app's scenes and configuration and Phaser's headless
+ * renderer. The caller refreshes the screen by hand, at a rate of its choosing.
+ * Import this module before anything that imports `phaser`.
+ */
+
+import { registerHooks } from "node:module";
+import { coreModule, createWendooEnvironment, type WendooEnvironment } from "@wendoo/core/app";
+import type { BrainDef } from "@wendoo/core/brain/model";
+import type { Archetype } from "@/brain/actor";
+import type { Engine } from "@/brain/engine";
+import { createEcosimModule } from "@/brain/index";
+import type { Playground } from "@/game/scenes/Playground";
+import type { EcosimEnvironmentStore } from "@/services/ecosim-environment-store";
+
+// Node resolves `phaser` to its CommonJS sources, one of whose dependencies is
+// not published. The bundle Vite takes is whole.
+const PHASER_BUNDLE = new URL("../../node_modules/phaser/dist/phaser.esm.js", import.meta.url).href;
+registerHooks({
+  resolve: (specifier, context, nextResolve) =>
+    specifier === "phaser" ? { url: PHASER_BUNDLE, shortCircuit: true } : nextResolve(specifier, context),
+});
+
+/** The time the page's clock shows, in ms. Phaser's runner budgets its steps by it. */
+let pageTime = 1000;
+
+/** A 2D canvas context that takes every call and property and draws nothing. */
+const canvasContext = new Proxy<Record<PropertyKey, unknown>>(
+  {
+    measureText: () => ({ width: 10, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2 }),
+    getImageData: () => ({ data: new Uint8ClampedArray(4) }),
+  },
+  { get: (target, key) => (key in target ? target[key] : () => ({})) }
+);
+
+function pageElement(): object {
+  return {
+    style: {},
+    getContext: () => canvasContext,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    appendChild: () => {},
+    getBoundingClientRect: () => ({ x: 0, y: 0, left: 0, top: 0, width: 1024, height: 768 }),
+  };
+}
+
+/** An image that loads right after it is given a source. Phaser boots once its built-in ones have. */
+class LoadedImage {
+  onload?: () => void;
+  set src(_source: string) {
+    setTimeout(() => this.onload?.(), 0);
+  }
+}
+
+/** The parts of a page Phaser looks at as it loads and boots. */
+function installPage(): void {
+  const page = {
+    document: {
+      ...pageElement(),
+      createElement: pageElement,
+      documentElement: pageElement(),
+      body: pageElement(),
+      readyState: "complete",
+      getElementById: () => null,
+    },
+    Image: LoadedImage,
+    HTMLElement: class {},
+    HTMLCanvasElement: class {},
+    HTMLVideoElement: class {},
+    screen: { width: 1024, height: 768 },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    requestAnimationFrame: () => 0,
+    cancelAnimationFrame: () => {},
+    focus: () => {},
+  };
+  Object.assign(globalThis, page);
+  const window = Object.create(globalThis, { performance: { value: { now: () => pageTime } } });
+  Object.assign(globalThis, { window });
+}
+
+installPage();
+const phaser = await import("phaser");
+// The page's bundle publishes `Phaser` as a global, which the scene reads.
+Object.assign(globalThis, { Phaser: phaser });
+// With no renderer to draw it, a generated texture is blank at the size asked for.
+phaser.GameObjects.Graphics.prototype.generateTexture = function (key, width = 1, height = 1) {
+  this.scene.textures.createCanvas(key as string, width, height);
+  return this;
+};
+const { gameConfig, SCENE_BRAIN_STATE_KEY, STORE_REGISTRY_KEY } = await import("./main");
+
+/** What the headless game opens as its project. */
+export interface HeadlessGameOptions {
+  /** The brains of the project, built against the environment given. */
+  brains(environment: WendooEnvironment): Partial<Record<Archetype, BrainDef>>;
+  readonly counts: Readonly<Record<Archetype, number>>;
+  readonly timeScale?: number;
+  /** Settles before the project's brains can be read; at once when absent. */
+  readonly brainsReadable?: Promise<void>;
+}
+
+/** The running game, and the hand on its screen's refreshes. */
+export interface HeadlessGame {
+  readonly scene: Playground;
+  /** The engine of the scene as it stands, a new one after each restart. */
+  engine(): Engine;
+  /** Refresh the screen `count` times, `hz` times a second. */
+  refresh(hz: number, count: number): void;
+  /** Let the promises that have settled run what waits on them. */
+  settle(): Promise<void>;
+  destroy(): void;
+}
+
+/** Boot the app's game over a project made of `options`, and show its world. */
+export async function startHeadlessGame(options: HeadlessGameOptions): Promise<HeadlessGame> {
+  const env = createWendooEnvironment({ modules: [coreModule(), createEcosimModule()] });
+  const brains = options.brains(env);
+  const subscribe = () => () => {};
+  const store = {
+    env,
+    activeProjectManifest: { id: "headless" },
+    getObstacles: () => [],
+    getDesiredCounts: () => options.counts,
+    getUiPreferences: () => ({ timeScale: options.timeScale ?? 1 }),
+    loadBrainFromProject: async (archetype: Archetype) => {
+      await options.brainsReadable;
+      return brains[archetype]?.clone();
+    },
+    saveBrainForArchetype: async () => {},
+    flushPendingBrainRebuilds: () => {},
+    onProjectUnloading: subscribe,
+    onProjectLoaded: subscribe,
+    onExternalProjectDataChange: subscribe,
+  } as unknown as EcosimEnvironmentStore;
+
+  const game = new phaser.Game({
+    ...gameConfig,
+    type: phaser.HEADLESS,
+    parent: undefined,
+    banner: false,
+    audio: { noAudio: true },
+  });
+  game.registry.set(STORE_REGISTRY_KEY, store);
+  game.registry.set(SCENE_BRAIN_STATE_KEY, () => {});
+  const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+  const refresh = (hz: number, count: number): void => {
+    for (let i = 0; i < count; i++) {
+      pageTime += 1000 / hz;
+      game.headlessStep(pageTime, 1000 / hz);
+    }
+  };
+  while (!game.isRunning) await settle();
+  refresh(60, 2);
+  await settle();
+
+  const scene = game.scene.getScene("Playground") as Playground;
+  return {
+    scene,
+    engine: () => (scene as unknown as { engine: Engine }).engine,
+    refresh,
+    settle,
+    destroy: () => {
+      game.destroy(true);
+      refresh(60, 1);
+    },
+  };
+}

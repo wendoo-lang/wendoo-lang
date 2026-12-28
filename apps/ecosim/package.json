@@ -75,6 +75,7 @@
         "tsconfig*.json",
         "package.json",
         "wendoo.json",
+        "projects/**",
         "../../packages/core/package.json",
         "../../packages/core/dist/node/**",
         "../../packages/core/dist/esm/**",
