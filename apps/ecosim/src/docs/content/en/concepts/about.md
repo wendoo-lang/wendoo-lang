@@ -24,7 +24,7 @@ The world is 1024 pixels wide and 768 pixels tall, with walls around its edges. 
 | Herbivore | Yes   | Plants     | 80 of 100       | Loses 1 per second, more while moving        |
 | Plant     | No    | No actor   | 60 of 100       | Gains 2 per second, up to 100                |
 
-An actor whose energy reaches 0 dies. A carnivore and a herbivore have to eat to stay alive; a plant does not. A ring around an actor shows its energy once the actor is getting hungry: at 60 energy or less for a carnivore or a herbivore, and at 50 or less for a plant. The bright part of the ring is the share of 100 it has left. It is amber, and turns red at 30.
+An actor whose energy reaches 0 dies. A carnivore and a herbivore have to eat to stay alive; a plant does not. A curved gauge under an actor shows its energy once the actor is getting hungry: at 60 energy or less for a carnivore or a herbivore, and at 50 or less for a plant. The filled part of the gauge is the share of 100 it has left. It goes from green to yellow as energy falls, and is red at 30 or less.
 
 ## A Rule
 

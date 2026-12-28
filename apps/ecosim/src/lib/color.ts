@@ -102,6 +102,15 @@ export function scaleBrightness(color: number, factor: number): number {
   return (r << 16) | (g << 8) | b;
 }
 
+/** Mix two packed 0xRRGGBB colors: `from` where `part` is 0, `to` where it is 1. */
+export function mixColors(from: number, to: number, part: number): number {
+  const channel = (shift: number) => {
+    const [a, b] = [(from >> shift) & 0xff, (to >> shift) & 0xff];
+    return Math.round(a + (b - a) * part) << shift;
+  };
+  return channel(16) | channel(8) | channel(0);
+}
+
 /** Increase a hex color's saturation by a percentage (0 to 1). */
 export function saturateColor(hex: string, percent: number): string {
   const num = Number.parseInt(hex.replace("#", ""), 16);

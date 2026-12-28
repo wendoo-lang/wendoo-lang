@@ -1,5 +1,5 @@
 /**
- * Each creature has a ring that shows its energy, and shows itself only once
+ * Each creature has a gauge that shows its energy, and shows itself only once
  * the creature is hungry. An animal gets hungry at a higher energy than a plant.
  */
 
@@ -8,12 +8,12 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import type { Actor, Archetype } from "@/brain/actor";
 import { type HeadlessGame, startHeadlessGame } from "../test-only-headless-game";
 
-// The ring imports `phaser`, which Node finds only once the headless game has loaded.
-const { ENERGY_RING_NAME } = await import("../energy-ring");
+// The gauge imports `phaser`, which Node finds only once the headless game has loaded.
+const { ENERGY_GAUGE_NAME } = await import("../energy-gauge");
 
 const KINDS: readonly Archetype[] = ["carnivore", "herbivore", "plant"];
 
-describe("the energy ring of a creature", () => {
+describe("the energy gauge of a creature", () => {
   let game: HeadlessGame;
 
   beforeEach(async () => {
@@ -27,34 +27,55 @@ describe("the energy ring of a creature", () => {
 
   const creature = (kind: Archetype): Actor => game.engine().getActorsByArchetype(kind)[0]!;
 
-  const rings = () =>
-    game.scene.children.list.filter(({ name }) => name === ENERGY_RING_NAME) as Phaser.GameObjects.Container[];
+  const gauges = () =>
+    game.scene.children.list.filter(({ name }) => name === ENERGY_GAUGE_NAME) as Phaser.GameObjects.Container[];
 
-  const shownRings = () => rings().filter(({ visible, alpha }) => visible && alpha > 0);
+  const shownGauges = () => gauges().filter(({ visible, alpha }) => visible && alpha > 0);
 
-  /** Give each kind its energy, and wait until the rings have come or gone. */
+  /** Give each kind its energy, and wait until the gauges have come or gone. */
   function setEnergy(energy: Record<Archetype, number>): void {
     for (const kind of KINDS) creature(kind).energy = energy[kind];
     game.refresh(60, 120);
   }
 
-  function assertRingsAround(...kinds: Archetype[]): void {
+  function assertGaugesAt(...kinds: Archetype[]): void {
     const places = (objects: { x: number; y: number }[]) => objects.map(({ x, y }) => `${x},${y}`).sort();
-    assert.deepEqual(places(shownRings()), places(kinds.map((kind) => creature(kind).sprite)));
+    assert.deepEqual(places(shownGauges()), places(kinds.map((kind) => creature(kind).sprite)));
   }
 
-  test("shows around a hungry creature and not around a fed one", () => {
+  test("shows under a hungry creature and not under a fed one", () => {
     setEnergy({ carnivore: 100, herbivore: 100, plant: 100 });
-    assertRingsAround();
+    assertGaugesAt();
     setEnergy({ carnivore: 100, herbivore: 20, plant: 20 });
-    assertRingsAround("herbivore", "plant");
+    assertGaugesAt("herbivore", "plant");
     setEnergy({ carnivore: 20, herbivore: 100, plant: 100 });
-    assertRingsAround("carnivore");
+    assertGaugesAt("carnivore");
   });
 
-  test("shows at an energy between the two limits around the animals alone", () => {
+  test("shows at an energy between the two limits under the animals alone", () => {
     setEnergy({ carnivore: 54, herbivore: 54, plant: 54 });
-    assertRingsAround("carnivore", "herbivore");
+    assertGaugesAt("carnivore", "herbivore");
+  });
+
+  test("stays where it is while energy wavers about the limit", () => {
+    setEnergy({ carnivore: 100, herbivore: 61, plant: 100 });
+    assertGaugesAt();
+    setEnergy({ carnivore: 100, herbivore: 59, plant: 100 });
+    assertGaugesAt("herbivore");
+    setEnergy({ carnivore: 100, herbivore: 61, plant: 100 });
+    assertGaugesAt("herbivore");
+  });
+
+  test("is filled from the left, and less when energy is lower", () => {
+    const fillAt = (energy: number) => {
+      setEnergy({ carnivore: 100, herbivore: energy, plant: 100 });
+      const fill = shownGauges()[0]!.list[1] as Phaser.GameObjects.Polygon;
+      const xs = fill.geom.points.map(({ x }: { x: number }) => x);
+      return { left: Math.min(...xs), right: Math.max(...xs) };
+    };
+    const [half, low] = [fillAt(50), fillAt(10)];
+    assert.ok(Math.abs(low.left - half.left) < 1e-6);
+    assert.ok(low.left < low.right && low.right < half.right);
   });
 
   test("comes in and goes little by little when energy jumps", () => {
@@ -62,7 +83,7 @@ describe("the energy ring of a creature", () => {
     const alphaOverFrames = () =>
       Array.from({ length: 60 }, () => {
         game.refresh(60, 1);
-        return shownRings()[0]?.alpha ?? 0;
+        return shownGauges()[0]?.alpha ?? 0;
       });
     for (const [energy, end] of [
       [20, 1],
@@ -80,20 +101,20 @@ describe("the energy ring of a creature", () => {
     creature("herbivore").sprite.setPosition(300, 300).setVelocity(3, 2).setAngularVelocity(0.2);
     for (let frame = 0; frame < 5; frame++) {
       game.refresh(60, 1);
-      assertRingsAround("herbivore");
-      assert.equal(shownRings()[0]!.rotation, 0);
+      assertGaugesAt("herbivore");
+      assert.equal(shownGauges()[0]!.rotation, 0);
     }
     assert.notEqual(creature("herbivore").sprite.x, 300);
   });
 
   test("goes when its creature dies and when its world does", () => {
-    assert.equal(rings().length, 3);
+    assert.equal(gauges().length, 3);
     const actor = creature("carnivore");
     actor.energy = 0;
     game.scene.setPaused(false);
     while (creature("carnivore") === actor) game.refresh(60, 1);
-    assert.equal(rings().length, 2);
+    assert.equal(gauges().length, 2);
     game.engine().shutdown();
-    assert.equal(rings().length, 0);
+    assert.equal(gauges().length, 0);
   });
 });

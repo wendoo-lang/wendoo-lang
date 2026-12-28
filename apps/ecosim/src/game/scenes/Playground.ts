@@ -21,7 +21,7 @@ import {
   WORLD_WIDTH,
   type WorldRandom,
 } from "@/brain/world-definition";
-import { EnergyRing } from "@/game/energy-ring";
+import { EnergyGauge } from "@/game/energy-gauge";
 import { takeGamePicture } from "@/game/game-picture";
 import { Ground } from "@/game/ground";
 import { STORE_REGISTRY_KEY } from "@/game/main";
@@ -457,7 +457,7 @@ export class Playground extends Scene {
 
     this.engine.placeChatBubbles(this.cameras.main.zoom);
 
-    this.engine.updateEnergyRings(delta);
+    this.engine.updateEnergyGauges(delta);
 
     // Always update debug vision cones (clears them when debug is off)
     this.engine.drawDebugVisionCones();
@@ -548,7 +548,7 @@ export class Playground extends Scene {
     actor.debugGraphics = this.add.graphics();
     actor.debugGraphics.setDepth(-1); // Render below actors
 
-    actor.energyRing = new EnergyRing(this, actor.archetype, actor.energyRatio);
+    actor.energyGauge = new EnergyGauge(this, actor.archetype, actor.energyRatio);
 
     return sprite;
   }

@@ -8,7 +8,7 @@ import {
   type Vector2,
   type WendooBrain,
 } from "@wendoo/core/app";
-import type { EnergyRing } from "@/game/energy-ring";
+import type { EnergyGauge } from "@/game/energy-gauge";
 import { SAY_DEFAULT_DURATION_SECONDS } from "./actions/utils";
 import { ARCHETYPES } from "./archetypes";
 import { Engine } from "./engine";
@@ -18,8 +18,8 @@ import type { SightResult } from "./vision";
 
 export type Archetype = "carnivore" | "herbivore" | "plant";
 
-/** Distance in pixels from the center of an actor up to the tip of its chat bubble, which clears its energy ring. */
-const CHAT_BUBBLE_RISE = 27;
+/** Distance in pixels from the center of an actor up to the tip of its chat bubble. */
+const CHAT_BUBBLE_RISE = 20;
 
 /** True when any tile in the tile set carries the given capability bit. */
 function tileSetHasCapability(tileSet: IBrainTileSet, bit: number): boolean {
@@ -150,7 +150,7 @@ export class Actor {
   mover: Mover;
   sprite: Phaser.Physics.Matter.Sprite;
   debugGraphics?: Phaser.GameObjects.Graphics; // For debug visualization
-  energyRing?: EnergyRing; // Energy drawn around the body while the actor is hungry
+  energyGauge?: EnergyGauge; // Energy drawn under the body while the actor is hungry
   readonly bumpQueue = new Set<number>(); // IDs of actors this one has bumped into
   sightQueue: SightResult[] = []; // Visible actors from the last vision check
   private chatBubble?: Phaser.GameObjects.Container;
@@ -465,8 +465,8 @@ export class Actor {
       this.debugGraphics.destroy();
       this.debugGraphics = undefined;
     }
-    this.energyRing?.destroy();
-    this.energyRing = undefined;
+    this.energyGauge?.destroy();
+    this.energyGauge = undefined;
     this.brain.events().removeAllListeners();
     this.brain.dispose();
   }

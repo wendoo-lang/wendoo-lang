@@ -11,7 +11,7 @@ import { CollisionCategory } from "@/brain/world-definition";
 import { type HeadlessGame, startHeadlessGame } from "../test-only-headless-game";
 
 // These import `phaser`, which Node finds only once the headless game has loaded.
-const { ENERGY_RING_NAME } = await import("../energy-ring");
+const { ENERGY_GAUGE_NAME } = await import("../energy-gauge");
 const { GROUND_NAME } = await import("../ground");
 const { BLOCK_PART_NAMES } = await import("../obstacle-block");
 
@@ -107,7 +107,7 @@ describe("an obstacle on the screen", () => {
     for (const [i, { angle }] of bodies().entries()) assert.notEqual(angle, turned[i]);
   });
 
-  test("lies over the ground and under the rings, the creatures and their bubbles", () => {
+  test("lies over the ground and under the gauges, the creatures and their bubbles", () => {
     while (game.engine().getActorsByArchetype("herbivore").length === 0) game.refresh(60, 1);
     const [herbivore] = game.engine().getActorsByArchetype("herbivore");
     herbivore!.displayString("hello");
@@ -123,7 +123,7 @@ describe("an obstacle on the screen", () => {
       places(({ name }) => name === GROUND_NAME),
       places(({ name }) => name === BLOCK_PART_NAMES.side),
       places(({ name }) => name === BLOCK_PART_NAMES.top),
-      places(({ name }) => name === ENERGY_RING_NAME),
+      places(({ name }) => name === ENERGY_GAUGE_NAME),
       places(({ type }) => type === "Image" || type === "Sprite"),
       places((object) => object === bubble),
     ];

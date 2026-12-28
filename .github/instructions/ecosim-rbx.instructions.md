@@ -301,7 +301,7 @@ throttle).
   cost is irrelevant; reintroduce a grid only if populations grow.
 - `score.ts` -- no score HUD on Roblox.
 - All debug drawing: `drawMovementIntent`, `drawVisionCone`, `lerpColor`, the
-  grid overlay, `Actor.debugGraphics` / `energyRing` / `lastIntent`.
+  grid overlay, `Actor.debugGraphics` / `energyGauge` / `lastIntent`.
   `Actor.debugTargetPositions` **is** kept, because sensors write to it.
 - `brain/editor/` -- there is no brain editor in this app.
 - `Actor.isBeingDragged` -- there is no pointer drag; the player shoves

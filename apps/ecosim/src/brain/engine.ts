@@ -331,14 +331,14 @@ export class Engine {
   }
 
   /**
-   * Put every actor's energy ring around it and show its energy now. Call once
+   * Put every actor's energy gauge under it and show its energy now. Call once
    * per rendered frame.
    *
    * @param delta - Time in ms since the last frame.
    */
-  updateEnergyRings(delta: number): void {
-    for (const { energyRing, sprite, energyRatio } of this.world.entities) {
-      energyRing?.update(sprite.x, sprite.y, energyRatio, delta);
+  updateEnergyGauges(delta: number): void {
+    for (const { energyGauge, sprite, energyRatio } of this.world.entities) {
+      energyGauge?.update(sprite.x, sprite.y, energyRatio, delta);
     }
   }
 
