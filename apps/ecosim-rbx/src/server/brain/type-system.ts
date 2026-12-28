@@ -4,6 +4,7 @@ import {
   Dict,
   type ExecutionContext,
   extractNumberValue,
+  extractStringValue,
   getClosedStructFieldByName,
   List,
   mkCallDef,
@@ -11,8 +12,10 @@ import {
   mkClosedStructValueByName,
   mkNativeStructValue,
   mkNumberValue,
+  mkStringValue,
   mkTypeId,
   NativeType,
+  NIL_VALUE,
   type NumberValue,
   type ReadonlyList,
   type StructTypeDef,
@@ -25,8 +28,9 @@ import {
 } from "@wendoo/core/app";
 import { EcosimFuncId, EcosimTypeAtomId } from "./abi-ids";
 import type { Actor } from "./actor";
-import { Barrier, type Referent, referentId } from "./barrier";
+import { Barrier, nearestPointOn, type Referent, referentId, referentKind } from "./barrier";
 import { getSelf } from "./execution-context-types";
+import { isSightSide } from "./sight-side";
 
 /** Names of the native struct types this module registers. */
 export const EcosimTypeNames = {
@@ -56,6 +60,7 @@ enum ActorRefField {
   Rotation = 2,
   EnergyPct = 3,
   Forward = 4,
+  Kind = 5,
 }
 
 /**
@@ -214,6 +219,8 @@ function actorRefFieldGetter(source: StructValue, fieldId: number, ctx: Executio
       return referent instanceof Barrier ? undefined : mkNumberValue(referent.energy / referent.maxEnergy);
     case ActorRefField.Forward:
       return mkVector2Value(new Vector2(math.cos(rotation), math.sin(rotation)));
+    case ActorRefField.Kind:
+      return mkStringValue(referentKind(referent));
     default:
       return undefined;
   }
@@ -301,8 +308,15 @@ export function registerTypes(api: WendooModuleApi) {
       { name: "id", typeId: CoreTypeIds.Number, readOnly: true, fieldIndex: ActorRefField.Id },
       { name: "position", typeId: EcosimTypeIds.Vector2, fieldIndex: ActorRefField.Position },
       { name: "rotation", typeId: CoreTypeIds.Number, fieldIndex: ActorRefField.Rotation },
-      { name: "energy pct", typeId: CoreTypeIds.Number, readOnly: true, fieldIndex: ActorRefField.EnergyPct },
+      {
+        name: "energy pct",
+        typeId: CoreTypeIds.Number,
+        readOnly: true,
+        optional: true,
+        fieldIndex: ActorRefField.EnergyPct,
+      },
       { name: "forward", typeId: EcosimTypeIds.Vector2, readOnly: true, fieldIndex: ActorRefField.Forward },
+      { name: "kind", typeId: CoreTypeIds.String, readOnly: true, fieldIndex: ActorRefField.Kind },
     ]),
     fieldGetter: actorRefFieldGetter,
     fieldSetter: actorRefFieldSetter,
@@ -625,6 +639,42 @@ export function registerTypes(api: WendooModuleApi) {
         const angle = extractNumberValue(args.at(1));
         if (!lhs || angle === undefined) return VOID_VALUE;
         return mkVector2Value(lhs.rotate(angle));
+      },
+    },
+    emptyCallDef
+  );
+
+  // -------------------------------------------------------
+  // ActorRef methods
+  // -------------------------------------------------------
+
+  types.addStructMethods(
+    EcosimTypeIds.ActorRef,
+    List.from([
+      {
+        name: "nearestPointOn",
+        params: List.from([
+          { name: "target", typeId: EcosimTypeIds.ActorRef },
+          { name: "side", typeId: CoreTypeIds.String, optional: true },
+        ]),
+        returnTypeId: types.addNullableType(EcosimTypeIds.Vector2),
+      },
+    ])
+  );
+
+  functions.register(
+    EcosimFuncId.ActorRefNearestPointOn,
+    "ActorRef.nearestPointOn",
+    false,
+    {
+      exec: (ctx: ExecutionContext, args: ReadonlyList<Value>): Value => {
+        const looker = resolveReferent(args.get(0) as StructValue, ctx);
+        const target = resolveReferent(args.get(1) as StructValue, ctx);
+        if (!looker || looker instanceof Barrier || !target) return NIL_VALUE;
+        const side = extractStringValue(args.at(2));
+        if (side !== undefined && !isSightSide(side)) return NIL_VALUE;
+        const point = nearestPointOn(looker, target, side);
+        return point ? mkVector2Value(point) : NIL_VALUE;
       },
     },
     emptyCallDef

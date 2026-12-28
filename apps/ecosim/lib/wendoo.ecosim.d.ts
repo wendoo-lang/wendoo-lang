@@ -2,8 +2,8 @@ declare module "wendoo" {
   interface WendooTypeMap {
     Vector2: Vector2;
     ActorRef: ActorRef;
-    "ActorRef?": ActorRef | null;
     "Vector2?": Vector2 | null;
+    "ActorRef?": ActorRef | null;
   }
 
   export interface Vector2 {
@@ -27,16 +27,21 @@ declare module "wendoo" {
     readonly id: number;
     position: Vector2;
     rotation: number;
-    readonly "energy pct": number;
+    readonly "energy pct"?: number;
     readonly forward: Vector2;
+    readonly kind: string;
+    nearestPointOn(target: ActorRef, side?: string): Vector2 | null;
   }
   export interface BrainContext {
     getTargetActor(): ActorRef | null;
     getTargetPosition(): Vector2 | null;
+    setTargetActor(target: ActorRef | null, found?: Array<ActorRef>): void;
   }
   export interface EngineContext {
     getActorsByArchetype(archetype: string): Array<ActorRef>;
-    getActorById(id: number): ActorRef;
+    getActorById(id: number): ActorRef | null;
+    getObstacles(): Array<ActorRef>;
+    getWalls(): Array<ActorRef>;
   }
   export interface Context {
     readonly self: ActorRef;

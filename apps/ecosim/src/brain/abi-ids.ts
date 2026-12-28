@@ -38,6 +38,10 @@ export enum EcosimFuncId {
   ActuatorShoot = 1048,
   ActuatorTurn = 1049,
   ConvActorRefToString = 1050,
+  EngineContextGetObstacles = 1051,
+  EngineContextGetWalls = 1052,
+  ActorRefNearestPointOn = 1053,
+  BrainContextSetTargetActor = 1054,
 }
 
 /**

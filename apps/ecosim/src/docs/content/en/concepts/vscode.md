@@ -31,6 +31,17 @@ When the two are connected, the app's status reads **connected**, the status bar
 - Each change you save in VS Code is sent to the app, which builds the project's TypeScript files again. A sensor, actuator or shaper that builds without problems appears in the tile picker of the brain editor.
 - Problems in your code are listed in the **Problems** panel of VS Code, counted in its status bar, and listed under **Build issues** in the app's Dev Panel.
 
+### Obstacles, Walls and the Target
+
+VS Code lists what your code can use as you type `ctx.`. These calls reach the things in the world, and the rule's target:
+
+- `ctx.engine.getActorsByArchetype("plant")` returns every actor of one kind, and `ctx.engine.getObstacles()` and `ctx.engine.getWalls()` every obstacle and the four walls. All of them are values of the type `ActorRef`.
+- The `kind` of such a value is `"carnivore"`, `"herbivore"`, `"plant"`, `"obstacle"` or `"wall"`. An obstacle and a wall have no `"energy pct"`: it is `undefined`.
+- `ctx.self.nearestPointOn(target)` returns the point to measure a distance to: the center of an actor, or the nearest point of an obstacle's or a wall's surface. With `"front"`, `"left"` or `"right"` after the target, it looks only at what is on that side of the actor, all the way to its back, and returns `null` when nothing of the target is there.
+- `ctx.brain.setTargetActor(target, found)` makes `target` the rule's target, which move, turn, eat and shoot act on. `found` is a list of everything your sensor found, which move away from uses. You can leave it out when that is only the target. Actors, obstacles and walls can be in one list.
+
+A sensor that sets a target calls `ctx.brain.setTargetActor(null)` when it finds nothing. Otherwise the target it found earlier stays.
+
 ## Staying Connected
 
 VS Code and the app each remember that they are connected. When either one is reloaded while the **VS Code Bridge** switch is on, they connect again without a new join code.

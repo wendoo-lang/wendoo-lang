@@ -11,7 +11,7 @@ Makes `see` or `bump` look for the walls of the world, and not for actors: the s
 
 ---
 
-Place `tile:tile.modifier->modifier.barrier_kind.wall` after `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump`. No other tile takes it. Only one of wall, `tile:tile.modifier->modifier.barrier_kind.obstacle`, `tile:tile.modifier->modifier.actor_kind.carnivore`, `tile:tile.modifier->modifier.actor_kind.herbivore` and `tile:tile.modifier->modifier.actor_kind.plant` can be placed after one sensor: the editor reports a second one as a problem. Without any of them, the sensor counts actors of every kind, and no obstacles or walls.
+Place `tile:tile.modifier->modifier.barrier_kind.wall` after `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump`. No other built-in tile takes it. Only one of wall, `tile:tile.modifier->modifier.barrier_kind.obstacle`, `tile:tile.modifier->modifier.actor_kind.carnivore`, `tile:tile.modifier->modifier.actor_kind.herbivore` and `tile:tile.modifier->modifier.actor_kind.plant` can be placed after one sensor: the editor reports a second one as a problem. Without any of them, the sensor counts actors of every kind, and no obstacles or walls.
 
 A wall is one of the four edges of the world. The walls keep every actor inside. As text, wall 1 is the left edge, wall 2 the right, wall 3 the top and wall 4 the bottom.
 

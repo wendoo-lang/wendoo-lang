@@ -235,7 +235,13 @@ const target = getRuleTarget(ctx);
   `ActorRef` value or a rule's target can stand for. Code that reads a target handles both an `Actor`
   and a `Barrier` (`Referent`), and takes the point to act on from `aimPoint`
 - Sides of sight: `brain/sight-side.ts` alone says where in front, left and right begin and end. An actor
-  lies on one side; a barrier on every side its shape reaches
+  lies on one side; a barrier on every side its shape reaches. `nearestPointOn` in `brain/barrier.ts` asks it
+  for user code
+- Library API: what user TypeScript reaches is registered in `brain/type-system.ts`, `engine-context.ts` and
+  `brain-context.ts`; run `npm run generate:ambient` after changing it, and describe it in `docs/specs/apps/ecosystem-sim.md`
+  ("Library API"). A sensor sets its target through `setRuleTarget` / `clearRuleTarget`, and a library through
+  `ctx.brain.setTargetActor`, never by writing the rule variables. Specs run compiled library code in a brain over
+  `brain/test-only-library-stage.ts`
 - Tile icons: SVGs in `public/assets/brain/icons/`, addressed through `ICON_BASE` from
   `brain/icon-base.ts`. Every tile the editor can show has an icon file there:
   `brain/editor/tile-visuals.spec.ts` walks them all and fails on a tile or data type without

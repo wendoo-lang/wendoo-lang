@@ -1,5 +1,6 @@
 import { Vector2 } from "@wendoo/core/app";
-import type { Actor } from "./actor";
+import type { Actor, Archetype } from "./actor";
+import { nearestPointOnSide, type SightSide, sightSideOf } from "./sight-side";
 import { isLineOfSightBlocked, type PrecomputedObstacle, precomputeObstacles } from "./vision";
 
 /** The two kinds of barrier: a rectangle standing in the world, and an edge of the world. */
@@ -96,10 +97,28 @@ export function referentId(referent: Referent): number {
   return referent instanceof Barrier ? referent.id : referent.actorId;
 }
 
+/** The word for what `referent` is: an actor's archetype, or a barrier's kind. */
+export function referentKind(referent: Referent): Archetype | BarrierKind {
+  return referent instanceof Barrier ? referent.kind : referent.archetype;
+}
+
 /** The point `self` steers by or shoots at when it acts on `target`: an actor's center, or a barrier's nearest point. */
 export function aimPoint(self: Actor, target: Referent): Vector2 {
   if (target instanceof Barrier) return target.nearestPoint(self.sprite.x, self.sprite.y);
   return new Vector2(target.sprite.x, target.sprite.y);
+}
+
+/**
+ * The point of `target` nearest to `self`: an actor's center, or the nearest
+ * point of a barrier's surface. With `side`, the nearest point of the part of
+ * `target` on that side of `self`, all the way to the back; undefined when no
+ * part is on it.
+ */
+export function nearestPointOn(self: Actor, target: Referent, side?: SightSide): Vector2 | undefined {
+  if (side === undefined) return aimPoint(self, target);
+  if (target instanceof Barrier) return nearestPointOnSide(self, target.corners(), side, Math.PI);
+  const { x, y } = target.sprite;
+  return sightSideOf(self, x, y) === side ? new Vector2(x, y) : undefined;
 }
 
 /** One barrier per obstacle body, in order. Each follows its body as the body moves and turns. */

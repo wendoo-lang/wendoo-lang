@@ -128,7 +128,10 @@ three enum conversions take a number or a text for the member it is the value of
 (`suites/core-enum-operands.luau`).
 
 `suites/brain-barriers.luau` runs a brain that senses and acts on obstacles and
-walls through the compiled `barrier.ts` and `sight-side.ts`.
+walls through the compiled `barrier.ts` and `sight-side.ts`. `suites/brain-library-api.luau`
+calls the host functions user TypeScript reaches the world and the rule's target
+through. `suites/blips.luau` flies blips through the compiled `engine.ts`, past
+creatures and crates, turned ones and long frames included.
 
 Run it after **any** change to `packages/core`, and before trusting a Studio
 session. The Node suites cannot see this class of defect: `npm test` compares
@@ -265,6 +268,9 @@ attributes are resolved and only actor-to-actor touches reach
 `Engine.handleActorCollision`. Touches from walls, ground, and player characters
 are ignored there. `bump obstacle` and `bump wall` read positions instead, as in
 ecosim: the gap from the body's circle to the nearest point of a `Barrier`.
+
+A blip is no physics body: `Engine.tickBlips` moves it in strides no longer than
+its radius and ends it at the first creature, obstacle or arena edge it meets.
 
 Speech-bubble and eat/shoot cooldowns run off `engine.simTime`, never
 `task.delay`, so they stay coherent with the simulation clock.

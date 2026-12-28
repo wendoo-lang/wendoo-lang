@@ -7,7 +7,7 @@ import { spawnCreature } from "../world/creature";
 import { MS_PER_SIM_STEP, pixelsToStuds, SIM_WORLD_HEIGHT, SIM_WORLD_WIDTH, simToWorld } from "../world/scale";
 import { Actor, type Archetype } from "./actor";
 import { ARCHETYPE_NAMES, ARCHETYPES, actorBodyRadius, createArchetypeFallbackBrain } from "./archetypes";
-import { type Barrier, type BarrierKind, obstacleBarriers, wallBarriers } from "./barrier";
+import { Barrier, type BarrierKind, obstacleBarriers, type Referent, wallBarriers } from "./barrier";
 import { BLIP_DAMAGE, BLIP_RADIUS, BLIP_SPEED, type Blip, BlipPool } from "./blip";
 import { ECOSIM_RBX_NAMESPACE, MAX_SPAWNS_PER_TICK } from "./engine-constants";
 import type { MoverConfig } from "./movement";
@@ -496,39 +496,70 @@ export class Engine {
     this.blipPool.release(blip);
   }
 
-  /** Advance every live blip, resolve hits, and release spent ones. */
+  /** Advance every live blip and release the spent ones. */
   private tickBlips(dt: number): void {
     const now = this.simTime;
     const stepScale = dt / MS_PER_SIM_STEP;
 
     for (const blip of this.blipPool.liveBlips()) {
-      blip.x += blip.vx * stepScale;
-      blip.y += blip.vy * stepScale;
-      const part = blip.part;
-      if (part) {
-        part.CFrame = new CFrame(simToWorld(blip.x, blip.y, BLIP_HEIGHT_STUDS));
-      }
-
       if (blip.isExpired(now)) {
         this.blipPool.release(blip);
         continue;
       }
-
-      if (blip.x < 0 || blip.x > SIM_WORLD_WIDTH || blip.y < 0 || blip.y > SIM_WORLD_HEIGHT) {
-        this.blipPool.release(blip);
-        continue;
-      }
-
-      for (const actor of this.actorList) {
-        if (actor.actorId === blip.shooterActorId || actor.isDying) continue;
-        const hitRadius = BLIP_RADIUS + actorBodyRadius(actor.archetype);
-        const dx = actor.sprite.x - blip.x;
-        const dy = actor.sprite.y - blip.y;
-        if (dx * dx + dy * dy <= hitRadius * hitRadius) {
-          this.handleBlipActorCollision(blip.blipId, actor.actorId);
-          break;
-        }
+      this.flyBlip(blip, blip.vx * stepScale, blip.vy * stepScale);
+      const part = blip.part;
+      if (part) {
+        part.CFrame = new CFrame(simToWorld(blip.x, blip.y, BLIP_HEIGHT_STUDS));
       }
     }
+  }
+
+  /**
+   * Move a blip by (`moveX`, `moveY`) pixels, or as far as the first thing in
+   * its way. It goes in strides no longer than its own radius, so it touches
+   * even the thinnest obstacle on its path, however long the frame.
+   */
+  private flyBlip(blip: Blip, moveX: number, moveY: number): void {
+    const strides = math.max(1, math.ceil(math.sqrt(moveX * moveX + moveY * moveY) / BLIP_RADIUS));
+    for (let i = 0; i < strides && blip.alive; i++) {
+      blip.x += moveX / strides;
+      blip.y += moveY / strides;
+      if (blip.x < 0 || blip.x > SIM_WORLD_WIDTH || blip.y < 0 || blip.y > SIM_WORLD_HEIGHT) {
+        this.blipPool.release(blip);
+        return;
+      }
+      const hit = this.touchedByBlip(blip);
+      if (hit instanceof Barrier) {
+        this.blipPool.release(blip);
+      } else if (hit) {
+        this.handleBlipActorCollision(blip.blipId, hit.actorId);
+      }
+    }
+  }
+
+  /** The actor or obstacle a blip touches where it is, the one with the nearest surface when it touches several. */
+  private touchedByBlip(blip: Blip): Referent | undefined {
+    let nearest: Referent | undefined;
+    let nearestGap = BLIP_RADIUS;
+    for (const actor of this.actorList) {
+      if (actor.actorId === blip.shooterActorId || actor.isDying) continue;
+      const dx = actor.sprite.x - blip.x;
+      const dy = actor.sprite.y - blip.y;
+      const gap = math.sqrt(dx * dx + dy * dy) - actorBodyRadius(actor.archetype);
+      if (gap > nearestGap) continue;
+      nearestGap = gap;
+      nearest = actor;
+    }
+    for (const barrier of this.barriers) {
+      if (barrier.kind !== "obstacle") continue;
+      const point = barrier.nearestPoint(blip.x, blip.y);
+      const dx = point.X - blip.x;
+      const dy = point.Y - blip.y;
+      const gap = math.sqrt(dx * dx + dy * dy);
+      if (gap > nearestGap) continue;
+      nearestGap = gap;
+      nearest = barrier;
+    }
+    return nearest;
   }
 }

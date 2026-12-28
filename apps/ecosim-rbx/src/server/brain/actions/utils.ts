@@ -108,20 +108,18 @@ const RULE_TARGET_VARIABLES = ["targetActor", "targetPos", "targetActors", "targ
  * everything the sensor found. A sensor calls this when it returns true and
  * {@link clearRuleTarget} on every path that returns false.
  *
- * For barriers only the ids are stored, and no positions: the point to act on
- * moves with the acting creature.
+ * No position is stored for a barrier, since the point to act on moves with the
+ * acting creature. When `found` holds one, only the ids of `found` are stored.
  *
  * @param ctx - The execution context of the sensor's call.
  * @param target - What `it` names and actions aim at by default.
- * @param found - Everything the sensor found, all actors or all barriers, read
- *   by `move away from`.
+ * @param found - Everything the sensor found, read by `move away from`.
  */
-export function setRuleTarget<T extends Referent>(ctx: ExecutionContext, target: T, found: readonly T[]): void {
+export function setRuleTarget(ctx: ExecutionContext, target: Referent, found: readonly Referent[]): void {
   const selfActor = getSelf(ctx);
   if (!selfActor) return;
   const targetPos = aimPoint(selfActor, target);
   const live = found.filter((referent) => referent instanceof Barrier || referent.sprite.body !== undefined);
-  const isBarrier = target instanceof Barrier;
   setRuleVariable(
     ctx,
     "targetActors",
@@ -130,12 +128,12 @@ export function setRuleTarget<T extends Referent>(ctx: ExecutionContext, target:
   setRuleVariable(
     ctx,
     "targetPositions",
-    isBarrier
+    live.some((referent) => referent instanceof Barrier)
       ? NIL_VALUE
       : mkListValue("", List.from(live.map((referent) => mkVector2Value(aimPoint(selfActor, referent)))))
   );
   setRuleVariable(ctx, "targetActor", mkNumberValue(referentId(target)));
-  setRuleVariable(ctx, "targetPos", isBarrier ? NIL_VALUE : mkVector2Value(targetPos));
+  setRuleVariable(ctx, "targetPos", target instanceof Barrier ? NIL_VALUE : mkVector2Value(targetPos));
   selfActor.debugTargetPositions.set(referentId(target), targetPos);
 }
 

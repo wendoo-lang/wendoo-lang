@@ -11,7 +11,7 @@ Makes `see` count only what is in front of the actor, within 45 degrees to eithe
 
 ---
 
-Place `tile:tile.modifier->modifier.sight_side.front` after `tile:tile.sensor->sensor.see`. No other tile takes it. Only one of in front, `tile:tile.modifier->modifier.sight_side.left` and `tile:tile.modifier->modifier.sight_side.right` can be placed after one `tile:tile.sensor->sensor.see`: the editor reports a second one as a problem. Without any of them, `tile:tile.sensor->sensor.see` counts what is on every side.
+Place `tile:tile.modifier->modifier.sight_side.front` after `tile:tile.sensor->sensor.see`. No other built-in tile takes it. Only one of in front, `tile:tile.modifier->modifier.sight_side.left` and `tile:tile.modifier->modifier.sight_side.right` can be placed after one `tile:tile.sensor->sensor.see`: the editor reports a second one as a problem. Without any of them, `tile:tile.sensor->sensor.see` counts what is on every side.
 
 It can be combined with a kind, such as `tile:tile.modifier->modifier.barrier_kind.obstacle`, and with `tile:tile.modifier->modifier.distance.nearby` or `tile:tile.modifier->modifier.distance.faraway`, in any order.
 

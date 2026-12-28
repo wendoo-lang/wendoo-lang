@@ -177,8 +177,8 @@ export default Sensor({
     }
 
     // Detect exposes no declared outputs and no private-named params: it writes
-    // its target through `ctx.rule.setVariable`, and its args are the anonymous
-    // kind/distance modifier choices.
+    // its target through `ctx.brain.setTargetActor`, and its args are the anonymous
+    // kind, distance and side modifier choices.
     assert.equal(detectTile.outputs, undefined, "Detect declares no named outputs");
 
     // Both actuator and sensor bodies lower into the one combined action bundle,

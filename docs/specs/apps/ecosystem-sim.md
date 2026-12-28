@@ -479,6 +479,7 @@ A `Barrier` (`barrier.ts`) is an obstacle or one of the four walls, as a brain s
 - **An actor** is on the side of its center, read when the rule is evaluated (`sightSideOf`).
 - **A barrier** is on every side any part of it reaches. Its real shape is clipped to the side and the cone (`nearestPointOnSide`), and range, distance filters, "nearest" and the clear line use the nearest point of the clipped part. A barrier can so be seen on a side while its nearest point is outside the cone and `see` with no side does not find it.
 - The rule's target and the point actions aim at do not depend on the side.
+- `nearestPointOn(self, target, side)` (`barrier.ts`) answers the same question for a library, with no cone: a half-angle of PI, so `left` and `right` reach directly behind.
 
 ### Steering and Movement
 
@@ -526,7 +527,7 @@ Blips are fast, pooled projectiles fired by the Shoot actuator.
 
 **BlipPool**: Fixed-capacity object pool. Sprites are created once and toggled active/inactive via visibility and collision filter changes. `acquire()` pulls from a free list or allocates (up to cap). `release()` hides sprite, disables body, returns slot.
 
-**Lifecycle**: Brain calls shoot -> engine spawns blip at actor position with velocity along facing or toward target -> blip travels straight -> on collision with actor (not shooter), drains BLIP_DAMAGE energy and releases to pool -> on collision with wall, releases to pool -> if lifetime exceeded, releases to pool.
+**Lifecycle**: Brain calls shoot -> engine spawns blip at actor position with velocity along facing or toward target -> blip travels straight -> on collision with actor (not shooter), drains BLIP_DAMAGE energy and releases to pool -> on collision with a wall or an obstacle, releases to pool -> if lifetime exceeded, releases to pool.
 
 **Recoil**: Shooting applies a backwards impulse of `1.5 / body.mass` to the shooter. For plants, this routes through the spring integrator.
 
@@ -634,9 +635,9 @@ Finds the nearest match. Sets rule variables:
 - `targetActor`: ID of the nearest actor or barrier
 - `targetPos`: position of the nearest actor; nil for a barrier
 - `targetActors`: list of all matching IDs
-- `targetPositions`: list of all matching actor positions; nil for barriers
+- `targetPositions`: list of all matching actor positions; nil when any match is a barrier
 
-For a barrier the positions are resolved from the ids when an action runs, since the point to act on moves with the acting creature. A sensor that finds nothing sets all four to nil.
+For a barrier the positions are resolved from the ids when an action runs, since the point to act on moves with the acting creature. `targetPositions` is nil too when a library found actors and barriers together. A sensor that finds nothing sets all four to nil.
 
 Returns Boolean. Provides TargetActor capability.
 
@@ -701,7 +702,7 @@ Custom literal editor in brain editor: two number input fields in a grid, valida
 
 ### ActorRef
 
-Struct type with fields `id: Number`, `position: Vector2`, `energy pct: Number`. References an actor in the world, or a barrier.
+Struct type with fields `id: Number`, `position: Vector2`, `rotation: Number`, `energy pct: Number` (optional), `forward: Vector2` and `kind: String`. Only id, position and energy pct have accessor tiles. References an actor in the world, or a barrier.
 
 Can be backed by either:
 
@@ -710,7 +711,31 @@ Can be backed by either:
 
 Conversions: ActorRef -> Number yields actor ID (or 0). ActorRef -> Vector2 yields position (or origin).
 
-A barrier reads as follows: id and Number, its negative id; position and Vector2, an obstacle's center or the wall's point nearest the reading actor; String, its kind and number (`obstacle 3`, `wall 2`); energy pct, nil. Writing its position or rotation is accepted and changes nothing. It always exists.
+A barrier reads as follows: id and Number, its negative id; position and Vector2, an obstacle's center or the wall's point nearest the reading actor; String, its kind and number (`obstacle 3`, `wall 2`); kind, `obstacle` or `wall`; energy pct, nil. Writing its position or rotation is accepted and changes nothing. It always exists.
+
+---
+
+## Library API
+
+What user TypeScript reaches of this app, declared in `lib/wendoo.ecosim.d.ts`, which `npm run generate:ambient` writes from the registrations.
+
+| Call | Result |
+| --- | --- |
+| `ctx.self` | The actor running the brain |
+| `ctx.engine.getActorsByArchetype(archetype)` | Every living actor of that kind |
+| `ctx.engine.getActorById(id)` | The actor or barrier of that id, or null |
+| `ctx.engine.getObstacles()`, `ctx.engine.getWalls()` | Every barrier of that kind, in the order of their numbers |
+| `actorRef.kind` | `carnivore`, `herbivore`, `plant`, `obstacle` or `wall` |
+| `actorRef.nearestPointOn(target, side?)` | The point of `target` nearest to `actorRef`, or null |
+| `ctx.brain.getTargetActor()`, `ctx.brain.getTargetPosition()` | The rule's target and the point actions act on, or null |
+| `ctx.brain.setTargetActor(target, found?)` | Sets or clears the rule's target |
+
+- **`nearestPointOn`**: an actor's point is its center; a barrier's is the nearest point of its surface, as `see` measures it. `side` is `front`, `left` or `right`, and gives the nearest point of the part of the target on that side, all the way round (see Sides of Sight). It is null when no part is there, for any other `side`, when either value stands for nothing, and when `actorRef` is a barrier.
+- **`setTargetActor`**: writes the four rule variables `see` writes. Null, or an actor that has died, clears them. `found` is everything the sensor found, and is only the target when absent; actors that have died are left out, the target is always counted, and actors and barriers may be mixed. A sensor calls it with null when it finds nothing: rule variables keep their value between frames, and a rule without its own reads its parent's.
+
+### The Detect Library
+
+`extensions/lib-ecosim-detect` is a sensor written in this API. It takes the modifiers of `see`, with the same thresholds, and finds what they allow in any direction, at any distance and through obstacles; with no kind it finds actors only. It filters first and takes the nearest of what is left, by the distance to `nearestPointOn`, so with a side it measures to the part on that side. Everything left is `found`. A library cannot declare the TargetActor capability, so the `it` tile is not accepted after `detect` alone.
 
 ---
 

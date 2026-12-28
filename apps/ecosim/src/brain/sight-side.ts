@@ -9,6 +9,11 @@ import type { Actor } from "./actor";
  */
 export type SightSide = "front" | "left" | "right";
 
+/** Whether `name` names a {@link SightSide}. */
+export function isSightSide(name: string): name is SightSide {
+  return name === "front" || name === "left" || name === "right";
+}
+
 /**
  * How far past the edge of `front`, in pixels, a shape must reach to lie in
  * `left` or `right`, which do not include that edge.

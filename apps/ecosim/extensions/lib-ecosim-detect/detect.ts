@@ -1,4 +1,4 @@
-import { type ActorRef, type Context, choice, modifier, optional, repeated, Sensor, type Vector2 } from "wendoo";
+import { type ActorRef, type Context, choice, modifier, optional, repeated, Sensor } from "wendoo";
 
 const kNearbyDistanceThreshold = 100;
 const kFarAwayDistanceThreshold = 300;
@@ -14,7 +14,9 @@ export default Sensor({
       choice(
         modifier("modifier.actor_kind.carnivore"),
         modifier("modifier.actor_kind.herbivore"),
-        modifier("modifier.actor_kind.plant")
+        modifier("modifier.actor_kind.plant"),
+        modifier("modifier.barrier_kind.obstacle"),
+        modifier("modifier.barrier_kind.wall")
       )
     ),
     optional(
@@ -23,15 +25,40 @@ export default Sensor({
         repeated(modifier("modifier.distance.faraway"), { max: 3 })
       )
     ),
+    optional(
+      choice(
+        modifier("modifier.sight_side.front"),
+        modifier("modifier.sight_side.left"),
+        modifier("modifier.sight_side.right")
+      )
+    ),
   ],
   onExecute(ctx: Context, args): boolean {
-    let archetype: string | null = null;
-    if (args.carnivore) {
-      archetype = "carnivore";
+    let candidates: ActorRef[];
+    if (args.obstacle) {
+      candidates = ctx.engine.getObstacles();
+    } else if (args.wall) {
+      candidates = ctx.engine.getWalls();
+    } else if (args.carnivore) {
+      candidates = ctx.engine.getActorsByArchetype("carnivore");
     } else if (args.herbivore) {
-      archetype = "herbivore";
+      candidates = ctx.engine.getActorsByArchetype("herbivore");
     } else if (args.plant) {
-      archetype = "plant";
+      candidates = ctx.engine.getActorsByArchetype("plant");
+    } else {
+      candidates = ctx.engine
+        .getActorsByArchetype("carnivore")
+        .concat(ctx.engine.getActorsByArchetype("herbivore"))
+        .concat(ctx.engine.getActorsByArchetype("plant"));
+    }
+
+    let side: string | undefined;
+    if (args.front) {
+      side = "front";
+    } else if (args.left) {
+      side = "left";
+    } else if (args.right) {
+      side = "right";
     }
 
     let nearbyThresholdSq = kNearbyDistanceThreshold * kNearbyDistanceThreshold;
@@ -45,36 +72,29 @@ export default Sensor({
       farAwayThresholdSq = farAwayThresholdSq * farAwayCount;
     }
 
-    const archetypes: string[] = archetype !== null ? [archetype] : ["carnivore", "herbivore", "plant"];
-
-    let closestActor: ActorRef | null = null;
+    const found: ActorRef[] = [];
+    let closest: ActorRef | null = null;
     let closestDistSq = Infinity;
 
-    for (const arch of archetypes) {
-      const actors = ctx.engine.getActorsByArchetype(arch);
-      for (const actor of actors) {
-        if (actor.id === ctx.self.id) continue;
-        const dx = actor.position.x - ctx.self.position.x;
-        const dy = actor.position.y - ctx.self.position.y;
-        const distSq = dx * dx + dy * dy;
+    for (const candidate of candidates) {
+      if (candidate.id === ctx.self.id) continue;
+      const point = ctx.self.nearestPointOn(candidate, side);
+      if (point === null) continue;
+      const dx = point.x - ctx.self.position.x;
+      const dy = point.y - ctx.self.position.y;
+      const distSq = dx * dx + dy * dy;
 
-        if (nearbyCount > 0 && distSq > nearbyThresholdSq) continue;
-        if (farAwayCount > 0 && (nearbyCount ?? 0) === 0 && distSq < farAwayThresholdSq) continue;
+      if (nearbyCount > 0 && distSq > nearbyThresholdSq) continue;
+      if (farAwayCount > 0 && distSq < farAwayThresholdSq) continue;
 
-        if (distSq < closestDistSq) {
-          closestDistSq = distSq;
-          closestActor = actor;
-        }
+      found.push(candidate);
+      if (distSq < closestDistSq) {
+        closestDistSq = distSq;
+        closest = candidate;
       }
     }
 
-    if (closestActor === null) {
-      return false;
-    }
-
-    ctx.rule.setVariable("targetActor", closestActor.id);
-    ctx.rule.setVariable("targetPos", closestActor.position);
-
-    return true;
+    ctx.brain.setTargetActor(closest, found);
+    return closest !== null;
   },
 });

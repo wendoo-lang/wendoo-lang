@@ -248,6 +248,10 @@ function M.newDataModel()
 			end,
 			Vector2 = roblox.Vector2,
 			Vector3 = roblox.Vector3,
+			CFrame = roblox.CFrame,
+			Color3 = roblox.Color3,
+			Enum = roblox.Enum,
+			Instance = roblox.Instance,
 			DateTime = {
 				now = function()
 					return { UnixTimestampMillis = nowMillis() }
