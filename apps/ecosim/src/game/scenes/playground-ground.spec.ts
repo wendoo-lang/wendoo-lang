@@ -1,0 +1,98 @@
+/**
+ * The ground is the one object of the scene that everything else is drawn over.
+ * It moves by itself, on a clock of its own that stops with the simulation.
+ * Its places come from fixed numbers: a draw from the scene's random source
+ * would shift every place drawn after it. The game has no renderer here, so the
+ * dots of the ground stand for all of it.
+ */
+
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, describe, test } from "node:test";
+import { type HeadlessGame, startHeadlessGame } from "../test-only-headless-game";
+
+// The ground imports `phaser`, which Node finds only once the headless game has loaded.
+const { Ground, GROUND_NAME } = await import("../ground");
+
+describe("the ground of the world", () => {
+  let game: HeadlessGame;
+
+  beforeEach(async () => {
+    game = await startHeadlessGame({
+      brains: () => ({}),
+      counts: { carnivore: 1, herbivore: 1, plant: 1 },
+      obstacles: [{ x: 500, y: 400, width: 100, height: 50, rotation: 0 }],
+    });
+  });
+
+  afterEach(() => game.destroy());
+
+  /** The scene's objects in the order they are drawn in, the undermost first. */
+  function drawn(): Phaser.GameObjects.GameObject[] {
+    const { children } = game.scene;
+    children.queueDepthSort();
+    children.depthSort();
+    return children.list;
+  }
+
+  const groundOf = (objects: Phaser.GameObjects.GameObject[]) =>
+    objects.find(({ name }) => name === GROUND_NAME) as Phaser.GameObjects.Container;
+
+  /** Wait for the creatures, then look for the ground under them, the obstacle and the debug drawing. */
+  function assertUnderAll(): void {
+    while (game.engine().getActorsByArchetype("herbivore").length === 0) game.refresh(60, 1);
+    game.scene.toggleDebugMode();
+    game.refresh(60, 1);
+    const [undermost, ...others] = drawn();
+    assert.equal(undermost?.name, GROUND_NAME);
+    assert.ok(others.some(({ type }) => type === "Rectangle"));
+    assert.ok(others.every(({ name }) => name !== GROUND_NAME));
+  }
+
+  /** Where each dot of the ground is. */
+  const places = () =>
+    (groundOf(drawn()).list as Phaser.GameObjects.Image[]).map(({ x, y }): [number, number] => [x, y]);
+
+  test("lies under everything, after a restart too", async () => {
+    assertUnderAll();
+    game.scene.scene.restart();
+    game.refresh(60, 1);
+    // The brains load before anything spawns.
+    await game.settle();
+    assertUnderAll();
+  });
+
+  test("moves, and stands still while the simulation is paused", () => {
+    const start = places();
+    game.refresh(60, 30);
+    const moved = places();
+    assert.notDeepEqual(moved, start);
+
+    game.scene.setPaused(true);
+    game.refresh(60, 30);
+    assert.deepEqual(places(), moved);
+
+    game.scene.setPaused(false);
+    game.refresh(60, 1);
+    assert.notDeepEqual(places(), moved);
+  });
+
+  test("moves alike at every time scale", () => {
+    const run = (timeScale: number) => {
+      game.scene.scene.restart();
+      game.refresh(60, 1);
+      game.scene.scene.resume();
+      game.scene.setTimeSpeed(timeScale);
+      game.refresh(60, 30);
+      return places();
+    };
+    assert.deepEqual(run(2), run(0.5));
+  });
+
+  test("takes no draw from the random sources of the scene", (t) => {
+    const random = t.mock.method(Math, "random");
+    const phaserState = Phaser.Math.RND.state();
+    new Ground(game.scene).advance(16);
+    assert.equal(random.mock.callCount(), 0);
+    assert.equal(Phaser.Math.RND.state(), phaserState);
+  });
+});

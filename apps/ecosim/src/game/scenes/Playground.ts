@@ -22,6 +22,7 @@ import {
   type WorldRandom,
 } from "@/brain/world-definition";
 import { takeGamePicture } from "@/game/game-picture";
+import { Ground } from "@/game/ground";
 import { STORE_REGISTRY_KEY } from "@/game/main";
 import { scaleBrightness } from "@/lib/color";
 import type { EcosimEnvironmentStore } from "@/services/ecosim-environment-store";
@@ -123,6 +124,7 @@ type ObstacleBody = MatterJS.BodyType & { _obstacleSize: { width: number; height
 
 export class Playground extends Scene {
   private engine: Engine;
+  private ground: Ground;
   private gameplayPaused: boolean = false;
   private withdrawPictureSource?: () => void;
   private unsubProjectUnloading?: () => void;
@@ -150,6 +152,8 @@ export class Playground extends Scene {
     this.cameras.main.setOrigin(0, 0);
     this.fitCamera();
     this.scale.on("resize", this.fitCamera, this);
+
+    this.ground = new Ground(this);
 
     // Set physics world bounds (creates boundary walls)
     this.matter.world.setBounds(0, 0, WORLD_WIDTH, WORLD_HEIGHT, WALL_THICKNESS, true, true, true, true);
@@ -438,8 +442,13 @@ export class Playground extends Scene {
     this.engine.tick(timestamp, delta);
   }
 
-  /** Redraw what follows the actors, once for each screen refresh, after its physics steps and before it is drawn. */
-  update(): void {
+  /**
+   * Move the ground and redraw what follows the actors, once for each screen
+   * refresh, after its physics steps and before it is drawn.
+   */
+  update(_time: number, delta: number): void {
+    if (!this.gameplayPaused) this.ground.advance(delta);
+
     for (const [sprite, image] of this.bodyImages) image.setPosition(sprite.x, sprite.y);
 
     this.engine.placeChatBubbles(this.cameras.main.zoom);

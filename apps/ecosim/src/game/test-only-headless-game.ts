@@ -12,6 +12,7 @@ import type { BrainDef } from "@wendoo/core/brain/model";
 import type { Archetype } from "@/brain/actor";
 import type { Engine } from "@/brain/engine";
 import { createEcosimModule } from "@/brain/index";
+import type { ObstaclePlacement } from "@/brain/world-definition";
 import type { Playground } from "@/game/scenes/Playground";
 import type { EcosimEnvironmentStore } from "@/services/ecosim-environment-store";
 
@@ -144,6 +145,8 @@ export interface HeadlessGameOptions {
   /** The brains of the project, built against the environment given. */
   brains(environment: WendooEnvironment): Partial<Record<Archetype, BrainDef>>;
   readonly counts: Readonly<Record<Archetype, number>>;
+  /** None when absent. */
+  readonly obstacles?: readonly ObstaclePlacement[];
   readonly timeScale?: number;
   /** Settles before the project's brains can be read; at once when absent. */
   readonly brainsReadable?: Promise<void>;
@@ -171,7 +174,7 @@ export async function startHeadlessGame(options: HeadlessGameOptions): Promise<H
   const store = {
     env,
     activeProjectManifest: { id: "headless" },
-    getObstacles: () => [],
+    getObstacles: () => options.obstacles ?? [],
     getDesiredCounts: () => options.counts,
     getUiPreferences: () => ({ timeScale: options.timeScale ?? 1 }),
     loadBrainFromProject: async (archetype: Archetype) => {

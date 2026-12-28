@@ -150,6 +150,7 @@ apps/ecosim/
         Boot.ts                  # Minimal boot -> starts Playground
         Playground.ts            # Main scene: spawning, rendering, collisions, input
       game-picture.ts            # Takes a picture of the game canvas
+      ground.ts                  # The ground of the world: drifting blobs and dots
 
     services/
       ecosim-environment-store.ts # The page's projects, environment and settings
@@ -301,6 +302,9 @@ The brain editor UI (`@wendoo/ui`) is decoupled from app-specific data via a con
 - World: 1024x768 world pixels. Physics, brains, stored obstacles and every size in this spec are in them, whatever the size of the canvas
 - Canvas: as large as fits its place at 4 to 3, centered, dark blue background (#2d3561). It has one pixel for each pixel of the screen, up to 3072x2304, three to a world pixel; shown larger, it is stretched
 - `game/canvas-fit.ts` looks at the size of the place and at `devicePixelRatio` before each step of the game, and sizes the canvas anew when they change. The scale manager's size and the place of a pointer are in canvas pixels. The Playground camera zooms by the canvas width over the world width, and turns a pointer's place into one in the world
+- Ground (`game/ground.ts`): under everything else in the scene, over the background color, lie five lighter and three darker blobs at 13% and 15% opacity and 40 faint dots, 1 to 2.1px in radius. The blobs wander a few pixels a second about fixed places and slowly change shape. Those of one tint flow into each other where they meet and part again, as oil does on water, and none reaches the edge of the world. Each dot rides with the blobs around it. The ground takes no part in physics, dragging or vision
+- Every place in the ground is a sum of slow sines of the time it has moved for, with fixed numbers, so it is the same in every project and draws nothing from a random source. That time starts at zero with the scene, stops while the simulation is paused, does not follow the time scale, and grows by at most 0.1 seconds a frame. The ground drifts whatever `prefers-reduced-motion` says, since pausing the world stops it
+- One fragment shader on an object the size of the world draws the blobs, sharp at every size of the canvas. It adds up a field for each blob and fills where the sum passes a threshold. Without WebGL the ground has the dots alone
 - Physics: Matter.js with zero gravity (top-down 2D)
 - World bounds: 32px wall margin on all 4 sides (static boundary bodies)
 - Rectangular obstacles as the project stores them (gray at 80% opacity); a project may have none. The starter project has four
