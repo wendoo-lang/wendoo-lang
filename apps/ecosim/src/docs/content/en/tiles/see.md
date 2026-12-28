@@ -33,7 +33,7 @@ Sight is a cone that points the way the actor faces. It reaches 600 pixels, meas
 
 A carnivore or a herbivore does not see an actor in the 126 degrees behind it, however close that actor is. An actor never sees itself.
 
-The obstacles in the world (the gray rectangles) block sight: an actor behind an obstacle is not seen, even inside the cone and within 600 pixels. An obstacle blocks sight across the whole upright rectangle that encloses it, so an obstacle that is turned at an angle blocks a little more than its own shape. The walls around the edge of the world do not block sight.
+The obstacles in the world (the blue-gray blocks) block sight: an actor behind an obstacle is not seen, even inside the cone and within 600 pixels. An obstacle blocks sight across the whole upright rectangle that encloses it, so an obstacle that is turned at an angle blocks a little more than its own shape. The walls around the edge of the world do not block sight.
 
 ## Seeing Obstacles and Walls
 

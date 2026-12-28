@@ -13,7 +13,7 @@ Makes `see` or `bump` look for the obstacles in the world, and not for actors: t
 
 Place `tile:tile.modifier->modifier.barrier_kind.obstacle` after `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump`. No other built-in tile takes it. Only one of obstacle, `tile:tile.modifier->modifier.barrier_kind.wall`, `tile:tile.modifier->modifier.actor_kind.carnivore`, `tile:tile.modifier->modifier.actor_kind.herbivore` and `tile:tile.modifier->modifier.actor_kind.plant` can be placed after one sensor: the editor reports a second one as a problem. Without any of them, the sensor counts actors of every kind, and no obstacles or walls.
 
-An obstacle is one of the gray rectangles in the world. It blocks the way and hides what is behind it. An obstacle stays where it is until you drag it with the mouse, and pulling it by a corner turns it.
+An obstacle is one of the blue-gray blocks in the world. It blocks the way and hides what is behind it. An obstacle stays where it is until you drag it with the mouse, and pulling it by a corner turns it.
 
 ## With See
 

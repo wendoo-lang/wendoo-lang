@@ -8,6 +8,7 @@ import {
   type Vector2,
   type WendooBrain,
 } from "@wendoo/core/app";
+import type { EnergyRing } from "@/game/energy-ring";
 import { SAY_DEFAULT_DURATION_SECONDS } from "./actions/utils";
 import { ARCHETYPES } from "./archetypes";
 import { Engine } from "./engine";
@@ -16,6 +17,9 @@ import { TileCapabilityBits } from "./tileids";
 import type { SightResult } from "./vision";
 
 export type Archetype = "carnivore" | "herbivore" | "plant";
+
+/** Distance in pixels from the center of an actor up to the tip of its chat bubble, which clears its energy ring. */
+const CHAT_BUBBLE_RISE = 27;
 
 /** True when any tile in the tile set carries the given capability bit. */
 function tileSetHasCapability(tileSet: IBrainTileSet, bit: number): boolean {
@@ -146,7 +150,7 @@ export class Actor {
   mover: Mover;
   sprite: Phaser.Physics.Matter.Sprite;
   debugGraphics?: Phaser.GameObjects.Graphics; // For debug visualization
-  healthBarGfx?: Phaser.GameObjects.Graphics; // Energy health bar drawn above the sprite
+  energyRing?: EnergyRing; // Energy drawn around the body while the actor is hungry
   readonly bumpQueue = new Set<number>(); // IDs of actors this one has bumped into
   sightQueue: SightResult[] = []; // Visible actors from the last vision check
   private chatBubble?: Phaser.GameObjects.Container;
@@ -176,6 +180,11 @@ export class Actor {
   visionFOV: number;
   lastIntent?: { turn: number; throttle: number; speedMultiplier: number }; // Last computed movement intent for debug visualization
   readonly debugTargetPositions = new Map<number, Vector2>(); // target actor or barrier id -> position, populated each tick by sensors
+
+  /** Current energy as a part of the most the actor can have, from 0 to 1. */
+  get energyRatio(): number {
+    return this.energy / this.maxEnergy;
+  }
 
   get age(): number {
     return this.engine.simTime - this.bornAt;
@@ -350,7 +359,7 @@ export class Actor {
 
   /** Put the chat bubble, if one is open, above the sprite, its text drawn at `resolution` pixels to a world pixel. */
   placeChatBubble(resolution: number): void {
-    this.chatBubble?.setPosition(this.sprite.x, this.sprite.y - 20);
+    this.chatBubble?.setPosition(this.sprite.x, this.sprite.y - CHAT_BUBBLE_RISE);
     const text = this.chatBubbleTextObject;
     if (!text || text.style.resolution === resolution) return;
     text.setResolution(resolution);
@@ -429,7 +438,7 @@ export class Actor {
     bg.lineBetween(0, 0, 5, -pointerHeight);
 
     // Assemble container, positioned above the sprite
-    const container = scene.add.container(this.sprite.x, this.sprite.y - 20, [bg, textObj]);
+    const container = scene.add.container(this.sprite.x, this.sprite.y - CHAT_BUBBLE_RISE, [bg, textObj]);
     container.setDepth(100);
 
     this.chatBubble = container;
@@ -456,10 +465,8 @@ export class Actor {
       this.debugGraphics.destroy();
       this.debugGraphics = undefined;
     }
-    if (this.healthBarGfx) {
-      this.healthBarGfx.destroy();
-      this.healthBarGfx = undefined;
-    }
+    this.energyRing?.destroy();
+    this.energyRing = undefined;
     this.brain.events().removeAllListeners();
     this.brain.dispose();
   }

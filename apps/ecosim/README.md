@@ -87,6 +87,9 @@ src/
 
   game/                 Phaser game layer
     main.ts               Phaser Game config + StartGame factory
+    ground.ts             The drifting ground of the world
+    obstacle-block.ts     Draws an obstacle as a solid block
+    energy-ring.ts        The ring that shows a hungry creature's energy
     game-picture.ts       Takes the picture of a project's world that its card shows
     scenes/               Boot -> Playground
 
@@ -100,7 +103,7 @@ src/
     population-persistence.ts  localStorage save/load for desired population counts
 
   lib/                  Sim-specific utilities
-    color.ts              heatColor(), energyTint() for Phaser rendering
+    color.ts              heatColor() for Phaser rendering
 ```
 
 ## The Starter Project and the Examples

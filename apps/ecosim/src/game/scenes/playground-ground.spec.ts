@@ -12,6 +12,7 @@ import { type HeadlessGame, startHeadlessGame } from "../test-only-headless-game
 
 // The ground imports `phaser`, which Node finds only once the headless game has loaded.
 const { Ground, GROUND_NAME } = await import("../ground");
+const { BLOCK_PART_NAMES } = await import("../obstacle-block");
 
 describe("the ground of the world", () => {
   let game: HeadlessGame;
@@ -44,7 +45,7 @@ describe("the ground of the world", () => {
     game.refresh(60, 1);
     const [undermost, ...others] = drawn();
     assert.equal(undermost?.name, GROUND_NAME);
-    assert.ok(others.some(({ type }) => type === "Rectangle"));
+    assert.ok(others.some(({ name }) => name === BLOCK_PART_NAMES.top));
     assert.ok(others.every(({ name }) => name !== GROUND_NAME));
   }
 

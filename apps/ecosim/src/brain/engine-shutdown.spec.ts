@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { BrainDef, coreModule, createWendooEnvironment, type WendooEnvironment } from "@wendoo/core/app";
+import type { EnergyRing } from "../game/energy-ring";
 import type { Playground } from "../game/scenes/Playground";
 import type { EcosimEnvironmentStore } from "../services/ecosim-environment-store";
 import type { Actor, Archetype } from "./actor";
@@ -83,7 +84,7 @@ function stubScene() {
     graphics,
     spawn: (actor: Actor) => {
       actor.debugGraphics = scene.add.graphics() as unknown as Phaser.GameObjects.Graphics;
-      actor.healthBarGfx = scene.add.graphics() as unknown as Phaser.GameObjects.Graphics;
+      actor.energyRing = scene.add.graphics() as unknown as EnergyRing;
       return stubSprite() as unknown as Phaser.Physics.Matter.Sprite;
     },
     activateBlip: (blip: { sprite: unknown }) => {
@@ -148,7 +149,7 @@ describe("engine shutdown", () => {
     assert.equal(engine.getActorsByArchetype("carnivore").length, 0, "the ECS world is emptied");
     assert.equal(actor.brain.status, "disposed", "each actor's brain is disposed");
     assert.equal(actor.debugGraphics, undefined, "each actor's debug graphics are released");
-    assert.equal(actor.healthBarGfx, undefined, "each actor's health bar graphics are released");
+    assert.equal(actor.energyRing, undefined, "each actor's energy ring is released");
     assert.equal(
       scene.graphics.filter((gfx) => !gfx.destroyed).length,
       0,

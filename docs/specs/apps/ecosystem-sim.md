@@ -151,6 +151,8 @@ apps/ecosim/
         Playground.ts            # Main scene: spawning, rendering, collisions, input
       game-picture.ts            # Takes a picture of the game canvas
       ground.ts                  # The ground of the world: drifting blobs and dots
+      obstacle-block.ts          # Draws an obstacle as a solid block
+      energy-ring.ts             # The ring that shows a hungry creature's energy
 
     services/
       ecosim-environment-store.ts # The page's projects, environment and settings
@@ -159,7 +161,7 @@ apps/ecosim/
       shipped-examples.ts        # The list of examples
 
     lib/
-      color.ts                   # heatColor(), energyTint(), color space helpers
+      color.ts                   # heatColor(), color space helpers
 
     components/
       ProjectHeader.tsx          # Project menu, project name and rename
@@ -225,7 +227,7 @@ collection, as New Project does from the starter, named as the example or "Name 
 document is never stored or changed.
 
 The card of any other project shows a picture of its world: the game canvas as it was
-rendered in one frame, with speech bubbles, health bars and debug markings, scaled down to
+rendered in one frame, with speech bubbles, energy rings and debug markings, scaled down to
 480x360. It is taken when the project closes, by whatever route, when the page is hidden,
 and just before a sign-in moves the open project and leaves a copy, so that both have it.
 Closing or reloading the tab hides the page too, but the browser may end the page
@@ -307,7 +309,9 @@ The brain editor UI (`@wendoo/ui`) is decoupled from app-specific data via a con
 - One fragment shader on an object the size of the world draws the blobs, sharp at every size of the canvas. It adds up a field for each blob and fills where the sum passes a threshold. Without WebGL the ground has the dots alone
 - Physics: Matter.js with zero gravity (top-down 2D)
 - World bounds: 32px wall margin on all 4 sides (static boundary bodies)
-- Rectangular obstacles as the project stores them (gray at 80% opacity); a project may have none. The starter project has four
+- Rectangular obstacles as the project stores them; a project may have none. The starter project has four
+- An obstacle is drawn as a solid block (`game/obstacle-block.ts`) of two parts: a blue-gray top face (0x8f9abb) and a darker side (0x4e5878). The top face carries the physics body, a sharp rectangle, and stands exactly over it, with corners rounded by at most 3px. The side is the area the top covers as it slides 8px straight down the screen. Only the top turns with the obstacle: the scene puts the side where the top stands on every frame, after the physics steps, and works out its outline again when the top has turned
+- Layers, from the bottom: ground, sides of obstacles, their tops, energy rings, creatures and blips, chat bubbles
 
 ### Collision Categories
 
@@ -421,8 +425,8 @@ All actor textures are procedurally generated via Phaser Graphics (no image asse
 
 Additional per-actor visuals:
 
-- **Health bar**: 26x4px bar floating 5px above actor. Background: dark gray (0x222222, 75% alpha). Fill color interpolated via `heatColor(1 - energyRatio)`: green (full) -> yellow (half) -> red (empty). Fill width proportional to energy ratio. Redrawn every frame.
-- **Chat bubble**: White rounded-rect with text + triangle pointer below. Positioned above sprite. Auto-dismisses after 5 seconds (or custom duration). Triggered by the Say actuator. Its text is drawn at the density of the canvas, and again when that changes.
+- **Energy ring** (`game/energy-ring.ts`): an arc around the actor on a faint dark track (0x0d1128, 42% alpha), 8px out from its body. The arc begins at the top, goes clockwise and spans the part of the circle that energy is of `maxEnergy`, at least 3%. It is amber (0xffd166), and red (0xff7078) at 30% energy and under. The ring shows only while the actor is hungry: from 60% energy down for a carnivore or herbivore and from 50% for a plant, fading in over the next 5% and taking at least 0.3 seconds to come or go. When energy jumps, the arc runs to the new value in a fraction of a second. The ring does not turn with the actor. The track is a texture, one for each size of ring, and the arc is drawn anew every frame.
+- **Chat bubble**: White rounded-rect with text + triangle pointer below. Its tip is 27px above the center of every actor, clear of the energy ring whether or not one shows. Auto-dismisses after 5 seconds (or custom duration). Triggered by the Say actuator. Its text is drawn at the density of the canvas, and again when that changes.
 
 ### Tick Loop
 
@@ -454,7 +458,7 @@ Engine.tick(time, dt):   // dt: the simulation time of the step, in ms
 Once per screen refresh, after the refresh's physics steps, the Playground scene calls:
 
 - `engine.placeChatBubbles()` -- puts each open chat bubble above its actor
-- `engine.updateEnergyVisuals()` -- redraws all health bars
+- `engine.updateEnergyRings(delta)` -- puts each energy ring around its actor and draws the actor's energy
 - `engine.drawDebugVisionCones()` -- renders debug overlays if enabled
 
 ### Vision System
@@ -885,24 +889,24 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 **Deliverables**:
 
 - `archetypes.ts` with all three archetype configs (physics, mover, energy, vision, spawn counts)
-- `actor.ts` with Actor class: sprite creation, energy system (regen/decay), health bar rendering, death detection. Brain-related fields exist as stubs (no brain compilation yet).
+- `actor.ts` with Actor class: sprite creation, energy system (regen/decay), energy ring, death detection. Brain-related fields exist as stubs (no brain compilation yet).
 - `movement.ts` with Mover class: full steering arbitration, force application, lateral damping, speed capping. Include all steering behavior functions (steerToward, steerAwayFrom, steerAvoid, steerWander, steerForward, turnToward, turnAwayFrom, turnToAngle).
 - `engine.ts` with Engine class: miniplex ECS world, typed archetype queries, tick loop (energy update, mover step, death/respawn), spawn/kill lifecycle, desired count management.
 - `spatial-grid.ts` with SpatialGrid: 150px cells, clear/insert/rebuild.
 - `score.ts` with ScoreTracker: per-archetype stats, ecosystem score formula, snapshot emission.
-- Playground scene: the project's obstacles, collision category setup, dynamic texture generation (circles + eyes), actor spawning, collision events (actor-actor bump queuing), calling engine.tick() before each physics step, energy visual updates each frame.
-- `lib/color.ts` with heatColor() and energyTint().
+- Playground scene: the project's obstacles, collision category setup, dynamic texture generation (circles + eyes), actor spawning, collision events (actor-actor bump queuing), calling engine.tick() before each physics step, energy ring updates each frame.
+- `lib/color.ts` with heatColor().
 
 **Verification**:
 
 - Actors spawn as colored circles (red carnivores, orange herbivores, green plants)
-- Herbivores/carnivores have animated eyes
+- Herbivores/carnivores have eyes near the front
 - Plants are half-size with no eyes
 - Actors with no brain wander randomly or stand still
-- Energy bars render above each actor (green -> yellow -> red)
+- An energy ring shows around each hungry actor (amber, red when low) and around no well-fed one
 - Actors die when energy hits zero (carnivores starve first due to decay rate 4)
 - Dead actors respawn after their archetype's respawn delay
-- Obstacles render as gray rectangles; actors collide with them and walls
+- Obstacles render as solid blue-gray blocks; actors collide with them and walls
 - Score tracking produces valid snapshots
 
 ### Phase 3: Brain Integration -- Core + Custom Types
@@ -1093,8 +1097,6 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 - Debug vision cone rendering: filled wedge per actor (20-point arc, archetype color)
 - Debug movement intent arrows: direction + throttle + speed indicator, color coding
 - Debug spatial grid heatmap: cell density overlay with heatColor, grid lines
-- Actor pupil animation: smoothed gaze tracking based on turn intent
-- Actor energy tinting: sprite darkens as energy drops
 - Prod build config: Terser minification (2-pass), Phaser manual chunk, sonner dedup
 - Performance: ensure 60fps with 100 actors + blips active
 
@@ -1104,8 +1106,6 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 - Vision cones display correct FOV arc and range per archetype
 - Movement arrows show intended heading, length scales with throttle \* speed
 - Grid heatmap correctly reflects entity density (brighter cells = more actors)
-- Pupil animation tracks smoothed gaze direction
-- Low-energy actors visibly darken
 - Production build succeeds and runs without errors
 - No console warnings or errors in steady-state simulation
 - Frame rate stays above 55fps with default population counts

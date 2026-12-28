@@ -21,9 +21,11 @@ import {
   WORLD_WIDTH,
   type WorldRandom,
 } from "@/brain/world-definition";
+import { EnergyRing } from "@/game/energy-ring";
 import { takeGamePicture } from "@/game/game-picture";
 import { Ground } from "@/game/ground";
 import { STORE_REGISTRY_KEY } from "@/game/main";
+import { ObstacleBlock } from "@/game/obstacle-block";
 import { scaleBrightness } from "@/lib/color";
 import type { EcosimEnvironmentStore } from "@/services/ecosim-environment-store";
 /**
@@ -131,6 +133,7 @@ export class Playground extends Scene {
   private unsubProjectLoaded?: () => void;
   private unsubExternalProjectData?: () => void;
   private obstacleBodies: ObstacleBody[] = [];
+  private obstacleBlocks: ObstacleBlock[] = [];
   /**
    * The body image of each living creature, by the sprite it belongs to. The
    * sprite carries the physics and the eyes and turns; the image stays upright,
@@ -148,6 +151,7 @@ export class Playground extends Scene {
     // scene.restart() re-runs create() on the same Scene instance, so any
     // class fields populated below would otherwise accumulate across reloads.
     this.obstacleBodies = [];
+    this.obstacleBlocks = [];
 
     this.cameras.main.setOrigin(0, 0);
     this.fitCamera();
@@ -175,21 +179,20 @@ export class Playground extends Scene {
 
     // Create the project's static obstacles.
     const store = this.game.registry.get(STORE_REGISTRY_KEY) as EcosimEnvironmentStore;
-    const brownColor = 0x6c757d;
-
     for (const { x, y, width, height, rotation = 0 } of store.getObstacles()) {
-      const rect = this.add.rectangle(x, y, width, height, brownColor, 0.8);
-      const obstacleGO = this.matter.add.gameObject(rect, {
+      const block = new ObstacleBlock(this, { x, y, width, height, rotation });
+      this.obstacleBlocks.push(block);
+      this.matter.add.gameObject(block.top, {
         shape: { type: "rectangle", width, height },
         ...obstacleBodyOptions(rotation),
-      }) as Phaser.GameObjects.Rectangle & { body: MatterJS.BodyType };
+      });
 
       // Construct dynamic so Matter computes a real mass/inertia from
       // density*area, then freeze. If we constructed static, the dynamic
       // properties would be zeroed and a later setStatic(false) on drag
       // would leave the body with bad mass/inertia (NaN propagates and
       // the visual disappears).
-      const obstacleBody = obstacleGO.body as ObstacleBody;
+      const obstacleBody = block.top.body as ObstacleBody;
       obstacleBody._obstacleSize = { width, height };
       this.matter.body.setStatic(obstacleBody, true);
       this.obstacleBodies.push(obstacleBody);
@@ -443,18 +446,18 @@ export class Playground extends Scene {
   }
 
   /**
-   * Move the ground and redraw what follows the actors, once for each screen
-   * refresh, after its physics steps and before it is drawn.
+   * Move the ground and redraw what follows the obstacles and the actors, once
+   * for each screen refresh, after its physics steps and before it is drawn.
    */
   update(_time: number, delta: number): void {
     if (!this.gameplayPaused) this.ground.advance(delta);
 
+    for (const block of this.obstacleBlocks) block.follow();
     for (const [sprite, image] of this.bodyImages) image.setPosition(sprite.x, sprite.y);
 
     this.engine.placeChatBubbles(this.cameras.main.zoom);
 
-    // Redraw each actor's energy bar.
-    this.engine.updateEnergyVisuals();
+    this.engine.updateEnergyRings(delta);
 
     // Always update debug vision cones (clears them when debug is off)
     this.engine.drawDebugVisionCones();
@@ -545,9 +548,7 @@ export class Playground extends Scene {
     actor.debugGraphics = this.add.graphics();
     actor.debugGraphics.setDepth(-1); // Render below actors
 
-    // Create health bar graphics, rendered above actors
-    actor.healthBarGfx = this.add.graphics();
-    actor.healthBarGfx.setDepth(2);
+    actor.energyRing = new EnergyRing(this, actor.archetype, actor.energyRatio);
 
     return sprite;
   }

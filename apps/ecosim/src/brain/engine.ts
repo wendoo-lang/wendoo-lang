@@ -4,7 +4,7 @@ import type { Playground } from "@/game/scenes/Playground";
 import { heatColor } from "@/lib/color";
 import type { EcosimEnvironmentStore } from "@/services/ecosim-environment-store";
 import { Actor, type Archetype } from "./actor";
-import { ARCHETYPE_NAMES, ARCHETYPES, actorBodyRadius, createArchetypeFallbackBrain } from "./archetypes";
+import { ARCHETYPE_NAMES, ARCHETYPES, createArchetypeFallbackBrain } from "./archetypes";
 import { type Barrier, type BarrierKind, obstacleBarriers, wallBarriers } from "./barrier";
 import { BLIP_DAMAGE, BLIP_RADIUS, BLIP_SPEED, type Blip, BlipPool } from "./blip";
 import type { MoverConfig } from "./movement";
@@ -331,42 +331,14 @@ export class Engine {
   }
 
   /**
-   * Redraw every actor's floating health bar to reflect current energy.
-   * The bar is drawn above the sprite center:
-   *   full energy -> green, half -> yellow, empty -> red.
-   * Should be called once per rendered frame from the scene's update().
+   * Put every actor's energy ring around it and show its energy now. Call once
+   * per rendered frame.
+   *
+   * @param delta - Time in ms since the last frame.
    */
-  updateEnergyVisuals(): void {
-    const BAR_WIDTH = 26;
-    const BAR_HEIGHT = 4;
-    const BG_COLOR = 0x222222;
-    const BG_ALPHA = 0.75;
-
-    for (const actor of this.world.entities) {
-      const gfx = actor.healthBarGfx;
-      if (!gfx) continue;
-
-      gfx.clear();
-
-      const ratio = actor.maxEnergy > 0 ? actor.energy / actor.maxEnergy : 1;
-      const visualRadius = actorBodyRadius(actor.archetype);
-
-      const cx = actor.sprite.x;
-      const barBottom = actor.sprite.y - visualRadius - 5;
-      const barTop = barBottom - BAR_HEIGHT;
-      const barLeft = cx - BAR_WIDTH / 2;
-
-      // Background track
-      gfx.fillStyle(BG_COLOR, BG_ALPHA);
-      gfx.fillRect(barLeft, barTop, BAR_WIDTH, BAR_HEIGHT);
-
-      // Filled portion -- heatColor(0) = green, heatColor(1) = red
-      const fillColor = heatColor(1 - ratio);
-      const fillWidth = Math.round(BAR_WIDTH * ratio);
-      if (fillWidth > 0) {
-        gfx.fillStyle(fillColor, 1);
-        gfx.fillRect(barLeft, barTop, fillWidth, BAR_HEIGHT);
-      }
+  updateEnergyRings(delta: number): void {
+    for (const { energyRing, sprite, energyRatio } of this.world.entities) {
+      energyRing?.update(sprite.x, sprite.y, energyRatio, delta);
     }
   }
 

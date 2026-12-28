@@ -16,7 +16,7 @@ Keep all three kinds alive at once. Carnivores eat herbivores, herbivores eat pl
 
 ## The World
 
-The world is 1024 pixels wide and 768 pixels tall, with walls around its edges. The obstacles (the gray rectangles) block movement and sight. An actor can sense both: `tile:tile.sensor->sensor.see` and `tile:tile.sensor->sensor.bump` find obstacles with `tile:tile.modifier->modifier.barrier_kind.obstacle`, and walls with `tile:tile.modifier->modifier.barrier_kind.wall`. With `tile:tile.modifier->modifier.sight_side.front`, `tile:tile.modifier->modifier.sight_side.left` or `tile:tile.modifier->modifier.sight_side.right`, `tile:tile.sensor->sensor.see` looks on one side only.
+The world is 1024 pixels wide and 768 pixels tall, with walls around its edges. The obstacles (the blue-gray blocks) block movement and sight. An actor can sense both: `tile:tile.sensor->sensor.see` and `tile:tile.sensor->sensor.bump` find obstacles with `tile:tile.modifier->modifier.barrier_kind.obstacle`, and walls with `tile:tile.modifier->modifier.barrier_kind.wall`. With `tile:tile.modifier->modifier.sight_side.front`, `tile:tile.modifier->modifier.sight_side.left` or `tile:tile.modifier->modifier.sight_side.right`, `tile:tile.sensor->sensor.see` looks on one side only.
 
 | Kind      | Moves | Eats       | Energy at start | Energy over time                             |
 | --------- | ----- | ---------- | --------------- | -------------------------------------------- |
@@ -24,7 +24,7 @@ The world is 1024 pixels wide and 768 pixels tall, with walls around its edges. 
 | Herbivore | Yes   | Plants     | 80 of 100       | Loses 1 per second, more while moving        |
 | Plant     | No    | No actor   | 60 of 100       | Gains 2 per second, up to 100                |
 
-An actor whose energy reaches 0 dies. A carnivore and a herbivore have to eat to stay alive; a plant does not. The bar above each actor shows its energy: the filled part is the share of 100 it has, and its color goes from green when full to red when nearly empty.
+An actor whose energy reaches 0 dies. A carnivore and a herbivore have to eat to stay alive; a plant does not. A ring around an actor shows its energy once the actor is getting hungry: at 60 energy or less for a carnivore or a herbivore, and at 50 or less for a plant. The bright part of the ring is the share of 100 it has left. It is amber, and turns red at 30.
 
 ## A Rule
 

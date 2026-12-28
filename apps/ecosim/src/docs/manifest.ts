@@ -89,7 +89,7 @@ export const appTileDocs: readonly AppTileDocMeta[] = [
   },
   {
     tileId: "tile.modifier->modifier.barrier_kind.obstacle",
-    tags: ["kind", "obstacle", "rectangle", "see", "bump"],
+    tags: ["kind", "obstacle", "block", "rectangle", "see", "bump"],
     category: "Parameters & Modifiers",
     contentKey: "modifier-obstacle",
   },

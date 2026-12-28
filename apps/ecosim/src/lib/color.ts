@@ -102,24 +102,6 @@ export function scaleBrightness(color: number, factor: number): number {
   return (r << 16) | (g << 8) | b;
 }
 
-/**
- * Return a Phaser-style tint color (packed 0xRRGGBB) for an actor at the given energy ratio.
- *
- * Full energy (ratio = 1.0) -> 0xffffff (no tint, passthrough).
- * Zero energy (ratio = 0.0) -> 0x444444 (heavily darkened / greyed out).
- *
- * Because Phaser's setTint() multiplies the texture color by the tint, using a
- * neutral grey ramp uniformly reduces each channel, darkening and effectively
- * de-saturating the sprite appearance at low energy.
- */
-export function energyTint(energyRatio: number): number {
-  const t = Math.min(1, Math.max(0, energyRatio));
-  const lo = 0x44;
-  const hi = 0xff;
-  const v = Math.round(lo + (hi - lo) * t);
-  return (v << 16) | (v << 8) | v;
-}
-
 /** Increase a hex color's saturation by a percentage (0 to 1). */
 export function saturateColor(hex: string, percent: number): string {
   const num = Number.parseInt(hex.replace("#", ""), 16);

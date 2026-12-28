@@ -377,7 +377,6 @@ class HeadlessScene {
       actor.plantComp.springAnchor = { x: pos.X, y: pos.Y };
     }
     actor.debugGraphics = stubGraphics();
-    actor.healthBarGfx = stubGraphics();
     this.observer.onSpawn?.(actor);
 
     return sprite as unknown as Phaser.Physics.Matter.Sprite;
