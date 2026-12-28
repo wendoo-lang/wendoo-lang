@@ -1,24 +1,24 @@
 {
   "format": "wendoo.project/2",
   "manifest": {
-    "name": "Conga Line",
+    "name": "Fish School",
     "version": "0.1.0",
-    "description": "Herbivores follow each other in a line while plants cheer.",
+    "description": "A school swims past swaying seaweed while sharks lurk.",
     "extensions": {
       "wendoo-lang/trg-ecosim": "embedded:wendoo-lang/trg-ecosim"
     },
     "brains": {
       "carnivore": {
         "version": 1,
-        "id": "MEZXaRzqQEyufN3H",
+        "id": "DZZyTxOhIjE8ynUP",
         "name": "Carnivore Brain",
         "catalog": [
           {
             "version": 2,
             "kind": "literal",
             "valueType": "string:<string>",
-            "value": "chomp!",
-            "valueLabel": "chomp!",
+            "value": "CHOMP!",
+            "valueLabel": "CHOMP!",
             "displayFormat": "default"
           },
           {
@@ -33,38 +33,22 @@
             "version": 2,
             "kind": "literal",
             "valueType": "number:<number>",
-            "value": 10,
-            "valueLabel": "10",
-            "displayFormat": "default"
-          },
-          {
-            "version": 2,
-            "kind": "literal",
-            "valueType": "number:<number>",
-            "value": 0.7,
-            "valueLabel": "0.7",
+            "value": 0.6,
+            "valueLabel": "0.6",
             "displayFormat": "percent"
           },
           {
             "version": 2,
-            "kind": "literal",
-            "valueType": "string:<string>",
-            "value": "shhh...",
-            "valueLabel": "shhh...",
-            "displayFormat": "default"
-          },
-          {
-            "version": 2,
             "kind": "page",
-            "pageId": "biZ9PBGoa0p7n4BD",
-            "label": "Hunt"
+            "pageId": "ByyCEKReqRfQUPz7",
+            "label": "Lurk"
           }
         ],
         "pages": [
           {
             "version": 2,
-            "pageId": "biZ9PBGoa0p7n4BD",
-            "name": "Hunt",
+            "pageId": "ByyCEKReqRfQUPz7",
+            "name": "Lurk",
             "rules": [
               {
                 "version": 1,
@@ -81,65 +65,37 @@
                     "when": [],
                     "do": [
                       "tile.actuator->actuator.say",
-                      "tile.literal->string:<string>->chomp!",
+                      "tile.literal->string:<string>->CHOMP!",
                       "tile.parameter->parameter.duration",
                       "tile.literal->number:<number>->1[time_seconds]"
                     ],
                     "children": [],
-                    "ruleId": "6GCnfRFreDKJUpJ5"
+                    "ruleId": "e5Dq4rAJLFIf4Fup"
                   }
                 ],
-                "ruleId": "ks1ZndF78rEf6Wr6"
+                "ruleId": "dJIY3PmwG6ps1FmK"
               },
               {
                 "version": 1,
                 "when": [
                   "tile.sensor->sensor.see",
                   "tile.modifier->modifier.actor_kind.herbivore",
-                  "tile.modifier->modifier.distance.nearby"
+                  "tile.modifier->modifier.sight_side.front",
+                  "tile.op->and",
+                  "tile.literal->struct:<ActorRef>->me",
+                  "tile.accessor->struct:<ActorRef>->energy pct",
+                  "tile.op->lt",
+                  "tile.literal->number:<number>->0.6[percent]"
                 ],
                 "do": [
                   "tile.actuator->actuator.move",
                   "tile.modifier->modifier.movement.toward",
                   "tile.modifier->modifier.quickly",
-                  "tile.parameter->parameter.priority",
-                  "tile.literal->number:<number>->10"
+                  "tile.modifier->modifier.quickly",
+                  "tile.modifier->modifier.quickly"
                 ],
                 "children": [],
-                "ruleId": "cxvLv0VRxfsx2679"
-              },
-              {
-                "version": 1,
-                "when": [
-                  "tile.sensor->sensor.see",
-                  "tile.modifier->modifier.actor_kind.herbivore",
-                  "tile.op->and",
-                  "tile.literal->struct:<ActorRef>->me",
-                  "tile.accessor->struct:<ActorRef>->energy pct",
-                  "tile.op->lt",
-                  "tile.literal->number:<number>->0.7[percent]"
-                ],
-                "do": [
-                  "tile.actuator->actuator.move",
-                  "tile.modifier->modifier.movement.toward",
-                  "tile.modifier->modifier.slowly"
-                ],
-                "children": [
-                  {
-                    "version": 1,
-                    "when": [],
-                    "do": [
-                      "tile.actuator->actuator.say",
-                      "tile.literal->string:<string>->shhh...",
-                      "tile.parameter->parameter.duration",
-                      "tile.literal->number:<number>->1[time_seconds]"
-                    ],
-                    "children": [],
-                    "ruleId": "OV0VnFQrF1eCQBIj"
-                  }
-                ],
-                "ruleId": "CQ0adC2DlEnlpaD7",
-                "trigger": "otherwise"
+                "ruleId": "U2vzOq7JVWCumaMI"
               },
               {
                 "version": 1,
@@ -147,10 +103,12 @@
                 "do": [
                   "tile.actuator->actuator.move",
                   "tile.modifier->modifier.movement.wander",
+                  "tile.modifier->modifier.slowly",
+                  "tile.modifier->modifier.slowly",
                   "tile.modifier->modifier.slowly"
                 ],
                 "children": [],
-                "ruleId": "nddGPMIqbYhHQMus",
+                "ruleId": "2C8axymYvNTIpQ9w",
                 "trigger": "otherwise"
               }
             ]
@@ -187,11 +145,18 @@
             "displayFormat": "default"
           },
           {
+            "version": 1,
+            "kind": "variable",
+            "varName": "friend",
+            "varType": "struct:<ActorRef>",
+            "uniqueId": "eIVZT9FNrP5jeS5T"
+          },
+          {
             "version": 2,
             "kind": "literal",
             "valueType": "number:<number>",
-            "value": 0.5,
-            "valueLabel": "0.5",
+            "value": 0.7,
+            "valueLabel": "0.7",
             "displayFormat": "default"
           },
           {
@@ -227,19 +192,12 @@
               {
                 "version": 1,
                 "when": [
-                  "tile.sensor->sensor.see",
-                  "tile.modifier->modifier.actor_kind.herbivore",
-                  "tile.modifier->modifier.sight_side.front",
-                  "tile.op->and",
-                  "tile.literal->struct:<ActorRef>->it",
-                  "tile.accessor->struct:<ActorRef>->id",
-                  "tile.op->lt",
-                  "tile.literal->struct:<ActorRef>->me",
-                  "tile.accessor->struct:<ActorRef>->id"
+                  "tile.var->eIVZT9FNrP5jeS5T"
                 ],
                 "do": [
                   "tile.actuator->actuator.move",
                   "tile.modifier->modifier.movement.toward",
+                  "tile.var->eIVZT9FNrP5jeS5T",
                   "tile.modifier->modifier.slowly"
                 ],
                 "children": [
@@ -249,24 +207,62 @@
                     "do": [
                       "tile.actuator->actuator.move",
                       "tile.modifier->modifier.movement.avoid",
+                      "tile.var->eIVZT9FNrP5jeS5T",
                       "tile.parameter->parameter.priority",
-                      "tile.literal->number:<number>->0.5"
+                      "tile.literal->number:<number>->0.7"
                     ],
                     "children": [],
-                    "ruleId": "owFRdwWIbNpAKZo8"
+                    "ruleId": "ekBl4i3FJdqb0KDD"
                   }
                 ],
-                "ruleId": "YICoYssXD6dtniNV"
+                "ruleId": "p1LMixLdYdncIBvC"
               },
               {
                 "version": 1,
                 "when": [],
                 "do": [
                   "tile.actuator->actuator.move",
-                  "tile.modifier->modifier.movement.wander",
+                  "tile.modifier->modifier.movement.forward",
                   "tile.modifier->modifier.slowly"
                 ],
-                "children": [],
+                "children": [
+                  {
+                    "version": 1,
+                    "when": [
+                      "tile.sensor->sensor.see",
+                      "tile.modifier->modifier.actor_kind.herbivore",
+                      "tile.modifier->modifier.sight_side.front",
+                      "tile.op->and",
+                      "tile.literal->struct:<ActorRef>->it",
+                      "tile.accessor->struct:<ActorRef>->id",
+                      "tile.op->lt",
+                      "tile.literal->struct:<ActorRef>->me",
+                      "tile.accessor->struct:<ActorRef>->id"
+                    ],
+                    "do": [
+                      "tile.var->eIVZT9FNrP5jeS5T",
+                      "tile.op->assign",
+                      "tile.literal->struct:<ActorRef>->it"
+                    ],
+                    "children": [],
+                    "ruleId": "6QhZZEe7qGkaB6aA"
+                  },
+                  {
+                    "version": 1,
+                    "when": [
+                      "tile.sensor->sensor.see",
+                      "tile.modifier->modifier.barrier_kind.wall",
+                      "tile.modifier->modifier.sight_side.front",
+                      "tile.modifier->modifier.distance.nearby"
+                    ],
+                    "do": [
+                      "tile.actuator->actuator.turn",
+                      "tile.modifier->modifier.turn.right"
+                    ],
+                    "children": [],
+                    "ruleId": "1zIZqNHLMOTYqzzK"
+                  }
+                ],
                 "ruleId": "uHchDKbUPwUBjqwn",
                 "trigger": "otherwise"
               },
@@ -302,32 +298,32 @@
         "catalog": [
           {
             "version": 2,
-            "kind": "page",
-            "pageId": "XkUlx3zf1f0Dbbo8",
-            "label": "Cheer"
-          },
-          {
-            "version": 2,
-            "kind": "literal",
-            "valueType": "string:<string>",
-            "value": "1, 2, 3, kick!",
-            "valueLabel": "1, 2, 3, kick!",
-            "displayFormat": "default"
-          },
-          {
-            "version": 2,
             "kind": "literal",
             "valueType": "number:<number>",
             "value": 1,
             "valueLabel": "1",
             "displayFormat": "time_seconds"
+          },
+          {
+            "version": 2,
+            "kind": "literal",
+            "valueType": "string:<string>",
+            "value": "blub blub",
+            "valueLabel": "blub blub",
+            "displayFormat": "default"
+          },
+          {
+            "version": 2,
+            "kind": "page",
+            "pageId": "XkUlx3zf1f0Dbbo8",
+            "label": "Sway"
           }
         ],
         "pages": [
           {
             "version": 2,
             "pageId": "XkUlx3zf1f0Dbbo8",
-            "name": "Cheer",
+            "name": "Sway",
             "rules": [
               {
                 "version": 1,
@@ -338,7 +334,7 @@
                 ],
                 "do": [
                   "tile.actuator->actuator.say",
-                  "tile.literal->string:<string>->1, 2, 3, kick!",
+                  "tile.literal->string:<string>->blub blub",
                   "tile.parameter->parameter.duration",
                   "tile.literal->number:<number>->1[time_seconds]"
                 ],
@@ -356,7 +352,7 @@
           {
             "archetype": "carnivore",
             "brain": "carnivore",
-            "desiredCount": 0
+            "desiredCount": 3
           },
           {
             "archetype": "herbivore",

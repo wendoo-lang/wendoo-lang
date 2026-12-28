@@ -67,7 +67,7 @@ function contentOf(file: string) {
 }
 
 /** Every shipped project, by the name of its file. */
-const SHIPPED_FILES = ["starter", "meadow", "conga-line", "pinball", "freeze-tag"] as const;
+const SHIPPED_FILES = ["starter", "meadow", "fish-school", "pinball", "freeze-tag"] as const;
 
 const STARTER = contentOf("starter");
 
@@ -160,7 +160,7 @@ describe("the shipped projects", () => {
       shippedExamples.map(({ id, document }) => [id, document]),
       [
         ["meadow", documentText("meadow")],
-        ["conga-line", documentText("conga-line")],
+        ["fish-school", documentText("fish-school")],
         ["pinball", documentText("pinball")],
         ["freeze-tag", documentText("freeze-tag")],
       ]
@@ -176,7 +176,7 @@ describe("the shipped projects", () => {
 
     for (const example of shippedExamples) await store.openCopyOfExample(example);
 
-    const expected = ["meadow", "conga-line", "pinball", "freeze-tag"].map(contentOf);
+    const expected = ["meadow", "fish-school", "pinball", "freeze-tag"].map(contentOf);
     assert.deepEqual(
       await Promise.all(storedAtOpen),
       expected.map(({ brains, counts, obstacles }) => [brains, counts, obstacles])

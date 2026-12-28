@@ -215,7 +215,7 @@ starter file reaches no project that exists. In folder mode, a folder project th
 brains, counts or obstacles is given the starter's three when it opens; one that stores any
 of them is left as it is.
 
-The home screen shows the examples (Meadow, Conga Line, Pinball, Freeze Tag) under the person's own
+The home screen shows the examples (Meadow, Fish School, Pinball, Freeze Tag) under the person's own
 projects and above "On this computer", signed in or not. A card shows the example's picture,
 name and description, and is the size of a project's card. Choosing one creates a project from its document in the active
 collection, as New Project does from the starter, named as the example or "Name 2",

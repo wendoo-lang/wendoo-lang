@@ -1,8 +1,8 @@
 import { readProjectDocument } from "@wendoo/app-host";
 import type { ExampleCardItem } from "@wendoo/ui";
 import { name as simName } from "../../package.json";
-import congaLinePicture from "../../projects/conga-line.webp";
-import congaLineDocument from "../../projects/conga-line.wendoo?raw";
+import fishSchoolPicture from "../../projects/fish-school.webp";
+import fishSchoolDocument from "../../projects/fish-school.wendoo?raw";
 import freezeTagPicture from "../../projects/freeze-tag.webp";
 import freezeTagDocument from "../../projects/freeze-tag.wendoo?raw";
 import meadowPicture from "../../projects/meadow.webp";
@@ -23,7 +23,7 @@ export interface ShippedExample {
 /** The examples the app ships, in the order the home screen shows them. */
 export const shippedExamples: readonly ShippedExample[] = [
   { id: "meadow", document: meadowDocument, picture: meadowPicture },
-  { id: "conga-line", document: congaLineDocument, picture: congaLinePicture },
+  { id: "fish-school", document: fishSchoolDocument, picture: fishSchoolPicture },
   { id: "pinball", document: pinballDocument, picture: pinballPicture },
   { id: "freeze-tag", document: freezeTagDocument, picture: freezeTagPicture },
 ];
