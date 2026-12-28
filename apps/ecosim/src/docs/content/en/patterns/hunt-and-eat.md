@@ -62,9 +62,9 @@ Three rules for a carnivore: it chases the nearest herbivore it sees, bites a he
 
 ## What Each Rule Does
 
-1. **Chasing.** The rule fires on every frame on which `tile:tile.sensor->sensor.see` finds a herbivore, up to 600 pixels away. The carnivore turns toward the nearest herbivore it sees and moves forward quickly. The herbivore's position is read on every frame, so the carnivore follows it as it moves.
+1. **Chasing.** The rule fires on every frame on which `tile:tile.sensor->sensor.see` finds a herbivore, up to 600 pixels away and not hidden behind an obstacle. The carnivore turns toward the nearest herbivore it sees and moves forward quickly. The herbivore's position is read on every frame, so the carnivore follows it as it moves. When an obstacle hides that herbivore, the carnivore turns to the nearest one it still sees, or only wanders when it sees none.
 2. **Biting.** The rule fires on every frame on which the carnivore touches a herbivore. `tile:tile.actuator->actuator.eat`, with no actor placed after it, bites the rule's target, the herbivore it touches: up to 30 energy moves from the herbivore to the carnivore. The same eat tile then waits 1 second before it bites again, so while the two stay touching, the carnivore takes one bite a second.
-3. **Wandering.** With an empty **WHEN** side, the rule fires on every frame. The carnivore moves toward a place in the world chosen at random, and chooses a new place every 2 to 7 seconds.
+3. **Wandering.** With an empty **WHEN** side, the rule fires on every frame. The carnivore moves toward a place in the world chosen at random, and chooses a new place every 2 to 7 seconds. On the way, it steers away from walls and obstacles that are close.
 
 ## Why the Order Does Not Matter
 
@@ -78,7 +78,7 @@ What decides between chasing and wandering is the priority. The moves of every r
 
 ## Energy and Speed
 
-A carnivore loses 4 energy per second at all times, and moving forward quickly at full push costs it 1.5 energy per second more. A bite adds up to 30 energy to it, and its energy is at most 100. A carnivore moves at 166 pixels per second with one quickly, and a herbivore at 303 pixels per second with none, so a carnivore catches a herbivore that stands still or comes toward it, and does not catch one that keeps moving straight away from it.
+A carnivore loses 4 energy per second at all times, and moving forward quickly at full push costs it 1.5 energy per second more. A bite adds up to 30 energy to it, and its energy is at most 100. A carnivore moves at 166 pixels per second with one quickly, and a herbivore at 303 pixels per second with none, so a carnivore catches a herbivore that stands still or comes toward it, and does not catch one that keeps moving straight away from it, unless a wall or an obstacle stops the herbivore.
 
 ## Variations
 

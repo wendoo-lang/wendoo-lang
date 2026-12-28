@@ -18,7 +18,7 @@ From then on, the tile picker offers the new variable by its name, wherever a ve
 
 ## What the Variable Holds
 
-A vector2 variable holds two numbers, x and y. When it holds a place in the world, they are in pixels: x from 0 at the left edge of the world to 1024 at the right edge, and y from 0 at the top edge to 768 at the bottom edge. `tile:tile.accessor->struct:<ActorRef>->position` returns an actor's place this way.
+A vector2 variable holds two numbers, x and y. When it holds a place in the world, they are in pixels: x from 0 at the left edge of the world to 1024 at the right edge, and y from 0 at the top edge to 768 at the bottom edge. `tile:tile.accessor->struct:<ActorRef>->position` returns the place of an actor, an obstacle or a wall this way.
 
 When the brain starts, the variable holds 0 for both x and y, the same value as the `tile:tile.literal->struct:<Vector2>->origin` tile. It keeps its value from one frame to the next, and when the brain goes to another page or restarts a page.
 

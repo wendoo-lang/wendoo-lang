@@ -24,7 +24,7 @@ A rule that keeps an actor moving around the world when no other rule moves it. 
 
 With an empty **WHEN** side, the rule fires on every frame. `tile:tile.actuator->actuator.move` with `tile:tile.modifier->modifier.movement.wander` chooses a place in the world at random, at least 40 pixels from the edges and clear of the obstacles (the gray rectangles), and moves toward it, turning as it goes, and steering away from walls and obstacles within 60 pixels. Every 2 to 7 seconds of simulation time, chosen at random each time, it chooses a new place, whether or not the actor got there. A carnivore wanders at up to 147 pixels per second and a herbivore at up to 303. A plant cannot move, so on a plant the rule has no effect.
 
-The place on the page where this rule stands does not matter. Every rule is evaluated on every frame, and the moves of all the rules that fire on a frame are combined into one movement, each counting in proportion to the square of its priority, as `tile:tile.parameter->parameter.priority` describes. This rule has the default priority of 0.5. Give the moves that matter more a higher priority, such as 5, which counts 100 times as much, and the wandering hardly changes the actor's course while one of them fires. While no other move fires, the wandering is the actor's only move.
+The place on the page where this rule stands does not matter. Every rule is evaluated on every frame, and the moves of all the rules that fire on a frame are combined into one movement, each counting in proportion to the square of its priority, as `tile:tile.parameter->parameter.priority` describes. This rule has the default priority of 0.5. Give the moves that matter more a higher priority, such as 5, which counts 100 times as much, and the wandering hardly changes the actor's course while one of them fires. Its steering away from walls and obstacles then counts just as little, so the actor can run into them. While no other move fires, the wandering is the actor's only move.
 
 ## Wandering Only When the Rule Above Does Not Fire
 
@@ -62,7 +62,7 @@ The place on the page where this rule stands does not matter. Every rule is eval
 
 An **ELSE** rule is evaluated only on the frames where the rule directly above it did not fire. Here the actor moves toward a plant on the frames it sees one, and wanders on all other frames; the two moves never act on the same frame, so neither needs a priority. Here the order does matter: the ELSE rule must stand directly below the rule it depends on. `concept:trigger-modes` has the details.
 
-While the rule above fires, the wandering is not evaluated. Its place stays chosen, and when it is evaluated again after its 2 to 7 seconds have passed, it chooses a new place.
+While the rule above fires, the wandering is not evaluated, so nothing steers the actor away from walls and obstacles. Its place stays chosen, and when it is evaluated again after its 2 to 7 seconds have passed, it chooses a new place.
 
 ## Energy
 

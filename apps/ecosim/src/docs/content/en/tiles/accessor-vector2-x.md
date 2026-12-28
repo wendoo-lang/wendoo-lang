@@ -11,7 +11,7 @@ Returns the x number of the vector2 before it. For a place in the world, x is th
 Place `tile:tile.accessor->struct:<Vector2>->x` directly after a vector2, on either side of a rule:
 
 - a vector2 variable, created with `tile:tile.var.factory->struct:<Vector2>`;
-- an actor's `tile:tile.accessor->struct:<ActorRef>->position`, such as the position of `tile:tile.literal->struct:<ActorRef>->me`;
+- the `tile:tile.accessor->struct:<ActorRef>->position` of an actor, an obstacle or a wall, such as the position of `tile:tile.literal->struct:<ActorRef>->me` or `tile:tile.literal->struct:<ActorRef>->it`;
 - `tile:tile.literal->struct:<Vector2>->origin`, whose x is 0.
 
 It returns a number, which can go wherever a number can go: in a comparison, in math, or after `tile:tile.actuator->actuator.say`.
@@ -21,7 +21,7 @@ It returns a number, which can go wherever a number can go: in a comparison, in 
 x can be assigned on the **DO** side: place the vector2, `tile:tile.accessor->struct:<Vector2>->x`, `tile:tile.op->assign`, then a number. x changes, and y keeps its value.
 
 - After a vector2 variable, the variable's x changes.
-- After the position of an actor variable, the actor that variable holds moves sideways to that x, at once, as `tile:tile.accessor->struct:<ActorRef>->position` describes.
+- After the position of an actor variable, the actor that variable holds moves sideways to that x, at once, as `tile:tile.accessor->struct:<ActorRef>->position` describes. When the variable holds an obstacle or a wall, assigning has no effect.
 - After the position of `tile:tile.literal->struct:<ActorRef>->me` or `tile:tile.literal->struct:<ActorRef>->it`, and after `tile:tile.literal->struct:<Vector2>->origin`, x is read only: the editor does not offer `tile:tile.op->assign` after it. To move the actor, assign a whole vector2 to its position.
 
 ## Behavior
