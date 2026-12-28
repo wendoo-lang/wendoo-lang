@@ -33,24 +33,26 @@ function movableActor(): { actor: Actor; sprite: { x: number; y: number; moves: 
       sprite.moves++;
     },
   };
-  return { actor: { actorId: 3, isDying: false, sprite } as unknown as Actor, sprite };
+  const engine = { worldWidth: 1024, worldHeight: 768 };
+  return { actor: { actorId: 3, archetype: "herbivore", isDying: false, sprite, engine } as unknown as Actor, sprite };
 }
 
-test("a write to a held actor's position x moves the actor and keeps its y", () => {
+/** Run `[held] [position] [x] = value` once for {@link movableActor}, and return its sprite. */
+function writeHeldPositionX(value: number): { x: number; y: number; moves: number } {
   const environment = createWendooEnvironment({ modules: [coreModule(), createEcosimModule()] });
   const tiles = environment.brainServices.edit.tiles;
   const brainDef = BrainDef.emptyBrainDef(environment.brainServices, "Write Back Brain");
   const rule = (brainDef.pages().get(0) as BrainPageDef).children().get(0) as BrainRuleDef;
   const held = new BrainTileVariableDef("variable:writeback.held", "held", EcosimTypeIds.ActorRef, "writeback.held");
   brainDef.catalog().registerTileDef(held);
-  const five = new BrainTileLiteralDef(CoreTypeIds.Number, 5, {}, environment.brainServices);
-  brainDef.catalog().registerTileDef(five);
+  const literal = new BrainTileLiteralDef(CoreTypeIds.Number, value, {}, environment.brainServices);
+  brainDef.catalog().registerTileDef(literal);
   for (const tile of [
     held,
     tiles.get(mkAccessorTileId(EcosimTypeIds.ActorRef, "position"))!,
     tiles.get(mkAccessorTileId(EcosimTypeIds.Vector2, "x"))!,
     tiles.get(mkOperatorTileId(CoreOpId.Assign))!,
-    five,
+    literal,
   ]) {
     __test__appendTile(rule.do(), tile);
   }
@@ -69,5 +71,13 @@ test("a write to a held actor's position x moves the actor and keeps its y", () 
   brain.think(16);
 
   assert.deepEqual(faults, []);
-  assert.deepEqual({ x: sprite.x, y: sprite.y, moves: sprite.moves }, { x: 5, y: 34, moves: 1 });
+  return { x: sprite.x, y: sprite.y, moves: sprite.moves };
+}
+
+test("a write to a held actor's position x moves the actor and keeps its y", () => {
+  assert.deepEqual(writeHeldPositionX(50), { x: 50, y: 34, moves: 1 });
+});
+
+test("a write of an x beyond the edge of the world puts the actor's body against that edge", () => {
+  assert.deepEqual(writeHeldPositionX(-200), { x: 15, y: 34, moves: 1 });
 });

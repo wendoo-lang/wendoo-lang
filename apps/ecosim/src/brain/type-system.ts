@@ -7,6 +7,7 @@ import {
   extractStringValue,
   getClosedStructFieldByName,
   List,
+  MathOps,
   mkCallDef,
   mkClosedStructValue,
   mkClosedStructValueByName,
@@ -28,6 +29,7 @@ import {
 } from "@wendoo/core/app";
 import { EcosimFuncId, EcosimTypeAtomId } from "./abi-ids";
 import type { Actor } from "./actor";
+import { actorBodyRadius } from "./archetypes";
 import { Barrier, nearestPointOn, type Referent, referentId, referentKind } from "./barrier";
 import { getSelf } from "./execution-context-types";
 import { isSightSide } from "./sight-side";
@@ -221,6 +223,22 @@ function actorRefFieldGetter(source: StructValue, fieldId: number, ctx: Executio
 }
 
 /**
+ * Move `actor` to the place nearest to `place` where its whole body is inside
+ * the world. A coordinate of `place` that is not a number leaves the actor's
+ * own as it was.
+ */
+function placeInsideWorld(actor: Actor, place: Vector2): void {
+  const { sprite, engine } = actor;
+  const radius = actorBodyRadius(actor.archetype);
+  const x = MathOps.isNaN(place.X) ? sprite.x : place.X;
+  const y = MathOps.isNaN(place.Y) ? sprite.y : place.Y;
+  sprite.setPosition(
+    Math.max(radius, Math.min(x, engine.worldWidth - radius)),
+    Math.max(radius, Math.min(y, engine.worldHeight - radius))
+  );
+}
+
+/**
  * Field setter for the actorRef native struct type. Writing a barrier's
  * position or rotation is accepted and changes nothing.
  */
@@ -232,7 +250,7 @@ function actorRefFieldSetter(source: StructValue, fieldId: number, value: Value,
     case ActorRefField.Position: {
       const vec = extractVector2(ctx, value as StructValue);
       if (!vec) return false;
-      actor.sprite.setPosition(vec.X, vec.Y);
+      placeInsideWorld(actor, vec);
       return true;
     }
     case ActorRefField.Rotation: {

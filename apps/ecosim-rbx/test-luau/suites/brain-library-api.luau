@@ -87,6 +87,24 @@ function Suite.run(world, expect)
 	expect:equal("library api: the kind of an obstacle", app.extractStringValue(field(ref(rock), "kind")), "obstacle")
 	expect:equal("library api: the kind of a plant", app.extractStringValue(field(ref(plant), "kind")), "plant")
 
+	-- A plant's body is 7.5 pixels in radius, and the world is 1600 by 1200.
+	local function placedAt(name, x, y, expectedX, expectedY)
+		local mover = creature(4, 400, 300)
+		mover.engine = { worldWidth = 1600, worldHeight = 1200 }
+		mover.sprite.setPosition = function(sprite, toX, toY)
+			sprite.x, sprite.y = toX, toY
+		end
+		local place = types.mkVector2Value(app.Vector2.new(x, y))
+		expect:ok(name .. " is taken", actorRef.fieldSetter(ref(mover), actorRef.fieldIndexByName:get("position"), place, ctx))
+		expect:equal(name .. ", x", mover.sprite.x, expectedX)
+		expect:equal(name .. ", y", mover.sprite.y, expectedY)
+	end
+	placedAt("library api: a place inside the world", 612.25, 99.5, 612.25, 99.5)
+	placedAt("library api: a place past the left and bottom edges", -200, 5000, 7.5, 1192.5)
+	placedAt("library api: a place past the right and top edges", math.huge, -math.huge, 1592.5, 7.5)
+	placedAt("library api: an x that is not a number", 0 / 0, 200, 400, 200)
+	placedAt("library api: a y that is not a number", 200, 0 / 0, 200, 300)
+
 	local function pointIs(name, target, side, x, y)
 		local value = call("ActorRef.nearestPointOn", ref(looker), ref(target), side and app.mkStringValue(side) or NIL)
 		if x == nil then

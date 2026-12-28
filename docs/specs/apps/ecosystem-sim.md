@@ -711,6 +711,8 @@ Can be backed by either:
 
 Conversions: ActorRef -> Number yields actor ID (or 0). ActorRef -> Vector2 yields position (or origin).
 
+Writing an actor's position moves it to the nearest place where its whole body is inside the world: each coordinate is kept at least the body's radius from the edges. A coordinate that is not a number leaves the actor's own as it was. Obstacles are not considered; the physics pushes an actor out of one.
+
 A barrier reads as follows: id and Number, its negative id; position and Vector2, an obstacle's center or the wall's point nearest the reading actor; String, its kind and number (`obstacle 3`, `wall 2`); kind, `obstacle` or `wall`; energy pct, nil. Writing its position or rotation is accepted and changes nothing. It always exists.
 
 ---

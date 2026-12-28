@@ -15,6 +15,7 @@ import type { Actor, Archetype } from "./actor";
 import { Barrier, type Referent, wallBarriers } from "./barrier";
 import { createEcosimModule } from "./index";
 import type { Steering } from "./movement";
+import { WORLD_HEIGHT, WORLD_WIDTH } from "./world-definition";
 
 const PROJECT_NAMESPACE = "library-stage";
 
@@ -114,12 +115,14 @@ export function obstacleAt(ordinal: number, x: number, y: number, width: number,
  */
 export function placeInWorld(self: Actor, others: readonly Actor[], obstacles: readonly Barrier[] = []): void {
   const actors = [self, ...others];
-  const barriers = [...wallBarriers(1024, 768), ...obstacles];
+  const barriers = [...wallBarriers(WORLD_WIDTH, WORLD_HEIGHT), ...obstacles];
   const living = (): Actor[] => actors.filter((actor) => !actor.isDying);
   Object.assign(self, {
     animalComp: { steeringQueue: [] },
     engine: {
       simTime: 0,
+      worldWidth: WORLD_WIDTH,
+      worldHeight: WORLD_HEIGHT,
       barriers,
       getActorById: (id: number) => living().find((actor) => actor.actorId === id),
       getActorsByArchetype: (archetype: Archetype) => living().filter((actor) => actor.archetype === archetype),
