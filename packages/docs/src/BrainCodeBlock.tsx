@@ -42,6 +42,8 @@ interface BrainCodeBlockProps {
   content: string;
   /** Meta string from the code fence info (e.g., "noframe"). */
   meta?: string;
+  /** Whether a rule's DO side goes under its WHEN side where there is no room beside it. Off, the row scrolls. */
+  wrapSides?: boolean;
 }
 
 /**
@@ -50,7 +52,7 @@ interface BrainCodeBlockProps {
  * rows. For rule blocks, also exposes a copy-to-clipboard action so the user
  * can paste the example into the brain editor.
  */
-export function BrainCodeBlock({ content, meta = "" }: BrainCodeBlockProps) {
+export function BrainCodeBlock({ content, meta = "", wrapSides }: BrainCodeBlockProps) {
   const { close } = useDocsSidebar();
   const tileCatalog = useDocsTileCatalog();
   const brainServices = useDocsBrainServices();
@@ -115,7 +117,7 @@ export function BrainCodeBlock({ content, meta = "" }: BrainCodeBlockProps) {
   if (fenceMeta.noFrame) {
     return (
       <div className="my-3">
-        <DocsRuleBlock rules={parsed.rules} />
+        <DocsRuleBlock rules={parsed.rules} wrapSides={wrapSides} />
       </div>
     );
   }
@@ -124,7 +126,7 @@ export function BrainCodeBlock({ content, meta = "" }: BrainCodeBlockProps) {
     <div className="my-3 rounded-lg border border-slate-700 overflow-hidden">
       {/* Rendered tiles */}
       <div className="p-2 bg-muted/50">
-        <DocsRuleBlock rules={parsed.rules} />
+        <DocsRuleBlock rules={parsed.rules} wrapSides={wrapSides} />
       </div>
 
       {/* Insert button */}

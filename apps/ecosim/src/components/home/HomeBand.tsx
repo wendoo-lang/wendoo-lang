@@ -8,16 +8,19 @@ import { LiveWorld } from "./LiveWorld";
 
 const RULE_FENCE = JSON.stringify([introductionRule]);
 
-/** {@link introductionRule} as a picture, as large as its place allows: it takes neither the pointer nor the keyboard. */
+/**
+ * {@link introductionRule} as a picture, which takes neither the pointer nor the
+ * keyboard. Its DO side goes under its WHEN side on a narrow screen.
+ */
 function RulePicture() {
   return (
     <div
       role="img"
       aria-label="A rule: when it sees a carnivore, it moves away from it."
-      className="flow-root [zoom:0.68] min-[22.5rem]:[zoom:0.8] sm:[zoom:1.3333]"
+      className="flow-root [zoom:1.2] min-[22.5rem]:[zoom:1.3333]"
     >
       <div inert className="-my-3 w-fit">
-        <BrainCodeBlock content={RULE_FENCE} meta="noframe" />
+        <BrainCodeBlock content={RULE_FENCE} meta="noframe" wrapSides />
       </div>
     </div>
   );

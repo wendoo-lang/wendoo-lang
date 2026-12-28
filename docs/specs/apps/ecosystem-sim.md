@@ -834,7 +834,7 @@ Top to bottom:
 5. **Dev Panel**, folding: the Debug Draw switch, and the VS Code bridge with its build issues where the host and the settings show it
 6. **GitHub link**
 
-What is folded is kept in the browser, for all projects. An alert stands above the cards when the brains could not be loaded, since Edit Brain is unavailable then.
+What is folded is kept in the browser, for all projects. With nothing kept, the Dev Panel is folded and the rest is unfolded. An alert stands above the cards when the brains could not be loaded, since Edit Brain is unavailable then.
 
 The chart shows how many of each archetype were alive over the last 60 seconds of simulation time, one line each in the archetype's color, named at its end by a letter. Its scale runs from 0 to the largest number in the history. The lines are set apart by a line's width, so equal counts do not hide each other. The history is built from the score snapshots the panel is given: it stands still while no simulation time passes and starts over when the time goes back, as it does with another project or a rebuilt world. The chart has a text alternative with the current numbers.
 

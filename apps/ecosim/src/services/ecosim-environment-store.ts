@@ -122,11 +122,12 @@ function persistCollapsedSections(value: Record<string, boolean>): void {
 
 const DEV_PANEL_COLLAPSED_KEY = `${simName}:dev-panel-collapsed`;
 
+/** Whether the Dev Panel is folded: the stored choice, or true with nothing stored. */
 function loadDevPanelCollapsed(): boolean {
   try {
-    return localStorage.getItem(DEV_PANEL_COLLAPSED_KEY) === "true";
+    return localStorage.getItem(DEV_PANEL_COLLAPSED_KEY) !== "false";
   } catch {
-    return false;
+    return true;
   }
 }
 

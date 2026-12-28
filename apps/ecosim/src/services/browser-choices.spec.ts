@@ -1,4 +1,7 @@
-/** Whether the world of the home screen is paused belongs to the browser: the store of a later page reads it. */
+/**
+ * Whether the world of the home screen is paused and whether the Dev Panel is
+ * folded belong to the browser: the store of a later page reads them.
+ */
 
 import "fake-indexeddb/auto";
 import "./test-only-vite-modules";
@@ -23,7 +26,7 @@ type StoreCtor = new (host: AppEnvironmentHost) => EcosimEnvironmentStore;
 
 /** The store as a newly loaded page makes it, over what the browser has kept. */
 async function storeOfNewPage(): Promise<EcosimEnvironmentStore> {
-  const projects = await createIdbProjectStore("home-world-paused");
+  const projects = await createIdbProjectStore("browser-choices");
   const host = new AppEnvironmentHost({
     projectManager: new ProjectManager(projects, { allowsNoProject: true }),
     modules: [coreModule(), createEcosimModule()],
@@ -42,6 +45,20 @@ test("the world runs until it is paused, and each choice holds on the next page"
     assert.equal(store.getHomeWorldPaused(), before);
     store.updateHomeWorldPaused(choice);
     assert.equal(store.getHomeWorldPaused(), choice);
+    store.dispose();
+  }
+});
+
+test("the Dev Panel is folded until it is unfolded, and each choice holds on the next page", async () => {
+  for (const [before, choice] of [
+    [true, false],
+    [false, true],
+    [true, true],
+  ] as const) {
+    const store = await storeOfNewPage();
+    assert.equal(store.getDevPanelCollapsed(), before);
+    store.updateDevPanelCollapsed(choice);
+    assert.equal(store.getDevPanelCollapsed(), choice);
     store.dispose();
   }
 });

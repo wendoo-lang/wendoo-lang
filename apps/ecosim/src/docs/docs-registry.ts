@@ -56,15 +56,19 @@ export const appTileDocContent: TileDocContent = buildContentMap(appTileModules)
 
 const APP_CONCEPT_TITLES: Record<string, string> = {
   vscode: "Connect VS Code",
-  about: "About this App",
+  about: "How It Works",
+  assistant: "The AI Assistant",
+  "world-details": "World Details",
 };
 
 const APP_CONCEPT_TAGS: Record<string, string[]> = {
   vscode: ["vscode", "bridge", "typescript"],
   about: [],
+  assistant: ["ai", "provider", "key", "hugging face", "anthropic", "openai", "local model"],
+  "world-details": ["energy", "population", "liveliness", "score", "obstacle", "wall", "debug draw"],
 };
 
-const APP_CONCEPT_ORDER = ["vscode", "about"];
+const APP_CONCEPT_ORDER = ["vscode", "about", "assistant", "world-details"];
 
 export function createDocsRegistry(userTileDocEntries: readonly DocsTileEntry[]) {
   const registry = buildDocsRegistry({

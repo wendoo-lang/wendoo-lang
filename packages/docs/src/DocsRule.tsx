@@ -295,9 +295,19 @@ interface DocsRuleRowProps {
   doTiles: IBrainTileDef[];
   depth?: number;
   lineNumber?: number;
+  /** Whether the DO side goes under the WHEN side where the row has no room for both side by side. */
+  wrapSides?: boolean;
 }
 
-function DocsRuleRow({ comment, trigger, whenTiles, doTiles, depth = 0, lineNumber }: DocsRuleRowProps) {
+function DocsRuleRow({
+  comment,
+  trigger,
+  whenTiles,
+  doTiles,
+  depth = 0,
+  lineNumber,
+  wrapSides = false,
+}: DocsRuleRowProps) {
   const resolveTileVisual = useDocsResolveTileVisual();
   const whenLabel = whenTiles.map((t) => resolveTileVisual(t)?.label ?? t.tileId).join(", ");
   const doLabel = doTiles.map((t) => resolveTileVisual(t)?.label ?? t.tileId).join(", ");
@@ -305,12 +315,13 @@ function DocsRuleRow({ comment, trigger, whenTiles, doTiles, depth = 0, lineNumb
     ? `${kTriggerReadingConnective[trigger]} ${whenLabel}`
     : kBareTriggerReading[trigger];
   const reading = `${triggerReading}, do ${doLabel || ""}`;
+  const heightClass = comment ? "" : wrapSides ? " min-h-30" : " h-30";
   const rowLabel = lineNumber !== undefined ? `Rule ${lineNumber}: ${reading}` : reading;
 
   return (
     <div
       role="img"
-      className={`flex flex-col rounded-xl border border-border p-2 mb-1 shadow-(--shadow-brain-rule) overflow-x-auto${comment ? "" : " h-30"}`}
+      className={`flex flex-col rounded-xl border border-border p-2 mb-1 shadow-(--shadow-brain-rule) overflow-x-auto${heightClass}`}
       aria-label={rowLabel}
       style={{
         marginLeft: depth * 32,
@@ -329,39 +340,42 @@ function DocsRuleRow({ comment, trigger, whenTiles, doTiles, depth = 0, lineNumb
           </span>
         )}
 
-        {/* Trigger capsule, standing at the head of the WHEN side and reading
-            the rule's own mode. */}
-        <div
-          className={`ml-2 ${kCapsuleClasses} ${kTriggerCapsuleChrome[trigger]}`}
-          style={{ writingMode: "vertical-rl" }}
-          aria-hidden="true"
-        >
-          <span className={kCapsuleLettersClasses}>{stackedLetters(triggerModeLabel(trigger, kDocsLocalizer))}</span>
-        </div>
+        <div className={`ml-2 self-center flex gap-x-4 gap-y-1${wrapSides ? " flex-wrap" : ""}`}>
+          {/* The WHEN side, headed by the trigger capsule, which reads the rule's own mode */}
+          <div className="flex gap-1">
+            <div
+              className={`${kCapsuleClasses} ${kTriggerCapsuleChrome[trigger]}`}
+              style={{ writingMode: "vertical-rl" }}
+              aria-hidden="true"
+            >
+              <span className={kCapsuleLettersClasses}>
+                {stackedLetters(triggerModeLabel(trigger, kDocsLocalizer))}
+              </span>
+            </div>
+            <div className="self-center flex gap-1">
+              {whenTiles.map((tile, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: stable in read-only view
+                <DocsTileChip key={i} tileDef={tile} side={RuleSide.When} />
+              ))}
+            </div>
+          </div>
 
-        {/* WHEN tiles */}
-        <div className="self-center flex gap-1">
-          {whenTiles.map((tile, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: stable in read-only view
-            <DocsTileChip key={i} tileDef={tile} side={RuleSide.When} />
-          ))}
-        </div>
-
-        {/* DO capsule */}
-        <div
-          className={`ml-3 ${kCapsuleClasses} ${kWhenCapsuleChrome}`}
-          style={{ writingMode: "vertical-rl" }}
-          aria-hidden="true"
-        >
-          <span className={kCapsuleLettersClasses}>{stackedLetters("Do")}</span>
-        </div>
-
-        {/* DO tiles */}
-        <div className="self-center flex gap-1">
-          {doTiles.map((tile, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: stable in read-only view
-            <DocsTileChip key={i} tileDef={tile} side={RuleSide.Do} />
-          ))}
+          {/* The DO side */}
+          <div className="flex gap-1">
+            <div
+              className={`${kCapsuleClasses} ${kWhenCapsuleChrome}`}
+              style={{ writingMode: "vertical-rl" }}
+              aria-hidden="true"
+            >
+              <span className={kCapsuleLettersClasses}>{stackedLetters("Do")}</span>
+            </div>
+            <div className="self-center flex gap-1">
+              {doTiles.map((tile, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: stable in read-only view
+                <DocsTileChip key={i} tileDef={tile} side={RuleSide.Do} />
+              ))}
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -389,6 +403,8 @@ export interface DocsRuleData {
 
 interface DocsRuleBlockProps {
   rules: DocsRuleData[];
+  /** Whether a rule's DO side goes under its WHEN side where there is no room beside it. Off, the row scrolls. */
+  wrapSides?: boolean;
 }
 
 function flattenRules(rules: DocsRuleData[], startLine: number = 1): Array<DocsRuleData & { lineNumber: number }> {
@@ -406,7 +422,7 @@ function flattenRules(rules: DocsRuleData[], startLine: number = 1): Array<DocsR
 }
 
 /** Render a stack of read-only brain rules as numbered rows. */
-export function DocsRuleBlock({ rules }: DocsRuleBlockProps) {
+export function DocsRuleBlock({ rules, wrapSides }: DocsRuleBlockProps) {
   const flat = flattenRules(rules);
   return (
     <div className="rounded-lg overflow-hidden" style={{ zoom: 0.75 }}>
@@ -419,6 +435,7 @@ export function DocsRuleBlock({ rules }: DocsRuleBlockProps) {
           doTiles={rule.doTiles}
           depth={rule.depth}
           lineNumber={rule.lineNumber}
+          wrapSides={wrapSides}
         />
       ))}
     </div>

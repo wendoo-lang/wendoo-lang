@@ -2,7 +2,7 @@
  * Pins that what the docs draw reads the token contract: the chips
  * documentation prose renders inline take their label ink from it and hold no
  * palette literal of their own, and an illustrated rule card wears the rule
- * card's shadow token.
+ * card's shadow token. Also pins when an illustrated rule stands on two lines.
  */
 
 import assert from "node:assert/strict";
@@ -59,5 +59,26 @@ describe("an illustrated rule card", () => {
       </DocsSidebarProvider>
     );
     assert.ok(html.includes("shadow-(--shadow-brain-rule)"), html);
+  });
+});
+
+describe("the DO side of an illustrated rule", () => {
+  const rowOf = (wrapSides?: boolean) =>
+    renderToStaticMarkup(
+      <DocsSidebarProvider>
+        <DocsRuleBlock
+          rules={[{ trigger: RuleTriggerMode.When, whenTiles: [], doTiles: [], depth: 0, children: [] }]}
+          wrapSides={wrapSides}
+        />
+      </DocsSidebarProvider>
+    );
+
+  test("goes under the WHEN side only where the host asks for it, and the row then grows", () => {
+    const beside = rowOf();
+    assert.ok(!/\bflex-wrap\b/.test(beside), beside);
+    assert.ok(/ h-30\b/.test(beside), beside);
+    const wrapping = rowOf(true);
+    assert.ok(/\bflex-wrap\b/.test(wrapping), wrapping);
+    assert.ok(/ min-h-30\b/.test(wrapping) && !/ h-30\b/.test(wrapping), wrapping);
   });
 });

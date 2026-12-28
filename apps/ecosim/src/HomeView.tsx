@@ -57,10 +57,10 @@ export function HomeView({ assistant, projectActions, arrivalRef }: HomeViewProp
   const areProjectsLoaded = own !== undefined && (!isSignedIn || shared !== undefined);
 
   return (
-    <div className="h-dvh scroll-pt-16 overflow-y-auto bg-background text-foreground [scrollbar-gutter:stable]">
+    <div className="h-dvh scroll-pt-16 overflow-y-auto max-[22.5rem]:scroll-pt-20 bg-background text-foreground [scrollbar-gutter:stable]">
       <header className="sticky top-0 z-20 border-b border-border bg-background">
         <div className="mx-auto flex w-full max-w-[77.5rem] items-center gap-3 px-4 py-2.5 sm:px-6">
-          <div className="flex shrink-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-4">
+          <div className="flex shrink-0 flex-col gap-1 max-[22.5rem]:w-min sm:flex-row sm:items-center sm:gap-4">
             {/* The area to tap grows around the link, so that the header keeps its height. */}
             <a
               href="https://wendoo.com"
@@ -76,7 +76,7 @@ export function HomeView({ assistant, projectActions, arrivalRef }: HomeViewProp
                 arrivalRef.current = element;
               }}
               tabIndex={-1}
-              className="text-[0.8125rem] font-semibold tracking-tight outline-none sm:text-base"
+              className="text-[0.8125rem] font-semibold tracking-tight outline-none max-[22.5rem]:leading-tight sm:text-base"
             >
               Ecosystem Simulator
             </h1>

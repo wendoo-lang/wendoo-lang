@@ -1,14 +1,14 @@
-import type * as React from "react";
+import * as React from "react";
 
 import { cn } from "../lib/utils";
 
 /** The grid every list of cards stands in, so that the cards of all lists are one size. */
-export function CardGrid(props: React.ComponentProps<"ul">) {
+export function CardGrid(props: React.HTMLAttributes<HTMLUListElement>) {
   return <ul className="grid grid-cols-2 gap-x-3.5 gap-y-6 sm:gap-x-5 md:grid-cols-4" {...props} />;
 }
 
 /** One card of a home screen, as an item of its list. Its {@link CardPicture} and {@link CardText} come first, then its {@link CardButton}. */
-export function CardFrame({ className, ...props }: React.ComponentProps<"li">) {
+export function CardFrame({ className, ...props }: React.LiHTMLAttributes<HTMLLIElement>) {
   return <li className={cn("group relative list-none", className)} {...props} />;
 }
 
@@ -56,12 +56,14 @@ export function CardText({ title, children }: { title: string; children?: React.
 }
 
 /** The button that covers a whole {@link CardFrame}. Give it an `aria-label`: it holds no text of its own. */
-export function CardButton(props: React.ComponentProps<"button">) {
-  return (
+export const CardButton = React.forwardRef<HTMLButtonElement, React.ButtonHTMLAttributes<HTMLButtonElement>>(
+  (props, ref) => (
     <button
+      ref={ref}
       type="button"
       className="absolute -inset-1 z-0 cursor-pointer rounded-[1.25rem] outline-none focus-visible:ring-2 focus-visible:ring-ring"
       {...props}
     />
-  );
-}
+  )
+);
+CardButton.displayName = "CardButton";
