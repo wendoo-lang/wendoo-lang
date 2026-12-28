@@ -164,24 +164,11 @@
         "catalog": [
           {
             "version": 2,
-            "kind": "page",
-            "pageId": "qEaCzDfZV2tYedZx",
-            "label": "Follow"
-          },
-          {
-            "version": 2,
             "kind": "literal",
             "valueType": "number:<number>",
             "value": 0.8,
             "valueLabel": "0.8",
             "displayFormat": "percent"
-          },
-          {
-            "version": 1,
-            "kind": "variable",
-            "varName": "friend",
-            "varType": "struct:<ActorRef>",
-            "uniqueId": "qfr20XI2iQn4ytbd"
           },
           {
             "version": 2,
@@ -206,6 +193,12 @@
             "value": 0.5,
             "valueLabel": "0.5",
             "displayFormat": "default"
+          },
+          {
+            "version": 2,
+            "kind": "page",
+            "pageId": "qEaCzDfZV2tYedZx",
+            "label": "Follow"
           }
         ],
         "pages": [
@@ -236,6 +229,7 @@
                 "when": [
                   "tile.sensor->sensor.see",
                   "tile.modifier->modifier.actor_kind.herbivore",
+                  "tile.modifier->modifier.sight_side.front",
                   "tile.op->and",
                   "tile.literal->struct:<ActorRef>->it",
                   "tile.accessor->struct:<ActorRef>->id",
@@ -244,22 +238,8 @@
                   "tile.accessor->struct:<ActorRef>->id"
                 ],
                 "do": [
-                  "tile.var->qfr20XI2iQn4ytbd",
-                  "tile.op->assign",
-                  "tile.literal->struct:<ActorRef>->it"
-                ],
-                "children": [],
-                "ruleId": "YICoYssXD6dtniNV"
-              },
-              {
-                "version": 1,
-                "when": [
-                  "tile.var->qfr20XI2iQn4ytbd"
-                ],
-                "do": [
                   "tile.actuator->actuator.move",
                   "tile.modifier->modifier.movement.toward",
-                  "tile.var->qfr20XI2iQn4ytbd",
                   "tile.modifier->modifier.slowly"
                 ],
                 "children": [
@@ -269,15 +249,14 @@
                     "do": [
                       "tile.actuator->actuator.move",
                       "tile.modifier->modifier.movement.avoid",
-                      "tile.var->qfr20XI2iQn4ytbd",
                       "tile.parameter->parameter.priority",
                       "tile.literal->number:<number>->0.5"
                     ],
                     "children": [],
-                    "ruleId": "n99omq17tFY83Hl0"
+                    "ruleId": "owFRdwWIbNpAKZo8"
                   }
                 ],
-                "ruleId": "B2pCmFr1WPBaWelB"
+                "ruleId": "YICoYssXD6dtniNV"
               },
               {
                 "version": 1,

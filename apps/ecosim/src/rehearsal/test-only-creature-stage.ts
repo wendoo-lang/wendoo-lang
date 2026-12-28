@@ -39,6 +39,12 @@ export const word = {
   wall: mkModifierTileId(Modifier.BarrierKindWall),
   nearby: mkModifierTileId(Modifier.DistanceNearby),
   farAway: mkModifierTileId(Modifier.DistanceFarAway),
+  inFront: mkModifierTileId(Modifier.SightSideFront),
+  onLeft: mkModifierTileId(Modifier.SightSideLeft),
+  onRight: mkModifierTileId(Modifier.SightSideRight),
+  carnivore: mkModifierTileId(Modifier.ActorKindCarnivore),
+  herbivore: mkModifierTileId(Modifier.ActorKindHerbivore),
+  plant: mkModifierTileId(Modifier.ActorKindPlant),
   forward: mkModifierTileId(Modifier.MovementForward),
   toward: mkModifierTileId(Modifier.MovementToward),
   awayFrom: mkModifierTileId(Modifier.MovementAwayFrom),
@@ -80,11 +86,18 @@ export interface CreatureStage {
   readonly obstacles?: readonly ObstaclePlacement[];
   /** The creature's kind; a herbivore when absent. */
   readonly archetype?: Archetype;
+  /**
+   * Creatures standing in the world beside it; none when absent. One of the
+   * staged creature's own kind runs its rules too, and any other does nothing.
+   */
+  readonly others?: readonly { readonly archetype: Archetype; readonly x: number; readonly y: number }[];
 }
 
-/** The one creature of a headless world, running a staged brain. */
+/** A creature of a headless world, running a staged brain. */
 export interface StagedCreature {
   readonly self: Actor;
+  /** The creatures of {@link CreatureStage.others}, in its order. */
+  readonly others: readonly Actor[];
   readonly engine: Engine;
   /** Every fault a brain of the world has raised. */
   readonly faults: readonly ErrorValue[];
@@ -132,7 +145,7 @@ export function buildBrain(environment: WendooEnvironment, rules: readonly Stage
 
 /**
  * Stage a headless world that holds one creature running the brain of
- * `stage.rules`, standing where `stage` puts it, and no other creature. The
+ * `stage.rules`, standing where `stage` puts it, and `stage.others`. The
  * creature has not yet thought there: the first {@link StagedCreature.step}
  * runs its rules at that place.
  */
@@ -156,14 +169,17 @@ export async function stageCreature(stage: CreatureStage): Promise<StagedCreatur
     next,
     observer: {},
     shippedBrains: sourceRehearsalContent().shippedBrains,
-    brains: { [archetype]: buildBrain(environment, stage.rules) },
+    brains: {
+      ...Object.fromEntries((stage.others ?? []).map((other) => [other.archetype, buildBrain(environment, [])])),
+      [archetype]: buildBrain(environment, stage.rules),
+    },
     obstacles: stage.obstacles,
   });
 
   world.step();
   const self = world.actors().find((actor) => actor.archetype === archetype)!;
   const engine = self.engine;
-  for (const name of ARCHETYPE_NAMES) engine.setDesiredCount(name, name === archetype ? 1 : 0);
+  for (const name of ARCHETYPE_NAMES) engine.setDesiredCount(name, 0);
   for (const actor of world.actors()) if (actor !== self) actor.drainEnergy(actor.energy);
   world.step();
 
@@ -175,15 +191,23 @@ export async function stageCreature(stage: CreatureStage): Promise<StagedCreatur
     fired.push(gate);
   });
 
-  const place = (x: number, y: number, facing: number): void => {
-    self.sprite.setPosition(x, y);
-    self.sprite.setVelocity(0, 0);
-    self.sprite.setRotation(facing);
+  const placeActor = (actor: Actor, x: number, y: number, facing: number): void => {
+    actor.sprite.setPosition(x, y);
+    actor.sprite.setVelocity(0, 0);
+    actor.sprite.setRotation(facing);
+    if (actor.plantComp) actor.plantComp.springAnchor = { x, y };
   };
+  const place = (x: number, y: number, facing: number): void => placeActor(self, x, y, facing);
   place(stage.x, stage.y, stage.facing);
+  const others = (stage.others ?? []).map((other) => {
+    const actor = engine.spawn(other.archetype)!;
+    placeActor(actor, other.x, other.y, 0);
+    return actor;
+  });
 
   return {
     self,
+    others,
     engine,
     faults,
     get fired() {

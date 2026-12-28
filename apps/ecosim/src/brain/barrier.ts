@@ -49,14 +49,13 @@ export class Barrier {
   nearestPoint(x: number, y: number): Vector2 {
     const box = this.box[0];
     const own = this.toLocal(x, y);
-    const nearX = Math.max(box.minX, Math.min(own.X, box.maxX));
-    const nearY = Math.max(box.minY, Math.min(own.Y, box.maxY));
-    const cos = Math.cos(this.pose.angle);
-    const sin = Math.sin(this.pose.angle);
-    return new Vector2(
-      this.pose.position.x + nearX * cos - nearY * sin,
-      this.pose.position.y + nearX * sin + nearY * cos
-    );
+    return this.toWorld(Math.max(box.minX, Math.min(own.X, box.maxX)), Math.max(box.minY, Math.min(own.Y, box.maxY)));
+  }
+
+  /** The rectangle's four corners, in order around it. */
+  corners(): Vector2[] {
+    const { minX, minY, maxX, maxY } = this.box[0];
+    return [this.toWorld(minX, minY), this.toWorld(maxX, minY), this.toWorld(maxX, maxY), this.toWorld(minX, maxY)];
   }
 
   /** The barrier's position as a reader at (`x`, `y`) has it: an obstacle's center, or a wall's nearest point. */
@@ -70,6 +69,13 @@ export class Barrier {
     const a = this.toLocal(ax, ay);
     const b = this.toLocal(bx, by);
     return isLineOfSightBlocked(a.X, a.Y, b.X, b.Y, this.box);
+  }
+
+  /** The world position of (`x`, `y`) of the rectangle's own frame. */
+  private toWorld(x: number, y: number): Vector2 {
+    const cos = Math.cos(this.pose.angle);
+    const sin = Math.sin(this.pose.angle);
+    return new Vector2(this.pose.position.x + x * cos - y * sin, this.pose.position.y + x * sin + y * cos);
   }
 
   /** (`x`, `y`) in the rectangle's own frame. */

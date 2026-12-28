@@ -13,7 +13,7 @@ Makes `see` count only what is within 100 pixels, and ignore everything farther 
 
 Place `tile:tile.modifier->modifier.distance.nearby` after `tile:tile.sensor->sensor.see`. No other tile takes it. Up to three can be placed after one `tile:tile.sensor->sensor.see`, and it cannot be combined with `tile:tile.modifier->modifier.distance.faraway`: the editor reports a fourth nearby, or nearby and far away together, as a problem.
 
-The distance is measured from the actor's center to the other actor's center. With `tile:tile.modifier->modifier.barrier_kind.obstacle` or `tile:tile.modifier->modifier.barrier_kind.wall`, it is measured from the actor's center to the nearest point of the obstacle's or wall's surface.
+The distance is measured from the actor's center to the other actor's center. With `tile:tile.modifier->modifier.barrier_kind.obstacle` or `tile:tile.modifier->modifier.barrier_kind.wall`, it is measured from the actor's center to the nearest point of the obstacle's or wall's surface. With `tile:tile.modifier->modifier.sight_side.front`, `tile:tile.modifier->modifier.sight_side.left` or `tile:tile.modifier->modifier.sight_side.right` as well, it is measured to the nearest point of the part on that side.
 
 ## It Is a Cutoff
 

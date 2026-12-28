@@ -21,6 +21,8 @@ A wall is one of the four edges of the world. The walls keep every actor inside.
 
 The world is 1024 pixels wide and 768 pixels tall, so an actor usually has a wall in sight. Place `tile:tile.modifier->modifier.distance.nearby` after wall to count only a wall within 100 pixels.
 
+With `tile:tile.modifier->modifier.sight_side.front`, `tile:tile.modifier->modifier.sight_side.left` or `tile:tile.modifier->modifier.sight_side.right`, `tile:tile.sensor->sensor.see` looks for any part of the wall on that side, and measures to the nearest point of that part. An actor that runs at a wall at a slant sees it in front, even when the nearest point of the wall is at its side. `it` and the actions still use the nearest point of the whole wall.
+
 ## With Bump
 
 `tile:tile.sensor->sensor.bump` returns true on every frame on which the actor's body touches a wall, with no more than 1 pixel between them. In a corner, where the actor touches two, the target is the nearest one.
@@ -64,5 +66,6 @@ The world is 1024 pixels wide and 768 pixels tall, so an actor usually has a wal
 `tile:tile.sensor->sensor.see`
 `tile:tile.sensor->sensor.bump`
 `tile:tile.modifier->modifier.distance.nearby`
+`tile:tile.modifier->modifier.sight_side.front`
 `tile:tile.modifier->modifier.movement.avoid`
 `tile:tile.literal->struct:<ActorRef>->it`

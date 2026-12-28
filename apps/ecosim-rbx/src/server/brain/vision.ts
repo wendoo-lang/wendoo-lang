@@ -1,5 +1,6 @@
 import type { Actor } from "./actor";
 import type { Barrier, BarrierKind } from "./barrier";
+import { nearestPointOnSide, type SightSide } from "./sight-side";
 
 /**
  * An axis-aligned rectangle used as a line-of-sight obstacle.
@@ -217,7 +218,7 @@ export function queryVisibleActors(
 export interface BarrierSighting {
   /** The visible barrier */
   target: Barrier;
-  /** Squared distance in pixels from the observer to the barrier's nearest point */
+  /** Squared distance in pixels from the observer to the nearest point of the barrier, or of its part on the side asked for */
   distanceSq: number;
 }
 
@@ -227,11 +228,15 @@ export interface BarrierSighting {
  * cone, and in a clear line: no other obstacle's own turned shape stands
  * before it. A barrier `selfActor`'s center is inside of is always in the cone.
  *
+ * With `side`, the same is asked of the part of the barrier that lies on that
+ * side and inside the cone, and of that part's nearest point.
+ *
  * @param selfActor       The observing actor
  * @param barriers   Every barrier in the world
  * @param kind       The kind of barrier to look for
  * @param range      Maximum sight distance in pixels
  * @param halfAngle  Half-angle of the vision cone in radians
+ * @param side       Side of sight to look on; the whole of sight when absent
  * @returns          The visible barriers, unsorted
  */
 export function queryVisibleBarriers(
@@ -239,7 +244,8 @@ export function queryVisibleBarriers(
   barriers: ReadonlyArray<Barrier>,
   kind: BarrierKind,
   range: number,
-  halfAngle: number
+  halfAngle: number,
+  side?: SightSide
 ): BarrierSighting[] {
   const ox = selfActor.sprite.x;
   const oy = selfActor.sprite.y;
@@ -251,14 +257,18 @@ export function queryVisibleBarriers(
   for (const barrier of barriers) {
     if (barrier.kind !== kind) continue;
 
-    const point = barrier.nearestPoint(ox, oy);
+    const point =
+      side === undefined
+        ? barrier.nearestPoint(ox, oy)
+        : nearestPointOnSide(selfActor, barrier.corners(), side, halfAngle);
+    if (!point) continue;
     const dx = point.X - ox;
     const dy = point.Y - oy;
     const distanceSq = dx * dx + dy * dy;
     if (distanceSq > range * range) continue;
 
     const dist = math.sqrt(distanceSq);
-    if (dx * facingX + dy * facingY < cosThreshold * dist) continue;
+    if (side === undefined && dx * facingX + dy * facingY < cosThreshold * dist) continue;
 
     const blocked = barriers.some(
       (other) => other !== barrier && other.kind === "obstacle" && other.crossesLine(ox, oy, point.X, point.Y)

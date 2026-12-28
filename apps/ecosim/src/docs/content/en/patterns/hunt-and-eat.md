@@ -84,6 +84,7 @@ A carnivore loses 4 energy per second at all times, and moving forward quickly a
 
 - **Foraging.** For a herbivore, replace both `tile:tile.modifier->modifier.actor_kind.herbivore` tiles with `tile:tile.modifier->modifier.actor_kind.plant`. A plant does not move, so the herbivore reaches it.
 - **Chase only what is close.** Place `tile:tile.modifier->modifier.distance.nearby` after the herbivore tile of the first rule, and the carnivore chases only a herbivore within 100 pixels.
+- **Chase only what is ahead.** Place `tile:tile.modifier->modifier.sight_side.front` after the herbivore tile of the first rule, and the carnivore chases the nearest herbivore in front of it, and does not turn back for one at its side.
 - **Chase faster.** Place a second or third quickly: 184 or 203 pixels per second, at a higher energy cost.
 
 ## See Also

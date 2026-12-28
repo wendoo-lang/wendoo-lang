@@ -73,6 +73,7 @@ src/
     actor.ts              Actor entity (brain, mover, vision, queues)
     archetypes.ts         Carnivore/herbivore/plant config
     barrier.ts            Obstacles and walls as brains sense and target them
+    sight-side.ts         In front, left and right: the three parts of sight
     engine.ts             ECS world, tick loop, spawning, collisions
     score.ts              Score tracker + snapshot types
     movement.ts           Mover + steering helpers (Matter.js)

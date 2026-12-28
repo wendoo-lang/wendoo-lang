@@ -152,13 +152,14 @@ function Engine:queryVisibleActors(selfActor, range, halfAngle)
 	)
 end
 
-function Engine:queryVisibleBarriers(selfActor, kind)
+function Engine:queryVisibleBarriers(selfActor, kind, side)
 	return self._vision.queryVisibleBarriers(
 		selfActor,
 		self.barriers,
 		kind,
 		selfActor.visionRange,
-		selfActor.visionFOV
+		selfActor.visionFOV,
+		side
 	)
 end
 

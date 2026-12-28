@@ -32,7 +32,7 @@ names:
 ```
 abi-ids.ts  tileids.ts  type-system.ts  engine-context.ts  brain-context.ts
 execution-context-types.ts  migrations.ts  index.ts  archetypes.ts
-movement.ts  vision.ts  barrier.ts  actor.ts  engine.ts  blip.ts
+movement.ts  vision.ts  sight-side.ts  barrier.ts  actor.ts  engine.ts  blip.ts
 actions/{see,bump,eat,move,turn,shoot,say,utils}.ts
 tiles/{index,literals}.ts
 ```
@@ -128,7 +128,7 @@ three enum conversions take a number or a text for the member it is the value of
 (`suites/core-enum-operands.luau`).
 
 `suites/brain-barriers.luau` runs a brain that senses and acts on obstacles and
-walls through the compiled `barrier.ts`.
+walls through the compiled `barrier.ts` and `sight-side.ts`.
 
 Run it after **any** change to `packages/core`, and before trusting a Studio
 session. The Node suites cannot see this class of defect: `npm test` compares

@@ -10,6 +10,7 @@ import { BLIP_DAMAGE, BLIP_RADIUS, BLIP_SPEED, type Blip, BlipPool } from "./bli
 import type { MoverConfig } from "./movement";
 import { drawMovementIntent } from "./movement";
 import { type ScoreSnapshot, ScoreTracker } from "./score";
+import type { SightSide } from "./sight-side";
 import { SpatialGrid } from "./spatial-grid";
 import {
   type BarrierSighting,
@@ -479,14 +480,15 @@ export class Engine {
 
   /**
    * Query the barriers of `kind` in sight of the given actor, over the actor's
-   * own vision range and cone.
+   * own vision range and cone, or over one side of it.
    *
    * @param self       The observing actor
    * @param kind       The kind of barrier to look for
+   * @param side       Side of sight to look on; the whole of sight when absent
    * @returns          The visible barriers, unsorted
    */
-  queryVisibleBarriers(self: Actor, kind: BarrierKind): BarrierSighting[] {
-    return queryVisibleBarriers(self, this.barriers, kind, self.visionRange, self.visionFOV);
+  queryVisibleBarriers(self: Actor, kind: BarrierKind, side?: SightSide): BarrierSighting[] {
+    return queryVisibleBarriers(self, this.barriers, kind, self.visionRange, self.visionFOV, side);
   }
 
   /**

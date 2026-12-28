@@ -114,6 +114,26 @@ export const appTileDocs: readonly AppTileDocMeta[] = [
     contentKey: "modifier-faraway",
   },
 
+  // -- Parameters & Modifiers: side modifiers --------------------------------
+  {
+    tileId: "tile.modifier->modifier.sight_side.front",
+    tags: ["side", "direction", "ahead", "see"],
+    category: "Parameters & Modifiers",
+    contentKey: "modifier-in-front",
+  },
+  {
+    tileId: "tile.modifier->modifier.sight_side.left",
+    tags: ["side", "direction", "left", "see"],
+    category: "Parameters & Modifiers",
+    contentKey: "modifier-left",
+  },
+  {
+    tileId: "tile.modifier->modifier.sight_side.right",
+    tags: ["side", "direction", "right", "see"],
+    category: "Parameters & Modifiers",
+    contentKey: "modifier-right",
+  },
+
   // -- Parameters & Modifiers: parameters ------------------------------------
   {
     tileId: "tile.parameter->parameter.duration",

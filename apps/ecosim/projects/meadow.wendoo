@@ -3,22 +3,28 @@
   "manifest": {
     "name": "Meadow",
     "version": "0.1.0",
-    "description": "A calm field of humming plants and a few slow grazers.",
+    "description": "Humming plants, slow grazers and one lazy carnivore.",
     "extensions": {
       "wendoo-lang/trg-ecosim": "embedded:wendoo-lang/trg-ecosim"
     },
     "brains": {
       "carnivore": {
         "version": 1,
-        "id": "MEZXaRzqQEyufN3H",
+        "id": "owFRdwWIbNpAKZo8",
         "name": "Carnivore Brain",
         "catalog": [
           {
             "version": 2,
+            "kind": "page",
+            "pageId": "1uQGngetiRKxqU5k",
+            "label": "Amble"
+          },
+          {
+            "version": 2,
             "kind": "literal",
             "valueType": "string:<string>",
-            "value": "chomp!",
-            "valueLabel": "chomp!",
+            "value": "munch",
+            "valueLabel": "munch",
             "displayFormat": "default"
           },
           {
@@ -33,38 +39,16 @@
             "version": 2,
             "kind": "literal",
             "valueType": "number:<number>",
-            "value": 10,
-            "valueLabel": "10",
-            "displayFormat": "default"
-          },
-          {
-            "version": 2,
-            "kind": "literal",
-            "valueType": "number:<number>",
             "value": 0.7,
             "valueLabel": "0.7",
             "displayFormat": "percent"
-          },
-          {
-            "version": 2,
-            "kind": "literal",
-            "valueType": "string:<string>",
-            "value": "shhh...",
-            "valueLabel": "shhh...",
-            "displayFormat": "default"
-          },
-          {
-            "version": 2,
-            "kind": "page",
-            "pageId": "biZ9PBGoa0p7n4BD",
-            "label": "Hunt"
           }
         ],
         "pages": [
           {
             "version": 2,
-            "pageId": "biZ9PBGoa0p7n4BD",
-            "name": "Hunt",
+            "pageId": "1uQGngetiRKxqU5k",
+            "name": "Amble",
             "rules": [
               {
                 "version": 1,
@@ -81,32 +65,15 @@
                     "when": [],
                     "do": [
                       "tile.actuator->actuator.say",
-                      "tile.literal->string:<string>->chomp!",
+                      "tile.literal->string:<string>->munch",
                       "tile.parameter->parameter.duration",
                       "tile.literal->number:<number>->1[time_seconds]"
                     ],
                     "children": [],
-                    "ruleId": "6GCnfRFreDKJUpJ5"
+                    "ruleId": "K2ub6oZbxcviYzjL"
                   }
                 ],
-                "ruleId": "ks1ZndF78rEf6Wr6"
-              },
-              {
-                "version": 1,
-                "when": [
-                  "tile.sensor->sensor.see",
-                  "tile.modifier->modifier.actor_kind.herbivore",
-                  "tile.modifier->modifier.distance.nearby"
-                ],
-                "do": [
-                  "tile.actuator->actuator.move",
-                  "tile.modifier->modifier.movement.toward",
-                  "tile.modifier->modifier.quickly",
-                  "tile.parameter->parameter.priority",
-                  "tile.literal->number:<number>->10"
-                ],
-                "children": [],
-                "ruleId": "cxvLv0VRxfsx2679"
+                "ruleId": "u8yHC92S78jxQkEk"
               },
               {
                 "version": 1,
@@ -122,24 +89,12 @@
                 "do": [
                   "tile.actuator->actuator.move",
                   "tile.modifier->modifier.movement.toward",
+                  "tile.modifier->modifier.slowly",
+                  "tile.modifier->modifier.slowly",
                   "tile.modifier->modifier.slowly"
                 ],
-                "children": [
-                  {
-                    "version": 1,
-                    "when": [],
-                    "do": [
-                      "tile.actuator->actuator.say",
-                      "tile.literal->string:<string>->shhh...",
-                      "tile.parameter->parameter.duration",
-                      "tile.literal->number:<number>->1[time_seconds]"
-                    ],
-                    "children": [],
-                    "ruleId": "OV0VnFQrF1eCQBIj"
-                  }
-                ],
-                "ruleId": "CQ0adC2DlEnlpaD7",
-                "trigger": "otherwise"
+                "children": [],
+                "ruleId": "X5ab9XCyP7TEzj3U"
               },
               {
                 "version": 1,
@@ -147,10 +102,12 @@
                 "do": [
                   "tile.actuator->actuator.move",
                   "tile.modifier->modifier.movement.wander",
+                  "tile.modifier->modifier.slowly",
+                  "tile.modifier->modifier.slowly",
                   "tile.modifier->modifier.slowly"
                 ],
                 "children": [],
-                "ruleId": "nddGPMIqbYhHQMus",
+                "ruleId": "NJHdAI6uWr46AAvb",
                 "trigger": "otherwise"
               }
             ]
@@ -376,7 +333,7 @@
           {
             "archetype": "carnivore",
             "brain": "carnivore",
-            "desiredCount": 0
+            "desiredCount": 1
           },
           {
             "archetype": "herbivore",

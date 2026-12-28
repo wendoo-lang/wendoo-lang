@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg width="100%" height="100%" viewBox="0 0 2400 2400" version="1.1" xmlns="http://www.w3.org/2000/svg" xml:space="preserve" style="fill-rule:evenodd;clip-rule:evenodd;stroke-linecap:round;stroke-linejoin:round;">
+    <path d="M1200,1600L458,858A1050,1050 0 0 1 1942,858Z" style="fill:white;stroke:white;stroke-width:330px;"/>
+    <circle cx="1200" cy="1600" r="450" style="fill:white;stroke:white;stroke-width:330px;"/>
+    <path d="M1200,1600L458,858A1050,1050 0 0 1 1942,858Z" style="fill:rgb(255,218,0);stroke:rgb(54,53,53);stroke-width:85px;"/>
+    <circle cx="1200" cy="1600" r="450" style="fill:rgb(59,174,230);stroke:rgb(54,53,53);stroke-width:85px;"/>
+    <circle cx="1020" cy="1350" r="165" style="fill:white;stroke:rgb(54,53,53);stroke-width:50px;"/>
+    <circle cx="1380" cy="1350" r="165" style="fill:white;stroke:rgb(54,53,53);stroke-width:50px;"/>
+    <circle cx="1020" cy="1280" r="65" style="fill:rgb(54,53,53);"/>
+    <circle cx="1380" cy="1280" r="65" style="fill:rgb(54,53,53);"/>
+</svg>

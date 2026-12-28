@@ -1,0 +1,118 @@
+import { Vector2 } from "@wendoo/core/app";
+import type { Actor } from "./actor";
+
+/**
+ * One of the three parts of what a creature can see. `front` is every
+ * direction within 45 degrees of the way it faces, both edges included; `left`
+ * and `right` are the other directions on that side. Directly behind counts as
+ * `right`.
+ */
+export type SightSide = "front" | "left" | "right";
+
+/**
+ * How far past the edge of `front`, in pixels, a shape must reach to lie in
+ * `left` or `right`, which do not include that edge.
+ */
+const OPEN_EDGE_TOLERANCE = 1e-9;
+
+/** A point in a creature's own frame, in pixels: `ahead` of it, and to its `right`. */
+interface FramePoint {
+  readonly ahead: number;
+  readonly right: number;
+}
+
+/** (`x`, `y`) in the frame of `self`. */
+function toFrame(self: Actor, x: number, y: number): FramePoint {
+  const dx = x - self.sprite.x;
+  const dy = y - self.sprite.y;
+  const facingX = Math.cos(self.sprite.rotation);
+  const facingY = Math.sin(self.sprite.rotation);
+  return { ahead: dx * facingX + dy * facingY, right: dy * facingX - dx * facingY };
+}
+
+/** The side of `self` the point (`x`, `y`) lies on. */
+export function sightSideOf(self: Actor, x: number, y: number): SightSide {
+  const { ahead, right } = toFrame(self, x, y);
+  if (ahead > 0 && Math.abs(right) <= ahead) return "front";
+  return right < 0 ? "left" : "right";
+}
+
+/**
+ * The part of the convex `shape` where `a * ahead + b * right` is 0 or more:
+ * its corners in order, none when the shape has no such part.
+ */
+function clip(shape: readonly FramePoint[], a: number, b: number): FramePoint[] {
+  const kept: FramePoint[] = [];
+  for (let i = 0; i < shape.length; i++) {
+    const p = shape[i];
+    const q = shape[(i + 1) % shape.length];
+    const depthP = a * p.ahead + b * p.right;
+    const depthQ = a * q.ahead + b * q.right;
+    if (depthP >= 0) kept.push(p);
+    if (depthP >= 0 !== depthQ >= 0) {
+      const t = depthP / (depthP - depthQ);
+      kept.push({ ahead: p.ahead + (q.ahead - p.ahead) * t, right: p.right + (q.right - p.right) * t });
+    }
+  }
+  return kept;
+}
+
+/** The point of the segment from `p` to `q` nearest to the frame's origin. */
+function nearestOnSegment(p: FramePoint, q: FramePoint): FramePoint {
+  const da = q.ahead - p.ahead;
+  const dr = q.right - p.right;
+  const lengthSq = da * da + dr * dr;
+  const along = lengthSq > 0 ? -(p.ahead * da + p.right * dr) / lengthSq : 0;
+  const t = Math.max(0, Math.min(1, along));
+  return { ahead: p.ahead + da * t, right: p.right + dr * t };
+}
+
+/**
+ * The point nearest to `self` of the part of a shape that lies on `side` and
+ * inside the sight cone; undefined when no part does.
+ *
+ * @param corners - The corners of a convex shape, in order around it.
+ * @param halfAngle - Half-angle of the sight cone in radians, from a quarter
+ *   of PI to PI.
+ */
+export function nearestPointOnSide(
+  self: Actor,
+  corners: readonly Vector2[],
+  side: SightSide,
+  halfAngle: number
+): Vector2 | undefined {
+  // The left side is worked out as the right side of the mirrored shape.
+  const mirror = side === "left" ? -1 : 1;
+  let part: FramePoint[] = corners.map((corner) => {
+    const { ahead, right } = toFrame(self, corner.X, corner.Y);
+    return { ahead, right: right * mirror };
+  });
+
+  if (side === "front") {
+    part = clip(clip(part, 1, 1), 1, -1);
+  } else {
+    part = clip(part, Math.sin(halfAngle), -Math.cos(halfAngle));
+    if (!part.some(({ ahead, right }) => right - ahead > OPEN_EDGE_TOLERANCE)) return undefined;
+    part = clip(part, -1, 1);
+  }
+
+  let nearest: FramePoint | undefined;
+  let nearestDistSq = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < part.length; i++) {
+    const point = nearestOnSegment(part[i], part[(i + 1) % part.length]);
+    const distSq = point.ahead * point.ahead + point.right * point.right;
+    if (distSq >= nearestDistSq) continue;
+    nearestDistSq = distSq;
+    nearest = point;
+  }
+  if (!nearest) return undefined;
+
+  const ahead = nearest.ahead;
+  const right = nearest.right * mirror;
+  const facingX = Math.cos(self.sprite.rotation);
+  const facingY = Math.sin(self.sprite.rotation);
+  return new Vector2(
+    self.sprite.x + ahead * facingX - right * facingY,
+    self.sprite.y + ahead * facingY + right * facingX
+  );
+}

@@ -11,6 +11,7 @@ import { type Barrier, type BarrierKind, obstacleBarriers, wallBarriers } from "
 import { BLIP_DAMAGE, BLIP_RADIUS, BLIP_SPEED, type Blip, BlipPool } from "./blip";
 import { ECOSIM_RBX_NAMESPACE, MAX_SPAWNS_PER_TICK } from "./engine-constants";
 import type { MoverConfig } from "./movement";
+import type { SightSide } from "./sight-side";
 import {
   type BarrierSighting,
   type Obstacle,
@@ -403,14 +404,15 @@ export class Engine {
 
   /**
    * Query the barriers of `kind` in sight of the given actor, over the actor's
-   * own vision range and cone.
+   * own vision range and cone, or over one side of it.
    *
    * @param selfActor       The observing actor
    * @param kind       The kind of barrier to look for
+   * @param side       Side of sight to look on; the whole of sight when absent
    * @returns          The visible barriers, unsorted
    */
-  queryVisibleBarriers(selfActor: Actor, kind: BarrierKind): BarrierSighting[] {
-    return queryVisibleBarriers(selfActor, this.barriers, kind, selfActor.visionRange, selfActor.visionFOV);
+  queryVisibleBarriers(selfActor: Actor, kind: BarrierKind, side?: SightSide): BarrierSighting[] {
+    return queryVisibleBarriers(selfActor, this.barriers, kind, selfActor.visionRange, selfActor.visionFOV, side);
   }
 
   /** A uniformly random position inside the arena, in simulation pixels. */

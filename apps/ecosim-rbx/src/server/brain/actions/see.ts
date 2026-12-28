@@ -21,6 +21,7 @@ import { EcosimHostActions } from "../abi-ids";
 import type { Actor, Archetype } from "../actor";
 import type { BarrierKind, Referent } from "../barrier";
 import { getSelf } from "../execution-context-types";
+import { type SightSide, sightSideOf } from "../sight-side";
 import { SeeSensorCapabilityBitSet, TileIds } from "../tileids";
 import { clearRuleTarget, hasArg, setRuleTarget } from "./utils";
 
@@ -31,11 +32,15 @@ const Obstacle = mod(TileIds.Modifier.BarrierKindObstacle);
 const Wall = mod(TileIds.Modifier.BarrierKindWall);
 const Nearby = mod(TileIds.Modifier.DistanceNearby);
 const FarAway = mod(TileIds.Modifier.DistanceFarAway);
+const Front = mod(TileIds.Modifier.SightSideFront);
+const Left = mod(TileIds.Modifier.SightSideLeft);
+const Right = mod(TileIds.Modifier.SightSideRight);
 
 const callDef = mkCallDef(
   bag(
     optional(choice(Carnivore, Herbivore, Plant, Obstacle, Wall)),
-    optional(choice(repeated(Nearby, { max: 3 }), repeated(FarAway, { max: 3 })))
+    optional(choice(repeated(Nearby, { max: 3 }), repeated(FarAway, { max: 3 }))),
+    optional(choice(Front, Left, Right))
   )
 );
 
@@ -46,6 +51,9 @@ const kBarrierKindObstacleSlotId = getSlotId(callDef, Obstacle);
 const kBarrierKindWallSlotId = getSlotId(callDef, Wall);
 const kDistanceNearbySlotId = getSlotId(callDef, Nearby);
 const kDistanceFarAwaySlotId = getSlotId(callDef, FarAway);
+const kSightSideFrontSlotId = getSlotId(callDef, Front);
+const kSightSideLeftSlotId = getSlotId(callDef, Left);
+const kSightSideRightSlotId = getSlotId(callDef, Right);
 
 const kNearbyDistanceThresholdSq = 100 * 100; // 100 pixels
 const kFarAwayDistanceThresholdSq = 300 * 300; // 300 pixels
@@ -57,11 +65,12 @@ interface Sighting<T extends Referent> {
 }
 
 /**
- * The living actors in `selfActor`'s sight queue that pass the call's kind filter.
+ * The living actors in `selfActor`'s sight queue that pass the call's kind filter
+ * and stand on the side it looks on, whole sight when `side` is undefined.
  * The queue persists between vision refreshes, so it can hold actors the
  * engine has killed since; those are left out.
  */
-function sightedActors(selfActor: Actor, args: ReadonlyList<Value>): Sighting<Actor>[] {
+function sightedActors(selfActor: Actor, args: ReadonlyList<Value>, side: SightSide | undefined): Sighting<Actor>[] {
   let archetype: Archetype | undefined;
 
   if (hasArg(args, kActorKindCarnivoreSlotId)) {
@@ -76,6 +85,7 @@ function sightedActors(selfActor: Actor, args: ReadonlyList<Value>): Sighting<Ac
   for (const { actor, distanceSq } of selfActor.sightQueue) {
     if (actor.isDying) continue;
     if (archetype !== undefined && actor.archetype !== archetype) continue;
+    if (side !== undefined && sightSideOf(selfActor, actor.sprite.x, actor.sprite.y) !== side) continue;
     sightings.push({ target: actor, distanceSq });
   }
   return sightings;
@@ -85,6 +95,14 @@ function sightedActors(selfActor: Actor, args: ReadonlyList<Value>): Sighting<Ac
 function barrierKindOf(args: ReadonlyList<Value>): BarrierKind | undefined {
   if (hasArg(args, kBarrierKindObstacleSlotId)) return "obstacle";
   if (hasArg(args, kBarrierKindWallSlotId)) return "wall";
+  return undefined;
+}
+
+/** The side of its sight the call looks on; undefined when it looks on all of it. */
+function sightSideArg(args: ReadonlyList<Value>): SightSide | undefined {
+  if (hasArg(args, kSightSideFrontSlotId)) return "front";
+  if (hasArg(args, kSightSideLeftSlotId)) return "left";
+  if (hasArg(args, kSightSideRightSlotId)) return "right";
   return undefined;
 }
 
@@ -136,10 +154,11 @@ function execSee(ctx: ExecutionContext, args: ReadonlyList<Value>): Value {
     }
     if (selfActor) {
       const barrierKind = barrierKindOf(args);
+      const side = sightSideArg(args);
       const found =
         barrierKind === undefined
-          ? targetNearest(ctx, args, sightedActors(selfActor, args))
-          : targetNearest(ctx, args, selfActor.engine.queryVisibleBarriers(selfActor, barrierKind));
+          ? targetNearest(ctx, args, sightedActors(selfActor, args, side))
+          : targetNearest(ctx, args, selfActor.engine.queryVisibleBarriers(selfActor, barrierKind, side));
       if (found) return TRUE_VALUE;
     }
   } catch (error) {
@@ -186,4 +205,7 @@ export const modifiers: ModifierTileInput[] = [
   },
   { id: TileIds.Modifier.DistanceNearby, label: "nearby" },
   { id: TileIds.Modifier.DistanceFarAway, label: "far away" },
+  { id: TileIds.Modifier.SightSideFront, label: "in front" },
+  { id: TileIds.Modifier.SightSideLeft, label: "left" },
+  { id: TileIds.Modifier.SightSideRight, label: "right" },
 ];

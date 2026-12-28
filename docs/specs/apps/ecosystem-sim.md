@@ -109,6 +109,7 @@ apps/ecosim/
       execution-context-types.ts # Type guards for Actor in ExecutionContext
       movement.ts                # Mover class + steering behaviors (Matter.js locomotion)
       vision.ts                  # Cone-based vision queries with LOS checks
+      sight-side.ts              # In front, left and right: the three parts of sight
       spatial-grid.ts            # Uniform grid for O(K) proximity queries
       score.ts                   # ScoreTracker class + ScoreSnapshot type
       blip.ts                    # Pooled projectile system
@@ -471,6 +472,14 @@ A `Barrier` (`barrier.ts`) is an obstacle or one of the four walls, as a brain s
 - **Sight**: `queryVisibleBarriers()` runs when a `see obstacle` or `see wall` rule is evaluated, not on the vision phase. A barrier is visible when its nearest point is within range, inside the cone, and no other obstacle's own turned shape crosses the line to it. Sight between actors tests the obstacles' upright bounds instead.
 - **Touch**: a creature touches a barrier when the gap between its body's circle and the nearest point is at most 1px. It is computed from positions, so it holds on every frame of contact in every host.
 
+### Sides of Sight
+
+`see` can look on one side of the creature (`sight-side.ts`). `front` is every direction within 45 degrees of the heading, that edge included; `left` and `right` are the rest of the cone on either side, and directly behind is `right`. The three never overlap and together cover the cone.
+
+- **An actor** is on the side of its center, read when the rule is evaluated (`sightSideOf`).
+- **A barrier** is on every side any part of it reaches. Its real shape is clipped to the side and the cone (`nearestPointOnSide`), and range, distance filters, "nearest" and the clear line use the nearest point of the clipped part. A barrier can so be seen on a side while its nearest point is outside the cone and `see` with no side does not find it.
+- The rule's target and the point actions aim at do not depend on the side.
+
 ### Steering and Movement
 
 The `Mover` class implements a blended steering system on top of Matter.js:
@@ -618,7 +627,7 @@ Fires when the actor's bumpQueue is non-empty (collision occurred this tick). Op
 
 #### See
 
-Fires when the actor's sightQueue contains matching entries (visible actors from last vision check). Optional archetype filter modifier, or Obstacle or Wall in the same choice, which look for barriers instead of actors; and optional distance filter (Nearby: 0-3x repetition narrows threshold from 100px down; FarAway: 0-3x repetition expands threshold from 300px up).
+Fires when the actor's sightQueue contains matching entries (visible actors from last vision check). Optional archetype filter modifier, or Obstacle or Wall in the same choice, which look for barriers instead of actors; and optional distance filter (Nearby: 0-3x repetition narrows threshold from 100px down; FarAway: 0-3x repetition expands threshold from 300px up); and optional side filter (InFront, Left, Right; see Sides of Sight), applied before the nearest is chosen.
 
 Finds the nearest match. Sets rule variables:
 
@@ -643,7 +652,7 @@ Move, Eat, Say, Turn, Shoot
 
 Bump, See
 
-### Modifier Tiles (24)
+### Modifier Tiles (27)
 
 **Movement direction**: Forward, Toward, AwayFrom, Avoid, Wander, TurnAround, TurnLeft, TurnRight, DirectionNorth, DirectionSouth, DirectionEast, DirectionWest
 
@@ -652,6 +661,8 @@ Bump, See
 **Barrier kind filter**: Obstacle, Wall (exclusive with the actor kind filter)
 
 **Distance filter**: Nearby, FarAway
+
+**Side filter**: SightSideFront, SightSideLeft, SightSideRight (tiles of their own, not Turn's)
 
 **Speed**: Quickly, Slowly
 

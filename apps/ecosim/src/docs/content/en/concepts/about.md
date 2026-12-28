@@ -16,7 +16,7 @@ Keep all three kinds alive at once. Carnivores eat herbivores, herbivores eat pl
 
 ## The World
 
-The world is 1024 pixels wide and 768 pixels tall, with walls around its edges. The obstacles (the gray rectangles) block movement and sight. An actor can sense both: `tile:tile.sensor->sensor.see` and `tile:tile.sensor->sensor.bump` find obstacles with `tile:tile.modifier->modifier.barrier_kind.obstacle`, and walls with `tile:tile.modifier->modifier.barrier_kind.wall`.
+The world is 1024 pixels wide and 768 pixels tall, with walls around its edges. The obstacles (the gray rectangles) block movement and sight. An actor can sense both: `tile:tile.sensor->sensor.see` and `tile:tile.sensor->sensor.bump` find obstacles with `tile:tile.modifier->modifier.barrier_kind.obstacle`, and walls with `tile:tile.modifier->modifier.barrier_kind.wall`. With `tile:tile.modifier->modifier.sight_side.front`, `tile:tile.modifier->modifier.sight_side.left` or `tile:tile.modifier->modifier.sight_side.right`, `tile:tile.sensor->sensor.see` looks on one side only.
 
 | Kind      | Moves | Eats       | Energy at start | Energy over time                             |
 | --------- | ----- | ---------- | --------------- | -------------------------------------------- |

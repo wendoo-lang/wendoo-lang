@@ -234,6 +234,8 @@ const target = getRuleTarget(ctx);
 - Obstacles and walls: `brain/barrier.ts` holds them as `Barrier`s, which `see` and `bump` sense and an
   `ActorRef` value or a rule's target can stand for. Code that reads a target handles both an `Actor`
   and a `Barrier` (`Referent`), and takes the point to act on from `aimPoint`
+- Sides of sight: `brain/sight-side.ts` alone says where in front, left and right begin and end. An actor
+  lies on one side; a barrier on every side its shape reaches
 - Tile icons: SVGs in `public/assets/brain/icons/`, addressed through `ICON_BASE` from
   `brain/icon-base.ts`. Every tile the editor can show has an icon file there:
   `brain/editor/tile-visuals.spec.ts` walks them all and fails on a tile or data type without
