@@ -29,7 +29,7 @@ export interface AppChrome {
   readonly showProjectManagement: boolean;
   /** Dev Panel: the VS Code bridge with its join-code flow, and the build-issues console. */
   readonly showBridgePanel: boolean;
-  /** Settings in the project menu, with their dialog. */
+  /** The Settings button, with its dialog. */
   readonly showSettings: boolean;
   /** Profile chip: signing in and out. */
   readonly showProfile: boolean;

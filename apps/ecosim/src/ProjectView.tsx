@@ -1,5 +1,6 @@
 import type { Assistant, AssistantPanelStanding, EditedBrainWorkspaces } from "@wendoo/assistant-panel";
 import {
+  AssistantGlyph,
   brainKeyOf,
   isPanelOpen,
   panelAtBrainChange,
@@ -9,7 +10,7 @@ import {
 import type { BrainDef } from "@wendoo/core/app";
 import { useDocsSidebar } from "@wendoo/docs";
 import { BrainEditorDialog, type BrainEditorDialogProps, BrainEditorProvider } from "@wendoo/ui";
-import { Menu, X } from "lucide-react";
+import { PanelRight, X } from "lucide-react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ArchetypeScore, ScoreSnapshot } from "@/brain/score";
@@ -126,6 +127,7 @@ function DocsBrainEditorProvider({
         isOpen: isAssistantOpen,
         toggle: toggleAssistant,
         label: entityName,
+        icon: <AssistantGlyph />,
         content: (
           <AssistantSidePanel
             fallbackName={entityName}
@@ -370,11 +372,13 @@ export function ProjectView({
         <ProjectHeader projectName={project?.name ?? ""} actions={projectActions} assistant={assistant} />
         <button
           type="button"
-          className="absolute top-3 right-3 z-40 md:hidden flex items-center justify-center w-10 h-10 rounded-lg bg-background/80 backdrop-blur border border-border shadow-md"
+          className="absolute top-3 right-3 z-40 md:hidden flex items-center justify-center w-10 h-10 pointer-coarse:w-12 pointer-coarse:h-12 rounded-lg bg-background/80 backdrop-blur border border-border shadow-md"
           onClick={() => setIsSidebarOpen((o) => !o)}
-          aria-label={isSidebarOpen ? "Close sidebar" : "Open sidebar"}
+          title="Dashboard"
+          aria-label="Toggle dashboard"
+          aria-expanded={isSidebarOpen}
         >
-          {isSidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          {isSidebarOpen ? <X className="w-5 h-5" /> : <PanelRight className="w-5 h-5" />}
         </button>
         <WendooLogotype className="pointer-events-none absolute bottom-3 left-3 z-30 h-7 w-auto text-foreground/30" />
       </main>

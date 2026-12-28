@@ -9,13 +9,11 @@ import {
 } from "@wendoo/ui";
 import { Blocks, Check, Download, House, Menu, Pencil, Settings, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ToolbarButton } from "@/components/AppControls";
 import { LibrariesDialog } from "@/components/LibrariesDialog";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { useEcosimEnvironment } from "@/contexts/ecosim-environment";
 import type { ProjectActions } from "@/hooks/use-project-actions";
-
-/** A dialog the project menu opens. */
-type MenuDialog = "libraries" | "settings";
 
 interface ProjectHeaderProps {
   projectName: string;
@@ -24,16 +22,24 @@ interface ProjectHeaderProps {
   assistant: Assistant;
 }
 
-/** The way home, the project menu with the dialogs it opens, and the open project's name with its rename. */
+/**
+ * The toolbar with Home, Settings and the project menu, and beside it the open project's name with its rename.
+ * Below the `md` breakpoint Home and Settings are items of the menu.
+ */
 export function ProjectHeader({ projectName, actions, assistant }: ProjectHeaderProps) {
   const store = useEcosimEnvironment();
   const { chrome } = store;
   const menuButtonRef = useRef<HTMLButtonElement>(null);
-  const [openDialog, setOpenDialog] = useState<MenuDialog>();
-  /** The dialog chosen in the menu, until the menu has closed. */
-  const chosenDialogRef = useRef<MenuDialog>(undefined);
-  const closeDialog = () => setOpenDialog(undefined);
-  const returnKeyboard = () => menuButtonRef.current?.focus();
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isLibrariesOpen, setIsLibrariesOpen] = useState(false);
+  /** Opens the dialog chosen in the menu, until the menu has closed. */
+  const openChosenDialogRef = useRef<() => void>(undefined);
+  const returnKeyboardFromSettings = () => {
+    settingsButtonRef.current?.focus();
+    // A hidden button does not take the keyboard. Settings was opened from the menu then.
+    if (document.activeElement !== settingsButtonRef.current) menuButtonRef.current?.focus();
+  };
   const [isEditingProject, setIsEditingProject] = useState(false);
   const [projectNameValue, setProjectNameValue] = useState("");
   const projectInputRef = useRef<HTMLInputElement>(null);
@@ -75,80 +81,99 @@ export function ProjectHeader({ projectName, actions, assistant }: ProjectHeader
 
   return (
     <div className="absolute top-3 left-3 right-16 z-40 flex min-w-0 items-center gap-1 md:right-auto md:max-w-[calc(100%-24rem)]">
-      {chrome.showProjectManagement && (
-        <button
-          type="button"
-          className="flex shrink-0 items-center justify-center w-8 h-8 rounded-lg bg-background/80 backdrop-blur border border-border shadow-md hover:bg-background/90 aria-disabled:cursor-default aria-disabled:opacity-50"
-          title="Home"
-          aria-label="Home"
-          // Not `disabled`, which would drop the keyboard while the project closes. The action itself does nothing then.
-          aria-disabled={actions.isChanging}
-          onClick={actions.goHome}
-        >
-          <House className="w-4 h-4" aria-hidden="true" />
-        </button>
-      )}
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button
-            ref={menuButtonRef}
-            type="button"
-            className="flex shrink-0 items-center justify-center w-8 h-8 rounded-lg bg-background/80 backdrop-blur border border-border shadow-md hover:bg-background/90"
-            aria-label="Project menu"
-          >
-            <Menu className="w-4 h-4" />
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="start"
-          sideOffset={4}
-          // The dialog opens once the menu is gone, so that the two never hold the keyboard and the pointer at once.
-          onCloseAutoFocus={() => {
-            setOpenDialog(chosenDialogRef.current);
-            chosenDialogRef.current = undefined;
-          }}
-        >
-          <DropdownMenuItem
-            disabled={actions.isChanging}
-            onSelect={() => {
-              chosenDialogRef.current = "libraries";
+      {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields, and these are buttons. */}
+      <div
+        role="group"
+        aria-label="App and project"
+        className="flex shrink-0 items-center gap-0.5 rounded-lg border border-border bg-background/80 p-px shadow-md backdrop-blur"
+      >
+        {chrome.showProjectManagement && (
+          <ToolbarButton
+            className="max-md:hidden"
+            icon={House}
+            title="Home"
+            aria-label="Home"
+            // Not `disabled`, which would drop the keyboard while the project closes. The action itself does nothing then.
+            aria-disabled={actions.isChanging}
+            onClick={actions.goHome}
+          />
+        )}
+        {chrome.showSettings && (
+          <ToolbarButton
+            ref={settingsButtonRef}
+            className="max-md:hidden"
+            icon={Settings}
+            title="Settings"
+            aria-label="Open settings"
+            aria-disabled={actions.isChanging}
+            onClick={() => {
+              if (!actions.isChanging) setIsSettingsOpen(true);
+            }}
+          />
+        )}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <ToolbarButton ref={menuButtonRef} icon={Menu} title="Project menu" aria-label="Project menu" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="start"
+            sideOffset={4}
+            // The dialog opens once the menu is gone, so that the two never hold the keyboard and the pointer at once.
+            onCloseAutoFocus={() => {
+              openChosenDialogRef.current?.();
+              openChosenDialogRef.current = undefined;
             }}
           >
-            <Blocks className="w-4 h-4 mr-2" />
-            Libraries
-          </DropdownMenuItem>
-          {chrome.showProjectManagement && (
-            <DropdownMenuItem disabled={actions.isChanging} onSelect={actions.exportProject}>
-              <Download className="w-4 h-4 mr-2" />
-              Export Project
+            {(chrome.showProjectManagement || chrome.showSettings) && (
+              <div className="md:hidden">
+                {chrome.showProjectManagement && (
+                  <DropdownMenuItem disabled={actions.isChanging} onSelect={actions.goHome}>
+                    <House className="w-4 h-4 mr-2" />
+                    Home
+                  </DropdownMenuItem>
+                )}
+                {chrome.showSettings && (
+                  <DropdownMenuItem
+                    disabled={actions.isChanging}
+                    onSelect={() => {
+                      openChosenDialogRef.current = () => setIsSettingsOpen(true);
+                    }}
+                  >
+                    <Settings className="w-4 h-4 mr-2" />
+                    Settings
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuSeparator />
+              </div>
+            )}
+            <DropdownMenuItem
+              disabled={actions.isChanging}
+              onSelect={() => {
+                openChosenDialogRef.current = () => setIsLibrariesOpen(true);
+              }}
+            >
+              <Blocks className="w-4 h-4 mr-2" />
+              Libraries
             </DropdownMenuItem>
-          )}
-          {chrome.showSettings && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                disabled={actions.isChanging}
-                onSelect={() => {
-                  chosenDialogRef.current = "settings";
-                }}
-              >
-                <Settings className="w-4 h-4 mr-2" />
-                Settings
+            {chrome.showProjectManagement && (
+              <DropdownMenuItem disabled={actions.isChanging} onSelect={actions.exportProject}>
+                <Download className="w-4 h-4 mr-2" />
+                Export Project
               </DropdownMenuItem>
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
       <LibrariesDialog
-        isOpen={openDialog === "libraries"}
-        onOpenChange={closeDialog}
-        onReturnKeyboard={returnKeyboard}
+        isOpen={isLibrariesOpen}
+        onOpenChange={setIsLibrariesOpen}
+        onReturnKeyboard={() => menuButtonRef.current?.focus()}
       />
       {chrome.showSettings && (
         <SettingsDialog
-          open={openDialog === "settings"}
-          onOpenChange={closeDialog}
-          onReturnKeyboard={returnKeyboard}
+          open={isSettingsOpen}
+          onOpenChange={setIsSettingsOpen}
+          onReturnKeyboard={returnKeyboardFromSettings}
           assistant={assistant}
         />
       )}
@@ -161,27 +186,29 @@ export function ProjectHeader({ projectName, actions, assistant }: ProjectHeader
             onChange={(e) => setProjectNameValue(e.target.value)}
             onBlur={commitProjectRename}
             onKeyDown={handleProjectKeyDown}
-            className="h-8 w-48 min-w-32 bg-background/90 backdrop-blur border-border text-sm"
+            className="h-8 pointer-coarse:h-12 w-48 min-w-24 bg-background/90 backdrop-blur border-border text-sm"
             autoFocus
           />
           <button
             type="button"
-            className="flex items-center justify-center w-8 h-8 rounded-lg bg-background/80 backdrop-blur border border-border shadow-md hover:bg-background/90"
+            className="flex items-center justify-center w-8 h-8 pointer-coarse:h-12 rounded-lg bg-background/80 backdrop-blur border border-border shadow-md hover:bg-background/90"
             onMouseDown={(e) => {
               e.preventDefault();
               commitProjectRename();
             }}
+            title="Save name"
             aria-label="Save name"
           >
             <Check className="w-4 h-4" />
           </button>
           <button
             type="button"
-            className="flex items-center justify-center w-8 h-8 rounded-lg bg-background/80 backdrop-blur border border-border shadow-md hover:bg-background/90"
+            className="flex items-center justify-center w-8 h-8 pointer-coarse:h-12 rounded-lg bg-background/80 backdrop-blur border border-border shadow-md hover:bg-background/90"
             onMouseDown={(e) => {
               e.preventDefault();
               cancelProjectRename();
             }}
+            title="Cancel rename"
             aria-label="Cancel rename"
           >
             <X className="w-4 h-4" />
@@ -191,7 +218,7 @@ export function ProjectHeader({ projectName, actions, assistant }: ProjectHeader
         <button
           type="button"
           onClick={startEditingProject}
-          className="flex h-8 min-w-32 max-w-64 items-center gap-1.5 rounded-lg border border-border bg-background/80 px-3 text-sm font-medium shadow-md backdrop-blur hover:bg-background/90"
+          className="flex h-8 pointer-coarse:h-12 min-w-32 max-w-64 items-center gap-1.5 rounded-lg border border-border bg-background/80 px-3 text-sm font-medium shadow-md backdrop-blur hover:bg-background/90"
           aria-label="Rename project"
         >
           <span className="truncate">{projectName}</span>

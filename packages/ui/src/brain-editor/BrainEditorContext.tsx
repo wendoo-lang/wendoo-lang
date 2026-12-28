@@ -154,6 +154,11 @@ export interface BrainEditorConfig {
      * accessible name from this; a host that leaves it out gets a generic one.
      */
     label?: string;
+    /**
+     * The mark on the control that toggles the region, drawn at 16px and hidden
+     * from assistive technology. A host that leaves it out gets a generic one.
+     */
+    icon?: ReactNode;
   };
   /**
    * Sink for the printable document when the host cannot open the browser

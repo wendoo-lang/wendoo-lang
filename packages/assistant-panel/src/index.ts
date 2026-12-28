@@ -13,6 +13,7 @@ export type { AssistantIntroductionProps } from "./introduction/AssistantIntrodu
 export { AssistantIntroduction } from "./introduction/AssistantIntroduction";
 export type { AssistantPanelProps } from "./panel/AssistantPanel";
 export { AssistantPanel } from "./panel/AssistantPanel";
+export { AssistantGlyph } from "./panel/glyphs";
 export type { AssistantPanelStanding } from "./panel/panel-standing";
 export {
   brainKeyOf,

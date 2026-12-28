@@ -1,15 +1,27 @@
 import { useDocsSidebar } from "@wendoo/docs";
-import { Button, type ProfileChipProps } from "@wendoo/ui";
+import { Button, cn, type ProfileChipProps } from "@wendoo/ui";
 import { BookOpen, Info, type LucideIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 import { ProfileMenu } from "@/components/ProfileMenu";
 import { useEcosimEnvironment } from "@/contexts/ecosim-environment";
 import { pageIdentity } from "@/services/page-identity";
 
-/** An icon button of the app's toolbar. */
-export function ToolbarButton({ icon: Icon, ...props }: { icon: LucideIcon } & ComponentProps<typeof Button>) {
+/** An icon button of one of the app's toolbars. `aria-disabled` dims it, and its `onClick` still runs then. */
+export function ToolbarButton({
+  icon: Icon,
+  className,
+  ...props
+}: { icon: LucideIcon } & ComponentProps<typeof Button>) {
   return (
-    <Button variant="ghost" size="sm" className="h-7 w-7 p-0" {...props}>
+    <Button
+      variant="ghost"
+      size="sm"
+      className={cn(
+        "h-7 w-7 p-0 aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-transparent",
+        className
+      )}
+      {...props}
+    >
       <Icon className="h-4 w-4" aria-hidden="true" />
     </Button>
   );

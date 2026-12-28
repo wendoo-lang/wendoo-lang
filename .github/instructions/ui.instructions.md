@@ -105,7 +105,7 @@ Host apps supply a `BrainEditorConfig` object with:
 | `getDefaultBrain`            | `() => IBrainDef`             | Optional factory for creating new empty brains          |
 | `onTileDocs` | `(tileDef: IBrainTileDef) => void` | Optional callback opening a tile's documentation (docs integration) |
 | `docsIntegration` | `{ isOpen, toggle, close }` | Optional docs sidebar controls for the editor toolbar |
-| `sidePanel` | `{ isOpen, toggle, content, label? }` | Optional side region laid out beside the rules, holding host-supplied content; `label` is what the host calls the region, which its toggle takes its accessible name from |
+| `sidePanel` | `{ isOpen, toggle, content, label?, icon? }` | Optional side region laid out beside the rules, holding host-supplied content; `label` is what the host calls the region, which its toggle takes its accessible name from |
 | `telemetry` | `TelemetryProvider` | Optional sink for the editor's usage events (see Usage Events below); absent, the editor reports none |
 
 ### CustomLiteralType

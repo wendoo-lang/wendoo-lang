@@ -131,9 +131,11 @@ const target = getTargetActor(ctx);
 - `components/HomeIntroduction.tsx` is what home says of the app and the assistant, laid out by `Introduction`
   of `@wendoo/ui` and `AssistantIntroduction` of `@wendoo/assistant-panel`. Its rule is
   `docs/introduction-rule.ts`, drawn as the documentation draws rules
-- `ProjectHeader.tsx` stands over the simulation: the Home button, the project menu with Libraries,
-  Export and Settings, and the project's name. It holds the Libraries and Settings dialogs; a choice in the
-  menu opens one once the menu has closed, and closing it returns the keyboard to the menu button. A project is created, imported, opened and deleted on the home screen alone
+- `ProjectHeader.tsx` stands over the simulation: one toolbar with Home, Settings and the project
+  menu, which has Libraries and Export, and beside it the project's name. Below `md`, where the dashboard
+  collapses, Home and Settings are items of the menu, switched by CSS alone. It holds the Libraries and Settings
+  dialogs; one chosen in the menu opens once the menu has closed, and closing it returns the keyboard to the
+  button it was opened from. A project is created, imported, opened and deleted on the home screen alone
 - What a person does with projects is in `hooks/use-project-actions.ts`, used once in `App.tsx`: one change
   of project at a time, and a request made meanwhile does nothing. `hooks/use-project-notices.ts` tells of
   the changes they did not ask for by name
@@ -234,8 +236,8 @@ session contract is in `bridge-app.instructions.md` and the host end in
   browser; the webview sandbox blocks `window.print()`.
 - There is no home screen: the project manager is created without `allowsNoProject`, so the folder's
   project is always open.
-- `store.chrome` (`appChromeForMode`) gates the chrome: folder mode hides the Home button, Export and
-  Settings in the project menu, the profile chip, the Dev Panel (VS Code bridge and
+- `store.chrome` (`appChromeForMode`) gates the chrome: folder mode hides the Home and Settings
+  buttons, Export in the project menu, the profile chip, the Dev Panel (VS Code bridge and
   build-issues console), and the docs panel's links to standalone docs pages. The project
   menu with Libraries, the project rename, and the simulation panels stay.
 

@@ -974,7 +974,7 @@ the name stays the same.
 | `AssistantSidePanel` | mounts the same region with the new surface |
 | `SettingsDialog` | an Assistant row in place of "Assistant Service URL": the provider in use, and a button that opens the providers dialog |
 | `AppSettings` | drops `assistantServiceUrl`. The provider in use is kept in a storage entry of its own, since these settings are written as a whole and a Save would undo a choice made elsewhere |
-| `Sidebar` toolbar | the profile chip, at the left; about and documentation at the right. The home screen's header carries the same, with Settings. In a project, Settings is in the project's menu |
+| `Sidebar` toolbar | the profile chip, at the left; about and documentation at the right. The home screen's header carries the same, with Settings. In a project, Settings is on the toolbar over the simulation, and at phone width in its menu |
 
 The **profile chip** is the app's sign-in control, a component of `packages/ui`.
 It takes the name, picture, sign-in choices and actions as props, so `ui` depends

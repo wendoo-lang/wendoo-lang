@@ -158,8 +158,8 @@ Removing a profile's projects from a computer is deferred.
 
 ## The one set of projects
 
-Without sign-in the app has the shared workspace alone. In a project, the header holds a
-Home button, a menu, and the project's name. Nothing in it names a
+Without sign-in the app has the shared workspace alone. In a project, the header holds
+Home, Settings and a menu, and the project's name. Nothing in it names a
 workspace.
 
 The IndexedDB database is `<keyPrefix>-project-store`, at version 1. Projects of the

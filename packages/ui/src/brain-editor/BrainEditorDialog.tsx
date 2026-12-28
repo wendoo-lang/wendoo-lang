@@ -985,7 +985,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
                         aria-expanded={isSidePanelOpen}
                         aria-controls={kSidePanelRegionId}
                       >
-                        <PanelLeft className="h-4 w-4" aria-hidden="true" />
+                        {sidePanel?.icon ?? <PanelLeft className="h-4 w-4" aria-hidden="true" />}
                       </Button>
                       <span className="w-px h-5 bg-border" aria-hidden="true" />
                     </>
