@@ -94,7 +94,8 @@ src/
     scenes/               Boot -> Playground
 
   components/           React UI
-    Sidebar.tsx             Dashboard (stats, time scale, population)
+    Sidebar.tsx             Dashboard (playback, Liveliness, kinds, Dev Panel)
+    dashboard/              The sections of the Dashboard, and the chart's history
 
   services/             Platform services
     project-io.ts           The sim's part of a `.wendoo` document

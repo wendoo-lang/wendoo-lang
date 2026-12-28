@@ -27,7 +27,7 @@ export function isFolderHostMode(
 export interface AppChrome {
   /** The Home button, and Export in the project menu: what an app that keeps the projects itself offers. */
   readonly showProjectManagement: boolean;
-  /** Dev Panel: the VS Code bridge with its join-code flow, and the build-issues console. */
+  /** In the Dev Panel: the VS Code bridge with its join-code flow, and the build-issues console. */
   readonly showBridgePanel: boolean;
   /** The Settings button, with its dialog. */
   readonly showSettings: boolean;

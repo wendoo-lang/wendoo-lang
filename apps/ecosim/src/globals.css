@@ -12,8 +12,12 @@
   }
 }
 
-/* Phaser game container -- fills parent, which the canvas is fitted to */
+/*
+ * Phaser game container -- fills parent, which the canvas is fitted to.
+ * `flow-root` keeps the margin that centers the canvas inside the container.
+ */
 #game-container {
+  display: flow-root;
   width: 100%;
   height: 100%;
 }
@@ -93,6 +97,13 @@
   --color-ring: oklch(65% 0.14 258);
   /* Game backdrop -- app-local; the admired navy behind the simulation. */
   --color-canvas: #2d3561;
+  /* Solid button on a dashboard card. Its foreground ink reaches 4.5:1 on both. */
+  --color-panel-action: oklch(46% 0.13 264);
+  --color-panel-action-hover: oklch(52% 0.13 264);
+  /* The kinds' own hues, bright enough for lines and letters on a panel. */
+  --color-kind-carnivore: #ff6b74;
+  --color-kind-herbivore: #f4a261;
+  --color-kind-plant: #5fd19a;
   /* Brain editor canvas: deep navy recessed below the editor frame
      (--color-card 30%); rule cards sit between the desk and the frame. */
   --color-brain-desk-from: oklch(10% 0.028 262);

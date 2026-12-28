@@ -31,7 +31,7 @@ export function ConsoleOutputList({ rows, maxVisibleRows, testId, rowTestId, cla
     <ul
       data-testid={testId}
       data-maxrows={maxVisibleRows}
-      className={`${heightClass} select-text overflow-y-auto bg-background px-2 py-1 font-mono text-xs leading-5 text-muted-foreground ${className ?? ""}`}
+      className={`${heightClass} select-text overflow-y-auto bg-background px-2 py-1 font-mono text-[0.8125rem] leading-5 text-muted-foreground ${className ?? ""}`}
     >
       {rows.map((row, index) => (
         <li

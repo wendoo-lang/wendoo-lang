@@ -19,7 +19,13 @@
     "src/components/BridgeConnectionStatus.tsx",
     "src/components/CompileDiagnosticsConsole.tsx",
     "src/components/ConsoleOutputList.tsx",
-    "src/components/UninstallImpactMessage.tsx"
+    "src/components/UninstallImpactMessage.tsx",
+    "src/components/dashboard/ArchetypeCard.tsx",
+    "src/components/dashboard/DevPanel.tsx",
+    "src/components/dashboard/FoldButton.tsx",
+    "src/components/dashboard/LivelinessSection.tsx",
+    "src/components/dashboard/PanelSlider.tsx",
+    "src/components/dashboard/PlaybackSection.tsx"
   ],
   "exclude": ["node_modules", "dist"]
 }

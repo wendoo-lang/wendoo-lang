@@ -7,7 +7,7 @@ Every actor of one kind runs the same brain, each with its own copy. A brain is 
 ## Getting Started
 
 1. **Watch.** Let the world run and see how each kind behaves with the brain it starts with. In a new project, herbivores graze when their energy is low and run from a carnivore nearby, carnivores hunt herbivores, and plants shoot at a carnivore that comes near.
-2. **Edit a brain.** Select **Edit Brain** in the section of one kind. Add tiles to build a rule, then select **OK** to save: every actor of that kind starts the saved brain at once.
+2. **Edit a brain.** Select **Edit Brain** on the card of one kind. Add tiles to build a rule, then select **OK** to save: every actor of that kind starts the saved brain at once.
 3. **Change the world.** Move a kind's **Population** slider to change how many of that kind the world keeps, and the **Time Scale** slider to run the simulation slower or faster.
 
 ## The Challenge
@@ -56,19 +56,19 @@ Several rules can fire on the same frame. When more than one of them moves or tu
 
 ## The Dashboard
 
-The **Dashboard** panel beside the world holds the controls.
+The dashboard is the panel beside the world. It holds the controls.
 
-- **Liveliness**, at the top, is the score described below.
-- **Play/Pause** starts and stops the simulation.
+- The round button at the top pauses the simulation, and starts it again.
 - **Time Scale** sets how fast the simulation runs, from 0.0x to 2.0x in steps of 0.1. At 1.0x, the default, a second of simulation time takes one second. Every time the docs give in seconds is in seconds of simulation time.
-- **Carnivore**, **Herbivore** and **Plant** each have a section, which the arrow beside the name folds and unfolds. Each shows how many of that kind are **alive** and:
-  - **avg**: the average lifespan of that kind, in seconds, the same one the Liveliness score uses (see Liveliness below for how it is found);
-  - **best**: the longest any actor of that kind has lived, in seconds;
-  - **nrg**: the average energy of the living actors of that kind, as a whole number;
-  - **Population**: the number of actors of that kind the world keeps, from 0 to 100, described below;
-  - **Edit Brain**: opens the brain editor on that kind's brain.
-- Below the sections are the time the simulation has run, in minutes and seconds of simulation time, and the number of actors that have died.
-- **Debug Draw** draws extra markings over the world: the outline of every body, a grid shaded by how many actors are in each of its squares, an arrow on each actor whose length shows how hard it pushes forward, and a moving dashed line from each actor to what its `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump` found on that frame.
+- **Liveliness** is the score described below. The chart under it shows something else: how many of each kind were alive over the last minute of simulation time. Each kind has a line in its own color, with its first letter at the end: **C** for carnivores, **H** for herbivores and **P** for plants. The top of the chart is the largest number in that minute. Below the chart are the time the simulation has run, in minutes and seconds of simulation time, and the number of actors that have died. Select the name **Liveliness** to fold this section down to the score, and again to unfold it.
+- **Carnivore**, **Herbivore** and **Plant** each have a card, which folds in the same way. A folded card shows only how many of that kind are **alive** and **Edit Brain**. An unfolded card also has:
+  - **Average life**: the average lifespan of that kind, in minutes and seconds, the same one the Liveliness score uses (see Liveliness below for how it is found);
+  - **Longest**: the longest life of the actors of that kind that have died, in minutes and seconds, or `--` before any has died;
+  - **Energy**: the average energy of the living actors of that kind, as a percentage of the most they can have;
+  - **Population**: the number of actors of that kind the world keeps, from 0 to 100, described below.
+- **Edit Brain** opens the brain editor on that kind's brain. When the brain has problems, their number stands below the name. Select it to list them.
+- **Dev Panel**, at the end, folds and unfolds in the same way. It holds **Debug Draw** and the connection to VS Code, which `concept:vscode` describes.
+  - **Debug Draw** draws extra markings over the world: the outline of every body, a grid shaded by how many actors are in each of its squares, an arrow on each actor whose length shows how hard it pushes forward, and a moving dashed line from each actor to what its `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump` found on that frame.
 
 The buttons at the top of the panel open this page (**About**) and the docs (**Documentation**).
 
@@ -90,7 +90,7 @@ A new actor appears at a random place clear of the obstacles, with its starting 
 
 ## Liveliness
 
-The Liveliness score rewards carnivores and herbivores that live long at the same time. It is based on the average lifespan of each of the two kinds, in seconds of simulation time, which the Dashboard shows as **avg**:
+The Liveliness score rewards carnivores and herbivores that live long at the same time. It is based on the average lifespan of each of the two kinds, in seconds of simulation time, which the dashboard shows as **Average life**:
 
 - once at least one actor of a kind has died, its average lifespan is the average of the lifespans of all that kind's actors that have died;
 - before any has died, it is the total time all that kind's actors have lived, divided by the number alive, or 0 when none is alive.

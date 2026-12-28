@@ -96,13 +96,13 @@ const DEFAULT_UI_PREFS: UiPreferences = {
   debugEnabled: false,
 };
 
-// -- Collapsed archetypes (global, not per-project) --
+// -- Collapsed dashboard sections by name: the archetypes and "liveliness" (global, not per-project) --
 
-const COLLAPSED_ARCHETYPES_KEY = `${simName}:collapsed-archetypes`;
+const COLLAPSED_SECTIONS_KEY = `${simName}:collapsed-archetypes`;
 
-function loadCollapsedArchetypes(): Record<string, boolean> {
+function loadCollapsedSections(): Record<string, boolean> {
   try {
-    const raw = localStorage.getItem(COLLAPSED_ARCHETYPES_KEY);
+    const raw = localStorage.getItem(COLLAPSED_SECTIONS_KEY);
     if (raw) return JSON.parse(raw) as Record<string, boolean>;
   } catch {
     // corrupted data
@@ -110,9 +110,9 @@ function loadCollapsedArchetypes(): Record<string, boolean> {
   return {};
 }
 
-function persistCollapsedArchetypes(value: Record<string, boolean>): void {
+function persistCollapsedSections(value: Record<string, boolean>): void {
   try {
-    localStorage.setItem(COLLAPSED_ARCHETYPES_KEY, JSON.stringify(value));
+    localStorage.setItem(COLLAPSED_SECTIONS_KEY, JSON.stringify(value));
   } catch {
     // storage full or unavailable
   }
@@ -199,7 +199,7 @@ export class EcosimEnvironmentStore {
 
   private _uiPreferences: UiPreferences = { ...DEFAULT_UI_PREFS };
   private readonly _uiPreferencesListeners = new Set<() => void>();
-  private _collapsedArchetypes: Record<string, boolean> = loadCollapsedArchetypes();
+  private _collapsedSections: Record<string, boolean> = loadCollapsedSections();
   private _devPanelCollapsed: boolean = loadDevPanelCollapsed();
 
   private readonly _desiredCounts: DesiredCounts;
@@ -852,15 +852,15 @@ export class EcosimEnvironmentStore {
     }
   }
 
-  // -- Collapsed archetypes (global) --
+  // -- Collapsed dashboard sections by name: the archetypes and "liveliness" (global) --
 
-  getCollapsedArchetypes(): Record<string, boolean> {
-    return this._collapsedArchetypes;
+  getCollapsedSections(): Record<string, boolean> {
+    return this._collapsedSections;
   }
 
-  updateCollapsedArchetypes(value: Record<string, boolean>): void {
-    this._collapsedArchetypes = value;
-    persistCollapsedArchetypes(value);
+  updateCollapsedSections(value: Record<string, boolean>): void {
+    this._collapsedSections = value;
+    persistCollapsedSections(value);
   }
 
   // -- Collapsed Dev Panel (global) --

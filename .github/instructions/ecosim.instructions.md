@@ -161,6 +161,11 @@ const target = getRuleTarget(ctx);
   collapses, Home and Settings are items of the menu, switched by CSS alone. It holds the Libraries and Settings
   dialogs; one chosen in the menu opens once the menu has closed, and closing it returns the keyboard to the
   button it was opened from. A project is created, imported, opened and deleted on the home screen alone
+- Dashboard: `components/Sidebar.tsx` reads the store and holds what is folded; the sections are in
+  `components/dashboard/` and keep no state, so `dashboard.spec.ts` calls them as functions. The chart draws
+  `population-chart.ts`, a history the panel builds from the score snapshots it is given; nothing else polls the
+  engine for it. The Dev Panel is always there, since Debug Draw is; its VS Code bridge part follows
+  `chrome.showBridgePanel` and the setting. Text is 13px at least, with sizes and widths in rem
 - What a person does with projects is in `hooks/use-project-actions.ts`, used once in `App.tsx`: one change
   of project at a time, and a request made meanwhile does nothing. `hooks/use-project-notices.ts` tells of
   the changes they did not ask for by name
@@ -287,8 +292,8 @@ session contract is in `bridge-app.instructions.md` and the host end in
 - There is no home screen: the project manager is created without `allowsNoProject`, so the folder's
   project is always open.
 - `store.chrome` (`appChromeForMode`) gates the chrome: folder mode hides the Home and Settings
-  buttons, Export in the project menu, the profile chip, the Dev Panel (VS Code bridge and
-  build-issues console), and the docs panel's links to standalone docs pages. The project
+  buttons, Export in the project menu, the profile chip, the VS Code bridge and
+  build-issues console of the Dev Panel, and the docs panel's links to standalone docs pages. The project
   menu with Libraries, the project rename, and the simulation panels stay.
 
 ## Analytics Events
@@ -333,7 +338,7 @@ a cancel or a failure, except `assistant.provider.fail`, `assistant.turn.fail` a
 | `session.interact` | ecosim | the first pointer press or key press on the page, once per page load | -- |
 | `account.sign-in` | ecosim | someone has signed in to the app in this tab, from the chip or the assistant, after an expiry too; adding a permission, a renewal and a reload send nothing | -- |
 | `account.sign-out` | ecosim | someone has signed out of the app in this tab, from the chip or the providers dialog; an expiry, another person signing in, and a sign-out in another tab send nothing | -- |
-| `sim.play` / `sim.pause` | ecosim | the Play/Pause switch turns the simulation on or off; the autoplay at load emits no `sim.play` | -- |
+| `sim.play` / `sim.pause` | ecosim | the round button of the dashboard pauses or resumes the simulation; the autoplay at load emits no `sim.play` | -- |
 | `debug.toggle` | ecosim | the Debug Draw switch flips | `enabled` |
 | `brain.edit` | ecosim | Edit Brain opens the brain editor | `archetype` |
 | `brain.submit` | ecosim | a brain the editor saved is stored in the project | `archetype` |

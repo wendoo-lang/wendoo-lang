@@ -24,23 +24,26 @@ interface BrainErrorBadgeProps {
   brainName: string;
 }
 
-/** Error badge on a brain entry: an icon, the error count, and the chevron toggling the diagnostics list. */
+/** Error badge on a brain entry: an icon, how many errors there are, and the chevron toggling the diagnostics list. */
 export function BrainErrorBadge({ count, expanded, onToggle, brainName }: BrainErrorBadgeProps) {
+  const noun = count === 1 ? "problem" : "problems";
   return (
     <button
       type="button"
       data-testid="brain-error-badge"
       aria-expanded={expanded}
-      aria-label={`Problems in ${brainName}`}
-      className="flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium text-destructive hover:bg-muted"
+      aria-label={`${count} ${noun} in ${brainName}`}
+      className="flex min-h-9 pointer-coarse:min-h-11 w-full cursor-pointer items-center gap-1.5 rounded-lg text-sm font-medium"
       onClick={onToggle}
     >
-      <CircleAlert aria-hidden="true" className="h-3.5 w-3.5" />
-      <span data-testid="brain-error-count">{count}</span>
+      <CircleAlert aria-hidden="true" className="size-4 text-destructive" />
+      <span>
+        <span data-testid="brain-error-count">{count}</span> {noun}
+      </span>
       {expanded ? (
-        <ChevronDown aria-hidden="true" className="h-3 w-3" />
+        <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground" />
       ) : (
-        <ChevronRight aria-hidden="true" className="h-3 w-3" />
+        <ChevronRight aria-hidden="true" className="size-4 text-muted-foreground" />
       )}
     </button>
   );

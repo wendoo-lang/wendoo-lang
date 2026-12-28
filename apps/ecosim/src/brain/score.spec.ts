@@ -1,6 +1,6 @@
 /**
  * Pins the one average lifespan the score snapshot carries for each kind of
- * actor. The Dashboard's "avg" and the ecosystem score both read
+ * actor. The Dashboard's average life and the ecosystem score both read
  * `avgLifespan` from the snapshot, so the two cannot disagree: the completed
  * lifespans over the deaths once a death is recorded, before that the
  * survival time accumulated by `update` over the number alive.

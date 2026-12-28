@@ -165,7 +165,8 @@ apps/ecosim/
 
     components/
       ProjectHeader.tsx          # Project menu, project name and rename
-      Sidebar.tsx                # Dashboard: stats, time slider, population, edit buttons
+      Sidebar.tsx                # Dashboard: playback, Liveliness, archetype cards, Dev Panel
+      dashboard/                 # The sections of the dashboard, and the history its chart draws
 
     docs/
       docs-registry.ts           # Builds docs registry from manifest + globbed markdown
@@ -770,7 +771,7 @@ Full-height flex container with dark background:
 +----------------------------------------------+------------+
 |                                               |            |
 |            Phaser Game Canvas                 |  Sidebar   |
-|            (flex-1, min-w-0)                  |  (w-64)    |
+|            (flex-1, min-w-0)                  |  (w-80)    |
 |                                               |            |
 +----------------------------------------------+------------+
 
@@ -785,17 +786,22 @@ On mobile (below md breakpoint): Sidebar is a fixed right-side panel (z-50) with
 
 Top to bottom:
 
-1. **Toolbar**: Docs toggle button (BookOpen icon)
-2. **Header**: "Dashboard" title + ecosystem score display
-3. **Time Scale**: Slider 0-2x (0.1 steps) with current multiplier label
-4. **Per-Archetype Sections** (carnivore, herbivore, plant):
-   - Colored icon + label + alive count
-   - Stats grid (3 columns): avg lifespan (sec), best lifespan, avg energy
-   - Population slider (0-100, 200ms debounce)
-   - "Edit Brain" button
-5. **Footer Stats**: Elapsed time (M:SS format), total death count
-6. **Toggle Debug** button
-7. **GitHub link** (pinned to bottom)
+1. **Toolbar**: the profile chip at the left, About and Documentation at the right. It stays while the rest scrolls
+2. **Playback**: round play/pause button, labeled with what pressing it does, and the Time Scale slider, 0-2x (0.1 steps), with its value, in one row
+3. **Liveliness**: the ecosystem score as a large figure, the chart of the populations, elapsed time (M:SS) and total death count. Its name is the control that folds it down to the name and the score. The history goes on while it is folded
+4. **Card per archetype** (carnivore, herbivore, plant):
+   - The archetype's tile art, name and alive count, which together are the control that folds the card, and the "Edit Brain" button. A folded card keeps these
+   - The number of problems in the brain, when it has any, which expands their list
+   - Average life and Longest (M:SS), and average Energy as a percentage of the most an actor can have. Longest is of completed lives, and "--" while there is none
+   - Population slider (0-100, saved after 200ms without a change) with its value, in one row
+5. **Dev Panel**, folding: the Debug Draw switch, and the VS Code bridge with its build issues where the host and the settings show it
+6. **GitHub link**
+
+What is folded is kept in the browser, for all projects. An alert stands above the cards when the brains could not be loaded, since Edit Brain is unavailable then.
+
+The chart shows how many of each archetype were alive over the last 60 seconds of simulation time, one line each in the archetype's color, named at its end by a letter. Its scale runs from 0 to the largest number in the history. The lines are set apart by a line's width, so equal counts do not hide each other. The history is built from the score snapshots the panel is given: it stands still while no simulation time passes and starts over when the time goes back, as it does with another project or a rebuilt world. The chart has a text alternative with the current numbers.
+
+The panel is 20rem wide from `lg` up and 18rem between `md` and `lg`; as a slide-in panel it is at most 20rem and 88% of the screen. Text is 13px at least and has a contrast of 4.5 to 1 or more. Controls are 44px high under a coarse pointer and 36px or more otherwise.
 
 ### Brain Editor Dialog
 
@@ -1039,7 +1045,7 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 
 **Deliverables**:
 
-- `components/Sidebar.tsx`: complete dashboard with all sections (time slider, per-archetype stats, population sliders, edit brain buttons, footer stats, debug toggle, GitHub link). Mobile responsive (slide-in panel, backdrop).
+- `components/Sidebar.tsx`: complete dashboard with all sections (playback, Liveliness with its chart, archetype cards, Dev Panel, GitHub link). Mobile responsive (slide-in panel, backdrop).
 - `brain-editor-config.tsx`: BrainEditorConfig builder with data type icons, names, variable factory predicate, Vector2 custom literal type (dual number inputs with validation), getDefaultBrain() loader
 - App.tsx: full layout wiring -- scene ready callback, score polling (250ms + dedup), time speed sync, population count sync (load from the project), brain editor open/close state, mobile sidebar toggle
 - `services/starter-project.ts`: the starter project, its brains for `getDefaultBrain()`, and seeding a folder project from it

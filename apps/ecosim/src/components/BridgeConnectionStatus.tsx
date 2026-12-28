@@ -87,17 +87,17 @@ export function BridgeConnectionStatus({
 
   return (
     <>
-      <output data-testid="bridge-status" data-state={view} className={`text-xs font-mono ${color}`}>
+      <output data-testid="bridge-status" data-state={view} className={`text-[0.8125rem] font-mono ${color}`}>
         {view === "connecting" ? status : STATUS_LABELS[view]}
       </output>
       {errorCode !== undefined && (
-        <div data-testid="bridge-hold-notice" data-code={errorCode} className="space-y-1.5 text-xs">
+        <div data-testid="bridge-hold-notice" data-code={errorCode} className="space-y-1.5 text-[0.8125rem]">
           <p>{holdMessage(errorCode)}</p>
           {errorCode === BridgeSessionErrorCode.PROTOCOL_VERSION_MISMATCH ? (
             <button
               type="button"
               data-testid="bridge-reload"
-              className="rounded border px-2 py-0.5 transition-colors hover:bg-muted"
+              className="min-h-9 pointer-coarse:min-h-11 cursor-pointer rounded-lg border px-3 transition-colors hover:bg-muted"
               onClick={() => {
                 window.location.reload();
               }}
@@ -108,7 +108,7 @@ export function BridgeConnectionStatus({
             <button
               type="button"
               data-testid="bridge-reconnect"
-              className="rounded border px-2 py-0.5 transition-colors hover:bg-muted"
+              className="min-h-9 pointer-coarse:min-h-11 cursor-pointer rounded-lg border px-3 transition-colors hover:bg-muted"
               onClick={onReconnect}
             >
               Reconnect
@@ -118,12 +118,12 @@ export function BridgeConnectionStatus({
       )}
       {joinCode && (status === "connected" || status === "reconnecting") && (
         <div className="flex items-center gap-1.5">
-          <span data-testid="bridge-join-code" className="text-xs font-mono text-foreground truncate">
+          <span data-testid="bridge-join-code" className="text-[0.8125rem] font-mono text-foreground truncate">
             {joinCode}
           </span>
           <button
             type="button"
-            className="shrink-0 p-0.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+            className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             aria-label={copied ? "Copied to clipboard" : "Copy join code"}
             onClick={() => {
               void navigator.clipboard.writeText(joinCode);
@@ -131,11 +131,7 @@ export function BridgeConnectionStatus({
               setTimeout(() => setCopied(false), 1500);
             }}
           >
-            {copied ? (
-              <Check className="h-3.5 w-3.5" aria-hidden="true" />
-            ) : (
-              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
+            {copied ? <Check className="size-4" aria-hidden="true" /> : <Copy className="size-4" aria-hidden="true" />}
           </button>
         </div>
       )}
