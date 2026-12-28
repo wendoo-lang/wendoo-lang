@@ -26,7 +26,7 @@ engine respawns a replacement after the archetype's delay, so the population
 holds steady while individuals come and go.
 
 The crates block line of sight, so a creature loses track of prey that ducks
-behind one, and steers around them.
+behind one. A wandering creature steers around them, and around the walls.
 
 Your only way to affect the simulation is physical: creatures are unanchored
 parts, so you can walk into them and shove them. There is no player sensor in

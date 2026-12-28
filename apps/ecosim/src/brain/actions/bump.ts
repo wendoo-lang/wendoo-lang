@@ -18,6 +18,8 @@ import {
 import { EcosimHostActions } from "@/brain/abi-ids";
 import { clearRuleTarget, hasArg, setRuleTarget } from "@/brain/actions/utils";
 import type { Actor, Archetype } from "@/brain/actor";
+import { actorBodyRadius } from "@/brain/archetypes";
+import type { Barrier, BarrierKind, Referent } from "@/brain/barrier";
 import { getSelf } from "@/brain/execution-context-types";
 import { ICON_BASE } from "@/brain/icon-base";
 import { TargetActorCapabilityBitSet, TileIds } from "@/brain/tileids";
@@ -25,12 +27,16 @@ import { TargetActorCapabilityBitSet, TileIds } from "@/brain/tileids";
 const Carnivore = mod(TileIds.Modifier.ActorKindCarnivore);
 const Herbivore = mod(TileIds.Modifier.ActorKindHerbivore);
 const Plant = mod(TileIds.Modifier.ActorKindPlant);
+const Obstacle = mod(TileIds.Modifier.BarrierKindObstacle);
+const Wall = mod(TileIds.Modifier.BarrierKindWall);
 
-const callDef = mkCallDef(bag(optional(choice(Carnivore, Herbivore, Plant))));
+const callDef = mkCallDef(bag(optional(choice(Carnivore, Herbivore, Plant, Obstacle, Wall))));
 
 const kActorKindCarnivoreSlotId = getSlotId(callDef, Carnivore);
 const kActorKindHerbivoreSlotId = getSlotId(callDef, Herbivore);
 const kActorKindPlantSlotId = getSlotId(callDef, Plant);
+const kBarrierKindObstacleSlotId = getSlotId(callDef, Obstacle);
+const kBarrierKindWallSlotId = getSlotId(callDef, Wall);
 
 /**
  * The actor `bump` senses among those `self` touched this frame: the first
@@ -57,10 +63,38 @@ function findBumpedActor(self: Actor, args: ReadonlyList<Value>): Actor | undefi
   return undefined;
 }
 
+/** Widest gap in pixels between a creature's body and a barrier at which the two touch. */
+const TOUCH_GAP_PX = 1;
+
+/** The barrier of `kind` that `self`'s body touches, the nearest when it touches several; undefined when none. */
+function findBumpedBarrier(self: Actor, kind: BarrierKind): Barrier | undefined {
+  const reach = actorBodyRadius(self.archetype) + TOUCH_GAP_PX;
+  let nearest: Barrier | undefined;
+  let nearestDistSq = reach * reach;
+  for (const barrier of self.engine.barriers) {
+    if (barrier.kind !== kind) continue;
+    const point = barrier.nearestPoint(self.sprite.x, self.sprite.y);
+    const dx = point.X - self.sprite.x;
+    const dy = point.Y - self.sprite.y;
+    const distSq = dx * dx + dy * dy;
+    if (distSq > nearestDistSq) continue;
+    nearestDistSq = distSq;
+    nearest = barrier;
+  }
+  return nearest;
+}
+
+/** What `bump` senses under the call's kind filter: a barrier for `obstacle` and `wall`, else an actor. */
+function findBumped(self: Actor, args: ReadonlyList<Value>): Referent | undefined {
+  if (hasArg(args, kBarrierKindObstacleSlotId)) return findBumpedBarrier(self, "obstacle");
+  if (hasArg(args, kBarrierKindWallSlotId)) return findBumpedBarrier(self, "wall");
+  return findBumpedActor(self, args);
+}
+
 function execBump(ctx: ExecutionContext, args: ReadonlyList<Value>): Value {
   try {
     const self = getSelf(ctx);
-    const bumped = self ? findBumpedActor(self, args) : undefined;
+    const bumped = self ? findBumped(self, args) : undefined;
     if (bumped) {
       setRuleTarget(ctx, bumped, [bumped]);
       return TRUE_VALUE;
@@ -100,5 +134,15 @@ export const modifiers: ModifierTileInput[] = [
     id: TileIds.Modifier.ActorKindPlant,
     label: "plant",
     iconUrl: `${ICON_BASE}/plant.svg`,
+  },
+  {
+    id: TileIds.Modifier.BarrierKindObstacle,
+    label: "obstacle",
+    iconUrl: `${ICON_BASE}/obstacle.svg`,
+  },
+  {
+    id: TileIds.Modifier.BarrierKindWall,
+    label: "wall",
+    iconUrl: `${ICON_BASE}/wall.svg`,
   },
 ];

@@ -7,31 +7,31 @@
 
 # Far Away
 
-Makes `see` count only actors at least 300 pixels away, and ignore every actor closer than that. Two far away tiles lengthen the distance to 424.3 pixels, and three to 519.6 pixels.
+Makes `see` count only what is at least 300 pixels away, and ignore everything closer than that. Two far away tiles lengthen the distance to 424.3 pixels, and three to 519.6 pixels.
 
 ---
 
 Place `tile:tile.modifier->modifier.distance.faraway` after `tile:tile.sensor->sensor.see`. No other tile takes it. Up to three can be placed after one `tile:tile.sensor->sensor.see`, and it cannot be combined with `tile:tile.modifier->modifier.distance.nearby`: the editor reports a fourth far away, or far away and nearby together, as a problem.
 
-The distance is measured from the actor's center to the other actor's center.
+The distance is measured from the actor's center to the other actor's center. With `tile:tile.modifier->modifier.barrier_kind.obstacle` or `tile:tile.modifier->modifier.barrier_kind.wall`, it is measured from the actor's center to the nearest point of the obstacle's or wall's surface.
 
 ## It Is a Cutoff
 
-Far away does not mean "the farthest one". It removes every actor closer than the distance from the ones that count. When no actor is at least that far away, `tile:tile.sensor->sensor.see` returns false. If the only carnivore in sight is 200 pixels away, `tile:tile.sensor->sensor.see` with carnivore and far away returns false, because no carnivore is at least 300 pixels away.
+Far away does not mean "the farthest one". It removes everything closer than the distance from what counts. When nothing that counts is at least that far away, `tile:tile.sensor->sensor.see` returns false. If the only carnivore in sight is 200 pixels away, `tile:tile.sensor->sensor.see` with carnivore and far away returns false, because no carnivore is at least 300 pixels away.
 
-Among the actors far enough away, the target is the nearest one.
+Among those far enough away, the target is the nearest one.
 
 ## More Than One
 
-| Far away tiles | Counts actors at least | Distances that count |
-| -------------- | ---------------------- | -------------------- |
-| 1              | 300 px away            | 300 to 600 px        |
-| 2              | 424.3 px away          | 424.3 to 600 px      |
-| 3              | 519.6 px away          | 519.6 to 600 px      |
+| Far away tiles | Counts what is at least | Distances that count |
+| -------------- | ----------------------- | -------------------- |
+| 1              | 300 px away             | 300 to 600 px        |
+| 2              | 424.3 px away           | 424.3 to 600 px      |
+| 3              | 519.6 px away           | 519.6 to 600 px      |
 
 A second far away does not double 300 pixels to 600. The distance is 300 pixels times the square root of the number of far away tiles: 300, then 300 times the square root of 2, which is 424.3, then 300 times the square root of 3, which is 519.6.
 
-Sight reaches only 600 pixels, so each far away tile narrows the distances at which an actor can be seen, instead of reaching farther.
+Sight reaches only 600 pixels, so each far away tile narrows the distances at which something can be seen, instead of reaching farther.
 
 ## Example
 

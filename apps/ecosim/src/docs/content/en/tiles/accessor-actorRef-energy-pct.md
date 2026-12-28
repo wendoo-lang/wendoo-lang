@@ -27,6 +27,7 @@ The value is read only: the editor does not offer `tile:tile.op->assign` after i
 ## Behavior
 
 - If the actor before it is a value that is **nothing**, which means there is no value at all, such as an actor variable holding nothing or an actor that has died, energy pct returns nothing, and a comparison with it is false. `concept:nothing` has the details.
+- An obstacle and a wall have no energy: after one of them, energy pct returns nothing too.
 
 ## Examples
 

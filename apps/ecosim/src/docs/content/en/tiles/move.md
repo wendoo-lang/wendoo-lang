@@ -12,15 +12,15 @@ Place `tile:tile.actuator->actuator.move` on the **DO** side of a rule, with its
 
 ## Modifiers
 
-| Modifier                                         | Description                                                                                                                                                                                             |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tile:tile.modifier->modifier.movement.forward`  | Moves straight ahead, the way the actor faces, without turning. Move does the same with no direction modifier.                                                                                         |
-| `tile:tile.modifier->modifier.movement.toward`   | Turns toward the target and moves forward at the same time.                                                                                                                                            |
-| `tile:tile.modifier->modifier.movement.awayfrom` | Turns away from the target and moves forward at the same time.                                                                                                                                         |
-| `tile:tile.modifier->modifier.movement.avoid`    | Turns away from the target while the target is within 120 pixels, and has no effect while it is farther away. Within 40 pixels, it also moves forward, harder the more it faces away from the target.  |
-| `tile:tile.modifier->modifier.movement.wander`   | Moves toward a place in the world chosen at random, and chooses a new place every 2 to 7 seconds.                                                                                                     |
-| `tile:tile.modifier->modifier.quickly`           | Moves and turns faster. Up to three can be placed. See "Speed" below.                                                                                                                                  |
-| `tile:tile.modifier->modifier.slowly`            | Moves and turns slower. Up to three can be placed. See "Speed" below.                                                                                                                                  |
+| Modifier                                         | Description                                                                                                                                                                                           |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tile:tile.modifier->modifier.movement.forward`  | Moves straight ahead, the way the actor faces, without turning. Move does the same with no direction modifier.                                                                                        |
+| `tile:tile.modifier->modifier.movement.toward`   | Turns toward the target and moves forward at the same time.                                                                                                                                           |
+| `tile:tile.modifier->modifier.movement.awayfrom` | Turns away from the target and moves forward at the same time.                                                                                                                                        |
+| `tile:tile.modifier->modifier.movement.avoid`    | Turns away from the target while the target is within 120 pixels, and has no effect while it is farther away. Within 40 pixels, it also moves forward, harder the more it faces away from the target. |
+| `tile:tile.modifier->modifier.movement.wander`   | Moves toward a place in the world chosen at random, steering away from walls and obstacles that are close, and chooses a new place every 2 to 7 seconds.                                              |
+| `tile:tile.modifier->modifier.quickly`           | Moves and turns faster. Up to three can be placed. See "Speed" below.                                                                                                                                 |
+| `tile:tile.modifier->modifier.slowly`            | Moves and turns slower. Up to three can be placed. See "Speed" below.                                                                                                                                 |
 
 - At most one of forward, toward, away from, avoid and wander can be placed. With none, the actor moves forward.
 - Quickly and slowly cannot both be placed.
@@ -28,10 +28,10 @@ Place `tile:tile.actuator->actuator.move` on the **DO** side of a rule, with its
 
 ## Parameters
 
-| Parameter                                 | Type     | Description                                                                                                                                                                                       |
-| ----------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| (anonymous)                               | `Actor`  | The actor to move toward, away from, or avoid, placed directly after toward, away from or avoid. Optional. Default: the rule's target, described under "The Target" below.                         |
-| `tile:tile.parameter->parameter.priority` | `Number` | How much this move counts when other moves and turns act on the same frame, described under "Priority" below. Optional. Default: `0.5`.                                                            |
+| Parameter                                 | Type     | Description                                                                                                                                                                                  |
+| ----------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| (anonymous)                               | `Actor`  | The actor, obstacle or wall to move toward, away from, or avoid, placed directly after toward, away from or avoid. Optional. Default: the rule's target, described under "The Target" below. |
+| `tile:tile.parameter->parameter.priority` | `Number` | How much this move counts when other moves and turns act on the same frame, described under "Priority" below. Optional. Default: `0.5`.                                                      |
 
 An actor can be placed only after toward, away from or avoid. After forward, after wander, or with no direction modifier, the editor reports it as a problem.
 
@@ -55,15 +55,17 @@ An actor takes a moment to speed up when its move starts to fire, and slows to a
 
 ## The Target
 
-Toward, away from and avoid act on a target. With an actor placed after the modifier, that actor is the target. With none placed, the target is the rule's target:
+Toward, away from and avoid act on a target. With an actor placed after the modifier, that actor is the target. An obstacle or a wall can be the target too, placed there as `it` or in an actor variable. With none placed, the target is the rule's target:
 
-- the actor that `tile:tile.sensor->sensor.see` on the rule's **WHEN** side found: the nearest one that its modifiers allowed;
-- the actor that `tile:tile.sensor->sensor.bump` on the rule's WHEN side is touching;
+- the actor, obstacle or wall that `tile:tile.sensor->sensor.see` on the rule's **WHEN** side found: the nearest one that its modifiers allowed;
+- the actor, obstacle or wall that `tile:tile.sensor->sensor.bump` on the rule's WHEN side is touching;
 - in a child rule whose WHEN side holds neither, the target of its parent rule, or of the nearest rule above it that has one.
 
-In a rule with no `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump` on its WHEN side or above it, there is no target, and move with toward, away from or avoid has no effect. On a frame where the see or bump that sets the rule's target returns false, there is no target either, even if the sensor found an actor on the frame before; that matters in a rule that fires while its sensor returns false, such as one whose WHEN side is `tile:tile.op->not` followed by see. `tile:tile.literal->struct:<ActorRef>->it`, placed after the modifier, stands for the rule's target; the editor reports it as a problem in a rule with no target.
+In a rule with no `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump` on its WHEN side or above it, there is no target, and move with toward, away from or avoid has no effect. On a frame where the see or bump that sets the rule's target returns false, there is no target either, even if the sensor found something on the frame before; that matters in a rule that fires while its sensor returns false, such as one whose WHEN side is `tile:tile.op->not` followed by see. `tile:tile.literal->struct:<ActorRef>->it`, placed after the modifier, stands for the rule's target; the editor reports it as a problem in a rule with no target.
 
-**Away from with `see` and no actor placed** moves away from the point midway between the two nearest actors that `tile:tile.sensor->sensor.see` found, of those that its modifiers allowed, or from the one actor when it found only one. With `tile:tile.sensor->sensor.bump`, or with an actor placed after it, including `tile:tile.literal->struct:<ActorRef>->it`, it moves away from that one actor.
+**Away from with `see` and no actor placed** moves away from the point midway between the two nearest actors, obstacles or walls that `tile:tile.sensor->sensor.see` found, of those that its modifiers allowed, or from the one it found when it found only one. With `tile:tile.sensor->sensor.bump`, or with an actor placed after it, including `tile:tile.literal->struct:<ActorRef>->it`, it moves away from that one target.
+
+**An obstacle or a wall** is large, so move acts on the point of its surface that is nearest to the actor's center. Toward heads for that point, away from heads straight away from it, and avoid measures its 120 and 40 pixels to it. As the actor moves along an obstacle, that point moves along with it.
 
 The target's position is read on each frame the rule fires, so the actor follows a target that moves.
 
@@ -72,6 +74,9 @@ The target's position is read on each frame the rule fires, so the actor follows
 - **Toward** and **away from** turn the shorter way round toward the direction they aim for. When that direction is exactly behind the actor, neither way round is shorter, and they turn clockwise. They turn at the actor's full turn speed while that direction is 90 degrees or more to one side, and more slowly as the actor lines up with it. The farther the actor has to turn, the more slowly it moves forward; with the direction it aims for straight behind it, it turns without moving forward.
 - **Avoid** turns the actor toward the direction straight away from the target, the same way round as toward and away from, and more strongly the closer the target is: not at all at 120 pixels, and fully at 40 pixels and closer.
 - **Wander** chooses a place at least 40 pixels from the edges of the world and clear of the obstacles, and moves toward it as toward does. When the time it chose, from 2 to 7 seconds of simulation time, has passed, it chooses a new place the next time it is evaluated, whether or not the actor got there. Each wander keeps its own place, also when the brain goes to another page.
+- **Wander also steers away from walls and obstacles** whose surface is within 60 pixels of the actor's center. The closer the surface, the more this counts against heading for the chosen place: the two count the same at 30 pixels, and the steering away counts more than twice as much when the actor's body touches the surface. Both are part of the one request that wander adds, with wander's own priority and speed.
+
+Wander is the only move that keeps clear of walls and obstacles by itself. Every other move, and every `tile:tile.actuator->actuator.turn`, goes only where it aims, so the actor can run into a wall or an obstacle on its way. To keep clear of them, use `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump` with `tile:tile.modifier->modifier.barrier_kind.obstacle` or `tile:tile.modifier->modifier.barrier_kind.wall`, and move away from or avoid.
 
 ## Priority
 
@@ -82,8 +87,6 @@ On each frame, every `tile:tile.actuator->actuator.move` and `tile:tile.actuator
 - A move with a priority of 0 or less has no effect.
 
 To make one move win over another, set its priority much higher.
-
-An actor within 60 pixels of a wall or an obstacle also steers away from it, whatever its rules do. The steering away counts for more the closer the actor is, up to as much as a move with priority 1 when the actor touches the wall or obstacle.
 
 ## Behavior
 

@@ -104,6 +104,7 @@ apps/ecosim/
       index.ts                   # Barrel: registerBrainComponents()
       actor.ts                   # Actor class (entity with brain, mover, vision, queues)
       archetypes.ts              # Static config for carnivore/herbivore/plant
+      barrier.ts                 # Obstacles and walls as things a brain senses and targets
       engine.ts                  # Engine class (ECS world, tick loop, spawning, collisions)
       execution-context-types.ts # Type guards for Actor in ExecutionContext
       movement.ts                # Mover class + steering behaviors (Matter.js locomotion)
@@ -124,8 +125,8 @@ apps/ecosim/
           turn.ts                # Rotation: toward, away, compass, spin
           shoot.ts               # Blip projectile with recoil and energy cost
         sensors/
-          bump.ts                # Collision event with archetype filter
-          see.ts                 # Vision query with distance/archetype filters
+          bump.ts                # Collision with an actor, or touch of an obstacle or wall
+          see.ts                 # Vision query with distance and archetype/obstacle/wall filters
       tiles/                     # Tile definitions and visual config
         index.ts                 # Barrel: registerTiles()
         types.ts                 # TileVisual, TileColorDef types
@@ -270,7 +271,7 @@ The brain editor UI (`@wendoo/ui`) is decoupled from app-specific data via a con
 - Scale mode: `FIT` with `CENTER_BOTH` (responsive, maintains aspect ratio)
 - Physics: Matter.js with zero gravity (top-down 2D)
 - World bounds: 32px wall margin on all 4 sides (static boundary bodies)
-- 4 randomly placed rectangular obstacles (30-120px each dimension, brown at 80% opacity)
+- 4 randomly placed rectangular obstacles (30-120px each dimension, gray at 80% opacity)
 
 ### Collision Categories
 
@@ -400,11 +401,10 @@ Engine.tick(time, scaledDelta):
         Run queryVisibleActors() -> populate sightQueue
      c. brain.think(simTime): execute brain VM -> sensors read queues,
         actuators queue steering/effects
-     d. Inject obstacle-avoidance steering (animals only)
-     e. Component tick:
+     d. Component tick:
         - AnimalComp: Mover.step(steeringQueue) -> apply forces
         - PlantComp: spring oscillator tick
-     f. Clear bumpQueue and sightQueue
+     e. Clear bumpQueue
   4. Death detection: snapshot entities, remove those with energy <= 0,
      record death stats, schedule respawns
   5. Process respawn queue: fire delayed respawns after archetype's respawnDelay
@@ -431,6 +431,16 @@ Cone-based sight with line-of-sight occlusion:
 3. **Phase staggering**: `VISION_PHASES = 3`. Actor i runs vision on ticks where `tickCount % 3 === i % 3`. At 60fps, each actor refreshes vision every ~50ms.
 4. **Output**: Unsorted array of `SightResult { actor, distanceSq }`.
 
+### Barriers
+
+A `Barrier` (`barrier.ts`) is an obstacle or one of the four walls, as a brain senses and targets it. `Engine.barriers` holds one per wall (left, right, top, bottom, numbered 1-4) and one per obstacle (numbered from 1).
+
+- **Shape**: a rectangle in its own frame, placed by a pose the barrier reads on every call. An obstacle's pose is its Matter body, so a dragged or turned obstacle is current. A wall is a rectangle with no thickness.
+- **Nearest point**: `nearestPoint(x, y)` is the point of the shape nearest to a creature's center. Sight and bump measure to it, and actions aim at it.
+- **Id**: a negative number, wall n as -n and obstacle n as -(4 + n). Actor ids are never negative, so one number names an actor or a barrier.
+- **Sight**: `queryVisibleBarriers()` runs when a `see obstacle` or `see wall` rule is evaluated, not on the vision phase. A barrier is visible when its nearest point is within range, inside the cone, and no other obstacle's own turned shape crosses the line to it. Sight between actors tests the obstacles' upright bounds instead.
+- **Touch**: a creature touches a barrier when the gap between its body's circle and the nearest point is at most 1px. It is computed from positions, so it holds on every frame of contact in every host.
+
 ### Steering and Movement
 
 The `Mover` class implements a blended steering system on top of Matter.js:
@@ -455,13 +465,13 @@ The `Mover` class implements a blended steering system on top of Matter.js:
 | steerToward(target, weight)                    | Face and move toward position                 |
 | steerAwayFrom(target, weight)                  | Face and move away from position              |
 | steerAvoid(target, weight)                     | Soft avoidance with ramp (inner/outer radius) |
-| steerAvoidObstacles(obstacles, worldW, worldH) | Repulsion from AABBs + world walls            |
+| steerWander(target, barriers, weight)          | Move toward position, repelled by barriers    |
 | steerForward(weight, speedMul)                 | Move along current heading                    |
 | turnToward(target, weight)                     | Face target, no forward movement              |
 | turnAwayFrom(target, weight)                   | Face away from target, no forward movement    |
 | turnToAngle(angle, weight)                     | Face compass direction, no forward movement   |
 
-**Obstacle avoidance** is injected automatically for all animals each tick (independent of brain), using accumulated repulsion vectors from nearby AABB edges and world walls.
+**Avoidance of obstacles and walls** is part of `steerWander` alone. Each barrier within 60px pushes away from its nearest point, with a strength of `1 - distance / 60`, and the pushes add up. The push is blended with the pull toward the chosen place, at a weight of up to 2 against 1 for the pull, by the same exponentiated weights as contributions are. The blend is one contribution with the wander's own priority and speed. No other steering avoids anything a rule did not name.
 
 ### Blip System (Projectiles)
 
@@ -535,17 +545,17 @@ Queues steering commands for locomotion. Direction selected by modifier tiles:
 | Modifier          | Behavior                                                                          |
 | ----------------- | --------------------------------------------------------------------------------- |
 | Forward           | Move along current heading                                                        |
-| Toward [target]   | Steer toward target position                                                      |
-| AwayFrom [target] | Steer away; prefers center-of-mass of 2 nearest targets from targetPositions list |
+| Toward [target]   | Steer toward target position; for a barrier, its nearest point                    |
+| AwayFrom [target] | Steer away; prefers center-of-mass of the 2 nearest things the sensor found       |
 | Avoid [target]    | Soft avoidance with inner/outer radius ramp                                       |
-| Wander            | Random target that persists 2-7 seconds, then re-picks                            |
-| (none)            | Defaults to Wander                                                                |
+| Wander            | Random target that persists 2-7 seconds, then re-picks; avoids barriers           |
+| (none)            | Same as Forward                                                                   |
 
 Parameters: `Priority` (weight in steering blend, default 0.5). Speed modifiers: `Quickly` (stackable 0-3x, 50% boost per) / `Slowly` (stackable 0-3x, 50% reduction per). Returns void.
 
 #### Eat
 
-Attempts to consume a target actor. Resolves target from explicit argument, or rule's `targetActor` variable. Checks diet rules (predator's prey list must include target archetype). Transfers up to 30 energy on 1-second cooldown. Returns Boolean (success/failure).
+Attempts to consume a target actor. Resolves target from explicit argument, or rule's `targetActor` variable. Checks diet rules (predator's prey list must include target archetype; a barrier is never prey). Transfers up to 30 energy on 1-second cooldown. Returns Boolean (success/failure).
 
 #### Say
 
@@ -568,24 +578,26 @@ Parameters: Priority, Quickly/Slowly. Returns void.
 
 #### Shoot
 
-Fires a blip projectile. Checks rate-based cooldown (default 2/sec, configurable 0-5 via Rate parameter). Costs 5 energy. Direction: toward target if specified, else along facing. Applies recoil impulse. Returns Boolean (success/failure: rate limit, insufficient energy, or blip cap reached).
+Fires a blip projectile. Checks rate-based cooldown (default 2/sec, configurable 0-5 via Rate parameter). Costs 5 energy. Direction: toward the target, or a barrier's nearest point, if there is one, else along facing. Applies recoil impulse. Returns Boolean (success/failure: rate limit, insufficient energy, or blip cap reached).
 
 ### Sensors
 
 #### Bump
 
-Fires when the actor's bumpQueue is non-empty (collision occurred this tick). Optional archetype filter modifier (Carnivore/Herbivore/Plant). Sets rule variable `targetActor` to the first matching bumped actor. Returns Boolean. Provides TargetActor capability to downstream tiles.
+Fires when the actor's bumpQueue is non-empty (collision occurred this tick). Optional archetype filter modifier (Carnivore/Herbivore/Plant). In the same choice, Obstacle and Wall make it fire while the actor touches a barrier of that kind (see Barriers) and find no actors. The target is the first matching bumped actor, or the nearest touched barrier. Sets the same rule variables as See. Returns Boolean. Provides TargetActor capability to downstream tiles.
 
 #### See
 
-Fires when the actor's sightQueue contains matching entries (visible actors from last vision check). Optional archetype filter modifier and optional distance filter (Nearby: 0-3x repetition narrows threshold from 100px down; FarAway: 0-3x repetition expands threshold from 300px up).
+Fires when the actor's sightQueue contains matching entries (visible actors from last vision check). Optional archetype filter modifier, or Obstacle or Wall in the same choice, which look for barriers instead of actors; and optional distance filter (Nearby: 0-3x repetition narrows threshold from 100px down; FarAway: 0-3x repetition expands threshold from 300px up).
 
-Finds nearest matching actor. Maintains memory of last-seen actor for 0.5-2.5 seconds (random window). Sets rule variables:
+Finds the nearest match. Sets rule variables:
 
-- `targetActor`: nearest seen actor ID
-- `targetPos`: nearest seen actor position
-- `targetActors`: list of all matching actor IDs
-- `targetPositions`: list of all matching actor positions
+- `targetActor`: ID of the nearest actor or barrier
+- `targetPos`: position of the nearest actor; nil for a barrier
+- `targetActors`: list of all matching IDs
+- `targetPositions`: list of all matching actor positions; nil for barriers
+
+For a barrier the positions are resolved from the ids when an action runs, since the point to act on moves with the acting creature. A sensor that finds nothing sets all four to nil.
 
 Returns Boolean. Provides TargetActor capability.
 
@@ -601,11 +613,13 @@ Move, Eat, Say, Turn, Shoot
 
 Bump, See
 
-### Modifier Tiles (22)
+### Modifier Tiles (24)
 
 **Movement direction**: Forward, Toward, AwayFrom, Avoid, Wander, TurnAround, TurnLeft, TurnRight, DirectionNorth, DirectionSouth, DirectionEast, DirectionWest
 
 **Actor kind filter**: Carnivore, Herbivore, Plant
+
+**Barrier kind filter**: Obstacle, Wall (exclusive with the actor kind filter)
 
 **Distance filter**: Nearby, FarAway
 
@@ -620,7 +634,7 @@ AnonymousActorRef (hidden), DelayMs, Duration, Priority, Rate
 ### Literal Tiles (2)
 
 - `me` -- returns the executing actor as ActorRef
-- `it` -- returns the rule's target actor (requires TargetActor capability from Bump/See sensor)
+- `it` -- returns the rule's target, an actor or a barrier (requires TargetActor capability from Bump/See sensor)
 
 ### Variable Factory Tiles (2)
 
@@ -646,7 +660,7 @@ Custom literal editor in brain editor: two number input fields in a grid, valida
 
 ### ActorRef
 
-Struct type with fields `id: Number`, `position: Vector2`, `energy pct: Number`. References another actor in the world.
+Struct type with fields `id: Number`, `position: Vector2`, `energy pct: Number`. References an actor in the world, or a barrier.
 
 Can be backed by either:
 
@@ -654,6 +668,8 @@ Can be backed by either:
 - **Direct reference**: snapshot at assignment time
 
 Conversions: ActorRef -> Number yields actor ID (or 0). ActorRef -> Vector2 yields position (or origin).
+
+A barrier reads as follows: id and Number, its negative id; position and Vector2, an obstacle's center or the wall's point nearest the reading actor; String, its kind and number (`obstacle 3`, `wall 2`); energy pct, nil. Writing its position or rotation is accepted and changes nothing. It always exists.
 
 ---
 
@@ -799,8 +815,8 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 
 - `archetypes.ts` with all three archetype configs (physics, mover, energy, vision, spawn counts)
 - `actor.ts` with Actor class: sprite creation, energy system (regen/decay), health bar rendering, death detection. Brain-related fields exist as stubs (no brain compilation yet).
-- `movement.ts` with Mover class: full steering arbitration, force application, lateral damping, speed capping. Include all steering behavior functions (steerToward, steerAwayFrom, steerAvoid, steerAvoidObstacles, steerForward, turnToward, turnAwayFrom, turnToAngle).
-- `engine.ts` with Engine class: miniplex ECS world, typed archetype queries, tick loop (energy update, mover step, death/respawn), spawn/kill lifecycle, desired count management, obstacle avoidance injection.
+- `movement.ts` with Mover class: full steering arbitration, force application, lateral damping, speed capping. Include all steering behavior functions (steerToward, steerAwayFrom, steerAvoid, steerWander, steerForward, turnToward, turnAwayFrom, turnToAngle).
+- `engine.ts` with Engine class: miniplex ECS world, typed archetype queries, tick loop (energy update, mover step, death/respawn), spawn/kill lifecycle, desired count management.
 - `spatial-grid.ts` with SpatialGrid: 150px cells, clear/insert/rebuild.
 - `score.ts` with ScoreTracker: per-archetype stats, ecosystem score formula, snapshot emission.
 - Playground scene: random obstacle generation (4 obstacles), collision category setup, dynamic texture generation (circles + eyes), actor spawning, collision events (actor-actor bump queuing), calling engine.tick() each frame, energy visual updates.
@@ -815,7 +831,7 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 - Energy bars render above each actor (green -> yellow -> red)
 - Actors die when energy hits zero (carnivores starve first due to decay rate 4)
 - Dead actors respawn after their archetype's respawn delay
-- Obstacles render as brown rectangles; actors collide with them and walls
+- Obstacles render as gray rectangles; actors collide with them and walls
 - Score tracking produces valid snapshots
 
 ### Phase 3: Brain Integration -- Core + Custom Types
@@ -826,7 +842,7 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 
 - `bootstrap.ts`: calls `registerCoreBrainComponents()`, registers tile visual provider
 - `type-system.ts`: Vector2 and ActorRef struct types with field getters, assignment overloads, conversions (ActorRef->Number, ActorRef->Vector2, Vector2->String)
-- `execution-context-types.ts`: type guards `hasActorData()`, `getSelf()`, `getActor()`, `getTargetActor()`
+- `execution-context-types.ts`: type guards `hasActorData()`, `getSelf()`, `getReferent()`, `getRuleTarget()`
 - `tileids.ts`: all tile ID string constants
 - Actor class: compile BrainDef, initialize brain with actor as ctx.data, call brain.think() each tick, brain.shutdown() on death
 - `brain/index.ts` barrel: `registerBrainComponents()` calling registerFns() then registerTiles()
@@ -848,8 +864,8 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 
 - `vision.ts`: cone-based visibility queries with spatial grid acceleration and AABB ray-cast LOS checks
 - `brain/fns/sensors/bump.ts`: Bump sensor with archetype filter, targetActor variable setting, TargetActor capability
-- `brain/fns/sensors/see.ts`: See sensor with archetype filter, Nearby/FarAway distance filters (stackable), nearest-actor selection, last-seen memory (0.5-2.5s window), rule variable setting (targetActor, targetPos, targetActors, targetPositions)
-- `brain/fns/utils.ts`: resolveTargetPosition(), resolveTargetActor(), resolveAwayFromTarget()
+- `brain/fns/sensors/see.ts`: See sensor with archetype filter, Nearby/FarAway distance filters (stackable), nearest-actor selection, rule variable setting (targetActor, targetPos, targetActors, targetPositions)
+- `brain/fns/utils.ts`: resolveTargetPosition(), resolveTarget()
 - `brain/fns/action-def.ts`: ActionDef type
 - Sensor tile registrations in `tiles/sensors.ts`
 - Actor vision phase staggering in engine tick (VISION_PHASES=3)
@@ -923,7 +939,7 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 
 - `brain/fns/actuators/say.ts`: Say actuator with optional text and duration parameters
 - Actor chat bubble rendering: white rounded-rect, triangle pointer, positioned above sprite, auto-dismiss (5s default or custom), timer reset on repeated text
-- `tiles/literals.ts`: "me" (returns getSelf()) and "it" (returns getTargetActor(), requires TargetActor capability)
+- `tiles/literals.ts`: "me" (returns getSelf()) and "it" (returns getRuleTarget(), requires TargetActor capability)
 - `tiles/accessors.ts`: Vector2 (x, y) and ActorRef (id, position, energy pct) field accessors
 - `tiles/variables.ts`: Vector2 and ActorRef variable factory tiles
 - `tiles/tile-visuals.ts`: complete tile ID -> visual mapping (labels + icon URLs)
@@ -1044,8 +1060,9 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 | SPATIAL_GRID_CELL_SIZE       | 150             | spatial-grid.ts |
 | WANDER_MIN_DURATION          | 2000ms          | move.ts         |
 | WANDER_MAX_DURATION          | 7000ms          | move.ts         |
-| SEE_MEMORY_MIN               | 500ms           | see.ts          |
-| SEE_MEMORY_MAX               | 2500ms          | see.ts          |
+| WANDER_AVOID_RADIUS          | 60px            | movement.ts     |
+| WANDER_AVOID_WEIGHT          | 2               | movement.ts     |
+| TOUCH_GAP_PX                 | 1px             | bump.ts         |
 | NEARBY_BASE_DISTANCE         | 100px           | see.ts          |
 | FARAWAY_BASE_DISTANCE        | 300px           | see.ts          |
 | CHAT_BUBBLE_DEFAULT_DURATION | 5s              | actor.ts        |

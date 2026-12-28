@@ -87,6 +87,18 @@ export const appTileDocs: readonly AppTileDocMeta[] = [
     category: "Parameters & Modifiers",
     contentKey: "modifier-plant",
   },
+  {
+    tileId: "tile.modifier->modifier.barrier_kind.obstacle",
+    tags: ["kind", "obstacle", "rectangle", "see", "bump"],
+    category: "Parameters & Modifiers",
+    contentKey: "modifier-obstacle",
+  },
+  {
+    tileId: "tile.modifier->modifier.barrier_kind.wall",
+    tags: ["kind", "wall", "edge", "see", "bump"],
+    category: "Parameters & Modifiers",
+    contentKey: "modifier-wall",
+  },
 
   // -- Parameters & Modifiers: distance modifiers ----------------------------
   {

@@ -1,4 +1,4 @@
-import type { ExecutionContext, NumberValue, StructValue } from "@wendoo/core/app";
+import type { ExecutionContext, StructValue } from "@wendoo/core/app";
 import {
   getRuleVariable,
   isNilValue,
@@ -9,11 +9,11 @@ import {
   type ReadonlyList,
   setRuleVariable,
   type Value,
-  Vector2,
+  type Vector2,
 } from "@wendoo/core/app";
-import type { Actor } from "../actor";
-import { getActor, getSelf } from "../execution-context-types";
-import { EcosimTypeIds, extractVector2, mkVector2Value, resolveActor } from "../type-system";
+import { aimPoint, Barrier, type Referent, referentId } from "../barrier";
+import { getRuleTarget, getSelf } from "../execution-context-types";
+import { EcosimTypeIds, extractVector2, mkVector2Value, resolveReferent } from "../type-system";
 
 /** Steering weight contributed by a call that names no priority. */
 export const DEFAULT_STEERING_PRIORITY = 0.5;
@@ -33,10 +33,25 @@ export function hasArg(args: ReadonlyList<Value>, slotId: number): boolean {
 }
 
 /**
+ * The position of the rule's target: the rule's `targetPos` variable when it
+ * holds one, else the point to aim at of what its `targetActor` variable names.
+ */
+export function getRuleTargetPosition(ctx: ExecutionContext): Vector2 | undefined {
+  const targetPosVar = getRuleVariable<StructValue>(ctx, "targetPos");
+  if (targetPosVar && targetPosVar.typeId === EcosimTypeIds.Vector2) {
+    const pos = extractVector2(targetPosVar);
+    if (pos) return pos;
+  }
+
+  const selfActor = getSelf(ctx);
+  const target = getRuleTarget(ctx);
+  return selfActor && target ? aimPoint(selfActor, target) : undefined;
+}
+
+/**
  * Resolve a target position from (in order of precedence):
  *  1. Explicit anonymous actor-ref argument (looked up via `actorRefSlotId`)
- *  2. Rule `targetPos` variable
- *  3. Rule `targetActor` variable
+ *  2. The rule's target, as {@link getRuleTargetPosition} reads it
  *
  * Useful for any actuator that needs to determine a target location from
  * call arguments or the current rule context.
@@ -51,61 +66,38 @@ export function resolveTargetPosition(
   args: ReadonlyList<Value>,
   actorRefSlotId?: number
 ): Vector2 | undefined {
-  // 1. Explicit anonymous actor-ref argument
-  if (actorRefSlotId !== undefined) {
-    const targetActorValue = args.at(actorRefSlotId);
-    if (targetActorValue && !isNilValue(targetActorValue)) {
-      const targetActor = resolveActor(targetActorValue as StructValue, ctx);
-      if (targetActor) {
-        return new Vector2(targetActor.sprite.x, targetActor.sprite.y);
-      }
-    }
+  if (actorRefSlotId !== undefined && hasArg(args, actorRefSlotId)) {
+    const selfActor = getSelf(ctx);
+    const target = resolveReferent(args.at(actorRefSlotId) as StructValue, ctx);
+    if (selfActor && target) return aimPoint(selfActor, target);
   }
 
-  // 2. Rule's targetPos variable
-  const targetPosVar = getRuleVariable<StructValue>(ctx, "targetPos");
-  if (targetPosVar && targetPosVar.typeId === EcosimTypeIds.Vector2) {
-    const pos = extractVector2(targetPosVar);
-    if (pos) return pos;
-  }
-
-  // 3. Rule's targetActor variable
-  const targetActorVar = getRuleVariable<NumberValue>(ctx, "targetActor");
-  const targetId = targetActorVar?.v;
-  const target = targetId !== undefined ? getActor(ctx, targetId) : undefined;
-  return target ? new Vector2(target.sprite.x, target.sprite.y) : undefined;
+  return getRuleTargetPosition(ctx);
 }
 
 /**
- * Resolve the target Actor from (in order of precedence):
+ * Resolve the target actor or barrier from (in order of precedence):
  *  1. Explicit anonymous actor-ref argument (looked up via `actorRefSlotId`)
  *  2. Rule `targetActor` variable
  *
- * Useful for any actuator that needs to determine a target actor from
- * call arguments or the current rule context.
+ * Useful for any actuator that needs to determine a target from call arguments
+ * or the current rule context.
  *
  * @param ctx - The execution context.
  * @param args - The action's argument list.
  * @param actorRefSlotId - Slot holding an optional explicit actor ref.
- * @returns The target actor, or undefined.
+ * @returns The target, or undefined.
  */
-export function resolveTargetActor(
+export function resolveTarget(
   ctx: ExecutionContext,
   args: ReadonlyList<Value>,
   actorRefSlotId?: number
-): Actor | undefined {
-  // 1. Explicit anonymous actor-ref argument
-  if (actorRefSlotId !== undefined) {
-    const targetActorValue = args.at(actorRefSlotId);
-    if (targetActorValue !== undefined && !isNilValue(targetActorValue)) {
-      return resolveActor(targetActorValue as StructValue, ctx);
-    }
+): Referent | undefined {
+  if (actorRefSlotId !== undefined && hasArg(args, actorRefSlotId)) {
+    return resolveReferent(args.at(actorRefSlotId) as StructValue, ctx);
   }
 
-  // 2. Rule's targetActor variable
-  const targetActorVar = getRuleVariable<NumberValue>(ctx, "targetActor");
-  const targetId = targetActorVar?.v;
-  return targetId !== undefined ? getActor(ctx, targetId) : undefined;
+  return getRuleTarget(ctx);
 }
 
 /** The rule variables a sensor's target lives in, which `it` and an action's default target read. */
@@ -113,25 +105,38 @@ const RULE_TARGET_VARIABLES = ["targetActor", "targetPos", "targetActors", "targ
 
 /**
  * Store `target` as the rule's target, and `found` (which holds `target`) as
- * every actor the sensor found. A sensor calls this when it returns true and
+ * everything the sensor found. A sensor calls this when it returns true and
  * {@link clearRuleTarget} on every path that returns false.
  *
+ * For barriers only the ids are stored, and no positions: the point to act on
+ * moves with the acting creature.
+ *
  * @param ctx - The execution context of the sensor's call.
- * @param target - The actor `it` names and actions aim at by default.
- * @param found - Every actor the sensor found, read by `move away from`.
+ * @param target - What `it` names and actions aim at by default.
+ * @param found - Everything the sensor found, all actors or all barriers, read
+ *   by `move away from`.
  */
-export function setRuleTarget(ctx: ExecutionContext, target: Actor, found: readonly Actor[]): void {
-  const targetPos = new Vector2(target.sprite.x, target.sprite.y);
-  const live = found.filter((actor) => actor.sprite.body !== undefined);
-  setRuleVariable(ctx, "targetActors", mkListValue("", List.from(live.map((actor) => mkNumberValue(actor.actorId)))));
+export function setRuleTarget<T extends Referent>(ctx: ExecutionContext, target: T, found: readonly T[]): void {
+  const selfActor = getSelf(ctx);
+  if (!selfActor) return;
+  const targetPos = aimPoint(selfActor, target);
+  const live = found.filter((referent) => referent instanceof Barrier || referent.sprite.body !== undefined);
+  const isBarrier = target instanceof Barrier;
+  setRuleVariable(
+    ctx,
+    "targetActors",
+    mkListValue("", List.from(live.map((referent) => mkNumberValue(referentId(referent)))))
+  );
   setRuleVariable(
     ctx,
     "targetPositions",
-    mkListValue("", List.from(live.map((actor) => mkVector2Value(new Vector2(actor.sprite.x, actor.sprite.y)))))
+    isBarrier
+      ? NIL_VALUE
+      : mkListValue("", List.from(live.map((referent) => mkVector2Value(aimPoint(selfActor, referent)))))
   );
-  setRuleVariable(ctx, "targetActor", mkNumberValue(target.actorId));
-  setRuleVariable(ctx, "targetPos", mkVector2Value(targetPos));
-  getSelf(ctx)?.debugTargetPositions.set(target.actorId, targetPos);
+  setRuleVariable(ctx, "targetActor", mkNumberValue(referentId(target)));
+  setRuleVariable(ctx, "targetPos", isBarrier ? NIL_VALUE : mkVector2Value(targetPos));
+  selfActor.debugTargetPositions.set(referentId(target), targetPos);
 }
 
 /**

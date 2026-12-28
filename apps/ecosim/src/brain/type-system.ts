@@ -25,6 +25,7 @@ import {
 } from "@wendoo/core/app";
 import { EcosimFuncId, EcosimTypeAtomId } from "./abi-ids";
 import type { Actor } from "./actor";
+import { Barrier, type Referent, referentId } from "./barrier";
 import { getSelf } from "./execution-context-types";
 
 export const EcosimTypeNames = {
@@ -133,72 +134,93 @@ export function extractVector2(ctx: ExecutionContext, value: StructValue): Vecto
 // -------------------------------------------------------
 
 /**
- * Resolve the live Actor from a native-backed actorRef StructValue.
- * The `native` field is either a resolver function `(ctx) => Actor | undefined`
- * or a direct `Actor` reference.
+ * Resolve what a native-backed actorRef StructValue stands for: a live Actor,
+ * or a Barrier. The `native` field is either a resolver function
+ * `(ctx) => Referent | undefined` or a direct reference.
  *
  * Returns undefined when the handle is empty, when a resolver finds no actor,
  * and when the actor is dying (the engine has killed it): a killed actor
  * resolves as no actor.
  */
-export function resolveActor(source: StructValue, ctx: ExecutionContext): Actor | undefined {
+export function resolveReferent(source: StructValue, ctx: ExecutionContext): Referent | undefined {
   const raw = source.native;
   if (raw === undefined || raw === null) return undefined;
-  const actor = TypeUtils.isFunction(raw) ? (raw as (ctx: ExecutionContext) => Actor | undefined)(ctx) : (raw as Actor);
-  return actor?.isDying ? undefined : actor;
+  const referent = TypeUtils.isFunction(raw)
+    ? (raw as (ctx: ExecutionContext) => Referent | undefined)(ctx)
+    : (raw as Referent);
+  if (referent instanceof Barrier) return referent;
+  return referent?.isDying ? undefined : referent;
+}
+
+/**
+ * The position a brain reads `referent` at: an actor's center, an obstacle's
+ * center, or the point of a wall nearest to the reading actor. Undefined for a
+ * barrier when no actor is reading.
+ */
+function referentPosition(referent: Referent, ctx: ExecutionContext): Vector2 | undefined {
+  if (!(referent instanceof Barrier)) return new Vector2(referent.sprite.x, referent.sprite.y);
+  const self = getSelf(ctx);
+  return self ? referent.positionFrom(self.sprite.x, self.sprite.y) : undefined;
 }
 
 /**
  * Snapshot the native handle for actorRef during deep-copy (assignment).
  * If the native handle is a resolver function, call it to get the current Actor
- * and store the direct reference. This ensures that `$target = [it]` captures
- * the specific actor at assignment time rather than re-resolving lazily later.
+ * or Barrier and store the direct reference. This ensures that `$target = [it]`
+ * captures the specific one at assignment time rather than re-resolving lazily
+ * later.
  */
 function actorRefSnapshotNative(source: StructValue, ctx: ExecutionContext): unknown {
   const raw = source.native;
   if (raw === undefined || raw === null) return raw;
   if (TypeUtils.isFunction(raw)) {
-    // Resolve the function to get the concrete Actor
-    const actor = (raw as (ctx: ExecutionContext) => Actor | undefined)(ctx);
-    return actor ?? undefined;
+    return (raw as (ctx: ExecutionContext) => Referent | undefined)(ctx);
   }
-  // Already a direct Actor reference -- return as-is
+  // Already a direct reference -- return as-is
   return raw;
 }
 
 /**
  * Existence hook for the actorRef native struct type: whether the value
- * resolves to an actor the engine has not killed.
+ * resolves to an actor the engine has not killed, or to a barrier.
  */
 function actorRefExists(source: StructValue, ctx: ExecutionContext): boolean {
-  return resolveActor(source, ctx) !== undefined;
+  return resolveReferent(source, ctx) !== undefined;
 }
 
 /**
- * Field getter for the actorRef native struct type.
+ * Field getter for the actorRef native struct type. A barrier has no energy.
  */
 function actorRefFieldGetter(source: StructValue, fieldId: number, ctx: ExecutionContext): Value | undefined {
-  const actor = resolveActor(source, ctx);
-  if (!actor) return undefined;
+  const referent = resolveReferent(source, ctx);
+  if (!referent) return undefined;
+  const rotation = referent instanceof Barrier ? referent.pose.angle : referent.sprite.rotation;
   switch (fieldId) {
     case ActorRefField.Id:
-      return mkNumberValue(actor.actorId);
-    case ActorRefField.Position:
-      return mkVector2Value(ctx, new Vector2(actor.sprite.x, actor.sprite.y));
+      return mkNumberValue(referentId(referent));
+    case ActorRefField.Position: {
+      const position = referentPosition(referent, ctx);
+      return position && mkVector2Value(ctx, position);
+    }
     case ActorRefField.Rotation:
-      return mkNumberValue(actor.sprite.rotation);
+      return mkNumberValue(rotation);
     case ActorRefField.EnergyPct:
-      return mkNumberValue(actor.energy / actor.maxEnergy);
+      return referent instanceof Barrier ? undefined : mkNumberValue(referent.energy / referent.maxEnergy);
     case ActorRefField.Forward:
-      return mkVector2Value(ctx, new Vector2(Math.cos(actor.sprite.rotation), Math.sin(actor.sprite.rotation)));
+      return mkVector2Value(ctx, new Vector2(Math.cos(rotation), Math.sin(rotation)));
     default:
       return undefined;
   }
 }
 
+/**
+ * Field setter for the actorRef native struct type. Writing a barrier's
+ * position or rotation is accepted and changes nothing.
+ */
 function actorRefFieldSetter(source: StructValue, fieldId: number, value: Value, ctx: ExecutionContext): boolean {
-  const actor = resolveActor(source, ctx);
+  const actor = resolveReferent(source, ctx);
   if (!actor) return false;
+  if (actor instanceof Barrier) return fieldId === ActorRefField.Position || fieldId === ActorRefField.Rotation;
   switch (fieldId) {
     case ActorRefField.Position: {
       const vec = extractVector2(ctx, value as StructValue);
@@ -224,16 +246,16 @@ function actorRefFieldSetter(source: StructValue, fieldId: number, value: Value,
  *
  * Example: `mkActorRefResolver(getSelf)` for the [me] tile.
  */
-export function mkActorRefResolver(resolver: (ctx: ExecutionContext) => Actor | undefined): StructValue {
+export function mkActorRefResolver(resolver: (ctx: ExecutionContext) => Referent | undefined): StructValue {
   return mkNativeStructValue(EcosimTypeIds.ActorRef, resolver);
 }
 
 /**
- * Create an actorRef value backed by a direct Actor reference.
+ * Create an actorRef value backed by a direct Actor or Barrier reference.
  * Use this for literal actor tiles where the user picked a specific actor.
  */
-export function mkActorRefDirect(actor: Actor): StructValue {
-  return mkNativeStructValue(EcosimTypeIds.ActorRef, actor);
+export function mkActorRefDirect(referent: Referent): StructValue {
+  return mkNativeStructValue(EcosimTypeIds.ActorRef, referent);
 }
 
 export function registerTypes(api: WendooModuleApi) {
@@ -279,8 +301,8 @@ export function registerTypes(api: WendooModuleApi) {
     fn: {
       exec: (ctx: ExecutionContext, args: ReadonlyList<Value>) => {
         const value = args.get(0) as StructValue;
-        const actor = resolveActor(value, ctx);
-        return mkNumberValue(actor ? actor.actorId : 0);
+        const referent = resolveReferent(value, ctx);
+        return mkNumberValue(referent ? referentId(referent) : 0);
       },
     },
   });
@@ -292,16 +314,15 @@ export function registerTypes(api: WendooModuleApi) {
     fn: {
       exec: (ctx: ExecutionContext, args: ReadonlyList<Value>) => {
         const value = args.get(0) as StructValue;
-        const actor = resolveActor(value, ctx);
-        if (actor) {
-          return mkVector2Value(ctx, new Vector2(actor.sprite.x, actor.sprite.y));
-        }
-        return mkVector2Value(ctx, new Vector2(0, 0));
+        const referent = resolveReferent(value, ctx);
+        const position = referent && referentPosition(referent, ctx);
+        return mkVector2Value(ctx, position ?? new Vector2(0, 0));
       },
     },
   });
-  // The actor's kind and id, as "herbivore 12". Costs more than the conversion
-  // to a number, so a reader taking the cheapest conversion reads an actor as its id.
+  // The actor's kind and id, as "herbivore 12", or the barrier's kind and
+  // ordinal, as "obstacle 3". Costs more than the conversion to a number, so a
+  // reader taking the cheapest conversion reads an actor as its id.
   api.registerConversion({
     id: EcosimFuncId.ConvActorRefToString,
     fromType: EcosimTypeIds.ActorRef,
@@ -310,8 +331,11 @@ export function registerTypes(api: WendooModuleApi) {
     fn: {
       exec: (ctx: ExecutionContext, args: ReadonlyList<Value>) => {
         const value = args.get(0) as StructValue;
-        const actor = resolveActor(value, ctx);
-        return { t: NativeType.String, v: actor ? `${actor.archetype} ${actor.actorId}` : "" };
+        const referent = resolveReferent(value, ctx);
+        if (referent instanceof Barrier) {
+          return { t: NativeType.String, v: `${referent.kind} ${referent.ordinal}` };
+        }
+        return { t: NativeType.String, v: referent ? `${referent.archetype} ${referent.actorId}` : "" };
       },
     },
   });

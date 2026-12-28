@@ -20,6 +20,10 @@ The id is read only: the editor does not offer `tile:tile.op->assign` after it.
 
 An actor placed where a number is expected, without `tile:tile.accessor->struct:<ActorRef>->id`, is converted to its id. Placed where text is expected, such as after `tile:tile.actuator->actuator.say`, it is converted to its kind followed by its id, such as `herbivore 12`.
 
+## The Id of an Obstacle or a Wall
+
+An obstacle or a wall, found by `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump`, has an id too: a negative number that no other obstacle or wall has. The id of an actor is never negative, so the id of an obstacle or a wall never equals the id of an actor. As text, an obstacle or a wall is shown with a different number, counted from 1, such as `obstacle 3` or `wall 2`.
+
 ## Behavior
 
 - If the actor before it is a value that is **nothing**, which means there is no value at all, such as an actor variable holding nothing or an actor that has died, id returns nothing. `concept:nothing` has the details.

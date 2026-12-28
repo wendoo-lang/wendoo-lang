@@ -6,7 +6,7 @@
 
 import type { Vector2 } from "@wendoo/core/app";
 import type { Actor } from "./actor";
-import type { PrecomputedObstacle } from "./vision";
+import type { Barrier } from "./barrier";
 
 export type Steering = {
   turn: number; // -1..+1
@@ -185,7 +185,6 @@ export class Mover {
 
   /**
    * Build the final movement intent from a set of steering contributions.
-   * Exposed publicly for debug visualization.
    */
   buildIntent(contribs: Steering[]): {
     turn: number;
@@ -353,114 +352,67 @@ export function steerAvoid(self: Actor, targetPos: Vector2, weight: number, spee
   };
 }
 
-// -- Obstacle & Wall Avoidance ----------------------------------------------
+// -- Wandering --------------------------------------------------------------
+
+/** Distance in pixels to a barrier's nearest point within which {@link steerWander} steers away from it. */
+const WANDER_AVOID_RADIUS = 60;
+
+/** Weight of steering away from barriers at its strongest, against 1 for the pull toward the chosen place. */
+const WANDER_AVOID_WEIGHT = 2;
 
 /**
- * Nearest point on an AABB (center + half-extents) to a query point.
+ * Steering away from every barrier within {@link WANDER_AVOID_RADIUS}. Each
+ * pushes straight away from its nearest point, with a strength that ramps
+ * linearly from 0 at the radius to 1 at contact, and the pushes add up. The
+ * weight is 0 when nothing pushes.
  */
-function nearestPointOnAABB(
-  px: number,
-  py: number,
-  cx: number,
-  cy: number,
-  halfW: number,
-  halfH: number
-): { nx: number; ny: number } {
-  return {
-    nx: clamp(px, cx - halfW, cx + halfW),
-    ny: clamp(py, cy - halfH, cy + halfH),
-  };
-}
-
-/**
- * Generates a Steering contribution that repels the actor away from nearby
- * AABB obstacles and world-boundary walls.
- *
- * For each obstacle / wall segment within `avoidRadius`, the closest point on
- * the shape is found and a repulsion vector (actor <- closest-point) is
- * accumulated with strength proportional to `1 - (dist / avoidRadius)`.
- * The summed repulsion is then converted into a turn + forward steering.
- *
- * @param self          The moving actor
- * @param obstacles     Current obstacle AABBs (rebuilt per-tick from live
- *                      Matter bodies, since obstacles can be dragged)
- * @param worldWidth    Width of the world (for boundary walls)
- * @param worldHeight   Height of the world (for boundary walls)
- * @param avoidRadius   Distance at which avoidance begins (pixels)
- * @param weight        Maximum blending weight
- */
-export function steerAvoidObstacles(
-  self: Actor,
-  obstacles: ReadonlyArray<PrecomputedObstacle>,
-  worldWidth: number,
-  worldHeight: number,
-  avoidRadius: number = 60,
-  weight: number = 1.0
-): Steering {
+function steerFromBarriers(self: Actor, barriers: ReadonlyArray<Barrier>): Steering {
   const px = self.sprite.x;
   const py = self.sprite.y;
 
   let repX = 0;
   let repY = 0;
-
-  // Helper: accumulate repulsion from the nearest point (nx, ny) on a shape
-  const accumulate = (nx: number, ny: number) => {
-    const dx = px - nx;
-    const dy = py - ny;
+  for (const barrier of barriers) {
+    const near = barrier.nearestPoint(px, py);
+    const dx = px - near.X;
+    const dy = py - near.Y;
     const dist = Math.sqrt(dx * dx + dy * dy);
-    if (dist >= avoidRadius || dist < 1e-4) return;
+    if (dist >= WANDER_AVOID_RADIUS || dist < 1e-4) continue;
 
-    // Strength ramps linearly from 0 at avoidRadius to 1 at distance 0
-    const strength = 1 - dist / avoidRadius;
-    // Normalize direction, scale by strength
+    const strength = 1 - dist / WANDER_AVOID_RADIUS;
     repX += (dx / dist) * strength;
     repY += (dy / dist) * strength;
-  };
-
-  // -- AABB obstacles -------------------------------------------
-  for (const obs of obstacles) {
-    const halfW = (obs.maxX - obs.minX) / 2;
-    const halfH = (obs.maxY - obs.minY) / 2;
-    const { nx, ny } = nearestPointOnAABB(px, py, obs.cx, obs.cy, halfW, halfH);
-    accumulate(nx, ny);
   }
 
-  // -- World boundary walls -------------------------------------
-  // Treat each edge as a line; nearest point is just the clamped projection.
-  // Left wall  (x = 0)
-  accumulate(0, clamp(py, 0, worldHeight));
-  // Right wall (x = worldWidth)
-  accumulate(worldWidth, clamp(py, 0, worldHeight));
-  // Top wall   (y = 0)
-  accumulate(clamp(px, 0, worldWidth), 0);
-  // Bottom wall (y = worldHeight)
-  accumulate(clamp(px, 0, worldWidth), worldHeight);
-
-  // -- Convert accumulated repulsion to Steering ----------------
   const repMag = Math.sqrt(repX * repX + repY * repY);
   if (repMag < 1e-4) {
-    return { turn: 0, forward: 0, weight: 0, label: "steerAvoidObstacles" };
+    return { turn: 0, forward: 0, weight: 0, label: "steerFromBarriers" };
   }
 
-  // Desired "away" angle from the repulsion vector
-  const awayAngle = Math.atan2(repY, repX);
-  const diff = angleDiff(self.sprite.rotation, awayAngle);
-
-  // Turn toward the repulsion direction; stronger when not already facing it
-  const turn = clamp(diff / Math.PI, -1, 1);
-
-  // Small forward nudge so the actor slides along walls instead of stopping
-  const forward = clamp(0.3 * repMag, 0, 0.5);
-
-  // Weight scales with how strong the total repulsion is (capped at `weight`)
-  const effectiveWeight = clamp(repMag, 0, 1) * weight;
-
+  const diff = angleDiff(self.sprite.rotation, Math.atan2(repY, repX));
   return {
-    turn,
-    forward,
-    weight: effectiveWeight,
-    label: "steerAvoidObstacles",
+    turn: clamp(diff / Math.PI, -1, 1),
+    // Small forward nudge so the actor slides along walls instead of stopping
+    forward: clamp(0.3 * repMag, 0, 0.5),
+    weight: clamp(repMag, 0, 1) * WANDER_AVOID_WEIGHT,
+    label: "steerFromBarriers",
   };
+}
+
+/**
+ * Generates a Steering contribution to move toward a wander's chosen place
+ * while steering away from the barriers close by. The two are blended into one
+ * contribution, which carries `weight` and `speedMultiplier` whole.
+ */
+export function steerWander(
+  self: Actor,
+  targetPos: Vector2,
+  barriers: ReadonlyArray<Barrier>,
+  weight: number,
+  speedMultiplier: number = 1
+): Steering {
+  const intent = self.mover.buildIntent([steerToward(self, targetPos, 1), steerFromBarriers(self, barriers)]);
+  return { turn: intent.turn, forward: intent.throttle, weight, speedMultiplier, label: "steerWander" };
 }
 
 /**

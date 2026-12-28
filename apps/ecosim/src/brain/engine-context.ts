@@ -15,7 +15,7 @@ import {
 } from "@wendoo/core/app";
 import { EcosimFuncId } from "./abi-ids";
 import type { Archetype } from "./actor";
-import { getSelf } from "./execution-context-types";
+import { getReferent, getSelf } from "./execution-context-types";
 import { EcosimTypeIds } from "./type-system";
 
 const VALID_ARCHETYPES = new Set<string>(["carnivore", "herbivore", "plant"]);
@@ -69,13 +69,11 @@ export function registerEngineContext(api: WendooModuleApi) {
     false,
     {
       exec: (ctx: ExecutionContext, args: ReadonlyList<Value>): Value => {
-        const self = getSelf(ctx);
-        if (!self) return NIL_VALUE;
         const id = extractNumberValue(args.at(1));
         if (id === undefined) return NIL_VALUE;
-        const actor = self.engine.getActorById(id);
-        if (!actor) return NIL_VALUE;
-        return mkNativeStructValue(EcosimTypeIds.ActorRef, actor);
+        const referent = getReferent(ctx, id);
+        if (!referent) return NIL_VALUE;
+        return mkNativeStructValue(EcosimTypeIds.ActorRef, referent);
       },
     },
     emptyCallDef

@@ -1,4 +1,5 @@
 import type { Actor } from "./actor";
+import type { Barrier, BarrierKind } from "./barrier";
 import type { SpatialGrid } from "./spatial-grid";
 
 /**
@@ -58,9 +59,9 @@ export function precomputeObstacles(obstacles: ReadonlyArray<Obstacle>): Precomp
 /**
  * Build a PrecomputedObstacle from a (possibly rotated) Matter body's
  * world-space AABB. Use this when obstacle bodies can move or rotate, so
- * LOS and avoidance see their current bounds rather than stale spawn
+ * LOS sees their current bounds rather than stale spawn
  * positions. The AABB of a rotated rectangle is larger than the body
- * itself; this is acceptable for occlusion and avoidance heuristics.
+ * itself; this is acceptable for occlusion.
  */
 export function precomputeObstacleFromBody(body: MatterJS.BodyType): PrecomputedObstacle {
   const bounds = body.bounds;
@@ -264,6 +265,61 @@ export function queryVisibleActors(
     }
   }
 
+  return results;
+}
+
+/** A barrier in sight of an observer. */
+export interface BarrierSighting {
+  /** The visible barrier */
+  target: Barrier;
+  /** Squared distance in pixels from the observer to the barrier's nearest point */
+  distanceSq: number;
+}
+
+/**
+ * Query the barriers of `kind` visible to `self` within a forward-facing cone.
+ * A barrier is visible when its nearest point is within `range`, inside the
+ * cone, and in a clear line: no other obstacle's own turned shape stands
+ * before it. A barrier `self`'s center is inside of is always in the cone.
+ *
+ * @param self       The observing actor
+ * @param barriers   Every barrier in the world
+ * @param kind       The kind of barrier to look for
+ * @param range      Maximum sight distance in pixels
+ * @param halfAngle  Half-angle of the vision cone in radians
+ * @returns          The visible barriers, unsorted
+ */
+export function queryVisibleBarriers(
+  self: Actor,
+  barriers: ReadonlyArray<Barrier>,
+  kind: BarrierKind,
+  range: number,
+  halfAngle: number
+): BarrierSighting[] {
+  const ox = self.sprite.x;
+  const oy = self.sprite.y;
+  const facingX = Math.cos(self.sprite.rotation);
+  const facingY = Math.sin(self.sprite.rotation);
+  const cosThreshold = Math.cos(halfAngle);
+
+  const results: BarrierSighting[] = [];
+  for (const barrier of barriers) {
+    if (barrier.kind !== kind) continue;
+
+    const point = barrier.nearestPoint(ox, oy);
+    const dx = point.X - ox;
+    const dy = point.Y - oy;
+    const distanceSq = dx * dx + dy * dy;
+    if (distanceSq > range * range) continue;
+
+    const dist = Math.sqrt(distanceSq);
+    if (dx * facingX + dy * facingY < cosThreshold * dist) continue;
+
+    const blocked = barriers.some(
+      (other) => other !== barrier && other.kind === "obstacle" && other.crossesLine(ox, oy, point.X, point.Y)
+    );
+    if (!blocked) results.push({ target: barrier, distanceSq });
+  }
   return results;
 }
 

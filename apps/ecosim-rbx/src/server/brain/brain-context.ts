@@ -1,20 +1,17 @@
 import {
   ContextTypeIds,
   type ExecutionContext,
-  getRuleVariable,
   List,
   mkCallDef,
   mkNativeStructValue,
   NIL_VALUE,
-  type NumberValue,
-  type StructValue,
   type Value,
-  Vector2,
   type WendooModuleApi,
 } from "@wendoo/core/app";
 import { EcosimFuncId } from "./abi-ids";
-import { getActor, getTargetActor } from "./execution-context-types";
-import { EcosimTypeIds, extractVector2, mkVector2Value } from "./type-system";
+import { getRuleTargetPosition } from "./actions/utils";
+import { getRuleTarget } from "./execution-context-types";
+import { EcosimTypeIds, mkVector2Value } from "./type-system";
 
 /**
  * Adds the `getTargetActor` and `getTargetPosition` methods to the core
@@ -52,9 +49,9 @@ export function registerBrainContext(api: WendooModuleApi) {
     false,
     {
       exec: (ctx: ExecutionContext): Value => {
-        const actor = getTargetActor(ctx);
-        if (!actor) return NIL_VALUE;
-        return mkNativeStructValue(EcosimTypeIds.ActorRef, actor);
+        const target = getRuleTarget(ctx);
+        if (!target) return NIL_VALUE;
+        return mkNativeStructValue(EcosimTypeIds.ActorRef, target);
       },
     },
     emptyCallDef
@@ -66,18 +63,8 @@ export function registerBrainContext(api: WendooModuleApi) {
     false,
     {
       exec: (ctx: ExecutionContext): Value => {
-        const targetPosVar = getRuleVariable<StructValue>(ctx, "targetPos");
-        if (targetPosVar && targetPosVar.typeId === EcosimTypeIds.Vector2) {
-          const pos = extractVector2(targetPosVar);
-          if (pos) return mkVector2Value(pos);
-        }
-
-        const targetActorVar = getRuleVariable<NumberValue>(ctx, "targetActor");
-        const targetId = targetActorVar?.v;
-        const target = targetId !== undefined ? getActor(ctx, targetId) : undefined;
-        if (target) return mkVector2Value(new Vector2(target.sprite.x, target.sprite.y));
-
-        return NIL_VALUE;
+        const pos = getRuleTargetPosition(ctx);
+        return pos ? mkVector2Value(pos) : NIL_VALUE;
       },
     },
     emptyCallDef

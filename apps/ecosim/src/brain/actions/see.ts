@@ -20,20 +20,22 @@ import {
 import { EcosimHostActions } from "@/brain/abi-ids";
 import { clearRuleTarget, hasArg, setRuleTarget } from "@/brain/actions/utils";
 import type { Actor, Archetype } from "@/brain/actor";
+import type { BarrierKind, Referent } from "@/brain/barrier";
 import { getSelf } from "@/brain/execution-context-types";
 import { ICON_BASE } from "@/brain/icon-base";
 import { SeeSensorCapabilityBitSet, TileIds } from "@/brain/tileids";
-import type { SightResult } from "@/brain/vision";
 
 const Carnivore = mod(TileIds.Modifier.ActorKindCarnivore);
 const Herbivore = mod(TileIds.Modifier.ActorKindHerbivore);
 const Plant = mod(TileIds.Modifier.ActorKindPlant);
+const Obstacle = mod(TileIds.Modifier.BarrierKindObstacle);
+const Wall = mod(TileIds.Modifier.BarrierKindWall);
 const Nearby = mod(TileIds.Modifier.DistanceNearby);
 const FarAway = mod(TileIds.Modifier.DistanceFarAway);
 
 const callDef = mkCallDef(
   bag(
-    optional(choice(Carnivore, Herbivore, Plant)),
+    optional(choice(Carnivore, Herbivore, Plant, Obstacle, Wall)),
     optional(choice(repeated(Nearby, { max: 3 }), repeated(FarAway, { max: 3 })))
   )
 );
@@ -41,27 +43,62 @@ const callDef = mkCallDef(
 const kActorKindCarnivoreSlotId = getSlotId(callDef, Carnivore);
 const kActorKindHerbivoreSlotId = getSlotId(callDef, Herbivore);
 const kActorKindPlantSlotId = getSlotId(callDef, Plant);
+const kBarrierKindObstacleSlotId = getSlotId(callDef, Obstacle);
+const kBarrierKindWallSlotId = getSlotId(callDef, Wall);
 const kDistanceNearbySlotId = getSlotId(callDef, Nearby);
 const kDistanceFarAwaySlotId = getSlotId(callDef, FarAway);
 
 const kNearbyDistanceThresholdSq = 100 * 100; // 100 pixels
 const kFarAwayDistanceThresholdSq = 300 * 300; // 300 pixels
 
+/** Something in sight, and the squared distance to it in pixels. */
+interface Sighting<T extends Referent> {
+  readonly target: T;
+  readonly distanceSq: number;
+}
+
 /**
- * The sighting `see` senses in `self`'s sight queue under the call's filters,
- * and every sighting that passed them; undefined when none passed.
+ * The living actors in `self`'s sight queue that pass the call's kind filter.
+ * The queue persists between vision refreshes, so it can hold actors the
+ * engine has killed since; those are left out.
  */
-function findSighting(
-  self: Actor,
-  args: ReadonlyList<Value>
-): { nearest: SightResult; passed: SightResult[] } | undefined {
-  if (self.sightQueue.length === 0) {
-    return undefined;
+function sightedActors(self: Actor, args: ReadonlyList<Value>): Sighting<Actor>[] {
+  let archetype: Archetype | undefined;
+
+  if (hasArg(args, kActorKindCarnivoreSlotId)) {
+    archetype = "carnivore";
+  } else if (hasArg(args, kActorKindHerbivoreSlotId)) {
+    archetype = "herbivore";
+  } else if (hasArg(args, kActorKindPlantSlotId)) {
+    archetype = "plant";
   }
 
-  const bHasCarnivoreFilter = hasArg(args, kActorKindCarnivoreSlotId);
-  const bHasHerbivoreFilter = hasArg(args, kActorKindHerbivoreSlotId);
-  const bHasPlantFilter = hasArg(args, kActorKindPlantSlotId);
+  const sightings: Sighting<Actor>[] = [];
+  for (const { actor, distanceSq } of self.sightQueue) {
+    if (actor.isDying) continue;
+    if (archetype !== undefined && actor.archetype !== archetype) continue;
+    sightings.push({ target: actor, distanceSq });
+  }
+  return sightings;
+}
+
+/** The kind of barrier the call looks for; undefined when it looks for actors. */
+function barrierKindOf(args: ReadonlyList<Value>): BarrierKind | undefined {
+  if (hasArg(args, kBarrierKindObstacleSlotId)) return "obstacle";
+  if (hasArg(args, kBarrierKindWallSlotId)) return "wall";
+  return undefined;
+}
+
+/**
+ * Keep the sightings that pass the call's distance filter and store the
+ * nearest as the rule's target. Returns whether any passed; when none did, the
+ * rule's target is left as it was.
+ */
+function targetNearest<T extends Referent>(
+  ctx: ExecutionContext,
+  args: ReadonlyList<Value>,
+  sightings: readonly Sighting<T>[]
+): boolean {
   let nearbyThresholdSq = kNearbyDistanceThresholdSq;
   let farAwayThresholdSq = kFarAwayDistanceThresholdSq;
   const nearbyCount = extractNumberValue(args.at(kDistanceNearbySlotId)) ?? 0;
@@ -75,50 +112,21 @@ function findSighting(
     farAwayThresholdSq = kFarAwayDistanceThresholdSq * farAwayCount;
   }
 
-  let archetype: Archetype | undefined;
-
-  if (bHasCarnivoreFilter) {
-    archetype = "carnivore";
-  } else if (bHasHerbivoreFilter) {
-    archetype = "herbivore";
-  } else if (bHasPlantFilter) {
-    archetype = "plant";
-  }
-
-  // Build the filtered list in a single pass, avoiding redundant getActorById
-  // lookups and distance recomputations.  Uses distanceSq already present on
-  // each SightResult (populated by queryVisibleActors).  The sight queue
-  // persists between vision refreshes, so it can hold actors the engine has
-  // killed since; those are skipped.
-  const filteredSightQueue: SightResult[] = [];
-
-  const needsArchetypeFilter = archetype !== undefined;
   const needsNearby = nearbyCount > 0;
   const needsFarAway = !needsNearby && farAwayCount > 0;
 
-  for (let i = 0; i < self.sightQueue.length; i++) {
-    const sr = self.sightQueue[i];
-    if (sr.actor.isDying) continue;
-    if (needsArchetypeFilter && sr.actor.archetype !== archetype) continue;
-    if (needsNearby && sr.distanceSq > nearbyThresholdSq) continue;
-    if (needsFarAway && sr.distanceSq < farAwayThresholdSq) continue;
-    filteredSightQueue.push(sr);
+  let nearest: Sighting<T> | undefined;
+  const passed: T[] = [];
+  for (const sighting of sightings) {
+    if (needsNearby && sighting.distanceSq > nearbyThresholdSq) continue;
+    if (needsFarAway && sighting.distanceSq < farAwayThresholdSq) continue;
+    passed.push(sighting.target);
+    if (!nearest || sighting.distanceSq < nearest.distanceSq) nearest = sighting;
   }
+  if (!nearest) return false;
 
-  if (filteredSightQueue.length === 0) {
-    return undefined;
-  }
-
-  // Find the nearest actor in the (unsorted) filtered list -- O(n) scan
-  let nearestIdx = 0;
-  let nearestDistSq = filteredSightQueue[0].distanceSq;
-  for (let i = 1; i < filteredSightQueue.length; i++) {
-    if (filteredSightQueue[i].distanceSq < nearestDistSq) {
-      nearestDistSq = filteredSightQueue[i].distanceSq;
-      nearestIdx = i;
-    }
-  }
-  return { nearest: filteredSightQueue[nearestIdx], passed: filteredSightQueue };
+  setRuleTarget(ctx, nearest.target, passed);
+  return true;
 }
 
 function execSee(ctx: ExecutionContext, args: ReadonlyList<Value>): Value {
@@ -127,14 +135,13 @@ function execSee(ctx: ExecutionContext, args: ReadonlyList<Value>): Value {
     if (!self) {
       console.warn("See sensor invoked without an actor in context");
     }
-    const sighting = self ? findSighting(self, args) : undefined;
-    if (sighting) {
-      setRuleTarget(
-        ctx,
-        sighting.nearest.actor,
-        sighting.passed.map((sr) => sr.actor)
-      );
-      return TRUE_VALUE;
+    if (self) {
+      const barrierKind = barrierKindOf(args);
+      const found =
+        barrierKind === undefined
+          ? targetNearest(ctx, args, sightedActors(self, args))
+          : targetNearest(ctx, args, self.engine.queryVisibleBarriers(self, barrierKind));
+      if (found) return TRUE_VALUE;
     }
   } catch (error) {
     logger.error("Error executing see sensor:", error);
@@ -171,6 +178,16 @@ export const modifiers: ModifierTileInput[] = [
     id: TileIds.Modifier.ActorKindPlant,
     label: "plant",
     iconUrl: `${ICON_BASE}/plant.svg`,
+  },
+  {
+    id: TileIds.Modifier.BarrierKindObstacle,
+    label: "obstacle",
+    iconUrl: `${ICON_BASE}/obstacle.svg`,
+  },
+  {
+    id: TileIds.Modifier.BarrierKindWall,
+    label: "wall",
+    iconUrl: `${ICON_BASE}/wall.svg`,
   },
   { id: TileIds.Modifier.DistanceNearby, label: "nearby", iconUrl: `${ICON_BASE}/nearby.svg` },
   { id: TileIds.Modifier.DistanceFarAway, label: "far away", iconUrl: `${ICON_BASE}/faraway.svg` },

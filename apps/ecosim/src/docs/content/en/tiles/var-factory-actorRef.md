@@ -18,11 +18,11 @@ From then on, the tile picker offers the new variable by its name, wherever an a
 
 ## What the Variable Holds
 
-An actor variable holds one actor: a carnivore, a herbivore or a plant. When the brain starts, it holds **nothing**, which means there is no value at all, until a rule assigns it an actor with `tile:tile.op->assign`. It keeps its value from one frame to the next, and when the brain goes to another page or restarts a page.
+An actor variable holds one actor: a carnivore, a herbivore or a plant. It can also hold an obstacle or a wall. When the brain starts, it holds **nothing**, which means there is no value at all, until a rule assigns it an actor with `tile:tile.op->assign`. It keeps its value from one frame to the next, and when the brain goes to another page or restarts a page.
 
 To assign it an actor, place the variable on the **DO** side, then `tile:tile.op->assign`, then the actor:
 
-- `tile:tile.literal->struct:<ActorRef>->it`, the rule's target: the actor that `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump` found;
+- `tile:tile.literal->struct:<ActorRef>->it`, the rule's target: the actor, obstacle or wall that `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump` found;
 - `tile:tile.literal->struct:<ActorRef>->me`, the actor running the brain;
 - another actor variable.
 
@@ -36,9 +36,11 @@ Place the variable wherever an actor can go, on either side of a rule:
 - after `tile:tile.actuator->actuator.eat` or `tile:tile.actuator->actuator.shoot`;
 - followed by `tile:tile.accessor->struct:<ActorRef>->id`, `tile:tile.accessor->struct:<ActorRef>->position` or `tile:tile.accessor->struct:<ActorRef>->energy pct`, to read that value of the actor it holds.
 
-As the whole **WHEN** side, the variable is true while it holds an actor that is alive, and false while it holds nothing or an actor that has died.
+As the whole **WHEN** side, the variable is true while it holds an actor that is alive, an obstacle or a wall, and false while it holds nothing or an actor that has died.
 
 Placed where a number is expected, the actor is converted to its id, the number `tile:tile.accessor->struct:<ActorRef>->id` returns. Placed where a vector2 is expected, it is converted to its position, the vector2 `tile:tile.accessor->struct:<ActorRef>->position` returns. Placed where text is expected, such as after `tile:tile.actuator->actuator.say`, it is converted to text: its kind (carnivore, herbivore or plant) and its id, separated by a space, such as `herbivore 12`.
+
+When the variable holds an obstacle or a wall, these values and the actions act as the page for `tile:tile.literal->struct:<ActorRef>->it` describes. It keeps holding it, in sight or not, until a rule assigns it something else.
 
 ## When the Actor Dies
 

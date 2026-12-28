@@ -32,10 +32,10 @@ Place `tile:tile.actuator->actuator.turn` on the **DO** side of a rule, with its
 
 ## Parameters
 
-| Parameter                                 | Type     | Description                                                                                                                                                                            |
-| ----------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| (anonymous)                               | `Actor`  | The actor to turn toward or away from, placed directly after toward or away from. Optional. Default: the rule's target, as described for `tile:tile.actuator->actuator.move`.            |
-| `tile:tile.parameter->parameter.priority` | `Number` | How much this turn counts when other moves and turns act on the same frame. Optional. Default: `0.5`.                                                                                  |
+| Parameter                                 | Type     | Description                                                                                                                                                                                     |
+| ----------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| (anonymous)                               | `Actor`  | The actor, obstacle or wall to turn toward or away from, placed directly after toward or away from. Optional. Default: the rule's target, as described for `tile:tile.actuator->actuator.move`. |
+| `tile:tile.parameter->parameter.priority` | `Number` | How much this turn counts when other moves and turns act on the same frame. Optional. Default: `0.5`.                                                                                           |
 
 An actor can be placed only after toward or away from; anywhere else, the editor reports it as a problem.
 
@@ -69,7 +69,7 @@ A frame on which the rule does not fire ends the half turn. The next frame the r
 
 ## The Target
 
-Toward and away from act on a target: the actor placed after the modifier, or, with none placed, the rule's target, the actor that `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump` found on the rule's **WHEN** side or on the WHEN side of a rule above it. `tile:tile.actuator->actuator.move` describes the rule's target in full. Away from turns away from that one actor, also when `tile:tile.sensor->sensor.see` found several.
+Toward and away from act on a target: the actor placed after the modifier, or, with none placed, the rule's target, the actor, obstacle or wall that `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump` found on the rule's **WHEN** side or on the WHEN side of a rule above it. `tile:tile.actuator->actuator.move` describes the rule's target in full. Away from turns away from that one target, also when `tile:tile.sensor->sensor.see` found several. When the target is an obstacle or a wall, turn aims by the point of its surface that is nearest to the actor's center.
 
 In a rule with no target, turn with toward or away from has no effect.
 

@@ -5,12 +5,20 @@ import { heatColor } from "@/lib/color";
 import type { EcosimEnvironmentStore } from "@/services/ecosim-environment-store";
 import { Actor, type Archetype } from "./actor";
 import { ARCHETYPE_NAMES, ARCHETYPES, actorBodyRadius, createArchetypeFallbackBrain } from "./archetypes";
+import { type Barrier, type BarrierKind, obstacleBarriers, wallBarriers } from "./barrier";
 import { BLIP_DAMAGE, BLIP_RADIUS, BLIP_SPEED, type Blip, BlipPool } from "./blip";
 import type { MoverConfig } from "./movement";
 import { drawMovementIntent } from "./movement";
 import { type ScoreSnapshot, ScoreTracker } from "./score";
 import { SpatialGrid } from "./spatial-grid";
-import { type PrecomputedObstacle, queryVisibleActors, refreshObstaclesFromBodies, type SightResult } from "./vision";
+import {
+  type BarrierSighting,
+  type PrecomputedObstacle,
+  queryVisibleActors,
+  queryVisibleBarriers,
+  refreshObstaclesFromBodies,
+  type SightResult,
+} from "./vision";
 
 export class Engine {
   private world: ECS.World<Actor>;
@@ -53,19 +61,16 @@ export class Engine {
 
   /**
    * Live world-AABBs of every obstacle body, refreshed at the top of each
-   * tick from `obstacleBodies`. Exposed via {@link obstacles} for steering
-   * and consumed directly by LOS checks. Rebuilt in-place to avoid GC.
+   * tick from `obstacleBodies` and consumed by LOS checks between actors.
+   * Rebuilt in-place to avoid GC.
    */
   private precomputedObstacles: PrecomputedObstacle[] = [];
 
   /**
-   * Current obstacle AABBs (live). Steering and any other consumers should
-   * read this each tick rather than caching, because obstacles can be
-   * dragged and rotated by the user.
+   * The world's walls and obstacles, set by {@link start}. Each obstacle
+   * follows its body as the user drags and turns it.
    */
-  get obstacles(): ReadonlyArray<PrecomputedObstacle> {
-    return this.precomputedObstacles;
-  }
+  barriers: ReadonlyArray<Barrier> = [];
 
   /** Persistent graphics object for the spatial-grid debug overlay */
   private gridDebugGfx?: Phaser.GameObjects.Graphics;
@@ -136,11 +141,12 @@ export class Engine {
   }
 
   /**
-   * Build the per-run resources the engine owns -- spatial grid, debug
-   * overlay, blip pool -- and attach the physics-step listener. Call once,
+   * Build the per-run resources the engine owns -- barriers, spatial grid,
+   * debug overlay, blip pool -- and attach the physics-step listener. Call once,
    * after construction and before {@link tick}. Pair with {@link shutdown}.
    */
   start(): void {
+    this.barriers = [...wallBarriers(this.worldWidth, this.worldHeight), ...obstacleBarriers(this.obstacleBodies)];
     this.grid = new SpatialGrid(this.worldWidth, this.worldHeight, 150);
     refreshObstaclesFromBodies(this.obstacleBodies, this.precomputedObstacles);
     this.gridDebugGfx = this.scene.add.graphics();
@@ -220,8 +226,8 @@ export class Engine {
 
     // Refresh obstacle AABBs from live Matter bodies. Obstacles are
     // dynamic (draggable) so their position/rotation can change every
-    // frame; any stale snapshot would let LOS rays and avoidance see
-    // obstacles where they used to be rather than where they are now.
+    // frame; any stale snapshot would let LOS rays see obstacles where
+    // they used to be rather than where they are now.
     refreshObstaclesFromBodies(this.obstacleBodies, this.precomputedObstacles);
 
     // Rebuild spatial grid once per tick -- O(N) and avoids incremental bookkeeping
@@ -419,6 +425,13 @@ export class Engine {
     return this.world.entity(actorId) || undefined;
   }
 
+  /**
+   * Look up one of {@link barriers} by its id.
+   */
+  getBarrierById(id: number): Barrier | undefined {
+    return this.barriers.find((barrier) => barrier.id === id);
+  }
+
   getActorsByArchetype(archetype: Archetype): readonly Actor[] {
     const query = this.actors[archetype];
     return query ? query.entities : [];
@@ -450,6 +463,18 @@ export class Engine {
    */
   queryVisibleActors(self: Actor, range: number, halfAngle: number): SightResult[] {
     return queryVisibleActors(self, this.grid, range, halfAngle, this.precomputedObstacles, self.sightQueue);
+  }
+
+  /**
+   * Query the barriers of `kind` in sight of the given actor, over the actor's
+   * own vision range and cone.
+   *
+   * @param self       The observing actor
+   * @param kind       The kind of barrier to look for
+   * @returns          The visible barriers, unsorted
+   */
+  queryVisibleBarriers(self: Actor, kind: BarrierKind): BarrierSighting[] {
+    return queryVisibleBarriers(self, this.barriers, kind, self.visionRange, self.visionFOV);
   }
 
   /**

@@ -19,11 +19,17 @@ Place `tile:tile.accessor->struct:<Vector2>->x` or `tile:tile.accessor->struct:<
 
 An actor placed where a vector2 is expected, without `tile:tile.accessor->struct:<ActorRef>->position`, is converted to its position.
 
+## The Position of an Obstacle or a Wall
+
+- After an obstacle, position returns the obstacle's center.
+- After a wall, it returns the point of the wall nearest to the actor running the brain. For the wall along the left edge, that is x 0 and the actor's own y.
+
 ## Moving an Actor
 
 Place the actor, `tile:tile.accessor->struct:<ActorRef>->position`, `tile:tile.op->assign`, then a vector2: a vector2 variable, `tile:tile.literal->struct:<Vector2>->origin`, or another actor's position. The actor is moved to that place on that frame, without traveling there and without any energy cost.
 
 - The walls keep every actor inside the world: an actor moved to a place outside it, or right at its edge, is pushed back inside.
+- An obstacle and a wall do not move: assigning to their position has no effect.
 - A plant is pulled back to the place where it stood, as it is after another actor pushes it.
 - After the position of an actor variable, `tile:tile.accessor->struct:<Vector2>->x` or `tile:tile.accessor->struct:<Vector2>->y` can be assigned alone: the actor moves to that x, or that y, and keeps the other. After the position of `tile:tile.literal->struct:<ActorRef>->me` or `tile:tile.literal->struct:<ActorRef>->it`, only the whole position can be assigned: the editor does not offer `tile:tile.op->assign` after its x or y.
 

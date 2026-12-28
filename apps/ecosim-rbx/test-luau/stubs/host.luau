@@ -108,16 +108,21 @@ Engine.__index = Engine
 
 	environment: the Wendoo environment the actors' brains are built from.
 	vision:      the compiled `server/brain/vision` module.
+	barrier:     the compiled `server/brain/barrier` module.
 	Vector2:     core's Vector2 constructor, used for spawn positions.
+	obstacles:   obstacle rectangles in simulation pixels; none when nil.
 ]]
-function Engine.new(environment, vision, Vector2)
+function Engine.new(environment, vision, barrier, Vector2, obstacles)
+	local barriers = barrier.wallBarriers(SIM_WORLD_WIDTH, SIM_WORLD_HEIGHT)
+	for _, item in barrier.obstacleBarriers(obstacles or {}) do
+		table.insert(barriers, item)
+	end
 	return setmetatable({
 		env = environment,
 		simTime = 0,
 		tickCount = 0,
-		worldWidth = SIM_WORLD_WIDTH,
-		worldHeight = SIM_WORLD_HEIGHT,
-		obstacles = {},
+		barriers = barriers,
+		obstacles = vision.precomputeObstacles(obstacles or {}),
 		actorList = {},
 		actorsById = {},
 		actorsByArchetype = { carnivore = {}, herbivore = {}, plant = {} },
@@ -145,6 +150,25 @@ function Engine:queryVisibleActors(selfActor, range, halfAngle)
 		self.obstacles,
 		selfActor.sightQueue
 	)
+end
+
+function Engine:queryVisibleBarriers(selfActor, kind)
+	return self._vision.queryVisibleBarriers(
+		selfActor,
+		self.barriers,
+		kind,
+		selfActor.visionRange,
+		selfActor.visionFOV
+	)
+end
+
+function Engine:getBarrierById(id)
+	for _, barrier in self.barriers do
+		if barrier.id == id then
+			return barrier
+		end
+	end
+	return nil
 end
 
 function Engine:randomPosition()

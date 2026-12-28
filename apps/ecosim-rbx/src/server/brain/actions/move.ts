@@ -12,13 +12,14 @@ import {
   getRuleVariable,
   getSlotId,
   isListValue,
-  type List,
+  List,
   type ListValue,
   logger,
   type ModifierTileInput,
   mkCallDef,
   mkNumberValue,
   mod,
+  type NumberValue,
   optional,
   type ParameterTileInput,
   param,
@@ -32,8 +33,9 @@ import {
 } from "@wendoo/core/app";
 import { EcosimHostActions } from "../abi-ids";
 import type { Actor } from "../actor";
-import { getSelf } from "../execution-context-types";
-import { type Steering, steerAvoid, steerAwayFrom, steerForward, steerToward } from "../movement";
+import { aimPoint } from "../barrier";
+import { getReferent, getSelf } from "../execution-context-types";
+import { type Steering, steerAvoid, steerAwayFrom, steerForward, steerToward, steerWander } from "../movement";
 import { TileIds } from "../tileids";
 import { EcosimTypeIds, extractVector2, mkVector2Value } from "../type-system";
 import { DEFAULT_STEERING_PRIORITY, hasArg, resolveTargetPosition } from "./utils";
@@ -124,26 +126,47 @@ function getWeight(args: ReadonlyList<Value>): number {
 }
 
 /**
+ * The positions of everything the rule's sensor found: its `targetPositions`
+ * list variable when it holds one, else the points to aim at of the barriers
+ * its `targetActors` list variable names. Undefined when neither holds a list.
+ */
+function foundPositions(ctx: ExecutionContext, selfActor: Actor): List<Vector2> | undefined {
+  const positions = getRuleVariable<ListValue>(ctx, "targetPositions");
+  if (isListValue(positions)) {
+    return (extractListValue(positions) as List<StructValue>).map((posVal) => extractVector2(posVal)!);
+  }
+  const found = getRuleVariable<ListValue>(ctx, "targetActors");
+  if (!isListValue(found)) return undefined;
+  const points = List.empty<Vector2>();
+  (extractListValue(found) as List<NumberValue>).forEach((id) => {
+    const referent = getReferent(ctx, id.v);
+    if (referent) points.push(aimPoint(selfActor, referent));
+  });
+  return points;
+}
+
+/**
  * Resolve target position for "away from" mode.
  *
- * When no explicit actor-ref argument is provided, prefers the rule's
- * `targetPositions` list variable (computing center of mass of up to 2
- * positions) over a single target position.
+ * When no explicit actor-ref argument is provided, prefers everything the
+ * rule's sensor found (computing center of mass of up to 2 positions) over a
+ * single target position.
  */
-function resolveAwayFromTarget(ctx: ExecutionContext, args: ReadonlyList<Value>): Vector2 | undefined {
+function resolveAwayFromTarget(
+  ctx: ExecutionContext,
+  args: ReadonlyList<Value>,
+  selfActor: Actor
+): Vector2 | undefined {
   // If an explicit actor-ref was provided, use it directly
   if (hasArg(args, kAnonActorRefSlotId)) {
     return resolveTargetPosition(ctx, args, kAnonActorRefSlotId);
   }
 
-  // Try targetPositions list variable -> center of mass of the 2 nearest
-  const targetPositionsVar = getRuleVariable<ListValue>(ctx, "targetPositions");
-  if (isListValue(targetPositionsVar)) {
-    const selfActor = getSelf(ctx);
-    const sx = selfActor?.sprite.x ?? 0;
-    const sy = selfActor?.sprite.y ?? 0;
-    const targetPositionsList = extractListValue(targetPositionsVar) as List<StructValue>;
-    const allPositions = targetPositionsList.map((posVal) => extractVector2(posVal)!);
+  // Try everything the sensor found -> center of mass of the 2 nearest
+  const allPositions = foundPositions(ctx, selfActor);
+  if (allPositions) {
+    const sx = selfActor.sprite.x;
+    const sy = selfActor.sprite.y;
 
     // Pick the 2 nearest positions (list may be unsorted)
     let best1Idx = -1;
@@ -203,7 +226,7 @@ function computeWanderSteering(
     setCallSiteState(ctx, state);
   }
   const targetPos = extractVector2(state.wanderTargetPos)!;
-  return steerToward(selfActor, targetPos, weight, speedMultiplier);
+  return steerWander(selfActor, targetPos, selfActor.engine.barriers, weight, speedMultiplier);
 }
 
 function computeSteering(ctx: ExecutionContext, args: ReadonlyList<Value>, selfActor: Actor): Steering | undefined {
@@ -220,7 +243,7 @@ function computeSteering(ctx: ExecutionContext, args: ReadonlyList<Value>, selfA
   }
 
   if (hasArg(args, kAwayFromSlotId)) {
-    const targetPos = resolveAwayFromTarget(ctx, args);
+    const targetPos = resolveAwayFromTarget(ctx, args, selfActor);
     return targetPos ? steerAwayFrom(selfActor, targetPos, weight, speedMultiplier) : undefined;
   }
 

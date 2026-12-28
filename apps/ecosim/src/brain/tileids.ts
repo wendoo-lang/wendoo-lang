@@ -19,6 +19,8 @@ export const TileIds = {
     ActorKindCarnivore: "modifier.actor_kind.carnivore",
     ActorKindHerbivore: "modifier.actor_kind.herbivore",
     ActorKindPlant: "modifier.actor_kind.plant",
+    BarrierKindObstacle: "modifier.barrier_kind.obstacle",
+    BarrierKindWall: "modifier.barrier_kind.wall",
     Quickly: "modifier.quickly",
     Slowly: "modifier.slowly",
   } as const,

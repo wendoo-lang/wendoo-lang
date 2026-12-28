@@ -1,5 +1,5 @@
 import { BrainTileLiteralDef, mkNativeStructValue, type WendooModuleApi } from "@wendoo/core/app";
-import { getSelf, getTargetActor } from "../execution-context-types";
+import { getRuleTarget, getSelf } from "../execution-context-types";
 import { TargetActorCapabilityBitSet } from "../tileids";
 import { EcosimTypeIds, mkVector2Origin, VECTOR2_ORIGIN_KEY } from "../type-system";
 
@@ -32,7 +32,7 @@ export function registerLiteralTiles(api: WendooModuleApi) {
   api.registerTile(
     new BrainTileLiteralDef(
       EcosimTypeIds.ActorRef,
-      mkNativeStructValue(EcosimTypeIds.ActorRef, getTargetActor),
+      mkNativeStructValue(EcosimTypeIds.ActorRef, getRuleTarget),
       {
         metadata: itVisual,
         persist: false,

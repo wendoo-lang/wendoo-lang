@@ -30,7 +30,7 @@ The turning, the push forward, and the speed set by quickly and slowly are each 
 
 - A priority of 0 or less makes that move or turn have no effect.
 - If the priority is a value that is **nothing**, which means there is no value at all, such as a variable holding nothing, the move or turn does not act on that frame.
-- An actor within 60 pixels of a wall or an obstacle also steers away from it, whatever its rules do. The steering away counts for more the closer the actor is, up to as much as a priority of 1.
+- With `tile:tile.modifier->modifier.movement.wander`, the priority covers the whole move: heading for the place it chose, and steering away from the walls and obstacles that are close.
 - With avoid, the priority counts in full while the target is within 40 pixels, and less the farther the target is, and not at all from 120 pixels.
 
 ## Example

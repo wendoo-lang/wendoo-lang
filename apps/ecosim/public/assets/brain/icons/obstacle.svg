@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg width="100%" height="100%" viewBox="0 0 2400 2400" version="1.1" xmlns="http://www.w3.org/2000/svg" xml:space="preserve" style="fill-rule:evenodd;clip-rule:evenodd;stroke-linecap:round;stroke-linejoin:round;">
+    <g transform="rotate(-14 1200 1200)">
+        <rect x="430" y="640" width="1540" height="1120" rx="60" style="fill:white;stroke:white;stroke-width:330px;"/>
+        <rect x="430" y="640" width="1540" height="1120" rx="60" style="fill:rgb(108,117,125);"/>
+        <path d="M1970,1480L1970,1700C1970,1733 1943,1760 1910,1760L490,1760C457,1760 430,1733 430,1700L430,1480L1970,1480Z" style="fill:rgb(84,92,99);"/>
+        <path d="M590,820L1080,820" style="fill:none;stroke:white;stroke-opacity:0.45;stroke-width:110px;"/>
+        <rect x="430" y="640" width="1540" height="1120" rx="60" style="fill:none;stroke:rgb(54,53,53);stroke-width:85px;"/>
+    </g>
+</svg>

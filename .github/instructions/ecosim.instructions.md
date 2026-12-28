@@ -99,8 +99,8 @@ const kForwardSlotId = getSlotId(callDef, Forward);
 
 ```typescript
 const self = getSelf(ctx); // from brain/execution-context-types.ts
-const other = getActor(ctx, otherActorId);
-const target = getTargetActor(ctx);
+const other = getReferent(ctx, id); // an actor, or a barrier when the id is negative
+const target = getRuleTarget(ctx);
 ```
 
 ## Key Architecture Notes
@@ -199,7 +199,11 @@ const target = getTargetActor(ctx);
 - Phaser bridge: `PhaserGame.tsx` calls `StartGame()` from `game/main.ts`, passing the store
   through the Phaser registry and reporting scene brain state through a callback
 - Physics: Matter.js, zero gravity, top-down 2D; actors use `Mover` from `brain/movement.ts`
-  for steering
+  for steering. An actor steers only as its rules say; `move wander` alone keeps clear of obstacles
+  and walls by itself
+- Obstacles and walls: `brain/barrier.ts` holds them as `Barrier`s, which `see` and `bump` sense and an
+  `ActorRef` value or a rule's target can stand for. Code that reads a target handles both an `Actor`
+  and a `Barrier` (`Referent`), and takes the point to act on from `aimPoint`
 - Tile icons: SVGs in `public/assets/brain/icons/`, addressed through `ICON_BASE` from
   `brain/icon-base.ts`. Every tile the editor can show has an icon file there:
   `brain/editor/tile-visuals.spec.ts` walks them all and fails on a tile or data type without

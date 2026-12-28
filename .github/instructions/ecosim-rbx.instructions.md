@@ -32,7 +32,7 @@ names:
 ```
 abi-ids.ts  tileids.ts  type-system.ts  engine-context.ts  brain-context.ts
 execution-context-types.ts  migrations.ts  index.ts  archetypes.ts
-movement.ts  vision.ts  actor.ts  engine.ts  blip.ts
+movement.ts  vision.ts  barrier.ts  actor.ts  engine.ts  blip.ts
 actions/{see,bump,eat,move,turn,shoot,say,utils}.ts
 tiles/{index,literals}.ts
 ```
@@ -125,6 +125,9 @@ on an operand that is no enum value, number or text and on a key the enum lacks
 three enum conversions take a number or a text for the member it is the value of
 (`suites/core-enum-operands.luau`).
 
+`suites/brain-barriers.luau` runs a brain that senses and acts on obstacles and
+walls through the compiled `barrier.ts`.
+
 Run it after **any** change to `packages/core`, and before trusting a Studio
 session. The Node suites cannot see this class of defect: `npm test` compares
 registrations and never executes brain code, and core's own tests run on
@@ -211,7 +214,7 @@ of `core.instructions.md`.
 - `x.toFixed(2)` -> `string.format("%.2f", x)`.
 - **`self` is reserved by the compiler.** Every ecosim local or parameter named
   `self` is `selfActor` here.
-- **No class getters or setters.** Ecosim's `get simTime()`, `get obstacles()`,
+- **No class getters or setters.** Ecosim's `get simTime()`
   and the facade's `get x()` are plain fields kept current by their writers;
   `Actor.age` and `Engine.hasLoadedBrains` are methods.
 - Arrays: `.length` -> `.size()`, `arr.length = 0` -> `arr.clear()`,
@@ -252,12 +255,14 @@ mirror stays free of them:
 - `color.ts` -- `heatColor`, ported from ecosim's `src/lib/color.ts`, plus the
   packed-int to `Color3` conversion.
 - `arena.ts` -- ground, walls, crates, spawn. The crate rectangles are the
-  single source for the rendered parts, the line-of-sight obstacles, and
-  `steerAvoidObstacles`.
+  single source for the rendered parts, the line-of-sight obstacles, and the
+  obstacles brains sense (`obstacleBarriers`).
 
-Bump detection is `part.Touched`: both parts' `ActorId` attributes are resolved
-and only actor-to-actor touches reach `Engine.handleActorCollision`. Touches
-from walls, ground, and player characters are ignored.
+Bump detection between creatures is `part.Touched`: both parts' `ActorId`
+attributes are resolved and only actor-to-actor touches reach
+`Engine.handleActorCollision`. Touches from walls, ground, and player characters
+are ignored there. `bump obstacle` and `bump wall` read positions instead, as in
+ecosim: the gap from the body's circle to the nearest point of a `Barrier`.
 
 Speech-bubble and eat/shoot cooldowns run off `engine.simTime`, never
 `task.delay`, so they stay coherent with the simulation clock.

@@ -20,6 +20,7 @@ local coreVmCallSite = require("./suites/core-vm-call-site")
 local coreVmAddedFields = require("./suites/core-vm-added-fields")
 local coreVmReceiver = require("./suites/core-vm-receiver")
 local coreRuleStoreBack = require("./suites/core-rule-store-back")
+local brainBarriers = require("./suites/brain-barriers")
 local brainRuntime = require("./suites/brain-runtime")
 
 local expect = Expect.new()
@@ -34,6 +35,7 @@ coreVmCallSite.run(world, expect)
 coreVmAddedFields.run(world, expect)
 coreVmReceiver.run(world, expect)
 coreRuleStoreBack.run(world, expect)
+brainBarriers.run(world, expect)
 local run = brainRuntime.run(world, expect)
 
 print(

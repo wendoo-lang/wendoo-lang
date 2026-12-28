@@ -7,14 +7,17 @@ import { spawnCreature } from "../world/creature";
 import { MS_PER_SIM_STEP, pixelsToStuds, SIM_WORLD_HEIGHT, SIM_WORLD_WIDTH, simToWorld } from "../world/scale";
 import { Actor, type Archetype } from "./actor";
 import { ARCHETYPE_NAMES, ARCHETYPES, actorBodyRadius, createArchetypeFallbackBrain } from "./archetypes";
+import { type Barrier, type BarrierKind, obstacleBarriers, wallBarriers } from "./barrier";
 import { BLIP_DAMAGE, BLIP_RADIUS, BLIP_SPEED, type Blip, BlipPool } from "./blip";
 import { ECOSIM_RBX_NAMESPACE, MAX_SPAWNS_PER_TICK } from "./engine-constants";
 import type { MoverConfig } from "./movement";
 import {
+  type BarrierSighting,
   type Obstacle,
   type PrecomputedObstacle,
   precomputeObstacles,
   queryVisibleActors,
+  queryVisibleBarriers,
   type SightResult,
 } from "./vision";
 
@@ -71,10 +74,11 @@ export class Engine {
   /** Height of the simulation world in pixels. */
   readonly worldHeight = SIM_WORLD_HEIGHT;
 
-  /** Static obstacle AABBs, in simulation pixels. */
-  readonly obstacles: ReadonlyArray<PrecomputedObstacle>;
-
+  /** Static obstacle AABBs in simulation pixels, consumed by LOS checks between actors. */
   private readonly precomputedObstacles: PrecomputedObstacle[];
+
+  /** The world's walls and obstacles. */
+  readonly barriers: ReadonlyArray<Barrier>;
 
   /**
    * Queue of pending respawns. Each entry records the archetype and the
@@ -108,7 +112,7 @@ export class Engine {
     private readonly container: Instance
   ) {
     this.precomputedObstacles = precomputeObstacles(obstacles);
-    this.obstacles = this.precomputedObstacles;
+    this.barriers = [...wallBarriers(this.worldWidth, this.worldHeight), ...obstacleBarriers(obstacles)];
     this.moverCfg = {
       carnivore: ARCHETYPES.carnivore.mover,
       herbivore: ARCHETYPES.herbivore.mover,
@@ -359,6 +363,15 @@ export class Engine {
   }
 
   /**
+   * Look up one of {@link barriers} by its id.
+   *
+   * @param id - The barrier id to resolve.
+   */
+  getBarrierById(id: number): Barrier | undefined {
+    return this.barriers.find((barrier) => barrier.id === id);
+  }
+
+  /**
    * Every live actor of one archetype.
    *
    * @param archetype - The archetype to list.
@@ -386,6 +399,18 @@ export class Engine {
       this.precomputedObstacles,
       selfActor.sightQueue
     );
+  }
+
+  /**
+   * Query the barriers of `kind` in sight of the given actor, over the actor's
+   * own vision range and cone.
+   *
+   * @param selfActor       The observing actor
+   * @param kind       The kind of barrier to look for
+   * @returns          The visible barriers, unsorted
+   */
+  queryVisibleBarriers(selfActor: Actor, kind: BarrierKind): BarrierSighting[] {
+    return queryVisibleBarriers(selfActor, this.barriers, kind, selfActor.visionRange, selfActor.visionFOV);
   }
 
   /** A uniformly random position inside the arena, in simulation pixels. */

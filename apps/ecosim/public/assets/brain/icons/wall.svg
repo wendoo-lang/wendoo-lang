@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg width="100%" height="100%" viewBox="0 0 2400 2400" version="1.1" xmlns="http://www.w3.org/2000/svg" xml:space="preserve" style="fill-rule:evenodd;clip-rule:evenodd;stroke-linecap:round;stroke-linejoin:round;">
+    <rect x="300" y="560" width="1800" height="1280" rx="40" style="fill:white;stroke:white;stroke-width:330px;"/>
+    <rect x="300" y="560" width="1800" height="1280" rx="40" style="fill:rgb(201,112,82);"/>
+    <path d="M600,987L1200,987L1200,1413L600,1413ZM1500,560L2060,560C2082,560 2100,578 2100,600L2100,987L1500,987ZM900,1413L1500,1413L1500,1840L900,1840Z" style="fill:rgb(181,93,65);"/>
+    <path d="M430,690L700,690M1330,1117L1620,1117M430,1543L700,1543" style="fill:none;stroke:white;stroke-opacity:0.4;stroke-width:80px;"/>
+    <path d="M300,987L2100,987M300,1413L2100,1413M900,560L900,987M1500,560L1500,987M600,987L600,1413M1200,987L1200,1413M1800,987L1800,1413M900,1413L900,1840M1500,1413L1500,1840" style="fill:none;stroke:rgb(54,53,53);stroke-width:60px;"/>
+    <rect x="300" y="560" width="1800" height="1280" rx="40" style="fill:none;stroke:rgb(54,53,53);stroke-width:85px;"/>
+</svg>

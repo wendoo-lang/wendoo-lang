@@ -11,8 +11,8 @@ const CRATE_COLOR = Color3.fromRGB(140, 110, 76);
 const SPAWN_MARGIN_PX = 120;
 
 /**
- * Static line-of-sight blockers, in simulation pixels. The same rectangles
- * feed the rendered crates, the occlusion tests, and obstacle avoidance.
+ * The arena's obstacles, in simulation pixels. The same rectangles feed the
+ * rendered crates, the occlusion tests, and the obstacles brains sense.
  */
 const CRATES: readonly Obstacle[] = [
   { x: 420, y: 340, width: 110, height: 70 },

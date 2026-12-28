@@ -16,7 +16,7 @@ Keep all three kinds alive at once. Carnivores eat herbivores, herbivores eat pl
 
 ## The World
 
-The world is 1024 pixels wide and 768 pixels tall, with walls around its edges. The obstacles (the gray rectangles) block movement and sight.
+The world is 1024 pixels wide and 768 pixels tall, with walls around its edges. The obstacles (the gray rectangles) block movement and sight. An actor can sense both: `tile:tile.sensor->sensor.see` and `tile:tile.sensor->sensor.bump` find obstacles with `tile:tile.modifier->modifier.barrier_kind.obstacle`, and walls with `tile:tile.modifier->modifier.barrier_kind.wall`.
 
 | Kind      | Moves | Eats       | Energy at start | Energy over time                             |
 | --------- | ----- | ---------- | --------------- | -------------------------------------------- |
@@ -68,7 +68,7 @@ The **Dashboard** panel beside the world holds the controls.
   - **Population**: the number of actors of that kind the world keeps, from 0 to 100, described below;
   - **Edit Brain**: opens the brain editor on that kind's brain.
 - Below the sections are the time the simulation has run, in minutes and seconds of simulation time, and the number of actors that have died.
-- **Debug Draw** draws extra markings over the world: the outline of every body, a grid shaded by how many actors are in each of its squares, an arrow on each actor whose length shows how hard it pushes forward, and a moving dashed line from each actor to the actor that its `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump` found on that frame.
+- **Debug Draw** draws extra markings over the world: the outline of every body, a grid shaded by how many actors are in each of its squares, an arrow on each actor whose length shows how hard it pushes forward, and a moving dashed line from each actor to what its `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump` found on that frame.
 
 The buttons at the top of the panel open this page (**About**) and the docs (**Documentation**).
 

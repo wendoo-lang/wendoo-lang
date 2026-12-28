@@ -22,6 +22,7 @@ import {
 import eatAction, { execEat } from "@/brain/actions/eat";
 import type { Actor, Archetype } from "@/brain/actor";
 import { ARCHETYPES } from "@/brain/archetypes";
+import { Barrier, type Referent, wallBarriers } from "@/brain/barrier";
 import { TileIds } from "@/brain/tileids";
 import { mkActorRefDirect } from "@/brain/type-system";
 
@@ -67,6 +68,12 @@ interface Bite {
 function biteAcross(gap: number): Bite {
   const eater = actorAt(1, "carnivore", 0, 40);
   const target = actorAt(2, "herbivore", radiusOf("carnivore") + radiusOf("herbivore") + gap, 60);
+  const { result, waitUntil } = eat(eater, target);
+  return { result, eaterEnergy: eater.energy, targetEnergy: target.energy, waitUntil };
+}
+
+/** `eater` calls eat with `target` in its actor slot, at a call site whose wait has never run. */
+function eat(eater: Actor, target: Referent): { result: Value; waitUntil: number } {
   const state = { nextEatTime: 0 };
   const ctx = {
     data: eater,
@@ -77,8 +84,7 @@ function biteAcross(gap: number): Bite {
   const args = eatAction.callDef.argSlots.map(
     (_, index): Value => (index === slot ? mkActorRefDirect(target) : NIL_VALUE)
   );
-  const result = execEat(ctx, args);
-  return { result, eaterEnergy: eater.energy, targetEnergy: target.energy, waitUntil: state.nextEatTime };
+  return { result: execEat(ctx, args), waitUntil: state.nextEatTime };
 }
 
 describe("eat reaches 10 pixels past the edge of the eater's body", () => {
@@ -108,6 +114,22 @@ describe("eat reaches 10 pixels past the edge of the eater's body", () => {
       assert.equal(bite.eaterEnergy, 40);
       assert.equal(bite.targetEnergy, 60);
       assert.equal(bite.waitUntil, 0);
+    });
+  }
+});
+
+describe("eat does nothing to a barrier", () => {
+  const touching = { position: { x: radiusOf("carnivore") + 20, y: 0 }, angle: 0 };
+  const barriers = [
+    ["an obstacle", new Barrier("obstacle", 1, touching, 40, 40)],
+    ["a wall", wallBarriers(1024, 768)[0]],
+  ] as const;
+  for (const [name, barrier] of barriers) {
+    test(`touching ${name}, eat returns false, moves no energy and starts no wait`, () => {
+      const eater = actorAt(1, "carnivore", 0, 40);
+
+      assert.deepEqual(eat(eater, barrier), { result: FALSE_VALUE, waitUntil: 0 });
+      assert.equal(eater.energy, 40);
     });
   }
 });

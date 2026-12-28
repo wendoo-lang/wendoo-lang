@@ -18,10 +18,11 @@ import {
 } from "@wendoo/core/app";
 import { EcosimHostActions } from "../abi-ids";
 import { ARCHETYPES, actorBodyRadius } from "../archetypes";
+import { Barrier } from "../barrier";
 import { getSelf } from "../execution-context-types";
 import { TileIds } from "../tileids";
 import { EcosimTypeIds } from "../type-system";
-import { resolveTargetActor } from "./utils";
+import { resolveTarget } from "./utils";
 
 const AnonActorRef = param(TileIds.Parameter.AnonymousActorRef, {
   anonymous: true,
@@ -77,8 +78,8 @@ export function execEat(ctx: ExecutionContext, args: ReadonlyList<Value>): Value
       return FALSE_VALUE;
     }
 
-    const actor = resolveTargetActor(ctx, args, kAnonActorRefSlotId);
-    if (!actor) {
+    const actor = resolveTarget(ctx, args, kAnonActorRefSlotId);
+    if (!actor || actor instanceof Barrier) {
       return FALSE_VALUE;
     }
 

@@ -98,6 +98,7 @@ function Suite.run(world, expect)
 	local app = world.core("app")
 	local brainModule = world.server("brain")
 	local vision = world.server("brain", "vision")
+	local barrier = world.server("brain", "barrier")
 	local Actor = world.server("brain", "actor").Actor
 	local ARCHETYPES = world.server("brain", "archetypes").ARCHETYPES
 	local NAMESPACE = world.server("brain", "engine-constants").ECOSIM_RBX_NAMESPACE
@@ -150,7 +151,7 @@ function Suite.run(world, expect)
 		)
 	end
 
-	local engine = Host.Engine.new(environment, vision, app.Vector2)
+	local engine = Host.Engine.new(environment, vision, barrier, app.Vector2)
 	local nextActorId = 1
 
 	local function spawn(archetype, x, y, rotation)

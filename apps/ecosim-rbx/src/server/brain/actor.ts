@@ -14,7 +14,7 @@ import { SAY_DEFAULT_DURATION_SECONDS } from "./actions/utils";
 import { ARCHETYPES } from "./archetypes";
 import type { Engine } from "./engine";
 import { VISION_PHASES } from "./engine-constants";
-import { Mover, type MoverConfig, type Steering, steerAvoidObstacles } from "./movement";
+import { Mover, type MoverConfig, type Steering } from "./movement";
 import { TileCapabilityBits } from "./tileids";
 import type { SightResult } from "./vision";
 
@@ -210,7 +210,7 @@ export class Actor {
   hasVision = false;
   visionRange: number;
   visionFOV: number;
-  readonly debugTargetPositions = new Map<number, Vector2>(); // target actor id -> position, populated each tick by sensors
+  readonly debugTargetPositions = new Map<number, Vector2>(); // target actor or barrier id -> position, populated each tick by sensors
 
   /** Milliseconds of simulation time since this actor spawned. */
   age(): number {
@@ -309,8 +309,8 @@ export class Actor {
   }
 
   /**
-   * Runs one gameplay frame: passive energy, vision, the brain, obstacle
-   * avoidance, and component motion.
+   * Runs one gameplay frame: passive energy, vision, the brain, and component
+   * motion.
    *
    * @param time - Simulation time in ms.
    * @param dt - Elapsed simulation time in ms.
@@ -343,19 +343,6 @@ export class Actor {
     // Run brain logic (pass sim time so ctx.time / ctx.dt honor time scale)
     this.debugTargetPositions.clear();
     this.brain.think(this.engine.simTime);
-
-    // Inject obstacle/wall avoidance steering for animals
-    if (this.animalComp) {
-      const avoidance = steerAvoidObstacles(
-        this,
-        this.engine.obstacles,
-        this.engine.worldWidth,
-        this.engine.worldHeight
-      );
-      if (avoidance.weight > 0) {
-        this.animalComp.steeringQueue.push(avoidance);
-      }
-    }
 
     // Apply component logic
     this.plantComp?.gameplayTick(time, dt);

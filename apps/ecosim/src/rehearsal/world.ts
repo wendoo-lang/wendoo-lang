@@ -16,6 +16,8 @@ import {
   blipCollisionFilter,
   boundaryWalls,
   defaultDesiredCounts,
+  type ObstaclePlacement,
+  obstacleBodyOptions,
   randomFacing,
   randomSpawnPosition,
   WORLD_FPS,
@@ -198,7 +200,7 @@ interface WorldListener {
 class HeadlessScene {
   readonly scale = { width: WORLD_WIDTH, height: WORLD_HEIGHT };
   readonly matterEngine: MatterJS.Engine;
-  /** Static line-of-sight blockers; a rehearsal arena holds none. */
+  /** The obstacles standing in this world. */
   readonly obstacleBodies: MatterJS.BodyType[] = [];
   readonly matter: { world: unknown };
   readonly add = {
@@ -229,7 +231,8 @@ class HeadlessScene {
 
   constructor(
     rng: () => number,
-    private readonly observer: WorldObserver
+    private readonly observer: WorldObserver,
+    obstacles: readonly ObstaclePlacement[]
   ) {
     this.random = seededRandom(rng);
     this.matterEngine = MatterEngine.create();
@@ -256,6 +259,7 @@ class HeadlessScene {
     };
 
     this.createWalls();
+    this.createObstacles(obstacles);
     this.wireMatterEvents();
   }
 
@@ -287,6 +291,16 @@ class HeadlessScene {
         frictionStatic: 0,
       });
       MatterComposite.add(this.matterWorld, body);
+    }
+  }
+
+  /** Build each obstacle the way the scene does: created dynamic, then made static. */
+  private createObstacles(obstacles: readonly ObstaclePlacement[]): void {
+    for (const { x, y, width, height, rotation } of obstacles) {
+      const body = MatterBodies.rectangle(x, y, width, height, obstacleBodyOptions(rotation));
+      MatterBody.setStatic(body, true);
+      MatterComposite.add(this.matterWorld, body);
+      this.obstacleBodies.push(body);
     }
   }
 
@@ -585,13 +599,15 @@ export interface RehearsalWorldOptions {
   readonly shippedBrains: ShippedBrainDefs;
   /** Brains to run in place of the shipped defaults, built against {@link environment}. */
   readonly brains?: Partial<Record<Archetype, IBrainDef>>;
+  /** Obstacles standing in the world, which has none when absent. */
+  readonly obstacles?: readonly ObstaclePlacement[];
   /** World causes the run scripts. */
   readonly scripted?: ScriptedCauses;
 }
 
 /** A staged, running rehearsal world. */
 export interface RehearsalWorld {
-  /** Static line-of-sight blockers standing in the world; a rehearsal arena holds none. */
+  /** How many obstacles stand in the world. */
   readonly obstacleCount: number;
   /** Advance the world one fixed step of {@link STEP_MS} milliseconds. */
   step(): void;
@@ -610,7 +626,7 @@ export async function createRehearsalWorld(options: RehearsalWorldOptions): Prom
   const { environment, next, observer } = options;
   const brains = { ...loadShippedBrains(environment, options.shippedBrains), ...options.brains };
 
-  const scene = new HeadlessScene(next, observer);
+  const scene = new HeadlessScene(next, observer, options.obstacles ?? []);
   const engine = new Engine(scene as unknown as Playground, scene.obstacleBodies, headlessStore(environment, brains));
   scene.attachEngine(engine);
   engine.start();

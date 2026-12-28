@@ -7,6 +7,7 @@
 
 import { type ExecutionContext, getRuleVariable, isNumberValue } from "@wendoo/core/app";
 import type { Actor } from "./actor";
+import type { Referent } from "./barrier";
 
 /**
  * Extended ExecutionContext interface with Actor data. This is a type-safe view
@@ -41,36 +42,33 @@ export function getSelf(ctx: ExecutionContext): Actor | undefined {
 }
 
 /**
- * Utility to get an Actor by ID via the execution context.
+ * Utility to get the actor or barrier an id names via the execution context.
  *
  * @param ctx - The execution context
- * @param actorId - The ID of the Actor to retrieve
- * @returns The Actor instance or undefined if not found
+ * @param id - An actor's id, or a barrier's, which is negative
+ * @returns The actor or barrier, or undefined if not found
  */
-export function getActor(ctx: ExecutionContext, actorId: number): Actor | undefined {
+export function getReferent(ctx: ExecutionContext, id: number): Referent | undefined {
   if (!hasActorData(ctx)) {
     return undefined;
   }
   const self = ctx.data;
   const engine = self.engine;
-  return engine.getActorById(actorId);
+  return id < 0 ? engine.getBarrierById(id) : engine.getActorById(id);
 }
 
 /**
- * Utility to get the "targetActor" Actor set by a sensor in the execution
- * context, if one was set.
+ * Utility to get the rule's target: the actor or barrier the rule's
+ * "targetActor" variable names, if one was set.
  *
  * @param ctx - The execution context
- * @returns The target Actor instance or undefined if not set or not found
+ * @returns The target, or undefined if not set or not found
  */
-export function getTargetActor(ctx: ExecutionContext): Actor | undefined {
-  if (!hasActorData(ctx)) {
-    return undefined;
-  }
-  const targetActorId = getRuleVariable(ctx, "targetActor");
+export function getRuleTarget(ctx: ExecutionContext): Referent | undefined {
+  const targetId = getRuleVariable(ctx, "targetActor");
 
-  if (!isNumberValue(targetActorId)) {
+  if (!isNumberValue(targetId)) {
     return undefined;
   }
-  return getActor(ctx, targetActorId.v);
+  return getReferent(ctx, targetId.v);
 }

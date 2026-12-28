@@ -23,10 +23,11 @@ import {
   type Value,
 } from "@wendoo/core/app";
 import { EcosimHostActions } from "../abi-ids";
+import { aimPoint } from "../barrier";
 import { getSelf } from "../execution-context-types";
 import { TileIds } from "../tileids";
 import { EcosimTypeIds } from "../type-system";
-import { resolveTargetActor } from "./utils";
+import { resolveTarget } from "./utils";
 
 /** Shots per second a call-site fires at when its call names no rate. */
 const DEFAULT_SHOOT_RATE = 2;
@@ -110,14 +111,15 @@ function launchBlip(ctx: ExecutionContext, args: ReadonlyList<Value>): boolean {
 
     if (now < state.nextShootTime) return false;
 
-    const target = resolveTargetActor(ctx, args, kAnonActorRefSlotId);
+    const target = resolveTarget(ctx, args, kAnonActorRefSlotId);
 
     // Compute direction: toward the target if one exists, otherwise shoot forward.
     let dirX: number;
     let dirY: number;
     if (target) {
-      const dx = target.sprite.x - selfActor.sprite.x;
-      const dy = target.sprite.y - selfActor.sprite.y;
+      const aim = aimPoint(selfActor, target);
+      const dx = aim.X - selfActor.sprite.x;
+      const dy = aim.Y - selfActor.sprite.y;
       const dist = math.sqrt(dx * dx + dy * dy);
       if (dist < 1) return false;
       dirX = dx / dist;
