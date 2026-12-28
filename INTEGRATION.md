@@ -307,8 +307,9 @@ export default defineConfig({
 });
 ```
 
-`uiPlugin()` handles the Latin Modern Math font bundled with `@wendoo/ui`. Without
-it the font will fail to load silently.
+`uiPlugin()` serves the fonts bundled with `@wendoo/ui` -- Roboto Mono, which tile
+labels are set in, and Latin Modern Math -- and copies them into your build. Without
+it the fonts will fail to load silently.
 
 If you are only using `@wendoo/core`, you can skip the aliases and `uiPlugin`
 entirely and just keep the `optimizeDeps.exclude`.
@@ -601,7 +602,7 @@ the docs integration pattern, `DocsBrainEditorProvider` must be inside
 If you see errors about missing modules like `../lib/utils`, check that the alias path is
 correct.
 
-**Latin Modern Math font fails to load (OTS parsing error or 404)**
+**Roboto Mono or Latin Modern Math fails to load (OTS parsing error or 404)**
 -- `uiPlugin()` from `@wendoo/ui/src/vite-plugin.ts` is missing from your Vite
 config. The plugin handles URL rewriting, dev-server serving, and production asset emission
-for the bundled font.
+for the bundled fonts.
