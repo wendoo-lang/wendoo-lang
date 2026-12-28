@@ -146,11 +146,15 @@ In-memory assistant conversations of that profile are dropped.
 
 ## Working across the two
 
-While signed in, the home screen shows a second group, "On this computer",
+While signed in, the home screen shows a last group, "On this computer",
 with the shared projects. Choosing one copies it into the person's workspace and
 opens the copy; the shared one stays. The group says that a copy is made. It is absent
 when there are no shared projects, and offers no way to delete them.
 `copyProjectToCollection` does the copying.
+
+The app's examples, where it has any, stand between the person's projects and this group.
+They belong to nobody and are shown signed in or not; choosing one makes a project in the
+active workspace.
 
 To give a project to someone else, export it and import it, as today.
 

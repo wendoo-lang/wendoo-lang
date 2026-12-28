@@ -72,7 +72,7 @@ The **Dashboard** panel beside the world holds the controls.
 
 The buttons at the top of the panel open this page (**About**) and the docs (**Documentation**).
 
-At the top left of the world are the **Home** button, which closes the project and shows all your projects, the project menu, and the project's name, which you can change. The project menu opens the **Libraries** of tiles the project uses, exports the project to a file (**Export Project**), and opens the **Settings**. When the app runs inside VS Code there is no Home button, and the menu holds only Libraries.
+At the top left of the world are the **Home** button, which closes the project and shows all your projects and the examples, the project menu, and the project's name, which you can change. The project menu opens the **Libraries** of tiles the project uses, exports the project to a file (**Export Project**), and opens the **Settings**. When the app runs inside VS Code there is no Home button, and the menu holds only Libraries.
 
 ## Editing a Brain
 

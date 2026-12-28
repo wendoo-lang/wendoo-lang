@@ -163,6 +163,28 @@ describe("sim store in folder host mode", () => {
     }
   });
 
+  it("takes and stores no picture of the project", async () => {
+    const folderHost = fakeFolderHost(MANIFEST_WITH_COUNTS);
+    const store = await folderBackedStore(folderHost);
+    try {
+      await store.initialize();
+      const posted = folderHost.posted.length;
+      let taken = 0;
+      store.setPictureSource(() => {
+        taken++;
+        return "data:image/jpeg;base64,cGljdHVyZQ==";
+      });
+      await store.saveProjectPicture();
+      await settle();
+
+      assert.strictEqual(taken, 0);
+      assert.strictEqual(await store.loadProjectPicture(PROJECT_ID), undefined);
+      assert.strictEqual(folderHost.posted.length, posted);
+    } finally {
+      store.dispose();
+    }
+  });
+
   it("applies an external wendoo.json edit to the running app", async () => {
     const folderHost = fakeFolderHost(MANIFEST_WITH_COUNTS);
     const store = await folderBackedStore(folderHost);

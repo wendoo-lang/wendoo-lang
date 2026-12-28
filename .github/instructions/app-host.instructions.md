@@ -186,6 +186,9 @@ completes normally.
 for the project open at the call, so an app that delays an app-data write
 flushes it when the project unloads and it lands in its own project. A caller
 that awaited something since it chose what to write passes the project's id.
+`loadAppData` and `deleteAppData` take a project's id too, and with it reach a
+project that is not open. Deleting a project keeps its app data; an app that wants
+a value gone removes it with `deleteAppData` after the deletion.
 
 ### wendoo.json filtering
 

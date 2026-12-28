@@ -1,7 +1,7 @@
 /**
  * Lets Node load the modules only Vite provides: `virtual:wendoo-embedded-extensions`,
- * as the empty stub bundle, and any `?raw` import, as the file's text. Import
- * this module first, then the module under test with `await import(...)`.
+ * as the empty stub bundle, any `?raw` import, as the file's text, and any `.webp`
+ * import, as the file's URL. Import this module first, then the module under test with `await import(...)`.
  */
 
 import { readFileSync } from "node:fs";
@@ -21,6 +21,9 @@ registerHooks({
     if (url.endsWith(RAW_SUFFIX)) {
       const text = readFileSync(new URL(url.slice(0, -RAW_SUFFIX.length)), "utf8");
       return { format: "module", source: `export default ${JSON.stringify(text)};`, shortCircuit: true };
+    }
+    if (url.endsWith(".webp")) {
+      return { format: "module", source: `export default ${JSON.stringify(url)};`, shortCircuit: true };
     }
     return nextLoad(url, context);
   },

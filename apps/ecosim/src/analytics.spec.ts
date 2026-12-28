@@ -249,10 +249,12 @@ describe("trackEcosimEvent", () => {
 
     trackEcosimEvent(provider, "brain.edit", { archetype: "herbivore" });
     trackEcosimEvent(provider, "project.new");
+    trackEcosimEvent(provider, "project.example", { example: "meadow" });
 
     assert.deepEqual(calls, [
       { name: "brain.edit", data: { archetype: "herbivore" } },
       { name: "project.new", data: undefined },
+      { name: "project.example", data: { example: "meadow" } },
     ]);
   });
 });

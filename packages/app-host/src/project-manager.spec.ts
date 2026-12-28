@@ -450,6 +450,18 @@ describe("ProjectManager", () => {
       await pm.deleteAppData("k");
       assert.strictEqual(await pm.loadAppData("k"), undefined);
     });
+
+    it("reads and deletes a value of a project that is not open, named by its id", async () => {
+      const first = await pm.create("First");
+      await pm.saveAppData("k", "first's");
+      await pm.create("Second");
+      await pm.saveAppData("k", "second's");
+
+      assert.strictEqual(await pm.loadAppData("k", first.id), "first's");
+      await pm.deleteAppData("k", first.id);
+      assert.strictEqual(await pm.loadAppData("k", first.id), undefined);
+      assert.strictEqual(await pm.loadAppData("k"), "second's");
+    });
   });
 
   describe("listener unsubscribe", () => {

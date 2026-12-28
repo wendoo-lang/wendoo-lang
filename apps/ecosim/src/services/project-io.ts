@@ -14,6 +14,12 @@ export const OBSTACLES_KEY = "obstacles";
 /** Project app-data key holding the stored brains, keyed by archetype. */
 export const BRAINS_KEY = "brains";
 
+/**
+ * Project app-data key holding a picture of the project's world, as a data URL. The picture is the browser's
+ * own record of what the project looked like: no export and no `wendoo.json` carries it.
+ */
+export const PICTURE_KEY = "picture";
+
 /** One actor roster entry of the sim's session chunk in a shared `.wendoo` document. */
 export interface EcosimAppChunkActor {
   /** Archetype name of the roster entry. */

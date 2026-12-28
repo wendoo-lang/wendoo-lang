@@ -2,6 +2,7 @@
  * Runs the app's real game in Node: Phaser's own scene manager, scene clock and
  * Matter runner, with the app's scenes and configuration and Phaser's headless
  * renderer. The caller refreshes the screen by hand, at a rate of its choosing.
+ * {@link gameScreen} stands in for a renderer where a test needs one.
  * Import this module before anything that imports `phaser`.
  */
 
@@ -34,10 +35,40 @@ const canvasContext = new Proxy<Record<PropertyKey, unknown>>(
   { get: (target, key) => (key in target ? target[key] : () => ({})) }
 );
 
+/**
+ * A renderer for {@link HeadlessGame.attachScreen}. It draws a frame as the
+ * number of sprites in it, and every canvas of the page encodes the frame it
+ * holds. As a WebGL canvas does, it holds the frame only until the task that
+ * drew it ends.
+ */
+export const gameScreen = {
+  frame: "blank",
+  /** Frames drawn since the page began. */
+  drawn: 0,
+  preRender(): void {
+    this.frame = "0";
+  },
+  render(_scene: unknown, children: readonly { type: string }[]): void {
+    this.frame = String(children.filter(({ type }) => type === "Sprite").length);
+  },
+  postRender(): void {
+    this.drawn++;
+    setTimeout(() => {
+      this.frame = "blank";
+    }, 0);
+  },
+  destroy(): void {},
+  /** What `toDataURL` of a canvas returns. */
+  encode(): string {
+    return `data:image/jpeg,${this.frame}`;
+  },
+};
+
 function pageElement(): object {
   return {
     style: {},
     getContext: () => canvasContext,
+    toDataURL: () => gameScreen.encode(),
     addEventListener: () => {},
     removeEventListener: () => {},
     appendChild: () => {},
@@ -110,10 +141,12 @@ export interface HeadlessGame {
   refresh(hz: number, count: number): void;
   /** Let the promises that have settled run what waits on them. */
   settle(): Promise<void>;
+  /** Give the game {@link gameScreen} as its renderer. Its own refreshes go on drawing nothing. */
+  attachScreen(): void;
   destroy(): void;
 }
 
-/** Boot the app's game over a project made of `options`, and show its world. */
+/** Boot the app's game over a project made of `options`, with the parts of the store the game reads, and show its world. */
 export async function startHeadlessGame(options: HeadlessGameOptions): Promise<HeadlessGame> {
   const env = createWendooEnvironment({ modules: [coreModule(), createEcosimModule()] });
   const brains = options.brains(env);
@@ -133,8 +166,13 @@ export async function startHeadlessGame(options: HeadlessGameOptions): Promise<H
     onProjectUnloading: subscribe,
     onProjectLoaded: subscribe,
     onExternalProjectDataChange: subscribe,
+    setPictureSource: () => () => {},
   } as unknown as EcosimEnvironmentStore;
+  return startHeadlessGameOver(store);
+}
 
+/** Boot the app's game over the project open in `store`, and refresh the screen twice. */
+export async function startHeadlessGameOver(store: EcosimEnvironmentStore): Promise<HeadlessGame> {
   const game = new phaser.Game({
     ...gameConfig,
     type: phaser.HEADLESS,
@@ -161,6 +199,9 @@ export async function startHeadlessGame(options: HeadlessGameOptions): Promise<H
     engine: () => (scene as unknown as { engine: Engine }).engine,
     refresh,
     settle,
+    attachScreen: () => {
+      Object.assign(game, { renderer: gameScreen });
+    },
     destroy: () => {
       game.destroy(true);
       refresh(60, 1);

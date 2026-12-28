@@ -1,0 +1,418 @@
+{
+  "format": "wendoo.project/2",
+  "manifest": {
+    "name": "Freeze Tag",
+    "version": "0.1.0",
+    "description": "Carnivores tag. Herbivores freeze until a friend bumps them.",
+    "extensions": {
+      "wendoo-lang/trg-ecosim": "embedded:wendoo-lang/trg-ecosim"
+    },
+    "brains": {
+      "carnivore": {
+        "version": 1,
+        "id": "jv4gKjXIpFto9kUB",
+        "name": "Carnivore Brain",
+        "catalog": [
+          {
+            "version": 2,
+            "kind": "page",
+            "pageId": "Y8mPnF23O8b6yhaL",
+            "label": "Chase"
+          },
+          {
+            "version": 2,
+            "kind": "page",
+            "pageId": "EzRAMTveJF9HDzcP",
+            "label": "Turn"
+          },
+          {
+            "version": 2,
+            "kind": "literal",
+            "valueType": "string:<string>",
+            "value": "tag!",
+            "valueLabel": "tag!",
+            "displayFormat": "default"
+          },
+          {
+            "version": 2,
+            "kind": "literal",
+            "valueType": "number:<number>",
+            "value": 1,
+            "valueLabel": "1",
+            "displayFormat": "time_seconds"
+          },
+          {
+            "version": 2,
+            "kind": "literal",
+            "valueType": "number:<number>",
+            "value": 3,
+            "valueLabel": "3",
+            "displayFormat": "time_seconds"
+          }
+        ],
+        "pages": [
+          {
+            "version": 2,
+            "pageId": "Y8mPnF23O8b6yhaL",
+            "name": "Chase",
+            "rules": [
+              {
+                "version": 1,
+                "when": [
+                  "tile.sensor->sensor.bump",
+                  "tile.modifier->modifier.actor_kind.herbivore"
+                ],
+                "do": [
+                  "tile.actuator->actuator.eat"
+                ],
+                "children": [
+                  {
+                    "version": 1,
+                    "when": [],
+                    "do": [
+                      "tile.actuator->actuator.say",
+                      "tile.literal->string:<string>->tag!",
+                      "tile.parameter->parameter.duration",
+                      "tile.literal->number:<number>->1[time_seconds]"
+                    ],
+                    "children": [],
+                    "ruleId": "zszQNGtzjfzL8ccB"
+                  },
+                  {
+                    "version": 1,
+                    "when": [],
+                    "do": [
+                      "tile.actuator->switch-page",
+                      "tile.page->EzRAMTveJF9HDzcP"
+                    ],
+                    "children": [],
+                    "ruleId": "KvAJdeAUQRAdmHGz"
+                  }
+                ],
+                "ruleId": "ifQ06RADz1apACBZ"
+              },
+              {
+                "version": 1,
+                "when": [
+                  "tile.sensor->sensor.see",
+                  "tile.modifier->modifier.actor_kind.herbivore"
+                ],
+                "do": [
+                  "tile.actuator->actuator.move",
+                  "tile.modifier->modifier.movement.toward",
+                  "tile.modifier->modifier.quickly"
+                ],
+                "children": [],
+                "ruleId": "hmO3YNe6afVCg5FR"
+              },
+              {
+                "version": 1,
+                "when": [],
+                "do": [
+                  "tile.actuator->actuator.move",
+                  "tile.modifier->modifier.movement.wander"
+                ],
+                "children": [],
+                "ruleId": "PAC6F3WRICP9BQEN",
+                "trigger": "otherwise"
+              }
+            ]
+          },
+          {
+            "version": 2,
+            "pageId": "EzRAMTveJF9HDzcP",
+            "name": "Turn",
+            "rules": [
+              {
+                "version": 1,
+                "when": [],
+                "do": [
+                  "tile.actuator->actuator.move",
+                  "tile.modifier->modifier.movement.wander",
+                  "tile.modifier->modifier.quickly"
+                ],
+                "children": [],
+                "ruleId": "v1XEmprxvZtiD0vZ"
+              },
+              {
+                "version": 1,
+                "when": [
+                  "tile.sensor->sensor.timeout",
+                  "tile.literal->number:<number>->3[time_seconds]"
+                ],
+                "do": [
+                  "tile.actuator->switch-page",
+                  "tile.page->Y8mPnF23O8b6yhaL"
+                ],
+                "children": [],
+                "ruleId": "oZuXctTtrMTr07zq"
+              }
+            ]
+          }
+        ]
+      },
+      "herbivore": {
+        "version": 1,
+        "id": "qsRd9AfIZtUUCKUC",
+        "name": "Herbivore Brain",
+        "catalog": [
+          {
+            "version": 2,
+            "kind": "page",
+            "pageId": "HugNteLeKDKgP4ZS",
+            "label": "Run"
+          },
+          {
+            "version": 2,
+            "kind": "page",
+            "pageId": "qJTNvfnS8sbbfjEJ",
+            "label": "Frozen"
+          },
+          {
+            "version": 2,
+            "kind": "literal",
+            "valueType": "number:<number>",
+            "value": 10,
+            "valueLabel": "10",
+            "displayFormat": "default"
+          },
+          {
+            "version": 2,
+            "kind": "literal",
+            "valueType": "number:<number>",
+            "value": 0.8,
+            "valueLabel": "0.8",
+            "displayFormat": "percent"
+          },
+          {
+            "version": 2,
+            "kind": "literal",
+            "valueType": "number:<number>",
+            "value": 0.5,
+            "valueLabel": "0.5",
+            "displayFormat": "percent"
+          },
+          {
+            "version": 2,
+            "kind": "literal",
+            "valueType": "string:<string>",
+            "value": "frozen!",
+            "valueLabel": "frozen!",
+            "displayFormat": "default"
+          },
+          {
+            "version": 2,
+            "kind": "literal",
+            "valueType": "string:<string>",
+            "value": "thanks!",
+            "valueLabel": "thanks!",
+            "displayFormat": "default"
+          },
+          {
+            "version": 2,
+            "kind": "literal",
+            "valueType": "number:<number>",
+            "value": 1,
+            "valueLabel": "1",
+            "displayFormat": "time_seconds"
+          }
+        ],
+        "pages": [
+          {
+            "version": 2,
+            "pageId": "HugNteLeKDKgP4ZS",
+            "name": "Run",
+            "rules": [
+              {
+                "version": 1,
+                "when": [
+                  "tile.sensor->sensor.bump",
+                  "tile.modifier->modifier.actor_kind.carnivore"
+                ],
+                "do": [
+                  "tile.actuator->switch-page",
+                  "tile.page->qJTNvfnS8sbbfjEJ"
+                ],
+                "children": [],
+                "ruleId": "Ap8yHQZCDl4lNbsJ"
+              },
+              {
+                "version": 1,
+                "when": [
+                  "tile.sensor->sensor.see",
+                  "tile.modifier->modifier.actor_kind.carnivore",
+                  "tile.modifier->modifier.distance.nearby"
+                ],
+                "do": [
+                  "tile.actuator->actuator.move",
+                  "tile.modifier->modifier.movement.awayfrom",
+                  "tile.modifier->modifier.quickly",
+                  "tile.modifier->modifier.quickly",
+                  "tile.parameter->parameter.priority",
+                  "tile.literal->number:<number>->10"
+                ],
+                "children": [],
+                "ruleId": "6eV765c0NYqMlvyv"
+              },
+              {
+                "version": 1,
+                "when": [
+                  "tile.sensor->sensor.bump",
+                  "tile.modifier->modifier.actor_kind.plant",
+                  "tile.op->and",
+                  "tile.literal->struct:<ActorRef>->me",
+                  "tile.accessor->struct:<ActorRef>->energy pct",
+                  "tile.op->lt",
+                  "tile.literal->number:<number>->0.8[percent]"
+                ],
+                "do": [
+                  "tile.actuator->actuator.eat"
+                ],
+                "children": [],
+                "ruleId": "scKFQRFJEXVPjlwf"
+              },
+              {
+                "version": 1,
+                "when": [
+                  "tile.sensor->sensor.see",
+                  "tile.modifier->modifier.actor_kind.plant",
+                  "tile.op->and",
+                  "tile.literal->struct:<ActorRef>->me",
+                  "tile.accessor->struct:<ActorRef>->energy pct",
+                  "tile.op->lt",
+                  "tile.literal->number:<number>->0.5[percent]"
+                ],
+                "do": [
+                  "tile.actuator->actuator.move",
+                  "tile.modifier->modifier.movement.toward"
+                ],
+                "children": [],
+                "ruleId": "oj7KGc087HFm3Ph9"
+              },
+              {
+                "version": 1,
+                "when": [],
+                "do": [
+                  "tile.actuator->actuator.move",
+                  "tile.modifier->modifier.movement.wander"
+                ],
+                "children": [],
+                "ruleId": "Xf2TMZFtfiy12VFZ",
+                "trigger": "otherwise"
+              }
+            ]
+          },
+          {
+            "version": 2,
+            "pageId": "qJTNvfnS8sbbfjEJ",
+            "name": "Frozen",
+            "rules": [
+              {
+                "version": 1,
+                "when": [],
+                "do": [
+                  "tile.actuator->actuator.say",
+                  "tile.literal->string:<string>->frozen!"
+                ],
+                "children": [],
+                "ruleId": "eSe9bvMhEK7pcs8x"
+              },
+              {
+                "version": 1,
+                "when": [
+                  "tile.sensor->sensor.bump",
+                  "tile.modifier->modifier.actor_kind.herbivore"
+                ],
+                "do": [
+                  "tile.actuator->actuator.say",
+                  "tile.literal->string:<string>->thanks!",
+                  "tile.parameter->parameter.duration",
+                  "tile.literal->number:<number>->1[time_seconds]"
+                ],
+                "children": [
+                  {
+                    "version": 1,
+                    "when": [],
+                    "do": [
+                      "tile.actuator->switch-page",
+                      "tile.page->HugNteLeKDKgP4ZS"
+                    ],
+                    "children": [],
+                    "ruleId": "Yn9MTHJka4i2wx6K"
+                  }
+                ],
+                "ruleId": "uSSMwKx9wblTEJQs"
+              }
+            ]
+          }
+        ]
+      },
+      "plant": {
+        "version": 1,
+        "id": "t3zVSESPAQyhStYU",
+        "name": "Plant Brain",
+        "catalog": [
+          {
+            "version": 2,
+            "kind": "page",
+            "pageId": "QvJHmKn7pKxQuWHq",
+            "label": "Grow"
+          }
+        ],
+        "pages": [
+          {
+            "version": 2,
+            "pageId": "QvJHmKn7pKxQuWHq",
+            "name": "Grow",
+            "rules": []
+          }
+        ]
+      }
+    },
+    "app": {
+      "@wendoo/ecosim": {
+        "actors": [
+          {
+            "archetype": "carnivore",
+            "brain": "carnivore",
+            "desiredCount": 2
+          },
+          {
+            "archetype": "herbivore",
+            "brain": "herbivore",
+            "desiredCount": 10
+          },
+          {
+            "archetype": "plant",
+            "brain": "plant",
+            "desiredCount": 14
+          }
+        ],
+        "obstacles": [
+          {
+            "x": 300,
+            "y": 250,
+            "width": 90,
+            "height": 40,
+            "rotation": 0.5
+          },
+          {
+            "x": 724,
+            "y": 250,
+            "width": 90,
+            "height": 40,
+            "rotation": -0.5
+          },
+          {
+            "x": 512,
+            "y": 560,
+            "width": 120,
+            "height": 40,
+            "rotation": 0
+          }
+        ]
+      }
+    }
+  },
+  "contents": {}
+}

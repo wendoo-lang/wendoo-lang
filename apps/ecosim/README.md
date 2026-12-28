@@ -86,6 +86,7 @@ src/
 
   game/                 Phaser game layer
     main.ts               Phaser Game config + StartGame factory
+    game-picture.ts       Takes the picture of a project's world that its card shows
     scenes/               Boot -> Playground
 
   components/           React UI
@@ -94,17 +95,28 @@ src/
   services/             Platform services
     project-io.ts           The sim's part of a `.wendoo` document
     starter-project.ts      The project a new project is a copy of
+    shipped-examples.ts     The examples the home screen offers
     population-persistence.ts  localStorage save/load for desired population counts
 
   lib/                  Sim-specific utilities
     color.ts              heatColor(), energyTint() for Phaser rendering
 ```
 
-## The Starter Project
+## The Starter Project and the Examples
 
 `projects/starter.wendoo` is the project a new project is a copy of: its brains, population
 counts and obstacles. It is a document in the format the app exports. To change it, import it,
 edit the project, export it, and replace the file.
+
+The home screen's examples are documents of the same kind beside it, each with a picture.
+`src/services/shipped-examples.ts` lists them.
+
+## Project Pictures
+
+The card of a project shows its world as it last looked. The picture is taken from the game
+canvas when the project closes, when the page is hidden and when a sign-in moves the project,
+and is stored in the browser with
+the project. Exports do not contain it.
 
 ## Brain Editor Integration
 

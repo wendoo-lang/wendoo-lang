@@ -1,3 +1,4 @@
-export type { ProjectCopySource, ProjectGroupsProps } from "./ProjectGroups";
+export type { ExampleCardItem } from "./example-cards";
+export type { ProjectCopySource, ProjectExamples, ProjectGroupsProps } from "./ProjectGroups";
 export { ProjectGroups } from "./ProjectGroups";
 export type { ProjectCardItem } from "./project-cards";

@@ -22,6 +22,7 @@ describe("the app commits pending project writes before the page goes away", () 
     assert.ok(listener, "the app listens for visibilitychange");
     assert.match(listener[1], /document\.visibilityState === "hidden"/);
     assert.match(listener[1], /ecosimStore\.flushPendingSaves\(\)/);
+    assert.match(listener[1], /ecosimStore\.saveProjectPicture\(\)/);
     assert.doesNotMatch(listener[1], /dispose/);
   });
 

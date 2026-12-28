@@ -13,6 +13,7 @@ import {
   type ProjectFileSystem,
   ProjectManager,
   type ProjectManifest,
+  readProjectDocument,
   WENDOO_JSON_PATH,
 } from "@wendoo/app-host";
 import {
@@ -33,6 +34,7 @@ import {
   type BrainDef,
   coreModule,
   createEntropySeededRng,
+  logger,
   mkActionTileId,
   type TileActionKind,
   type WendooEnvironment,
@@ -56,8 +58,15 @@ import { ecosimEmbeddedExtensions } from "./ecosim-embedded-extensions";
 import { ecosimApprovedCatalogEntry, ecosimLibraryCatalogMoves } from "./ecosim-extension-browser";
 import { type AppChrome, appChromeForMode, connectEcosimFolderSession, isFolderHostMode } from "./folder-host-mode";
 import { projectCollectionIdOf } from "./identity-projects";
-import { buildEcosimExportDocument, OBSTACLES_KEY, parseObstacles, translateEcosimAppChunk } from "./project-io";
-import { nextProjectName } from "./project-name";
+import {
+  buildEcosimExportDocument,
+  OBSTACLES_KEY,
+  PICTURE_KEY,
+  parseObstacles,
+  translateEcosimAppChunk,
+} from "./project-io";
+import { freeProjectName, nextProjectName } from "./project-name";
+import type { ShippedExample } from "./shipped-examples";
 import { seedFolderProject, starterBrainJson, starterDocument } from "./starter-project";
 
 /**
@@ -199,6 +208,7 @@ export class EcosimEnvironmentStore {
   /** The project {@link _obstacles} was loaded from. */
   private _obstaclesProjectId: string | undefined;
   private _projectDataReloadPromise: Promise<void> = Promise.resolve();
+  private _takePicture: (() => string | undefined) | undefined;
 
   private _view: AppView = "home";
   private readonly _viewListeners = new Set<() => void>();
@@ -434,7 +444,9 @@ export class EcosimEnvironmentStore {
       this._stopFollowingIdentity = followProjectCollection(this.host.projectManager, {
         collectionId: () => projectCollectionIdOf(identity.profile()),
         subscribe: identity.subscribe,
-        savePending: () => this._desiredCounts.flush(),
+        savePending: async () => {
+          await Promise.all([this.saveProjectPicture(), this._desiredCounts.flush()]);
+        },
         onChange: (change) => {
           for (const listener of this._projectCollectionChangeListeners) {
             listener(change);
@@ -633,14 +645,30 @@ export class EcosimEnvironmentStore {
 
   /** Create a copy of the starter project under the next free name and open it. */
   async createProject(): Promise<void> {
-    const projects = await this.projectManager.listProjects();
-    const name = nextProjectName(projects.map((project) => project.name));
-    const { projectId, diagnostics } = await createProjectFromDocument(starterDocument, simName, this.projectManager, {
-      name,
+    await this.openCopyOfDocument(starterDocument, (_, taken) => nextProjectName(taken));
+  }
+
+  /** Create a copy of a shipped example, named as the example or by the next free number after it, and open it. */
+  async openCopyOfExample({ document }: ShippedExample): Promise<void> {
+    await this.openCopyOfDocument(document, freeProjectName);
+  }
+
+  /**
+   * Create a project from the text of a shipped document and open it.
+   * `nameOf` names it, from the document's name and the names already taken.
+   */
+  private async openCopyOfDocument(
+    document: string,
+    nameOf: (documentName: string, taken: readonly string[]) => string
+  ): Promise<void> {
+    const taken = (await this.projectManager.listProjects()).map((project) => project.name);
+    const { content } = readProjectDocument(document, simName);
+    const { projectId, diagnostics } = await createProjectFromDocument(document, simName, this.projectManager, {
+      name: nameOf(content?.name ?? "", taken),
       appChunkCallback: translateEcosimAppChunk,
     });
     if (projectId === undefined) {
-      throw new Error(`the starter project was not created: ${diagnostics[0]?.message}`);
+      throw new Error(`the shipped project was not created: ${diagnostics[0]?.message}`);
     }
     await this.switchProject(projectId);
   }
@@ -661,6 +689,57 @@ export class EcosimEnvironmentStore {
   /** Save and close the open project. Rejects, with the project still open, when it cannot be saved. */
   async closeProject(): Promise<void> {
     await this.host.closeProject();
+  }
+
+  /** Delete a project that is not open, with its picture. */
+  async deleteProject(id: string): Promise<void> {
+    await this.projectManager.delete(id);
+    try {
+      await this.projectManager.deleteAppData(PICTURE_KEY, id);
+    } catch (error) {
+      logger.error("[ecosim] deleting the picture of a deleted project failed", error);
+    }
+  }
+
+  // -- Project pictures --
+
+  /**
+   * Set how a picture of the open project's world is taken: `take` returns it as
+   * a data URL, or undefined when there is nothing to show. Returns the function
+   * that withdraws `take`.
+   */
+  setPictureSource(take: () => string | undefined): () => void {
+    this._takePicture = take;
+    return () => {
+      if (this._takePicture === take) this._takePicture = undefined;
+    };
+  }
+
+  /**
+   * Take a picture of the open project's world and store it with the project.
+   * The picture is taken, and its write handed to the project store, before this
+   * method returns. With nothing to show, the stored picture stays. Does nothing
+   * in folder host mode. Resolves when the write settles; a failure is logged
+   * and does not reject.
+   */
+  async saveProjectPicture(): Promise<void> {
+    if (this._folderSession) return;
+    try {
+      const picture = this._takePicture?.();
+      if (picture !== undefined) await this.projectManager.saveAppData(PICTURE_KEY, picture);
+    } catch (error) {
+      logger.error("[ecosim] saving the project's picture failed", error);
+    }
+  }
+
+  /** The stored picture of a project, open or not, as a data URL; undefined when it has none or it cannot be read. */
+  async loadProjectPicture(id: string): Promise<string | undefined> {
+    try {
+      return await this.projectManager.loadAppData(PICTURE_KEY, id);
+    } catch (error) {
+      logger.error("[ecosim] loading a project's picture failed", error);
+      return undefined;
+    }
   }
 
   // -- Project export / import --

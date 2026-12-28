@@ -42,8 +42,10 @@ src/
   introduction/             What a home screen says of its app
     Introduction.tsx        Headline, text and links, with a picture beside them; the host passes them all
   project-groups/           Projects as cards
-    project-cards.tsx       The card and the grid of cards, with creation and a deletion that asks first
-    ProjectGroups.tsx       A home screen's groups: the person's own projects, and those that open as copies
+    card-frame.tsx          What every card shares, so that all are one size: the grid, the frame, the picture, the words and the covering button
+    project-cards.tsx       The card, with a picture or a block of color in its shape, and the grid of cards, with creation and a deletion that asks first
+    example-cards.tsx       The grid of an app's examples: picture, title and description, in the order given
+    ProjectGroups.tsx       A home screen's groups: the person's own projects, the app's examples, and projects that open as copies
   brain-editor/             Brain editor components
     index.ts                Barrel
     types.ts                TileVisual, TileColorDef

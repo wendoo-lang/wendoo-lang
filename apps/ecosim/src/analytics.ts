@@ -12,7 +12,7 @@ import type { AppIdentity } from "./services/identity";
 /**
  * The analytics events this app reports, each mapped to the properties it
  * carries (`undefined` for an event with none). Properties hold machine
- * values only -- archetype ids, numbers, booleans -- never names, paths,
+ * values only -- archetype and example ids, numbers, booleans -- never names, paths,
  * brain contents, or join codes. The catalog with when each event fires is
  * in `.github/instructions/ecosim.instructions.md` ("Analytics
  * Events").
@@ -26,6 +26,7 @@ export interface EcosimEventProps {
   "project.select": undefined;
   "project.delete": undefined;
   "project.new": undefined;
+  "project.example": { example: string };
   "project.import": undefined;
   "project.export": undefined;
   "debug.toggle": { enabled: boolean };

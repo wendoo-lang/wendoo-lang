@@ -84,6 +84,7 @@ apps/ecosim/
     config.prod.mjs              # Prod build config (Terser, manual chunks, dedup)
   projects/
     starter.wendoo               # The project a new project is a copy of
+    <example>.wendoo, .webp      # Each example of the home screen, and a shot of it playing
   public/
     assets/
       brain/
@@ -146,11 +147,13 @@ apps/ecosim/
       scenes/
         Boot.ts                  # Minimal boot -> starts Playground
         Playground.ts            # Main scene: spawning, rendering, collisions, input
+      game-picture.ts            # Takes a picture of the game canvas
 
     services/
       ecosim-environment-store.ts # The page's projects, environment and settings
       project-io.ts              # The sim's part of a .wendoo document
       starter-project.ts         # The starter project, and seeding a folder project from it
+      shipped-examples.ts        # The list of examples
 
     lib/
       color.ts                   # heatColor(), energyTint(), color space helpers
@@ -210,6 +213,27 @@ stores its brains, population counts and obstacles before it opens, and a change
 starter file reaches no project that exists. In folder mode, a folder project that stores no
 brains, counts or obstacles is given the starter's three when it opens; one that stores any
 of them is left as it is.
+
+The home screen shows the examples (Meadow, Conga Line, Pinball, Freeze Tag) under the person's own
+projects and above "On this computer", signed in or not. A card shows the example's picture,
+name and description, and is the size of a project's card. Choosing one creates a project from its document in the active
+collection, as New Project does from the starter, named as the example or "Name 2",
+"Name 3" when that is taken, and opens it. Each choice makes another project; the shipped
+document is never stored or changed.
+
+The card of any other project shows a picture of its world: the game canvas as it was
+rendered in one frame, with speech bubbles, health bars and debug markings, scaled down to
+480x360. It is taken when the project closes, by whatever route, when the page is hidden,
+and just before a sign-in moves the open project and leaves a copy, so that both have it.
+Closing or reloading the tab hides the page too, but the browser may end the page
+before the picture is stored, and the one before it then stays. No picture is taken while
+the world has not appeared, and none that cannot be taken or stored holds anything up. A
+project without a picture has a block of color in its place.
+
+The picture is stored in the browser with the project's app data, as a JPEG data URL under
+the key `picture`. A copy made inside the app has it too, and deleting the project deletes
+it. It is not part of the project a person exports: neither a `.wendoo` file nor
+`wendoo.json` holds it, the VS Code bridge does not send it, and folder mode takes none.
 
 ### React <-> Phaser Bridge
 

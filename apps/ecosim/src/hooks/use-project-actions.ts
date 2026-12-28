@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useEcosimEnvironment } from "@/contexts/ecosim-environment";
 import type { EcosimEnvironmentStore } from "@/services/ecosim-environment-store";
+import type { ShippedExample } from "@/services/shipped-examples";
 
 /** What a person does with projects, on the home screen and in the open project's header. */
 export interface ProjectActions {
@@ -13,6 +14,8 @@ export interface ProjectActions {
   /** Copy the shared project `id`, named `name`, into the person's own projects and open the copy. */
   openCopy(id: string, name: string): void;
   createProject(): void;
+  /** Copy the shipped example `example` into the active projects and open the copy. */
+  openExample(example: ShippedExample): void;
   /** Have the person choose a file, and open the project it holds. */
   importProject(): void;
   exportProject(): void;
@@ -73,6 +76,14 @@ function createActions(store: EcosimEnvironmentStore, runChange: RunChange): Omi
         },
         () => "Failed to create project"
       ),
+    openExample: (example) =>
+      void runChange(
+        async () => {
+          await store.openCopyOfExample(example);
+          store.track("project.example", { example: example.id });
+        },
+        () => "Failed to open example"
+      ),
     importProject: () =>
       void pickFile(".wendoo,.json").then((file) => {
         if (!file) return;
@@ -86,7 +97,7 @@ function createActions(store: EcosimEnvironmentStore, runChange: RunChange): Omi
         toast.error("Failed to export project");
       }),
     deleteProject: (id) =>
-      void store.projectManager.delete(id).then(
+      void store.deleteProject(id).then(
         () => store.track("project.delete"),
         () => toast.error("Failed to delete project")
       ),

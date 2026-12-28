@@ -1,4 +1,3 @@
-import type { ProjectManifest } from "@wendoo/app-host";
 import { DEFAULT_PROJECT_COLLECTION_ID } from "@wendoo/app-host";
 import type { Assistant } from "@wendoo/assistant-panel";
 import { cn, type ProjectCardItem, ProjectGroups } from "@wendoo/ui";
@@ -11,17 +10,25 @@ import { SettingsDialog } from "./components/SettingsDialog";
 import { WendooLogotype } from "./components/WendooLogo";
 import { useEcosimEnvironment } from "./contexts/ecosim-environment";
 import type { ProjectActions } from "./hooks/use-project-actions";
-import { useProjectList } from "./hooks/use-project-list";
+import { type ListedProject, useProjectList } from "./hooks/use-project-list";
 import { pageIdentity } from "./services/page-identity";
+import { exampleCardItems, shippedExamples } from "./services/shipped-examples";
 
 const SHARED_TITLE = "On this computer";
 const SHARED_NOTE = pageIdentity
   ? "Everyone who uses this browser sees these projects. Sign in to have projects of your own."
   : "Everyone who uses this browser sees these projects.";
 
+const EXAMPLE_CARDS = exampleCardItems();
+
 /** `projects` as their cards show them, or undefined until they have loaded. */
-function cardItemsOf(projects: readonly ProjectManifest[] | undefined): ProjectCardItem[] | undefined {
-  return projects?.map(({ id, name, updatedAt }) => ({ id, title: name, lastUsedAt: updatedAt }));
+function cardItemsOf(projects: readonly ListedProject[] | undefined): ProjectCardItem[] | undefined {
+  return projects?.map(({ manifest: { id, name, updatedAt }, picture }) => ({
+    id,
+    title: name,
+    lastUsedAt: updatedAt,
+    picture,
+  }));
 }
 
 interface HomeViewProps {
@@ -31,7 +38,7 @@ interface HomeViewProps {
   arrivalRef: RefObject<HTMLElement | null>;
 }
 
-/** The home screen: what the app is, the projects of whoever is signed in, and the shared ones, while no project is open. */
+/** The home screen: what the app is, the projects of whoever is signed in, the examples, and the shared projects, while no project is open. */
 export function HomeView({ assistant, projectActions, arrivalRef }: HomeViewProps) {
   const store = useEcosimEnvironment();
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -42,7 +49,8 @@ export function HomeView({ assistant, projectActions, arrivalRef }: HomeViewProp
   const sharedProjects = useProjectList(isSignedIn ? DEFAULT_PROJECT_COLLECTION_ID : undefined);
   const own = useMemo(() => cardItemsOf(ownProjects), [ownProjects]);
   const shared = useMemo(() => cardItemsOf(sharedProjects), [sharedProjects]);
-  const { isChanging, openProject, openCopy, createProject, importProject, deleteProject } = projectActions;
+  const { isChanging, openProject, openCopy, createProject, openExample, importProject, deleteProject } =
+    projectActions;
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
@@ -95,6 +103,15 @@ export function HomeView({ assistant, projectActions, arrivalRef }: HomeViewProp
               onCreate={createProject}
               onImport={importProject}
               isBusy={isChanging}
+              examples={{
+                title: "Examples",
+                note: "Opening one of these makes a copy in your projects.",
+                examples: EXAMPLE_CARDS,
+                onOpen: (id) => {
+                  const example = shippedExamples.find((candidate) => candidate.id === id);
+                  if (example) openExample(example);
+                },
+              }}
               copySource={
                 shared && {
                   title: SHARED_TITLE,

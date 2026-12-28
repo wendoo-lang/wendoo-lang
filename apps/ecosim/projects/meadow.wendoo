@@ -1,0 +1,412 @@
+{
+  "format": "wendoo.project/2",
+  "manifest": {
+    "name": "Meadow",
+    "version": "0.1.0",
+    "description": "A calm field of humming plants and a few slow grazers.",
+    "extensions": {
+      "wendoo-lang/trg-ecosim": "embedded:wendoo-lang/trg-ecosim"
+    },
+    "brains": {
+      "carnivore": {
+        "version": 1,
+        "id": "MEZXaRzqQEyufN3H",
+        "name": "Carnivore Brain",
+        "catalog": [
+          {
+            "version": 2,
+            "kind": "literal",
+            "valueType": "string:<string>",
+            "value": "chomp!",
+            "valueLabel": "chomp!",
+            "displayFormat": "default"
+          },
+          {
+            "version": 2,
+            "kind": "literal",
+            "valueType": "number:<number>",
+            "value": 1,
+            "valueLabel": "1",
+            "displayFormat": "time_seconds"
+          },
+          {
+            "version": 2,
+            "kind": "literal",
+            "valueType": "number:<number>",
+            "value": 10,
+            "valueLabel": "10",
+            "displayFormat": "default"
+          },
+          {
+            "version": 2,
+            "kind": "literal",
+            "valueType": "number:<number>",
+            "value": 0.7,
+            "valueLabel": "0.7",
+            "displayFormat": "percent"
+          },
+          {
+            "version": 2,
+            "kind": "literal",
+            "valueType": "string:<string>",
+            "value": "shhh...",
+            "valueLabel": "shhh...",
+            "displayFormat": "default"
+          },
+          {
+            "version": 2,
+            "kind": "page",
+            "pageId": "biZ9PBGoa0p7n4BD",
+            "label": "Hunt"
+          }
+        ],
+        "pages": [
+          {
+            "version": 2,
+            "pageId": "biZ9PBGoa0p7n4BD",
+            "name": "Hunt",
+            "rules": [
+              {
+                "version": 1,
+                "when": [
+                  "tile.sensor->sensor.bump",
+                  "tile.modifier->modifier.actor_kind.herbivore"
+                ],
+                "do": [
+                  "tile.actuator->actuator.eat"
+                ],
+                "children": [
+                  {
+                    "version": 1,
+                    "when": [],
+                    "do": [
+                      "tile.actuator->actuator.say",
+                      "tile.literal->string:<string>->chomp!",
+                      "tile.parameter->parameter.duration",
+                      "tile.literal->number:<number>->1[time_seconds]"
+                    ],
+                    "children": [],
+                    "ruleId": "6GCnfRFreDKJUpJ5"
+                  }
+                ],
+                "ruleId": "ks1ZndF78rEf6Wr6"
+              },
+              {
+                "version": 1,
+                "when": [
+                  "tile.sensor->sensor.see",
+                  "tile.modifier->modifier.actor_kind.herbivore",
+                  "tile.modifier->modifier.distance.nearby"
+                ],
+                "do": [
+                  "tile.actuator->actuator.move",
+                  "tile.modifier->modifier.movement.toward",
+                  "tile.modifier->modifier.quickly",
+                  "tile.parameter->parameter.priority",
+                  "tile.literal->number:<number>->10"
+                ],
+                "children": [],
+                "ruleId": "cxvLv0VRxfsx2679"
+              },
+              {
+                "version": 1,
+                "when": [
+                  "tile.sensor->sensor.see",
+                  "tile.modifier->modifier.actor_kind.herbivore",
+                  "tile.op->and",
+                  "tile.literal->struct:<ActorRef>->me",
+                  "tile.accessor->struct:<ActorRef>->energy pct",
+                  "tile.op->lt",
+                  "tile.literal->number:<number>->0.7[percent]"
+                ],
+                "do": [
+                  "tile.actuator->actuator.move",
+                  "tile.modifier->modifier.movement.toward",
+                  "tile.modifier->modifier.slowly"
+                ],
+                "children": [
+                  {
+                    "version": 1,
+                    "when": [],
+                    "do": [
+                      "tile.actuator->actuator.say",
+                      "tile.literal->string:<string>->shhh...",
+                      "tile.parameter->parameter.duration",
+                      "tile.literal->number:<number>->1[time_seconds]"
+                    ],
+                    "children": [],
+                    "ruleId": "OV0VnFQrF1eCQBIj"
+                  }
+                ],
+                "ruleId": "CQ0adC2DlEnlpaD7",
+                "trigger": "otherwise"
+              },
+              {
+                "version": 1,
+                "when": [],
+                "do": [
+                  "tile.actuator->actuator.move",
+                  "tile.modifier->modifier.movement.wander",
+                  "tile.modifier->modifier.slowly"
+                ],
+                "children": [],
+                "ruleId": "nddGPMIqbYhHQMus",
+                "trigger": "otherwise"
+              }
+            ]
+          }
+        ]
+      },
+      "herbivore": {
+        "version": 1,
+        "id": "LnLnFYsjJ9pmSkkI",
+        "name": "Herbivore Brain",
+        "catalog": [
+          {
+            "version": 2,
+            "kind": "page",
+            "pageId": "u0XwV9cR6Dc67urx",
+            "label": "Graze"
+          },
+          {
+            "version": 2,
+            "kind": "literal",
+            "valueType": "number:<number>",
+            "value": 0.8,
+            "valueLabel": "0.8",
+            "displayFormat": "percent"
+          },
+          {
+            "version": 2,
+            "kind": "literal",
+            "valueType": "number:<number>",
+            "value": 0.5,
+            "valueLabel": "0.5",
+            "displayFormat": "percent"
+          },
+          {
+            "version": 2,
+            "kind": "literal",
+            "valueType": "string:<string>",
+            "value": "yum...",
+            "valueLabel": "yum...",
+            "displayFormat": "default"
+          },
+          {
+            "version": 2,
+            "kind": "literal",
+            "valueType": "number:<number>",
+            "value": 1,
+            "valueLabel": "1",
+            "displayFormat": "time_seconds"
+          }
+        ],
+        "pages": [
+          {
+            "version": 2,
+            "pageId": "u0XwV9cR6Dc67urx",
+            "name": "Graze",
+            "rules": [
+              {
+                "version": 1,
+                "when": [
+                  "tile.sensor->sensor.bump",
+                  "tile.modifier->modifier.actor_kind.plant",
+                  "tile.op->and",
+                  "tile.literal->struct:<ActorRef>->me",
+                  "tile.accessor->struct:<ActorRef>->energy pct",
+                  "tile.op->lt",
+                  "tile.literal->number:<number>->0.8[percent]"
+                ],
+                "do": [
+                  "tile.actuator->actuator.eat"
+                ],
+                "children": [],
+                "ruleId": "AmGJrqy19DZeL3Jr"
+              },
+              {
+                "version": 1,
+                "when": [
+                  "tile.sensor->sensor.see",
+                  "tile.modifier->modifier.actor_kind.plant",
+                  "tile.op->and",
+                  "tile.literal->struct:<ActorRef>->me",
+                  "tile.accessor->struct:<ActorRef>->energy pct",
+                  "tile.op->lt",
+                  "tile.literal->number:<number>->0.5[percent]"
+                ],
+                "do": [
+                  "tile.actuator->actuator.move",
+                  "tile.modifier->modifier.movement.toward",
+                  "tile.modifier->modifier.slowly"
+                ],
+                "children": [
+                  {
+                    "version": 1,
+                    "when": [],
+                    "do": [
+                      "tile.actuator->actuator.say",
+                      "tile.literal->string:<string>->yum...",
+                      "tile.parameter->parameter.duration",
+                      "tile.literal->number:<number>->1[time_seconds]"
+                    ],
+                    "children": [],
+                    "ruleId": "4JWgPM1fffzwNUT7"
+                  }
+                ],
+                "ruleId": "4NXjOBji0e53s2vs"
+              },
+              {
+                "version": 1,
+                "when": [],
+                "do": [
+                  "tile.actuator->actuator.move",
+                  "tile.modifier->modifier.movement.wander",
+                  "tile.modifier->modifier.slowly",
+                  "tile.modifier->modifier.slowly"
+                ],
+                "children": [],
+                "ruleId": "xW5a5Aakxve3YPVf",
+                "trigger": "otherwise"
+              }
+            ]
+          }
+        ]
+      },
+      "plant": {
+        "version": 1,
+        "id": "OXuOUYhA80BWQLU6",
+        "name": "Plant Brain",
+        "catalog": [
+          {
+            "version": 2,
+            "kind": "page",
+            "pageId": "fbUxtcATBbihPqgt",
+            "label": "Hum"
+          },
+          {
+            "version": 2,
+            "kind": "literal",
+            "valueType": "string:<string>",
+            "value": "hee hee!",
+            "valueLabel": "hee hee!",
+            "displayFormat": "default"
+          },
+          {
+            "version": 2,
+            "kind": "literal",
+            "valueType": "number:<number>",
+            "value": 1,
+            "valueLabel": "1",
+            "displayFormat": "time_seconds"
+          },
+          {
+            "version": 2,
+            "kind": "literal",
+            "valueType": "number:<number>",
+            "value": 0.04,
+            "valueLabel": "0.04",
+            "displayFormat": "percent"
+          },
+          {
+            "version": 2,
+            "kind": "literal",
+            "valueType": "string:<string>",
+            "value": "hmm hmm",
+            "valueLabel": "hmm hmm",
+            "displayFormat": "default"
+          },
+          {
+            "version": 2,
+            "kind": "literal",
+            "valueType": "number:<number>",
+            "value": 2,
+            "valueLabel": "2",
+            "displayFormat": "time_seconds"
+          }
+        ],
+        "pages": [
+          {
+            "version": 2,
+            "pageId": "fbUxtcATBbihPqgt",
+            "name": "Hum",
+            "rules": [
+              {
+                "version": 1,
+                "when": [
+                  "tile.sensor->sensor.bump",
+                  "tile.modifier->modifier.actor_kind.herbivore"
+                ],
+                "do": [
+                  "tile.actuator->actuator.say",
+                  "tile.literal->string:<string>->hee hee!",
+                  "tile.parameter->parameter.duration",
+                  "tile.literal->number:<number>->1[time_seconds]"
+                ],
+                "children": [],
+                "ruleId": "A6CvAmZqoBatnUeP"
+              },
+              {
+                "version": 1,
+                "when": [
+                  "tile.sensor->sensor.timeout",
+                  "tile.literal->number:<number>->1[time_seconds]",
+                  "tile.op->and",
+                  "tile.sensor->random",
+                  "tile.op->lt",
+                  "tile.literal->number:<number>->0.04[percent]"
+                ],
+                "do": [
+                  "tile.actuator->actuator.say",
+                  "tile.literal->string:<string>->hmm hmm",
+                  "tile.parameter->parameter.duration",
+                  "tile.literal->number:<number>->2[time_seconds]"
+                ],
+                "children": [],
+                "ruleId": "xsnyIegDHjt9ADFM"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "app": {
+      "@wendoo/ecosim": {
+        "actors": [
+          {
+            "archetype": "carnivore",
+            "brain": "carnivore",
+            "desiredCount": 0
+          },
+          {
+            "archetype": "herbivore",
+            "brain": "herbivore",
+            "desiredCount": 4
+          },
+          {
+            "archetype": "plant",
+            "brain": "plant",
+            "desiredCount": 45
+          }
+        ],
+        "obstacles": [
+          {
+            "x": 300,
+            "y": 250,
+            "width": 60,
+            "height": 45,
+            "rotation": 0.4
+          },
+          {
+            "x": 720,
+            "y": 540,
+            "width": 80,
+            "height": 50,
+            "rotation": -0.3
+          }
+        ]
+      }
+    }
+  },
+  "contents": {}
+}

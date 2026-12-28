@@ -3,6 +3,7 @@ import * as React from "react";
 
 import { cn } from "../lib/utils";
 import { Button } from "../ui/button";
+import { CardButton, CardFrame, CardGrid, CardPicture, CardText } from "./card-frame";
 
 /** Summary of a project shown as a card. */
 export interface ProjectCardItem {
@@ -10,6 +11,8 @@ export interface ProjectCardItem {
   title: string;
   /** When the project was last used, in milliseconds since the Unix epoch. */
   lastUsedAt: number;
+  /** URL of a picture of it, 4 wide to 3 high. Absent, its card has a block of color in the picture's place. */
+  picture?: string;
 }
 
 const CARD_GRADIENTS = [
@@ -83,27 +86,19 @@ function ProjectCard({ project, action, onSelect, deletion }: ProjectCardProps) 
   }, [isConfirmingDelete]);
 
   return (
-    <li
-      data-project={project.id}
-      className="group relative list-none overflow-hidden rounded-lg border bg-card text-card-foreground shadow-sm transition-all sm:hover:scale-[1.02] sm:hover:shadow-md"
-    >
+    <CardFrame data-project={project.id}>
       <span id={descId} className="sr-only">
         Last used {formatRelativeTime(project.lastUsedAt)}.{deletion && " Press Delete to delete."}
       </span>
 
       <div aria-hidden="true">
-        <div className={cn("h-24 bg-linear-to-br", cardGradient(project.id))} />
-        <div className="p-3">
-          <div className="truncate text-sm font-medium">{project.title}</div>
-          <div className="mt-2 text-[10px] text-muted-foreground">{formatRelativeTime(project.lastUsedAt)}</div>
-        </div>
+        <CardPicture src={project.picture} blankClassName={cn("bg-linear-to-br", cardGradient(project.id))} />
+        <CardText title={project.title}>{formatRelativeTime(project.lastUsedAt)}</CardText>
       </div>
 
       {!isConfirmingDelete && (
-        <button
+        <CardButton
           ref={openRef}
-          type="button"
-          className="absolute inset-0 z-0 cursor-pointer rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           aria-label={`${action} ${project.title}`}
           aria-describedby={descId}
           onClick={() => onSelect(project.id)}
@@ -159,11 +154,9 @@ function ProjectCard({ project, action, onSelect, deletion }: ProjectCardProps) 
           </div>
         </div>
       )}
-    </li>
+    </CardFrame>
   );
 }
-
-const GRID_CLASSES = "grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4";
 
 function lastUsedFirst(projects: readonly ProjectCardItem[]): ProjectCardItem[] {
   return [...projects].sort((a, b) => b.lastUsedAt - a.lastUsedAt);
@@ -201,14 +194,19 @@ export function ProjectCards({
 }: ProjectCardsProps) {
   const sorted = React.useMemo(() => lastUsedFirst(projects), [projects]);
   return (
-    <ul className={GRID_CLASSES} aria-labelledby={labelledBy} aria-describedby={describedBy}>
+    <CardGrid aria-labelledby={labelledBy} aria-describedby={describedBy}>
       {creation && (
-        <li className="list-none">
+        <li className="relative list-none">
+          {/* Holds the place of a card, so that this one has a card's size when it stands alone. */}
+          <div aria-hidden="true" className="invisible border">
+            <CardPicture src={undefined} />
+            <CardText title="">{null}</CardText>
+          </div>
           <button
             ref={creation.buttonRef}
             type="button"
             data-project-create
-            className="flex h-full min-h-36 w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-muted-foreground/30 bg-card text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary sm:hover:scale-[1.02]"
+            className="absolute inset-0 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-muted-foreground/30 bg-card text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary sm:hover:scale-[1.02]"
             aria-label="Create new project"
             onClick={creation.onCreate}
           >
@@ -233,6 +231,6 @@ export function ProjectCards({
           }
         />
       ))}
-    </ul>
+    </CardGrid>
   );
 }

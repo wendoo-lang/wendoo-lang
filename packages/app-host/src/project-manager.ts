@@ -599,20 +599,22 @@ export class ProjectManager {
     }
   }
 
-  async loadAppData(key: string): Promise<string | undefined> {
-    if (!this.currentActive) {
-      return undefined;
-    }
-    return this.store.loadAppData(this.currentActive.manifest.id, key);
+  /**
+   * Load an app-data value of the project `projectId`, which need not be open;
+   * the open one when omitted. Resolves with `undefined` when there is no such
+   * value, or no project is named or open.
+   */
+  async loadAppData(key: string, projectId = this.currentActive?.manifest.id): Promise<string | undefined> {
+    return projectId === undefined ? undefined : this.store.loadAppData(projectId, key);
   }
 
-  async deleteAppData(key: string): Promise<void> {
-    if (!this.currentActive) {
+  /** Remove an app-data value of the project `projectId`, which may be deleted already; of the open one when omitted. */
+  async deleteAppData(key: string, projectId = this.currentActive?.manifest.id): Promise<void> {
+    if (projectId === undefined) {
       throw appHostError(AppHostErrorCode.NO_ACTIVE_PROJECT, "No active project");
     }
-    const { id } = this.currentActive.manifest;
     try {
-      await this.store.deleteAppData(id, key);
+      await this.store.deleteAppData(projectId, key);
     } catch (error) {
       this.leaveDeletedProject();
       throw error;

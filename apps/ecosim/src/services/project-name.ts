@@ -4,3 +4,11 @@ export function nextProjectName(taken: readonly string[]): string {
   while (taken.includes(`Project ${number}`)) number++;
   return `Project ${number}`;
 }
+
+/** The name a copy of a project named `name` gets among projects named `taken`: `name`, or `name` and the smallest free number from 2. */
+export function freeProjectName(name: string, taken: readonly string[]): string {
+  if (!taken.includes(name)) return name;
+  let number = 2;
+  while (taken.includes(`${name} ${number}`)) number++;
+  return `${name} ${number}`;
+}

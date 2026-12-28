@@ -4,8 +4,9 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ExampleCards } from "./example-cards";
 import type { ProjectGroupsProps } from "./ProjectGroups";
 import { ProjectGroups } from "./ProjectGroups";
 
@@ -69,4 +70,85 @@ test("a copy source stands apart, with the title and note it was given and nothi
 
 test("a copy source without projects is not shown", () => {
   assert.equal(draw({ copySource: { ...copySource, projects: [] } }).second, undefined);
+});
+
+test("a project with a picture shows it, and one without shows a block, in the person's group and the copy source", () => {
+  const { markup } = draw({
+    projects: [own[0]!, { ...own[1]!, picture: "data:image/jpeg;base64,b3du" }],
+    copySource: {
+      ...copySource,
+      projects: [...copySource.projects, { id: "pictured", title: "P", lastUsedAt: 1, picture: "/shared.jpg" }],
+    },
+  });
+  const pictures = markup
+    .split(/data-project="/)
+    .slice(1)
+    .map((card) => [card.slice(0, card.indexOf('"')), card.match(/<img src="([^"]+)" alt=""/)?.[1]]);
+
+  assert.deepEqual(pictures, [
+    ["own-later", "data:image/jpeg;base64,b3du"],
+    ["own-earlier", undefined],
+    ["shared", undefined],
+    ["pictured", "/shared.jpg"],
+  ]);
+});
+
+const examples = {
+  title: "Ready made",
+  note: "Opens a copy of one",
+  examples: [
+    { id: "zebra", title: "Zebra", description: "First", picture: "/zebra.webp" },
+    { id: "ant", title: "Ant", description: "Second", picture: "/ant.webp" },
+  ],
+  onOpen: () => {},
+};
+
+/** The part of the markup that holds the examples, up to the copy source. */
+function examplesPart(markup: string): string {
+  return markup.split("data-project-examples")[1]!.split("data-project-copy-source")[0]!;
+}
+
+test("the examples stand between the person's projects and the copy source, in the order given, without deletion", () => {
+  const { markup } = draw({ examples, copySource });
+  const part = examplesPart(markup);
+
+  assert.deepEqual(
+    [...part.matchAll(/data-example="([^"]+)"/g)].map(([, id]) => id),
+    ["zebra", "ant"]
+  );
+  assert.deepEqual(read(part), { cards: [], deletable: 0, creates: false, imports: false });
+  assert.ok(part.includes(examples.title) && part.includes(examples.note));
+  assert.ok(markup.indexOf("data-project-examples") > markup.lastIndexOf('data-project="own-'));
+  assert.ok(markup.indexOf("data-project-examples") < markup.indexOf("data-project-copy-source"));
+});
+
+test("an example's picture is given to no screen reader", () => {
+  const pictures = examplesPart(draw({ examples }).markup).match(/<img[^>]*>/g) ?? [];
+  assert.equal(pictures.length, 2);
+  for (const picture of pictures) assert.match(picture, /alt=""/);
+});
+
+test("no section stands for examples a host does not give", () => {
+  assert.ok(!draw({}).markup.includes("data-project-examples"));
+});
+
+test("the examples are inside the part that reads as busy", () => {
+  // React puts preload links for the pictures ahead of the component's own one root element.
+  const root = draw({ examples, isBusy: true }).markup.replace(/^(<link[^>]*>)*/, "");
+  assert.match(root, /^<div aria-busy="true"[^>]*><section/);
+  assert.ok(root.includes("data-project-examples"));
+});
+
+test("choosing an example names it to the host", () => {
+  const chosen: string[] = [];
+  /** Draws the cards, and presses the button of each as it goes. */
+  function PressedCards() {
+    const list = ExampleCards({ examples: examples.examples, labelledBy: "title", onSelect: (id) => chosen.push(id) });
+    for (const card of list.props.children as ReactElement<{ children: ReactElement[] }>[]) {
+      for (const part of card.props.children) (part.props as { onClick?: () => void }).onClick?.();
+    }
+    return list;
+  }
+  renderToStaticMarkup(createElement(PressedCards));
+  assert.deepEqual(chosen, ["zebra", "ant"]);
 });

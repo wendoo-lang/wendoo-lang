@@ -21,6 +21,7 @@ import {
   WORLD_WIDTH,
   type WorldRandom,
 } from "@/brain/world-definition";
+import { takeGamePicture } from "@/game/game-picture";
 import { STORE_REGISTRY_KEY } from "@/game/main";
 import type { EcosimEnvironmentStore } from "@/services/ecosim-environment-store";
 /**
@@ -61,6 +62,7 @@ type ObstacleBody = MatterJS.BodyType & { _obstacleSize: { width: number; height
 export class Playground extends Scene {
   private engine: Engine;
   private gameplayPaused: boolean = false;
+  private withdrawPictureSource?: () => void;
   private unsubProjectUnloading?: () => void;
   private unsubProjectLoaded?: () => void;
   private unsubExternalProjectData?: () => void;
@@ -194,7 +196,10 @@ export class Playground extends Scene {
       }
     });
 
-    this.unsubProjectUnloading = store.onProjectUnloading(() => {
+    this.withdrawPictureSource = store.setPictureSource(() => this.takePicture());
+    this.unsubProjectUnloading = store.onProjectUnloading((reason) => {
+      // The world is about to go, so its picture is taken first.
+      if (reason !== "deleted") void store.saveProjectPicture();
       this.engine.shutdown();
       this.reportBrainState();
     });
@@ -318,6 +323,8 @@ export class Playground extends Scene {
   private shutdown() {
     this.events.off("shutdown", this.shutdown, this);
     this.events.off("destroy", this.shutdown, this);
+    this.withdrawPictureSource?.();
+    this.withdrawPictureSource = undefined;
     this.unsubProjectUnloading?.();
     this.unsubProjectUnloading = undefined;
     this.unsubProjectLoaded?.();
@@ -328,6 +335,16 @@ export class Playground extends Scene {
     this.steppedWorld?.off("beforeupdate", this.tickGameplay, this);
     this.steppedWorld = undefined;
     this.engine.shutdown();
+  }
+
+  /**
+   * A picture of the world as it stands, or undefined when there is none to
+   * take: the brains are loading or failed to load, no tick has spawned
+   * anything yet, or the world was torn down.
+   */
+  private takePicture(): string | undefined {
+    const hasAppeared = this.engine.hasLoadedBrains && this.engine.tickCount > 0;
+    return hasAppeared ? takeGamePicture(this.game) : undefined;
   }
 
   /**

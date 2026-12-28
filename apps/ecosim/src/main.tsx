@@ -37,10 +37,11 @@ if (import.meta.env.DEV) {
     ecosimStore.dispose();
   };
   window.addEventListener("pagehide", disposeSimStore, { once: true });
-  // Going hidden commits the pending project saves; the store stays alive.
+  // Going hidden commits the pending project saves and the picture of the open project; the store stays alive.
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
       void ecosimStore.flushPendingSaves();
+      void ecosimStore.saveProjectPicture();
     }
   });
   import.meta.hot?.dispose(disposeSimStore);

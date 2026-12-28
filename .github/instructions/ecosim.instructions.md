@@ -124,6 +124,23 @@ const target = getRuleTarget(ctx);
   does, so a project holds everything before it opens and nothing is filled in later: absent obstacles mean
   none, as an empty list does, and a kind with no stored brain runs an empty one. "Load Default Brain" loads
   the starter's brain. A spec that imports the store in Node imports `services/test-only-vite-modules.ts` first
+- Examples: `services/shipped-examples.ts` lists the projects the home screen offers under "Examples", each an
+  id, its document and its picture, in the order shown. Name and description are those of the document;
+  a card has room for a description of about 60 characters. To add one, put `<id>.wendoo` and `<id>.webp` in `projects/`, add its entry, and add its file to
+  the fixed lists of `services/shipped-projects.spec.ts`. `store.openCopyOfExample()` makes a new project on
+  each call, by the way `createProject()` does; the shipped one is never stored. A picture is a shot of the
+  game canvas as the example plays, scaled down and neither drawn nor retouched
+- Project pictures: the card of a project shows a shot of the game canvas, a data URL kept in the project's app
+  data under `PICTURE_KEY` (`services/project-io.ts`). `store.saveProjectPicture()` takes and stores it. The
+  Playground scene calls it as the project unloads, in the listener that then shuts the engine down, so a
+  picture always comes before the end of its world; `main.tsx` calls it when the page goes hidden, and the store
+  just before a sign-in moves the open project and leaves a copy. The scene
+  hands the store the way to take one (`setPictureSource`) and gives none before its brains have loaded and a
+  tick has run; the stored picture then stays. `game/game-picture.ts` renders the scenes once more without
+  updating them, since a WebGL canvas can be read only in the task that rendered it. Every copy made inside the
+  app has the picture; delete a project with `store.deleteProject()`, which removes it. It is not the
+  manifest's `thumbnailUrl`, which is an author's field. No export, no `wendoo.json` and no bridge message
+  carries it, and folder mode takes none
 - Population counts: `services/desired-counts.ts` holds the open project's counts and saves a change
   after a short delay. It saves a pending change to the project it was made in when that project is
   about to close (`onProjectUnloading`), and at `store.flushPendingSaves()`, which `main.tsx` calls
@@ -316,6 +333,7 @@ a cancel or a failure, except `assistant.provider.fail`, `assistant.turn.fail` a
 | `project.select` | ecosim | a project chosen on the home screen opens, a copy of a shared one included | -- |
 | `project.delete` | ecosim | a project is deleted from the home screen | -- |
 | `project.new` | ecosim | a new project is created | -- |
+| `project.example` | ecosim | the copy of an example chosen on the home screen has opened; `project.select` is not sent | `example`: its id |
 | `project.import` | ecosim | an imported project opens | -- |
 | `project.export` | ecosim | a project export downloads | -- |
 | `vscode-bridge.enabled` | ecosim | the person turns the VS Code bridge switch on | -- |
