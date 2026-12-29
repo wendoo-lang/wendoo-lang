@@ -69,6 +69,8 @@ The Roblox-TS compiler (`rbxtsc`) has restrictions beyond standard TypeScript. W
 
 7. **A local binding named after a Luau global the compiler emits a call to shadows it**: a catch variable named `error` makes `throw error` emit `error(error)`, which calls the caught value and raises the failure of that call in its place. Name a catch variable `e`.
 
+8. **A `List` never holds `undefined`**: a Luau table has no element for nil. Appending one leaves the size as it was, so a loop that pushes `undefined` until a list is long enough never ends, and one in the middle leaves the size undefined and shifts what is pushed after it. Hold a value that stands for the empty element: `NIL_VALUE` where a reader need not tell it apart, as in `callsite-store.ts`, or a constant of the module's own compared by identity, as `EMPTY_SLOT` in `brain-runtime.ts`. The compiler does not report a `List<T | undefined>`.
+
 ## Platform-Specific Implementation Pattern
 
 Several modules in `packages/core/src/platform` use a platform-specific implementation pattern:

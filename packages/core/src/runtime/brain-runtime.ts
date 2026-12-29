@@ -29,6 +29,15 @@ import type { VmConfig } from "./vm-types";
 import { FiberState, VmStatus } from "./vm-types";
 
 /**
+ * Element of a variable slot that holds nothing: a variable nothing has written
+ * to, or that was cleared, whose type declares no starting value. Told apart by
+ * identity from {@link NIL_VALUE}, which is a value a rule or a host stored. A
+ * list holds this element and never `undefined`: a Luau table has no element
+ * for nil, so a list holding one there has no defined size or positions.
+ */
+const EMPTY_SLOT: Value = { t: NativeType.Nil };
+
+/**
  * Runtime entry point for a compiled Wendoo brain. Owns the VM, the fiber
  * scheduler, the page lifecycle FSM, and brain- and rule-scoped variable
  * storage. Built once per linked {@link Program} from a pre-built
@@ -48,19 +57,11 @@ export class BrainRuntime implements IBrainRuntime {
   /**
    * Variable storage at the Brain level, indexed by compiler-assigned slot id.
    * Slot ids correspond to positions in the loaded program's variableNames pool;
-   * they are the operand of LOAD_VAR_SLOT / STORE_VAR_SLOT. A slot value of
-   * `undefined` means the slot holds no value; bytecode reads of such slots
-   * observe `NIL_VALUE`.
+   * they are the operand of LOAD_VAR_SLOT / STORE_VAR_SLOT. A slot that holds
+   * no value holds {@link EMPTY_SLOT}, which bytecode reads as `NIL_VALUE` and
+   * {@link getVariable} as `undefined`.
    */
-  private variables: List<Value | undefined> = List.empty();
-
-  /**
-   * Starting value of each slot in {@link variables}, or `undefined` for a slot
-   * whose type declares none: the program's pooled constant itself, never
-   * stored in a slot. Slots are seeded with a fresh copy of it at program load
-   * and returned to a fresh copy by {@link clearVariable} / {@link clearVariables}.
-   */
-  private variableZeros: List<Value | undefined> = List.empty();
+  private variables: List<Value> = List.empty();
 
   /**
    * Map from variable name to slot id. Populated from `Program.variableNames`
@@ -75,10 +76,10 @@ export class BrainRuntime implements IBrainRuntime {
    * slot (the operand of `LOAD_SYSTEM_VAR` / `STORE_SYSTEM_VAR`). One slot per
    * registered System; shared across all callsites and not reachable from brain
    * code. Writes are by reference (no deep copy), so a System's state struct
-   * mutates in place. Grows lazily on out-of-range writes; reads of an unwritten
-   * slot observe `NIL_VALUE`.
+   * mutates in place. Grows lazily on out-of-range writes; an unwritten slot
+   * holds `NIL_VALUE`.
    */
-  private systemStore: List<Value | undefined> = List.empty();
+  private systemStore: List<Value> = List.empty();
 
   /**
    * The linked program loaded into the VM.
@@ -194,7 +195,7 @@ export class BrainRuntime implements IBrainRuntime {
     this.callsiteStore = callsiteStore;
     this.ruleVariableStores = ruleVariableStores;
 
-    this.installVariableTable(program, previousVariables);
+    this.installVariableTable(previousVariables);
 
     for (let i = 0; i < pageMetadata.size(); i++) {
       const meta = pageMetadata.get(i);
@@ -316,7 +317,8 @@ export class BrainRuntime implements IBrainRuntime {
     const slotId = this.varSlotByName.get(varId);
     if (slotId === undefined) return undefined;
     if (slotId >= this.variables.size()) return undefined;
-    return this.variables.get(slotId) as T | undefined;
+    const v = this.variables.get(slotId);
+    return v === EMPTY_SLOT ? undefined : (v as T);
   }
 
   /**
@@ -337,7 +339,6 @@ export class BrainRuntime implements IBrainRuntime {
     }
     const newSlot = this.variables.size();
     this.variables.push(value);
-    this.variableZeros.push(undefined);
     this.varSlotByName.set(varId, newSlot);
   }
 
@@ -353,7 +354,7 @@ export class BrainRuntime implements IBrainRuntime {
     const slotId = this.varSlotByName.get(varId);
     if (slotId === undefined) return;
     if (slotId < this.variables.size()) {
-      this.variables.set(slotId, this.zeroForSlot(slotId));
+      this.variables.set(slotId, this.seedForSlot(slotId));
     }
   }
 
@@ -364,14 +365,17 @@ export class BrainRuntime implements IBrainRuntime {
    */
   clearVariables(): void {
     for (let i = 0; i < this.variables.size(); i++) {
-      this.variables.set(i, this.zeroForSlot(i));
+      this.variables.set(i, this.seedForSlot(i));
     }
   }
 
-  /** A fresh copy of the starting value of `slotId`, or `undefined` when its type declares none. */
-  private zeroForSlot(slotId: number): Value | undefined {
-    if (slotId < 0 || slotId >= this.variableZeros.size()) return undefined;
-    return freshSeed(this.variableZeros.get(slotId));
+  /**
+   * What `slotId` holds before anything writes to it: a fresh copy of the
+   * starting value the program gives it, or {@link EMPTY_SLOT} when it gives none.
+   */
+  private seedForSlot(slotId: number): Value {
+    const initIdx = variableInitAt(this.program, slotId);
+    return initIdx === NO_VARIABLE_INIT ? EMPTY_SLOT : freshSeed(this.program.constantPools.values.get(initIdx));
   }
 
   /**
@@ -383,7 +387,7 @@ export class BrainRuntime implements IBrainRuntime {
   getVariableBySlot(slotId: number): Value {
     if (slotId < 0 || slotId >= this.variables.size()) return NIL_VALUE;
     const v = this.variables.get(slotId);
-    return v === undefined ? NIL_VALUE : v;
+    return v === EMPTY_SLOT ? NIL_VALUE : v;
   }
 
   /**
@@ -395,7 +399,7 @@ export class BrainRuntime implements IBrainRuntime {
   setVariableBySlot(slotId: number, value: Value): void {
     if (slotId < 0) return;
     while (this.variables.size() <= slotId) {
-      this.variables.push(undefined);
+      this.variables.push(EMPTY_SLOT);
     }
     this.variables.set(slotId, value);
   }
@@ -406,8 +410,7 @@ export class BrainRuntime implements IBrainRuntime {
    */
   getSystemVarBySlot(slotId: number): Value {
     if (slotId < 0 || slotId >= this.systemStore.size()) return NIL_VALUE;
-    const v = this.systemStore.get(slotId);
-    return v === undefined ? NIL_VALUE : v;
+    return this.systemStore.get(slotId);
   }
 
   /**
@@ -418,7 +421,7 @@ export class BrainRuntime implements IBrainRuntime {
   setSystemVarBySlot(slotId: number, value: Value): void {
     if (slotId < 0) return;
     while (this.systemStore.size() <= slotId) {
-      this.systemStore.push(undefined);
+      this.systemStore.push(NIL_VALUE);
     }
     this.systemStore.set(slotId, value);
   }
@@ -559,41 +562,35 @@ export class BrainRuntime implements IBrainRuntime {
   }
 
   /**
-   * Wire variable storage to `program`'s `variableNames` pool.
+   * Wire variable storage to the program's `variableNames` pool.
    * Allocates one slot per pool entry, builds a fresh name->slot map,
-   * resolves each slot's starting value from `program.variableInitValues`,
-   * seeds each slot new to the program with a fresh copy of it,
+   * seeds each slot new to the program with a fresh copy of its starting value,
    * and copies any previously-set values forward by name -- preserving values
    * for variables that exist in both the previous and the new program.
    * Variables present only in the previous program are dropped; variables
    * new to the program start at their type's starting value, or hold no value
    * when the type declares none.
    */
-  private installVariableTable(program: Program, previousVariables?: VariableSnapshot): void {
-    const previousValues = previousVariables?.values ?? List.empty<Value | undefined>();
+  private installVariableTable(previousVariables?: VariableSnapshot): void {
+    const previousValues = previousVariables?.values ?? List.empty<Value>();
     const previousSlots = previousVariables?.slotsByName ?? new Dict<string, number>();
 
-    const programVariableNames = program.variableNames;
+    const programVariableNames = this.program.variableNames;
     const newSize = programVariableNames.size();
-    const newValues = List.empty<Value | undefined>();
-    const newZeros = List.empty<Value | undefined>();
+    const newValues = List.empty<Value>();
     const newSlots = new Dict<string, number>();
     for (let i = 0; i < newSize; i++) {
       const name = programVariableNames.get(i)!;
       newSlots.set(name, i);
-      const initIdx = variableInitAt(program, i);
-      const zero = initIdx === NO_VARIABLE_INIT ? undefined : program.constantPools.values.get(initIdx);
-      newZeros.push(zero);
       const oldSlot = previousSlots.get(name);
       if (oldSlot !== undefined && oldSlot < previousValues.size()) {
         newValues.push(previousValues.get(oldSlot));
       } else {
-        newValues.push(freshSeed(zero));
+        newValues.push(this.seedForSlot(i));
       }
     }
 
     this.variables = newValues;
-    this.variableZeros = newZeros;
     this.varSlotByName = newSlots;
   }
 
@@ -985,10 +982,11 @@ export class BrainRuntime implements IBrainRuntime {
  * Slots in `values` are indexed by the slot id assigned by the prior
  * program; `slotsByName` maps each variable name to its slot id in that
  * snapshot. Both sides are needed because slot ids are program-local
- * and not stable across recompiles.
+ * and not stable across recompiles. A slot that held nothing carries an
+ * element private to this module, so read a variable through a runtime.
  */
 export interface VariableSnapshot {
-  values: List<Value | undefined>;
+  values: List<Value>;
   slotsByName: Dict<string, number>;
 }
 
@@ -996,16 +994,15 @@ export interface VariableSnapshot {
  * A fresh copy of the pooled starting value `zero` for storing in a variable
  * slot: a struct copies into a new struct cell, field by field and
  * recursively, so no slot ever holds the pooled constant or shares a cell
- * with another slot; any other value is immutable and returned as is, and
- * `undefined` stays `undefined`.
+ * with another slot; any other value is immutable and returned as is.
  */
-function freshSeed(zero: Value | undefined): Value | undefined {
-  if (zero === undefined || !isStructValue(zero)) return zero;
+function freshSeed(zero: Value): Value {
+  if (!isStructValue(zero)) return zero;
   const fields = List.empty<Value>();
   const source = zero.v;
   if (source) {
     for (let i = 0; i < source.size(); i++) {
-      fields.push(freshSeed(source.get(i)) as Value);
+      fields.push(freshSeed(source.get(i)));
     }
   }
   return { t: NativeType.Struct, typeId: zero.typeId, v: fields };

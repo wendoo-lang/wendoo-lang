@@ -19,6 +19,7 @@ import {
   ErrorCode,
   mkNumberValue,
   NIL_VALUE,
+  NO_VARIABLE_INIT,
   Op,
   type PageMetadata,
   type PlatformServices,
@@ -34,6 +35,17 @@ function makeProgram(variableNames: List<string> = List.empty<string>()): Progra
     constantPools: { numbers: List.empty(), strings: List.empty(), values: List.empty() },
     variableNames,
   };
+}
+
+/** A program whose variables start at the number `inits` gives each, or hold nothing where it gives `undefined`. */
+function makeSeededProgram(inits: Readonly<Record<string, number | undefined>>): Program {
+  const program = makeProgram(List.from(Object.keys(inits)));
+  program.variableInitValues = List.empty<number>();
+  for (const init of Object.values(inits)) {
+    program.variableInitValues.push(init === undefined ? NO_VARIABLE_INIT : program.constantPools.values.size());
+    if (init !== undefined) program.constantPools.values.push(mkNumberValue(init));
+  }
+  return program;
 }
 
 function makePageMeta(pageIndex: number, pageId: string, pageName: string): PageMetadata {
@@ -142,6 +154,70 @@ describe("BrainRuntime", () => {
     const runtime2 = new BrainRuntime(program2, pages, makeHostServices(), undefined, snapshot);
     assert.deepEqual(runtime2.getVariable("score"), mkNumberValue(42));
     assert.strictEqual(runtime2.getVariable("count"), undefined);
+  });
+
+  test("clearing returns a slot to its starting value, or to holding nothing where it has none", () => {
+    const runtime = new BrainRuntime(
+      makeSeededProgram({ actor: undefined, count: 5 }),
+      List.empty(),
+      makeHostServices()
+    );
+    for (const clear of [
+      () => {
+        runtime.clearVariable("actor");
+        runtime.clearVariable("count");
+      },
+      () => runtime.clearVariables(),
+    ]) {
+      runtime.setVariableBySlot(0, mkNumberValue(1));
+      runtime.setVariableBySlot(1, mkNumberValue(2));
+      assert.deepEqual(runtime.getVariable("actor"), mkNumberValue(1));
+      clear();
+      assert.strictEqual(runtime.getVariable("actor"), undefined);
+      assert.strictEqual(runtime.getVariableBySlot(0), NIL_VALUE);
+      assert.deepEqual(runtime.getVariable("count"), mkNumberValue(5));
+    }
+  });
+
+  test("a stored nil is a value, unlike a slot that holds nothing", () => {
+    const runtime = new BrainRuntime(makeProgram(List.from(["x"])), List.empty(), makeHostServices());
+    runtime.setVariable("x", NIL_VALUE);
+    assert.strictEqual(runtime.getVariable("x"), NIL_VALUE);
+  });
+
+  test("a host variable cleared holds nothing and keeps its slot", () => {
+    const runtime = new BrainRuntime(makeSeededProgram({ count: 5 }), List.empty(), makeHostServices());
+    runtime.setVariable("host", mkNumberValue(3));
+    runtime.clearVariables();
+    assert.strictEqual(runtime.getVariable("host"), undefined);
+    runtime.setVariable("host", mkNumberValue(4));
+    assert.deepEqual(runtime.getVariable("host"), mkNumberValue(4));
+    assert.deepEqual(runtime.getVariable("count"), mkNumberValue(5));
+  });
+
+  test("hot-reload carries a slot that holds nothing, and a stored nil, as they are", () => {
+    const before = new BrainRuntime(makeProgram(List.from(["empty", "nil"])), List.empty(), makeHostServices());
+    before.setVariable("nil", NIL_VALUE);
+    const after = new BrainRuntime(
+      makeSeededProgram({ added: 5, nil: undefined, empty: undefined }),
+      List.empty(),
+      makeHostServices(),
+      undefined,
+      before.snapshotVariables()
+    );
+    assert.deepEqual(after.getVariable("added"), mkNumberValue(5));
+    assert.strictEqual(after.getVariable("nil"), NIL_VALUE);
+    assert.strictEqual(after.getVariable("empty"), undefined);
+    assert.strictEqual(after.getVariableBySlot(2), NIL_VALUE);
+  });
+
+  test("System state written past the end leaves the slots before it reading as nil", () => {
+    const runtime = new BrainRuntime(makeProgram(), List.empty(), makeHostServices());
+    runtime.setSystemVarBySlot(2, mkNumberValue(9));
+    assert.strictEqual(runtime.getSystemVarBySlot(0), NIL_VALUE);
+    assert.strictEqual(runtime.getSystemVarBySlot(1), NIL_VALUE);
+    assert.deepEqual(runtime.getSystemVarBySlot(2), mkNumberValue(9));
+    assert.strictEqual(runtime.getSystemVarBySlot(3), NIL_VALUE);
   });
 
   test("host-supplied app.rng seam is injectable", () => {
