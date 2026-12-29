@@ -11,8 +11,8 @@ const kSettleDelayMs = 250;
 const kModeNames: Record<EditorMode, string> = {
   "grid-selection": "Moving around the rules",
   "rule-marked": "Moving a rule",
-  "tray-armed": "Picking a tile",
-  "tray-filtering": "Searching for a tile",
+  "picker-armed": "Picking a tile",
+  "picker-searching": "Searching for a tile",
 };
 
 /**

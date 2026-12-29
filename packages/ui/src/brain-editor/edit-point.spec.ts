@@ -114,7 +114,7 @@ describe("the offering each position asks for", () => {
     return countUnclosedParens(context.tilesBefore ?? List.empty<IBrainTileDef>());
   }
 
-  /** The insertion context the strip builds for `position` on the anchor tile of a WHEN side. */
+  /** The insertion context the offering is asked over for `position` on the anchor tile of a WHEN side. */
   function contextFor(rule: BrainRuleDef, position: EditPointPosition, anchorTileIndex: number) {
     const tiles = rule.when().tiles();
     const arming = armEditPoint(position, anchorTileIndex, tiles.size());

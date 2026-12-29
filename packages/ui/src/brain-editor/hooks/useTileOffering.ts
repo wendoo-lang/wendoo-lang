@@ -6,30 +6,30 @@ import type { TypeId } from "@wendoo/core/runtime";
 import { useCallback, useMemo, useState } from "react";
 import type { ArmedTileTarget } from "../ArmedTargetContext";
 import { useBrainEditorConfig, useLocalizer } from "../BrainEditorContext";
+import { literalForkSeed, takenLiteralNamesAround } from "../literal-naming";
+import { literalValueEditor } from "../tile-menu-model";
 import {
   arrangeCandidateSubcategories,
-  buildStripCandidates,
+  buildTileCandidates,
   type CandidateEntry,
   type CandidateSection,
   categoryPriorityCandidateRanker,
-  groupStripCandidates,
+  groupTileCandidates,
   orderBestNext,
   positionTakesLiteralOfType,
-  resolveStripOffering,
-  type StripCandidate,
+  searchTileCandidates,
   shouldOrderPagesFirst,
+  type TileCandidate,
   toCandidateEntries,
   typesReadThroughFields,
-} from "../candidate-strip-model";
-import { literalForkSeed, takenLiteralNamesAround } from "../literal-naming";
-import { literalValueEditor } from "../tile-menu-model";
+} from "../tile-offering-model";
 import { resolveTileVisual } from "../tile-visual-utils";
 
 /** How many tiles the suggestions hold. */
 export const kBestNextCandidateCount = 6;
 
-/** Inputs {@link useCandidateStrip} resolves the offering from. */
-export interface UseCandidateStripOptions {
+/** Inputs {@link useTileOffering} resolves the offering from. */
+export interface UseTileOfferingOptions {
   /** The rule owning the armed target. */
   ruleDef: BrainRuleDef;
   /** The armed target the offering is computed for; null offers nothing. */
@@ -41,17 +41,17 @@ export interface UseCandidateStripOptions {
 }
 
 /** One group of the offering. */
-export interface CandidateStripSection extends Omit<CandidateSection, "candidates"> {
+export interface TileOfferingSection extends Omit<CandidateSection, "candidates"> {
   /** The group's tiles, in the order the picker shows them. */
   readonly entries: readonly CandidateEntry[];
 }
 
 /** The offering at the armed position, the search over it, and the ways to place from it. */
-export interface CandidateStripState {
+export interface TileOfferingState {
   /** The suggestions: the leading tiles of the offering, in {@link orderBestNext}'s order. */
   readonly bestNext: readonly CandidateEntry[];
   /** Every offered tile, in its group. */
-  readonly sections: readonly CandidateStripSection[];
+  readonly sections: readonly TileOfferingSection[];
   /**
    * The text of the search box, or undefined while no search is open. A search
    * belongs to the position it was opened at, so arming another ends it.
@@ -75,7 +75,7 @@ export interface CandidateStripState {
   /** Open the search or change its text, or close it with undefined. */
   setSearch(text: string | undefined): void;
   /** Place `candidate` at the armed position through the target's selection callback. */
-  commit(candidate: StripCandidate): void;
+  commit(candidate: TileCandidate): void;
 }
 
 /**
@@ -83,12 +83,7 @@ export interface CandidateStripState {
  * picker shows of it. A commit routes through the target's selection callback,
  * so it runs the command and factory deferral the caller armed with.
  */
-export function useCandidateStrip({
-  ruleDef,
-  target,
-  catalogs,
-  revision,
-}: UseCandidateStripOptions): CandidateStripState {
+export function useTileOffering({ ruleDef, target, catalogs, revision }: UseTileOfferingOptions): TileOfferingState {
   const editorConfig = useBrainEditorConfig();
   const { brainServices, projectNamespace, libraries } = editorConfig;
 
@@ -112,7 +107,7 @@ export function useCandidateStrip({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: revision is an intentional re-query signal
   const { candidates, pagesFirst, fieldTypes } = useMemo(() => {
-    if (!target) return { candidates: [] as StripCandidate[], pagesFirst: false, fieldTypes: new Set<TypeId>() };
+    if (!target) return { candidates: [] as TileCandidate[], pagesFirst: false, fieldTypes: new Set<TypeId>() };
     const existingTiles = ruleDef.side(target.side).tiles();
     // Insert and replace targets are asked over the tiles before their index;
     // an append target over the whole side.
@@ -131,7 +126,7 @@ export function useCandidateStrip({
         )
       : { exact: List.empty<TileSuggestion>(), withConversion: List.empty<TileSuggestion>() };
     return {
-      candidates: buildStripCandidates(result, labelOf),
+      candidates: buildTileCandidates(result, labelOf),
       pagesFirst: shouldOrderPagesFirst(existingTiles.toArray(), positionIndex),
       fieldTypes: typesReadThroughFields(catalogs),
     };
@@ -149,7 +144,7 @@ export function useCandidateStrip({
   );
   const sections = useMemo(
     () =>
-      groupStripCandidates(ranked, pagesFirst).map(({ key, group, candidates: held }) => ({
+      groupTileCandidates(ranked, pagesFirst).map(({ key, group, candidates: held }) => ({
         key,
         group,
         entries: arrangeCandidateSubcategories(toCandidateEntries(held), { projectNamespace }, libraries).flatMap(
@@ -162,7 +157,7 @@ export function useCandidateStrip({
     () =>
       search === undefined || search.trim() === ""
         ? undefined
-        : toCandidateEntries(resolveStripOffering(ranked, search, foldText).visible),
+        : toCandidateEntries(searchTileCandidates(ranked, search, foldText)),
     [ranked, search, foldText]
   );
 
@@ -187,7 +182,7 @@ export function useCandidateStrip({
     };
   }, [target, markedTileDef, candidates, ruleDef, brainServices, editorConfig]);
 
-  const commit = useCallback((candidate: StripCandidate) => target?.onTileSelected(candidate.tileDef), [target]);
+  const commit = useCallback((candidate: TileCandidate) => target?.onTileSelected(candidate.tileDef), [target]);
 
   return { bestNext, sections, search, matches, positionOffersTile, duplicateMarked, setSearch, commit };
 }

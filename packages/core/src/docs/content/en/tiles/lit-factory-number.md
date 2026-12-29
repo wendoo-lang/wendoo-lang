@@ -17,7 +17,7 @@ Opens a dialog for a number, then creates a number tile holding that number and 
 
 ## What the Tile Holds
 
-The tile holds the number you typed, and its value never changes while the brain runs. Its value cannot be changed after it is created: to use another number, create a new number tile in its place.
+The tile holds the number you typed, and its value never changes while the brain runs. Its value cannot be changed after it is created: to use another number, select the tile in the rule and create a new number tile, which takes its place.
 
 A display format changes how the tile shows its number, not the number the rule uses: with the **Percent** format, a tile holding `0.5` shows `50%`. `concept:literals` lists every format and how to change the format of a tile already in a rule.
 

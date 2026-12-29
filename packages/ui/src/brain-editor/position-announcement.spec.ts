@@ -1,5 +1,5 @@
 /**
- * Pins how the offering's position row names the armed position: each kind of
+ * Pins how the picker's bar names the armed position: each kind of
  * position the picker can be armed at announces itself through its own catalog
  * entry, and every one of those entries is reached through the localizer with
  * the neighbouring tile's word carried as a named parameter.
@@ -22,7 +22,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ArmedTargetMode, ArmedTileTarget } from "./ArmedTargetContext";
 import { type BrainEditorConfig, BrainEditorProvider } from "./BrainEditorContext";
-import type { CandidateStripState } from "./hooks/useCandidateStrip";
+import type { TileOfferingState } from "./hooks/useTileOffering";
 import { makeBrain, makeSensor, PickerSurface } from "./test-only-rule-fixtures";
 
 /** Context tag the offering files its own prose under. */
@@ -100,7 +100,7 @@ function tileTarget(ruleDef: BrainRuleDef, tileIndex: number): ArmedTileTarget {
 }
 
 /** The picker rendered for `target`, with every lookup appended to `calls`. It offers no tile but what `state` says. */
-function renderPicker(target: ArmedTileTarget, calls: TrCall[], state?: Partial<CandidateStripState>): string {
+function renderPicker(target: ArmedTileTarget, calls: TrCall[], state?: Partial<TileOfferingState>): string {
   const config: BrainEditorConfig = {
     dataTypeIcons: new Map(),
     dataTypeNames: new Map(),
@@ -112,18 +112,18 @@ function renderPicker(target: ArmedTileTarget, calls: TrCall[], state?: Partial<
   );
 }
 
-/** The text of the first element the position row holds, which is the row's announcement. */
-function positionRowName(markup: string): string {
-  const row = /data-strip-position-row=""[^>]*>([\s\S]*?)<\/div>/.exec(markup);
-  assert.ok(row, "the panel renders its position row");
-  const name = /<span[^>]*>([\s\S]*?)<\/span>/.exec(row[1]);
-  assert.ok(name, "the row renders the position's name");
+/** The text of the first element the bar holds, which is its announcement. */
+function barAnnouncement(markup: string): string {
+  const bar = /data-picker-bar=""[^>]*>([\s\S]*?)<\/div>/.exec(markup);
+  assert.ok(bar, "the picker renders its bar");
+  const name = /<span[^>]*>([\s\S]*?)<\/span>/.exec(bar[1]);
+  assert.ok(name, "the bar renders the position's name");
   return name[1];
 }
 
-/** The opening tag of the removal control, or undefined when the panel offers none. */
+/** The opening tag of the removal control, or undefined when the picker offers none. */
 function removalTag(markup: string): string | undefined {
-  return /<button[^>]*data-strip-delete=""[^>]*>/.exec(markup)?.[0];
+  return /<button[^>]*data-picker-delete=""[^>]*>/.exec(markup)?.[0];
 }
 
 /** The value of `attribute` on `tag`, or undefined when the tag does not carry it. */
@@ -138,16 +138,16 @@ function lookupBehind(calls: readonly TrCall[], marker: string): TrCall {
   return call;
 }
 
-/** The catalog entry the offering's position row announces `position` through. */
+/** The catalog entry the picker's bar announces `position` through. */
 function announce(ruleDef: BrainRuleDef, position: ArmedPosition): TrCall {
   const calls: TrCall[] = [];
-  const marker = positionRowName(renderPicker(positionTarget(ruleDef, position), calls));
+  const marker = barAnnouncement(renderPicker(positionTarget(ruleDef, position), calls));
   const call = lookupBehind(calls, marker);
   assert.equal(call.context, kOfferingContext, "the announcement is filed under the offering's context");
   return call;
 }
 
-describe("the armed position, as the offering's position row announces it", () => {
+describe("the armed position, as the picker's bar announces it", () => {
   test("each kind of position announces itself through its own entry", () => {
     const oneTile = makeBrain(services, [makeSensor(services, "position-name-see")], []);
     const empty = makeBrain(services, [], []);
@@ -196,7 +196,7 @@ describe("the offering's other prose", () => {
     const { ruleDef } = makeBrain(services, [makeSensor(services, "position-name-removal")], []);
     const calls: TrCall[] = [];
     const tag = removalTag(renderPicker(tileTarget(ruleDef, 0), calls));
-    assert.ok(tag, "the panel offers the removal");
+    assert.ok(tag, "the picker offers the removal");
     const name = attributeOf(tag, "aria-label");
     assert.ok(name, "the control carries an accessible name");
     assert.equal(attributeOf(tag, "title"), name, "and a tooltip reading the same entry");
@@ -209,8 +209,8 @@ describe("the offering's other prose", () => {
     const { ruleDef } = makeBrain(services, [makeSensor(services, "position-name-empty")], []);
     const calls: TrCall[] = [];
     const markup = renderPicker(tileTarget(ruleDef, 0), calls, { positionOffersTile: false });
-    const line = /<p[^>]*data-strip-empty=""[^>]*>([\s\S]*?)<\/p>/.exec(markup);
-    assert.ok(line, "the panel shows the line");
+    const line = /<p[^>]*data-picker-empty=""[^>]*>([\s\S]*?)<\/p>/.exec(markup);
+    assert.ok(line, "the picker shows the line");
     const call = lookupBehind(calls, line[1]);
     assert.equal(call.context, kOfferingContext, "the line is filed under the offering's context");
     assert.equal(call.params, undefined, "and names nothing by parameter");
@@ -220,7 +220,7 @@ describe("the offering's other prose", () => {
     const { ruleDef } = makeBrain(services, [], []);
     const calls: TrCall[] = [];
     const target: ArmedTileTarget = { ruleDef, side: RuleSide.When, mode: "append", onTileSelected: () => true };
-    const input = /<input[^>]*data-strip-filter=""[^>]*>/.exec(renderPicker(target, calls, { search: "" }))?.[0];
+    const input = /<input[^>]*data-picker-search-box=""[^>]*>/.exec(renderPicker(target, calls, { search: "" }))?.[0];
     assert.ok(input, "an open search stands its box");
     const name = attributeOf(input, "aria-label");
     assert.ok(name, "the box carries an accessible name");

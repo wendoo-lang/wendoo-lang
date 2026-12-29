@@ -6,13 +6,13 @@ import { MoreHorizontal } from "lucide-react";
 import { type ButtonHTMLAttributes, forwardRef, type ReactNode, useRef, useState } from "react";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../ui/context-menu";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
+import { BarButton } from "./BarButton";
 import { useBrainEditorConfig } from "./BrainEditorContext";
 import { CreateLiteralDialog } from "./CreateLiteralDialog";
 import { EditLiteralFormatDialog } from "./EditLiteralFormatDialog";
 import { literalForkSeed, literalWord, takenLiteralNamesAround } from "./literal-naming";
 import { RenameVariableDialog } from "./RenameVariableDialog";
 import { kEditorPopupAttribute } from "./rule-elements";
-import { StripBarButton } from "./StripBarButton";
 import {
   buildTileMenuEntries,
   duplicateLiteralValue,
@@ -300,7 +300,7 @@ function menuName(word?: string): string {
 
 /** The bar's "..." button, which the menu opens from. */
 const MenuControl = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { name: string }>(
-  (props, ref) => <StripBarButton ref={ref} icon={MoreHorizontal} data-strip-tile-menu="" {...props} />
+  (props, ref) => <BarButton ref={ref} icon={MoreHorizontal} data-picker-tile-menu="" {...props} />
 );
 
 MenuControl.displayName = "MenuControl";

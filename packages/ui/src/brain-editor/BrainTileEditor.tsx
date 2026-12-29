@@ -34,7 +34,7 @@ interface BrainTileEditorProps {
    * The target armed on this tile's own rule, or null while the editor's arming
    * stands elsewhere. The tile reads its own arming out of it.
    */
-  stripTarget: ArmedTileTarget | null;
+  targetOnRule: ArmedTileTarget | null;
   /** Arms the edit point on this tile at `position`, which the tile picker then serves. */
   armEditPoint: (position: EditPointPosition) => void;
   /** How the tile's menu duplicates it, passed for the marked tile alone. */
@@ -53,11 +53,11 @@ export function BrainTileEditor({
   ruleDef,
   commandHistory,
   badge,
-  stripTarget,
+  targetOnRule,
   armEditPoint,
   markedDuplication,
 }: BrainTileEditorProps) {
-  const tileTarget = isTileTargetForTile(stripTarget, ruleDef, side, tileIndex) ? stripTarget : null;
+  const tileTarget = isTileTargetForTile(targetOnRule, ruleDef, side, tileIndex) ? targetOnRule : null;
   const position = tileTarget === null ? undefined : editPointPositionOf(tileTarget, tileIndex);
   const armedHintId = useId();
   const [menuOpen, setMenuOpen] = useState(false);

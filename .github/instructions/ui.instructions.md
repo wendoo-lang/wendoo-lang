@@ -70,7 +70,7 @@ src/
     tile-dial-geometry.ts    The dial's size, where its tiles stand at a turn, and where a turn comes to rest
     BrainTileEditor.tsx      Placed tile: tap arms the edit point, right-click/long-press opens its menu
     TilePicker.tsx           The tile picker docked at the bottom of the rules: its bar, the dial, the search box, its keyboard and announcements
-    StripBarButton.tsx       One round icon button of the tile picker's bar and of the rule bar
+    BarButton.tsx            One round icon button of the tile picker's bar and of the rule bar
     RuleBar.tsx              The rule bar docked in the picker's place while a rule is marked: Delete, the four steps, the menu, Close
     RuleMenu.tsx             The marked rule's menu, opened from the bar or from a rule's number
     RuleNumber.tsx           The round handle at the head of a rule: tap, drag, long press and right-click
@@ -97,14 +97,14 @@ src/
     edit-mark-display.ts     Starts and ends the marks that fade where an edit placed or removed something
     rule-elements.ts         Finds a rule's card, a tile's box and the place of a gap among the page's elements
     tile-offering.ts         Whether the oracle offers a tile at a side's end or at a position
-    candidate-strip-model.ts Candidate grouping, matching, ranking and suggestion order
-    strip-input-model.ts     The picker's keyboard: what a key does
+    tile-offering-model.ts   The tiles offered at a position: grouping, matching, ranking and suggestion order
+    picker-keys.ts           The picker's keyboard: what a key does
     hooks/
       useKeyboardUse.ts        Whether the last input was a key, for the keyboard ring
       useTileSelection.ts      Tile selection flow + factory tile handoff
       useShownSidePanel.ts     Whether the side panel is in sight, where it and the rules cannot both be
       useEditorShape.ts        How the window holds the editor, whether its header and footer are slim, and where the side panel stands
-      useCandidateStrip.ts     Oracle query, offering, search and placement for the picker
+      useTileOffering.ts       Oracle query, offering, search and placement for the picker
 ```
 
 The editing command classes and `BrainCommandHistory` (undo/redo) live in
@@ -250,9 +250,9 @@ out, and 30px of width before the tile widens toward `max-w-72` to carry it.
 
 The picker stands for as long as a position is armed, and at no other time.
 Never gate it on whether the position offers a tile
-(`CandidateStripState.positionOffersTile`): its bar acts on the marked tile
+(`TileOfferingState.positionOffersTile`): its bar acts on the marked tile
 either way, and where nothing is offered the dial shows one line saying so
-(`data-strip-empty`).
+(`data-picker-empty`).
 
 On a side that holds tiles every target carries the marked tile's index
 (`anchorTileIndex`), and only an empty side's target carries none. Build targets

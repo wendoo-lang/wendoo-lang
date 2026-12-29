@@ -1,10 +1,10 @@
 /**
- * Pins that the offering panel stands for as long as a position is armed,
- * whether or not the position offers a tile: where it offers none, the panel
- * keeps its bar and shows a line saying no tile fits there. Pins with it that
- * the answer agrees with the offering the position would build, that nothing
- * stands while nothing is armed, that the panel references no element it does
- * not render, and what the picker stands and in which order.
+ * Pins that the picker stands for as long as a position is armed, whether or
+ * not the position offers a tile: where it offers none, the picker keeps its bar
+ * and shows a line saying no tile fits there. Pins with it that the answer
+ * agrees with the offering the position would build, that nothing stands while
+ * nothing is armed, that the picker references no element it does not render,
+ * and what the picker stands and in which order.
  *
  * A host supplying no brain services cannot ask the oracle, so its offering
  * stands open; the probes that supply none rely on that.
@@ -29,17 +29,17 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { type ArmedTargetController, ArmedTargetProvider, type ArmedTileTarget } from "./ArmedTargetContext";
 import { type BrainEditorConfig, BrainEditorProvider } from "./BrainEditorContext";
 import { BrainRuleEditor } from "./BrainRuleEditor";
-import {
-  buildStripCandidates,
-  type CandidateEntry,
-  type StripCandidate,
-  tileCandidateGroup,
-  toCandidateEntries,
-} from "./candidate-strip-model";
 import { armEditPoint, type EditPointPosition } from "./edit-point";
-import { type CandidateStripState, useCandidateStrip } from "./hooks/useCandidateStrip";
+import { type TileOfferingState, useTileOffering } from "./hooks/useTileOffering";
 import { dialOptionId } from "./TileDial";
 import { makeActuator, makeBrain, makeSensor, PickerSurface, removeShapers } from "./test-only-rule-fixtures";
+import {
+  buildTileCandidates,
+  type CandidateEntry,
+  type TileCandidate,
+  tileCandidateGroup,
+  toCandidateEntries,
+} from "./tile-offering-model";
 
 let services: BrainServices;
 
@@ -126,11 +126,11 @@ function candidateCountAt(target: ArmedTileTarget): number {
     existingTiles: tiles,
   });
   const catalogs = List.from<ITileCatalog>([services.edit.tiles]).asReadonly();
-  return buildStripCandidates(suggestTiles(context, catalogs, services), (tileDef) => tileDef.tileId).length;
+  return buildTileCandidates(suggestTiles(context, catalogs, services), (tileDef) => tileDef.tileId).length;
 }
 
-/** A candidate over a real core tile, keyed by its tile id as the strip's own candidates are. */
-function candidate(tileId: string): StripCandidate {
+/** A candidate over a real core tile, keyed by its tile id as the offering's own candidates are. */
+function candidate(tileId: string): TileCandidate {
   const tileDef = services.edit.tiles.get(tileId);
   assert.ok(tileDef, `core tile not registered: ${tileId}`);
   return {
@@ -142,7 +142,7 @@ function candidate(tileId: string): StripCandidate {
   };
 }
 
-/** The chips a position offers in these probes. */
+/** The tiles a position offers in these probes. */
 function offeredEntries(): CandidateEntry[] {
   return toCandidateEntries([
     candidate(mkSensorTileId(CoreHostActions.Timeout.key)),
@@ -150,7 +150,7 @@ function offeredEntries(): CandidateEntry[] {
   ]);
 }
 
-function renderPicker(state: Partial<CandidateStripState>, target: ArmedTileTarget): string {
+function renderPicker(state: Partial<TileOfferingState>, target: ArmedTileTarget): string {
   return renderToStaticMarkup(
     createElement(BrainEditorProvider, { config: editorConfig }, createElement(PickerSurface, { state, target }))
   );
@@ -184,16 +184,15 @@ function attributeOf(tag: string | undefined, attribute: string): string | undef
 }
 
 /**
- * True when `markup` renders the strip's panel, which carries the strip's one
- * live region.
+ * True when `markup` renders the picker, which carries its one live region.
  */
-function hasOfferingPanel(markup: string): boolean {
+function hasPicker(markup: string): boolean {
   return countOf(markup, 'aria-live="polite"') === 1;
 }
 
-/** True when the panel shows its line saying the armed position offers no tile. */
+/** True when the picker shows its line saying the armed position offers no tile. */
 function saysNothingFits(markup: string): boolean {
-  return countOf(markup, 'data-strip-empty=""') === 1;
+  return countOf(markup, 'data-picker-empty=""') === 1;
 }
 
 /** Every id `markup` points at that no element of `markup` carries. */
@@ -211,12 +210,12 @@ function danglingReferences(markup: string): string[] {
 }
 
 describe("arming a position offers the tiles that fit it", () => {
-  test("a position armed from the add-tile button renders the offering panel", () => {
+  test("a position armed from the add-tile button renders the picker", () => {
     const { ruleDef } = makeBrain(services, [], []);
     const markup = renderRuleCard(ruleDef, appendTarget(ruleDef, RuleSide.When));
     assert.equal(countOf(markup, 'role="listbox"'), 1);
-    assert.ok(hasOfferingPanel(markup));
-    assert.equal(countOf(markup, 'aria-expanded="true"'), 1, "the arming control reports the panel it opened");
+    assert.ok(hasPicker(markup));
+    assert.equal(countOf(markup, 'aria-expanded="true"'), 1, "the arming control reports the picker it opened");
     assert.deepEqual(danglingReferences(markup), []);
   });
 
@@ -224,7 +223,7 @@ describe("arming a position offers the tiles that fit it", () => {
     const { ruleDef } = makeBrain(services, [makeSensor(services, "offering-hear")], []);
     const markup = renderRuleCard(ruleDef, tileTarget(ruleDef, RuleSide.When, 0));
     assert.equal(countOf(markup, 'role="listbox"'), 1);
-    assert.ok(hasOfferingPanel(markup));
+    assert.ok(hasPicker(markup));
     assert.equal(countOf(markup, "data-edit-point-pivot"), 1);
     assert.deepEqual(danglingReferences(markup), []);
   });
@@ -237,13 +236,13 @@ describe("arming a position offers the tiles that fit it", () => {
     );
     const markup = renderRuleCard(ruleDef, null);
     assert.equal(countOf(markup, 'role="listbox"'), 0);
-    assert.equal(hasOfferingPanel(markup), false);
+    assert.equal(hasPicker(markup), false);
     assert.equal(countOf(markup, 'aria-expanded="true"'), 0);
     assert.deepEqual(danglingReferences(markup), []);
   });
 });
 
-describe("the panel stands at every armed position, and says so where no tile fits", () => {
+describe("the picker stands at every armed position, and says so where no tile fits", () => {
   /** A rule whose two sides each read as complete, so each side's end offers nothing. */
   function completeRule(name: string) {
     const brain = makeBrain(services, [makeSensor(services, `${name}-see`)], [makeActuator(services, `${name}-move`)]);
@@ -251,13 +250,13 @@ describe("the panel stands at every armed position, and says so where no tile fi
     return brain;
   }
 
-  test("a position the oracle offers nothing at stands the panel, saying no tile fits", () => {
+  test("a position the oracle offers nothing at stands the picker, saying no tile fits", () => {
     const { ruleDef } = completeRule("dead-end");
     for (const side of [RuleSide.When, RuleSide.Do]) {
       const target = appendTarget(ruleDef, side);
       assert.equal(candidateCountAt(target), 0, "the position under test offers nothing");
       const markup = renderAskedRuleCard(ruleDef, target);
-      assert.ok(hasOfferingPanel(markup));
+      assert.ok(hasPicker(markup));
       assert.ok(saysNothingFits(markup));
       assert.equal(countOf(markup, 'role="listbox"'), 1, "the dial stands with it");
     }
@@ -267,7 +266,7 @@ describe("the panel stands at every armed position, and says so where no tile fi
     const { ruleDef } = completeRule("live-position");
     for (const target of [insertTarget(ruleDef, RuleSide.When, 0), tileTarget(ruleDef, RuleSide.When, 0)]) {
       assert.ok(candidateCountAt(target) > 0, "the position under test offers tiles");
-      assert.ok(hasOfferingPanel(renderAskedRuleCard(ruleDef, target)));
+      assert.ok(hasPicker(renderAskedRuleCard(ruleDef, target)));
     }
   });
 
@@ -286,7 +285,7 @@ describe("the panel stands at every armed position, and says so where no tile fi
     assert.ok(saysNothingFits(renderAskedRuleCard(ruleDef, past)));
   });
 
-  test("a placement that completes the side leaves the panel standing, saying no tile fits", () => {
+  test("a placement that completes the side leaves the picker standing, saying no tile fits", () => {
     const { ruleDef } = makeBrain(services, [], []);
     const open = appendTarget(ruleDef, RuleSide.When);
     assert.equal(saysNothingFits(renderAskedRuleCard(ruleDef, open)), false);
@@ -295,7 +294,7 @@ describe("the panel stands at every armed position, and says so where no tile fi
     const settled = appendTarget(ruleDef, RuleSide.When);
     assert.equal(candidateCountAt(settled), 0);
     const markup = renderAskedRuleCard(ruleDef, settled);
-    assert.ok(hasOfferingPanel(markup));
+    assert.ok(hasPicker(markup));
     assert.ok(saysNothingFits(markup));
   });
 
@@ -319,23 +318,23 @@ describe("the panel stands at every armed position, and says so where no tile fi
     assert.equal(saysNothingFits(renderAskedRuleCard(empty.ruleDef, opening)), candidateCountAt(opening) === 0);
   });
 
-  test("a placed tile armed from the tile row stands the panel where its position offers tiles", () => {
+  test("a placed tile armed from the tile row stands the picker where its position offers tiles", () => {
     const { ruleDef } = completeRule("tile-row-agreement");
     for (const target of [tileTarget(ruleDef, RuleSide.When, 0), tileTarget(ruleDef, RuleSide.Do, 0)]) {
       assert.ok(candidateCountAt(target) > 0, `${target.side}: the position under test offers tiles`);
-      assert.ok(hasOfferingPanel(renderAskedRuleCard(ruleDef, target)), `${target.side}`);
+      assert.ok(hasPicker(renderAskedRuleCard(ruleDef, target)), `${target.side}`);
     }
   });
 });
 
 /**
- * The edit point's panel at a position offering no tile. The side under test
+ * The edit point's picker at a position offering no tile. The side under test
  * holds three number values in a row, so the tiles before its third value hold a
  * value followed by a second value: a problem no placed tile mends, which leaves
  * every position past the second value offering nothing. The positions before
  * that problem offer tiles, so the pivot moves between the two kinds.
  */
-describe("an edit point's panel at a position offering no tile", () => {
+describe("an edit point's picker at a position offering no tile", () => {
   /** A rule whose WHEN side reads three number values in a row, typechecked. */
   function valuesInARow() {
     const brain = makeBrain(
@@ -361,12 +360,12 @@ describe("an edit point's panel at a position offering no tile", () => {
     return target;
   }
 
-  /** The state the strip's own hook builds for `target`, asked of the real oracle. */
-  function askedStripState(ruleDef: BrainRuleDef, target: ArmedTileTarget): CandidateStripState {
+  /** The state the offering's own hook builds for `target`, asked of the real oracle. */
+  function askedOffering(ruleDef: BrainRuleDef, target: ArmedTileTarget): TileOfferingState {
     const config: BrainEditorConfig = { ...editorConfig, brainServices: services, tileCatalogs: [services.edit.tiles] };
-    let captured: CandidateStripState | undefined;
+    let captured: TileOfferingState | undefined;
     function Probe() {
-      captured = useCandidateStrip({
+      captured = useTileOffering({
         ruleDef,
         target,
         catalogs: List.from<ITileCatalog>([services.edit.tiles]).asReadonly(),
@@ -385,12 +384,12 @@ describe("an edit point's panel at a position offering no tile", () => {
         )
       )
     );
-    assert.ok(captured, "the probe rendered the strip's hook");
+    assert.ok(captured, "the probe rendered the offering's hook");
     return captured;
   }
 
-  /** How many chips the state offers, across the leading row and every section. */
-  function offeredChipCount(state: CandidateStripState): number {
+  /** How many tiles the state holds, across the suggestions and every section. */
+  function offeredTileCount(state: TileOfferingState): number {
     return state.bestNext.length + state.sections.reduce((total, section) => total + section.entries.length, 0);
   }
 
@@ -402,14 +401,14 @@ describe("an edit point's panel at a position offering no tile", () => {
     assert.ok(candidateCountAt(editPointTarget(ruleDef, 1, "replace")) > 0);
   });
 
-  test("the panel stands with its position row, the removal, the pivot and the empty line, and no chip", () => {
+  test("the picker stands with its bar, the removal, the pivot and the empty line, and no tile", () => {
     const { ruleDef } = valuesInARow();
     const markup = renderAskedRuleCard(ruleDef, editPointTarget(ruleDef, 2, "replace"));
-    assert.ok(hasOfferingPanel(markup), "the panel stands");
-    assert.equal(countOf(markup, "data-strip-position-row="), 1);
-    assert.equal(countOf(markup, 'data-strip-delete=""'), 1, "the removal of the tapped tile stands");
+    assert.ok(hasPicker(markup), "the picker stands");
+    assert.equal(countOf(markup, "data-picker-bar="), 1);
+    assert.equal(countOf(markup, 'data-picker-delete=""'), 1, "the removal of the tapped tile stands");
     assert.equal(countOf(markup, "data-edit-point-pivot="), 1);
-    assert.equal(countOf(markup, 'data-strip-empty=""'), 1, "one line says no tile fits");
+    assert.equal(countOf(markup, 'data-picker-empty=""'), 1, "one line says no tile fits");
     assert.equal(countOf(markup, 'role="option"'), 0);
     assert.equal(countOf(markup, 'role="listbox"'), 1, "the dial stands");
     assert.deepEqual(danglingReferences(markup), []);
@@ -418,13 +417,13 @@ describe("an edit point's panel at a position offering no tile", () => {
   test("a position of the same edit point that offers tiles shows them, and no empty line", () => {
     const { ruleDef } = valuesInARow();
     const markup = renderAskedRuleCard(ruleDef, editPointTarget(ruleDef, 1, "replace"));
-    assert.ok(hasOfferingPanel(markup));
-    assert.ok(countOf(markup, 'role="option"') > 0, "the chips stand");
-    assert.equal(countOf(markup, 'data-strip-empty=""'), 0);
+    assert.ok(hasPicker(markup));
+    assert.ok(countOf(markup, 'role="option"') > 0, "the tiles stand");
+    assert.equal(countOf(markup, 'data-picker-empty=""'), 0);
     assert.deepEqual(danglingReferences(markup), [], "nothing refers to what the picker does not render");
   });
 
-  test("each pivot position of one edit point shows chips where it offers tiles and the empty line where it offers none", () => {
+  test("each pivot position of one edit point shows tiles where it offers them and the empty line where it offers none", () => {
     const { ruleDef } = valuesInARow();
     const positions: readonly [EditPointPosition, boolean][] = [
       ["after", false],
@@ -433,36 +432,36 @@ describe("an edit point's panel at a position offering no tile", () => {
     ];
     for (const [position, offers] of positions) {
       const markup = renderAskedRuleCard(ruleDef, editPointTarget(ruleDef, 1, position));
-      assert.ok(hasOfferingPanel(markup), `${position}: the panel stands`);
+      assert.ok(hasPicker(markup), `${position}: the picker stands`);
       assert.equal(countOf(markup, "data-edit-point-pivot="), 1, `${position}: the pivot stands`);
-      assert.equal(countOf(markup, 'role="option"') > 0, offers, `${position}: chips`);
-      assert.equal(countOf(markup, 'data-strip-empty=""'), offers ? 0 : 1, `${position}: empty line`);
+      assert.equal(countOf(markup, 'role="option"') > 0, offers, `${position}: tiles`);
+      assert.equal(countOf(markup, 'data-picker-empty=""'), offers ? 0 : 1, `${position}: empty line`);
     }
   });
 
-  test("the side's end stands the panel, reached through the pivot or from the add-tile button", () => {
+  test("the side's end stands the picker, reached through the pivot or from the add-tile button", () => {
     const { ruleDef } = valuesInARow();
     for (const target of [editPointTarget(ruleDef, 2, "after"), appendTarget(ruleDef, RuleSide.When)]) {
       const markup = renderAskedRuleCard(ruleDef, target);
-      assert.ok(hasOfferingPanel(markup));
+      assert.ok(hasPicker(markup));
       assert.ok(saysNothingFits(markup));
     }
   });
 
   test("through the real picker, the state says whether the position offers a tile", () => {
     const { ruleDef } = valuesInARow();
-    const replaced = askedStripState(ruleDef, editPointTarget(ruleDef, 2, "replace"));
+    const replaced = askedOffering(ruleDef, editPointTarget(ruleDef, 2, "replace"));
     assert.equal(replaced.positionOffersTile, false);
-    assert.equal(offeredChipCount(replaced), 0);
+    assert.equal(offeredTileCount(replaced), 0);
 
-    const offering = askedStripState(ruleDef, editPointTarget(ruleDef, 1, "replace"));
+    const offering = askedOffering(ruleDef, editPointTarget(ruleDef, 1, "replace"));
     assert.equal(offering.positionOffersTile, true);
-    assert.ok(offeredChipCount(offering) > 0);
+    assert.ok(offeredTileCount(offering) > 0);
   });
 
-  test("through the real picker, a comparison leads arithmetic in the best-next row and not in its group", () => {
+  test("through the real picker, a comparison leads arithmetic in the suggestions and not in its group", () => {
     const { ruleDef } = valuesInARow();
-    const state = askedStripState(ruleDef, editPointTarget(ruleDef, 1, "replace"));
+    const state = askedOffering(ruleDef, editPointTarget(ruleDef, 1, "replace"));
     const operators = state.sections.find((section) => section.group === "operator+controlFlow");
     const less = mkOperatorTileId(CoreOpId.LessThan);
     const add = mkOperatorTileId(CoreOpId.Add);
@@ -505,12 +504,12 @@ describe("what the picker stands", () => {
   test("the bar ends with the close button, and the dial and the search button follow it", () => {
     const { markup } = standingPicker();
     const order = [
-      "data-strip-position-row",
-      "data-strip-delete",
+      "data-picker-bar",
+      "data-picker-delete",
       "data-edit-point-pivot",
-      "data-strip-close",
+      "data-picker-close",
       'role="listbox"',
-      "data-strip-search",
+      "data-picker-search",
     ].map((marker) => markup.indexOf(marker));
     assert.ok(order.every((at) => at >= 0));
     assert.deepEqual(

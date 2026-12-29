@@ -40,7 +40,7 @@ import {
   pageGridRows,
   resolvePageGridCursor,
 } from "./page-grid-model";
-import { type PickerFacts, type PickerPress, pickerKeyEffect } from "./strip-input-model";
+import { type PickerFacts, type PickerPress, pickerKeyEffect } from "./picker-keys";
 
 /** One press, as the decisions read it. */
 interface Press {
@@ -102,7 +102,7 @@ before(() => {
 
 /** What the picker makes of `press` in `mode`, with the keyboard on the dial, or in the search box while one is open. */
 function pickerEffect(mode: EditorMode, press: Press) {
-  const searchIsOpen = mode === "tray-filtering";
+  const searchIsOpen = mode === "picker-searching";
   const on: PickerPress["on"] = searchIsOpen ? "search" : "dial";
   const facts: PickerFacts = {
     searchIsOpen,
@@ -178,7 +178,7 @@ function isLive(mode: EditorMode, press: Press): boolean {
 /** True when `mode` takes text typed into its surface. */
 function takesTyping(mode: EditorMode): boolean {
   // An open search box takes characters for itself.
-  return mode === "tray-filtering" || (mode === "tray-armed" && isLive(mode, { key: "a", withCommand: false }));
+  return mode === "picker-searching" || (mode === "picker-armed" && isLive(mode, { key: "a", withCommand: false }));
 }
 
 /** How a press reads in a failure message. */

@@ -121,7 +121,7 @@ export interface BrainEditorConfig {
   projectNamespace?: string;
   /** Tile catalogs from the host environment (core + user tile catalogs). */
   tileCatalogs?: readonly ITileCatalog[];
-  /** Installed libraries of the active project; the tile picker subgroups tiles attributed to them. */
+  /** Installed libraries of the active project; the tile picker orders their tiles together and names the library of each. */
   libraries?: readonly TileSourceLibrary[];
   /** Optional callback invoked when the user opens a tile's documentation from the editor. */
   onTileDocs?: (tileDef: IBrainTileDef) => void;

@@ -1,10 +1,10 @@
 ---
 title: Dial picker
-status: Draft
+status: In-Progress
 # Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
 # Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
 created: 2026-12-28
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Spec: Dial picker
@@ -12,8 +12,8 @@ updated: 2026-12-28
 The brain editor's tile picker: a shallow arc of tiles, the DIAL, docked at the
 bottom of the rules area. The user turns it to move through every tile that
 fits the armed position and taps one to place it. A bar above the arc holds the
-controls that act on a placed tile. The dial picker replaces the candidate
-strip. How it is built is described in `docs/devs/dial-picker.md`.
+controls that act on a placed tile. How it is built is described in
+`docs/devs/dial-picker.md`.
 
 A whole rule has a bar as well, in the same place and without the dial: the RULE
 BAR.
@@ -56,9 +56,8 @@ anything or changes its size.
 3. THE KEYBOARD RING: the keyboard is here. It is a thin ring in the accent color,
    the same on tiles, add buttons, trigger words, rule numbers, the bars and the
    dial. It shows only while the last input was a key, and a press ends it. Typing in
-   the search box is using the keyboard. A lit tile and the number
-   of a marked rule do not get the ring. The keyboard resting on something lights
-   nothing.
+   the search box is using the keyboard. A lit tile and the number of a marked rule
+   do not get the ring. The keyboard resting on something lights nothing.
 
 The accent color is otherwise for controls, such as the chosen position in the bar.
 
@@ -233,8 +232,8 @@ each placement, and when a search is closed.
 
 ### Group names
 
-The group names stand in a row below the arc. Tapping one turns the dial so
-that the group starts at the left. The names of the groups in view are
+The group names stand in a row below the arc, without a count of the tiles.
+Tapping one turns the dial so that the group starts at the left. The names of the groups in view are
 highlighted.
 
 Where the names overflow, the row scrolls sideways and its edge fades. The row
@@ -314,7 +313,8 @@ are one state, in which the rule can be moved step by step.
 - The dial slides away and the bar drops to the bottom of the rules area, so the
   rules around the marked one stay in view.
 - The marked rule is lit, and the rules nested under it one step less. The white
-  line stands around its number and no other. The bar's arrows show which steps it can take.
+  line stands around its number and no other. The bar's arrows show which steps it
+  can take.
 - The rules list keeps room for the bar below its last rule, and shows the marked
   rule after every step.
 - Moved rules glide to their places. Under reduced motion they jump.
@@ -473,9 +473,9 @@ unless they start with `packages/`.
 | Concern | Home |
 | --- | --- |
 | Which tiles fit a position | `suggestTiles`, `packages/core/src/brain/language-service/tile-suggestions.ts` |
-| Querying the oracle, search text, placing | `hooks/useCandidateStrip.ts` |
-| Grouping, suggestion order, matching | `candidate-strip-model.ts` |
-| Keys to effects | `strip-input-model.ts` |
+| Querying the oracle, search text, placing | `hooks/useTileOffering.ts` |
+| Grouping, suggestion order, matching | `tile-offering-model.ts` |
+| Keys to effects | `picker-keys.ts` |
 | The armed position | `ArmedTargetContext.tsx` |
 | What a placement, an undo or another edit leaves armed | `rule-arming.ts` |
 | Before / Replace / After as armings | `edit-point.ts` |
@@ -510,37 +510,20 @@ editor has for a rule:
 | Moved rules gliding, the dial sliding away | `rule-glide.ts` |
 | Dragging a number | `hooks/useRuleDrag.ts` |
 | The rule clipboard | `rule-clipboard.ts` |
-| The bar's round buttons | `StripBarButton.tsx` |
-
-## Where each piece of the candidate strip goes
-
-| Candidate strip | Dial picker |
-| --- | --- |
-| Panel laid over the rules below the armed rule | the dial, docked at the bottom of the rules area |
-| Chips with icon and label on one line | tiles |
-| Best-next row of six | the suggestions part |
-| Accordion of groups, with counts | groups along the list, the track and the group names; no counts |
-| Library headings inside a group | gone; the library stays in the tile's accessible name |
-| The bar, with the marked tile and the caret in the rule | the same, without the search control |
-| Edit and duplicate command chips | Edit Value and Duplicate in the tile's menu; Duplicate follows Before / Replace / After |
-| Search control and filter box | the search button and box, in the place of the group names |
-| Dragging a chip onto the armed rule | gone; a drag turns the dial |
-| The keyboard leaving the strip closes it | the picker stays open |
-| Factory chips and create dialogs | factory tiles and the same dialogs |
-
-Dragging placed tiles is unaffected.
+| The bar's round buttons | `BarButton.tsx` |
 
 ## Scope
 
 The picker offers tiles and acts on the marked tile, and the rule bar acts on the
-marked rule. The assistant is a
-separate surface with its own spec (`docs/specs/assistant.md`).
+marked rule. The assistant is a separate surface with its own spec
+(`docs/specs/assistant.md`).
 
 ## Testing
 
 - GEOMETRY, as pure functions: tile spacing, no two tiles overlapping, the lean
-  of the edge tile, the room left above the dial in a low area, clamping at both ends, settling on a whole tile, mapping
-  between the track and the list, and which groups are in view.
+  of the edge tile, the room left above the dial in a low area, clamping at both
+  ends, settling on a whole tile, mapping between the track and the list, and
+  which groups are in view.
 - BEHAVIOR: a tile is offered or not offered; what a placement, a Replace, a
   Delete, a Duplicate and an abandoned dialog leave marked and armed; a drag
   never places; what each key does, and that Enter after a turn by hand rings
@@ -570,8 +553,9 @@ All 2026-12-28.
   pickup, not a second state beside it.
 - ONE LOOK FOR SELECTION, "lit", in the whole rule editor, with one white line at
   the exact spot and one ring for the keyboard. The rule holding the selection is
-  lit, whatever in it is selected, and the marked rule's number has the white line. Movement markers on a
-  rule's number are left out: the bar's arrows say the same.
+  lit, whatever in it is selected, and the marked rule's number has the white
+  line. Movement markers on a rule's number are left out: the bar's arrows say the
+  same.
 - THE RULE'S FURTHER ACTIONS are in "...", not on the dial. A dial would cover
   the rules a rule moves past.
 

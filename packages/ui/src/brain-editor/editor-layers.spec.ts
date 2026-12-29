@@ -1,5 +1,5 @@
 /**
- * Pins the order of the brain editor's stacking steps: the offering panel is
+ * Pins the order of the brain editor's stacking steps: the tile picker is
  * above every step a rule card's own chrome may take, and below the dialog's
  * own chrome.
  *

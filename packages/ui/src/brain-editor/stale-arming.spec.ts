@@ -87,9 +87,9 @@ function tapTarget(ruleDef: BrainRuleDef, tileIndex: number): ArmedTileTarget {
   };
 }
 
-/** Whether the offering panel's removal control can be pressed. */
+/** Whether the picker's removal control can be pressed. */
 function offersRemoval(markup: string): boolean {
-  const tag = /<button[^>]*data-strip-delete=""[^>]*>/.exec(markup)?.[0];
+  const tag = /<button[^>]*data-picker-delete=""[^>]*>/.exec(markup)?.[0];
   return tag !== undefined && !tag.includes('disabled=""');
 }
 

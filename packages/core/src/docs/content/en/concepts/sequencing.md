@@ -3,7 +3,8 @@
 A rule's DO side holds one action, so doing two things one after the other takes two
 rules, and the brain needs to know which one comes second. There are two ways to set
 that order: make the second rule a child rule of the first by indenting it, or leave it
-at the same level and set it to THEN.
+at the same level and set it to THEN. `concept:rule-evaluation` shows how to indent a rule,
+and `concept:trigger-modes` how to set it to THEN.
 
 Both wait, and neither is faster than the other. They differ in what they wait for, and
 in how much of it. A child rule waits for its parent's own action to finish. A THEN rule

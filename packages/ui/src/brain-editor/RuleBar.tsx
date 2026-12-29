@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, type LucideIcon, MoreHorizontal, Trash2, X } from "lucide-react";
 import { type KeyboardEvent, useLayoutEffect, useRef } from "react";
+import { BarButton, kBarShadow } from "./BarButton";
 import { useTr } from "./BrainEditorContext";
 import { kPickerWellFill } from "./brain-desk";
 import {
@@ -11,7 +12,6 @@ import {
 import { kRuleBarPhraseContext, RuleMenu } from "./RuleMenu";
 import { kRuleBarAttribute } from "./rule-elements";
 import { dropBar } from "./rule-glide";
-import { kBarShadow, StripBarButton } from "./StripBarButton";
 
 /** The height of the rule bar with the space below its controls, in CSS pixels. */
 export const kRuleBarHeight = 60;
@@ -80,7 +80,7 @@ export function RuleBar(props: RuleBarProps) {
       style={{ height: kRuleBarHeight }}
       onKeyDown={handleKeyDown}
     >
-      <StripBarButton
+      <BarButton
         icon={Trash2}
         name={tr("Delete rule {number}")}
         tone="destructive"
@@ -117,9 +117,9 @@ export function RuleBar(props: RuleBarProps) {
         })}
       </div>
       <RuleMenu isBusy={isBusy} onOperate={onOperate}>
-        <StripBarButton icon={MoreHorizontal} name={tr("Actions for rule {number}")} data-rule-menu="" />
+        <BarButton icon={MoreHorizontal} name={tr("Actions for rule {number}")} data-rule-menu="" />
       </RuleMenu>
-      <StripBarButton icon={X} name={tr("Let go of rule {number}")} data-rule-bar-close="" onClick={onClose} />
+      <BarButton icon={X} name={tr("Let go of rule {number}")} data-rule-bar-close="" onClick={onClose} />
     </section>
   );
 }

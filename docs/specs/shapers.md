@@ -803,7 +803,7 @@ diagnostics**, never from per-shaper prose maintained by hand on the service sid
   rules exist only as compiler behavior the assistant must discover by refusal.
 - **Validation parity extends to the assistant's tools.** Enforcement's rule that the
   picker offers a shaper only where the compiler accepts it binds three surfaces, not
-  two: the candidate strip, the tile suggestions served to the assistant, and proposed
+  two: the tile picker, the tile suggestions served to the assistant, and proposed
   edits are all judged by the same oracle and the same compile-time validations, so they
   cannot disagree about where a shaper is legal. No shaper-specific proposal operation
   exists: shapers place, replace, and delete through the ordinary tile edit operations,

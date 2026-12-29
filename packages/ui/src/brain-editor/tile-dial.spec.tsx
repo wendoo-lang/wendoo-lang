@@ -12,15 +12,15 @@ import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { type BrainEditorConfig, BrainEditorProvider } from "./BrainEditorContext";
+import { type DialPart, dialOptionId, dialParts, TileDial } from "./TileDial";
+import { makeActuator, makeSensor } from "./test-only-rule-fixtures";
+import { dialLayout } from "./tile-dial-geometry";
 import {
   type CandidateEntry,
   candidateAccessibleName,
   tileCandidateGroup,
   tileCandidateGroupNames,
-} from "./candidate-strip-model";
-import { type DialPart, dialOptionId, dialParts, TileDial } from "./TileDial";
-import { makeActuator, makeSensor } from "./test-only-rule-fixtures";
-import { dialLayout } from "./tile-dial-geometry";
+} from "./tile-offering-model";
 
 const config: BrainEditorConfig = { dataTypeIcons: new Map(), dataTypeNames: new Map(), customLiteralTypes: [] };
 const layout = dialLayout(390, 760);

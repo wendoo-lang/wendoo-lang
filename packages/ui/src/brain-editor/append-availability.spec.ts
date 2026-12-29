@@ -4,10 +4,9 @@
  * answers true and stands its control; a side the oracle offers nothing at
  * answers false; the two sides answer independently. The catalog holds no
  * shaper, so a complete WHEN side is offered nothing; one test holds that with
- * core's shapers it is offered a bit shaper. Pins with it that the
- * answer agrees with the offering the strip would build at the same position, so
- * the control never opens an empty offering and never hides one that has
- * candidates.
+ * core's shapers it is offered a bit shaper. Pins with it that the answer agrees
+ * with the offering the picker would show at the same position, so the control
+ * never opens an empty offering and never hides one that has candidates.
  *
  * A false answer reaches the two sides differently. The WHEN control stands
  * mid-row, so its footprint is reserved and the control hidden in it, leaving
@@ -31,9 +30,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { type ArmedTargetController, ArmedTargetProvider } from "./ArmedTargetContext";
 import { type BrainEditorConfig, BrainEditorProvider } from "./BrainEditorContext";
 import { BrainRuleEditor } from "./BrainRuleEditor";
-import { buildStripCandidates } from "./candidate-strip-model";
 import { makeActuator, makeBrain as makeRuleBrain, makeSensor, removeShapers } from "./test-only-rule-fixtures";
 import { sideOffersAppendedTile } from "./tile-offering";
+import { buildTileCandidates } from "./tile-offering-model";
 
 let services: BrainServices;
 let catalogs: ReadonlyList<ITileCatalog>;
@@ -55,7 +54,7 @@ function offers(ruleDef: BrainRuleDef, side: RuleSide): boolean {
   return sideOffersAppendedTile({ ruleDef, side, catalogs, services });
 }
 
-/** How many candidates the strip would build at the end of `side`, the full offering the control opens. */
+/** How many candidates the picker would offer at the end of `side`, the full offering the control opens. */
 function candidateCount(ruleDef: BrainRuleDef, side: RuleSide): number {
   const tileSet = side === RuleSide.When ? ruleDef.when() : ruleDef.do();
   const context = buildInsertionContext({
@@ -63,7 +62,7 @@ function candidateCount(ruleDef: BrainRuleDef, side: RuleSide): number {
     ruleDef,
     existingTiles: tileSet.tiles(),
   });
-  return buildStripCandidates(suggestTiles(context, catalogs, services), (tileDef) => tileDef.tileId).length;
+  return buildTileCandidates(suggestTiles(context, catalogs, services), (tileDef) => tileDef.tileId).length;
 }
 
 describe("what may be appended to a rule side", () => {

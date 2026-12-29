@@ -138,7 +138,7 @@ const arrowBinding: AcceleratorBinding = { kind: "chord", keys: kArrows };
 const arrowChordBinding: AcceleratorBinding = { kind: "chord", modifiers: ["command"], keys: kArrows };
 
 /** Every mode the keyboard stands in while it is in the tile picker. */
-const armedModes: readonly EditorMode[] = ["tray-armed", "tray-filtering"];
+const armedModes: readonly EditorMode[] = ["picker-armed", "picker-searching"];
 
 /**
  * Every documented accelerator of the brain editor, filtered to the live set by
@@ -300,7 +300,7 @@ export const kAcceleratorContributions: readonly AcceleratorContribution[] = [
   },
   {
     id: "picker-step-group",
-    when: ["tray-armed"],
+    when: ["picker-armed"],
     label: "Next group, previous group",
     note: "The suggestions count as a group.",
     bindings: [{ kind: "chord", keys: ["ArrowUp", "ArrowDown"] }],
@@ -327,21 +327,21 @@ export const kAcceleratorContributions: readonly AcceleratorContribution[] = [
   },
   {
     id: "picker-close-search",
-    when: ["tray-filtering"],
+    when: ["picker-searching"],
     label: "Close search",
     bindings: [{ kind: "chord", keys: ["Escape"] }],
     claims: [key("Escape")],
   },
   {
     id: "picker-close",
-    when: ["tray-armed"],
+    when: ["picker-armed"],
     label: "Close the tile picker",
     bindings: [{ kind: "chord", keys: ["Escape"] }],
     claims: [key("Escape")],
   },
   {
     id: "picker-delete-tile",
-    when: ["tray-armed"],
+    when: ["picker-armed"],
     label: "Delete tile",
     note: "The lit tile of the rule, in one undoable step. While the search box is open, both keys belong to the text in it.",
     bindings: [{ kind: "chord", keys: ["Delete", "Backspace"] }],

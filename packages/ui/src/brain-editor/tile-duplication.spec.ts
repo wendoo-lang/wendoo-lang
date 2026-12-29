@@ -26,7 +26,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ArmedTileTarget, LiteralCreationSeed } from "./ArmedTargetContext";
 import { BrainEditorProvider } from "./BrainEditorContext";
 import { armEditPoint, type EditPointPosition } from "./edit-point";
-import { type CandidateStripState, useCandidateStrip } from "./hooks/useCandidateStrip";
+import { type TileOfferingState, useTileOffering } from "./hooks/useTileOffering";
 import { routeTileSelection } from "./hooks/useTileSelection";
 import { literalForkSeed } from "./literal-naming";
 import { makeSensor } from "./test-only-rule-fixtures";
@@ -165,9 +165,9 @@ describe("where the marked literal can be duplicated", () => {
       anchorTileIndex: 0,
       onTileSelected: (chosenDef, seed) => chosen.push({ tileDef: chosenDef, seed }),
     };
-    let state: CandidateStripState | undefined;
+    let state: TileOfferingState | undefined;
     function Probe() {
-      state = useCandidateStrip({
+      state = useTileOffering({
         ruleDef,
         target,
         catalogs: List.from([services.edit.tiles, brainDef.catalog()]).asReadonly(),

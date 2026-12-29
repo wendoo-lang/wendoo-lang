@@ -461,7 +461,7 @@
   @container brain-editor (height < 520px) {
     [data-brain-editor-content]:has([data-tile-picker], [data-in-rules-place] :is(input, textarea):focus)
       [data-put-away="picker"]:not(:focus-within),
-    [data-brain-editor-content]:has([data-strip-filter]) [data-put-away="search"]:not(:focus-within) {
+    [data-brain-editor-content]:has([data-picker-search-box]) [data-put-away="search"]:not(:focus-within) {
       display: none;
     }
   }

@@ -16,7 +16,7 @@ Opens a dialog for a text value, then creates a text tile holding that text and 
 
 ## What the Tile Holds
 
-The tile holds the text you typed, and its value never changes while the brain runs. Its value cannot be changed after it is created: to use other text, create a new text tile in its place.
+The tile holds the text you typed, and its value never changes while the brain runs. Its value cannot be changed after it is created: to use other text, select the tile in the rule and create a new text tile, which takes its place.
 
 `concept:literals` has the details.
 

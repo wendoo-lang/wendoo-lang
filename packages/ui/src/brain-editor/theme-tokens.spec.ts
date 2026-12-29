@@ -23,10 +23,10 @@ import { type BrainEditorConfig, BrainEditorProvider } from "./BrainEditorContex
 import { BrainRuleEditor } from "./BrainRuleEditor";
 import { BrainRulesRegion, type BrainRulesRegionProps } from "./BrainRulesRegion";
 import { BrainTile } from "./BrainTile";
-import { type StripCandidate, tileCandidateGroup } from "./candidate-strip-model";
-import type { CandidateStripState } from "./hooks/useCandidateStrip";
+import type { TileOfferingState } from "./hooks/useTileOffering";
 import { makeActuator, makeAsyncActuator, makeBrain, makeSensor, PickerSurface } from "./test-only-rule-fixtures";
 import type { TileBadge } from "./tile-badges";
+import { type TileCandidate, tileCandidateGroup } from "./tile-offering-model";
 import { tileBorderColor } from "./tile-visual-utils";
 
 let services: BrainServices;
@@ -45,7 +45,7 @@ before(() => {
   services = __test__createBrainServices();
 });
 
-function candidate(tileDef: IBrainTileDef): StripCandidate {
+function candidate(tileDef: IBrainTileDef): TileCandidate {
   return {
     key: tileDef.tileId,
     tileDef,
@@ -85,7 +85,7 @@ function renderRuleCard(): string {
 }
 
 /** The tile picker armed on `target`, or at the end of an empty WHEN side, offering `tileDef`. */
-function renderPicker(tileDef: IBrainTileDef, state?: Partial<CandidateStripState>, target?: ArmedTileTarget): string {
+function renderPicker(tileDef: IBrainTileDef, state?: Partial<TileOfferingState>, target?: ArmedTileTarget): string {
   const armed: ArmedTileTarget = target ?? {
     ruleDef: makeBrain(services, [], []).ruleDef as BrainRuleDef,
     side: RuleSide.When,

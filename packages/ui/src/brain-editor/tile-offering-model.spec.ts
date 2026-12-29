@@ -1,12 +1,12 @@
 /**
- * Pins the candidate strip's decision logic: what the oracle's suggestions
- * flatten into, how filter text ranks the offering, how the default ranker
+ * Pins what the tile picker offers at a position: what the oracle's suggestions
+ * flatten into, how search text ranks the offering, how the default ranker
  * orders the offering by category priority and then by provenance, how the
- * best-next row orders operators and values on a WHEN side, which
- * candidate leads the offering, that typed digits, a `$name` and an unknown
- * word offer no chip, that a later word of a label reaches its tile, that an
- * operator symbol reaches its operator, and that matching folds the query and
- * the candidate text alike.
+ * suggestions order operators and values on a WHEN side, which candidate leads
+ * the offering, that typed digits, a `$name` and an unknown word match no tile,
+ * that a later word of a label reaches its tile, that an operator symbol
+ * reaches its operator, and that matching folds the query and the candidate
+ * text alike.
  */
 
 import assert from "node:assert/strict";
@@ -68,31 +68,28 @@ import {
   VOID_VALUE,
 } from "@wendoo/core/runtime";
 import type { ArmedTileTarget } from "./ArmedTargetContext";
+import { kBestNextCandidateCount } from "./hooks/useTileOffering";
+import type { TileSourceLibrary } from "./tile-library-groups";
 import {
   arrangeCandidateSubcategories,
-  buildStripCandidates,
+  buildTileCandidates,
   type CandidateProvenanceContext,
   candidateProvenanceBand,
   categoryPriorityCandidateRanker,
   classifyTileMatch,
-  filterStripCandidates,
-  groupStripCandidates,
-  identityCandidateRanker,
-  isUnknownFilterText,
+  groupTileCandidates,
   orderBestNext,
-  resolveStripOffering,
-  type StripCandidate,
+  searchTileCandidates,
+  type TileCandidate,
   tileCandidateGroup,
   toCandidateEntries,
   typesReadThroughFields,
-} from "./candidate-strip-model";
-import { kBestNextCandidateCount } from "./hooks/useCandidateStrip";
-import type { TileSourceLibrary } from "./tile-library-groups";
+} from "./tile-offering-model";
 import { resolveTileVisualFrom } from "./tile-visual-utils";
 
 let services: BrainServices;
 
-/** The match quality each sensor of the "see" collision set carries against the filter text "see". */
+/** The match quality each sensor of the "see" collision set carries against the search text "see". */
 type SeeMatchTier = "fuzzy" | "substring" | "prefixFirst" | "prefixSecond" | "exact";
 
 let seeTileIds: Record<SeeMatchTier, string>;
@@ -101,18 +98,18 @@ let seeTileIds: Record<SeeMatchTier, string>;
 let rankingActuatorTileIds: string[];
 
 /**
- * Register real sensor tiles whose labels all match the filter text "see" at
+ * Register real sensor tiles whose labels all match the search text "see" at
  * different qualities, in worst-match-first order so the oracle offers them
  * that way. Returns each sensor's tile id, keyed by the quality its label
  * matches "see" with.
  */
 function registerSeeCollisionSensors(): Record<SeeMatchTier, string> {
   const specs: readonly (readonly [SeeMatchTier, string, string, number])[] = [
-    ["fuzzy", "strip-see-fuzzy", "previous page", 4900],
-    ["substring", "strip-see-substring", "oversee", 4901],
-    ["prefixFirst", "strip-see-prefix-first", "seesaw", 4902],
-    ["prefixSecond", "strip-see-prefix-second", "seeds", 4903],
-    ["exact", "strip-see-exact", "see", 4904],
+    ["fuzzy", "offering-see-fuzzy", "previous page", 4900],
+    ["substring", "offering-see-substring", "oversee", 4901],
+    ["prefixFirst", "offering-see-prefix-first", "seesaw", 4902],
+    ["prefixSecond", "offering-see-prefix-second", "seeds", 4903],
+    ["exact", "offering-see-exact", "see", 4904],
   ];
   const tileIds = {} as Record<SeeMatchTier, string>;
   for (const [tier, sensorId, label, fnId] of specs) {
@@ -138,9 +135,9 @@ function registerSeeCollisionSensors(): Record<SeeMatchTier, string> {
  */
 function registerRankingActuators(): string[] {
   const specs: readonly (readonly [string, string, number])[] = [
-    ["strip-rank-move", "move", 4905],
-    ["strip-rank-turn", "turn", 4906],
-    ["strip-rank-glide", "glide", 4907],
+    ["offering-rank-move", "move", 4905],
+    ["offering-rank-turn", "turn", 4906],
+    ["offering-rank-glide", "glide", 4907],
   ];
   const tileIds: string[] = [];
   for (const [actuatorId, label, fnId] of specs) {
@@ -161,13 +158,13 @@ function registerRankingActuators(): string[] {
 }
 
 /** Namespace of the project whose own compiled TypeScript the provenance probes stand in for. */
-const kProjectNamespace = "strip-provenance-project";
+const kProjectNamespace = "offering-provenance-project";
 
 /** Coordinate of the installed library the library-provenance probe is attributed to. */
-const kLibraryCoordinate = "strip-owner/strip-lib";
+const kLibraryCoordinate = "offering-owner/offering-lib";
 
 /** Coordinate of the second installed library, registered after the first and named ahead of it. */
-const kSecondLibraryCoordinate = "strip-owner/strip-lib-alt";
+const kSecondLibraryCoordinate = "offering-owner/offering-lib-alt";
 
 /** Display name of {@link kLibraryCoordinate}, which sorts after {@link kSecondLibraryName}. */
 const kLibraryName = "Zephyr Motors";
@@ -198,10 +195,10 @@ let platformPageSensorTileId: string;
  */
 function registerProvenanceSensors(): Record<ProvenanceProbe, string> {
   const specs: readonly (readonly [ProvenanceProbe, string, string, number, string | undefined])[] = [
-    ["library", "strip-prov-library", "scan", 4910, kLibraryCoordinate],
-    ["project", "strip-prov-project", "sniff", 4911, kProjectNamespace],
-    ["platform", "strip-prov-platform", "listen", 4912, undefined],
-    ["libraryAlt", "strip-prov-library-alt", "ping", 4914, kSecondLibraryCoordinate],
+    ["library", "offering-prov-library", "scan", 4910, kLibraryCoordinate],
+    ["project", "offering-prov-project", "sniff", 4911, kProjectNamespace],
+    ["platform", "offering-prov-platform", "listen", 4912, undefined],
+    ["libraryAlt", "offering-prov-library-alt", "ping", 4914, kSecondLibraryCoordinate],
   ];
   const tileIds = {} as Record<ProvenanceProbe, string>;
   for (const [probe, sensorId, label, fnId, namespace] of specs) {
@@ -230,23 +227,27 @@ function registerProvenanceSensors(): Record<ProvenanceProbe, string> {
 function registerPlatformPageSensor(): string {
   const fnEntry = services.runtime.functions.register(
     4913,
-    "strip-prov-page",
+    "offering-prov-page",
     false,
     { exec: () => VOID_VALUE },
     mkCallDef(bag())
   );
-  const tileDef = new BrainTileSensorDef("strip-prov-page", mkActionDescriptor("sensor", fnEntry, CoreTypeIds.Number), {
-    metadata: { label: "distance" },
-    capabilities: new BitSet().set(CoreCapabilityBits.PageSensor),
-  });
+  const tileDef = new BrainTileSensorDef(
+    "offering-prov-page",
+    mkActionDescriptor("sensor", fnEntry, CoreTypeIds.Number),
+    {
+      metadata: { label: "distance" },
+      capabilities: new BitSet().set(CoreCapabilityBits.PageSensor),
+    }
+  );
   services.edit.tiles.registerTileDef(tileDef);
   return tileDef.tileId;
 }
 
 /** Modifier ids of the object sensor's two object modifiers. */
 const objectModifierIds = {
-  carnivore: "strip-object-carnivore",
-  plant: "strip-object-plant",
+  carnivore: "offering-object-carnivore",
+  plant: "offering-object-plant",
 } as const;
 
 /** Tile id of the object modifier `modifierId` names. */
@@ -256,7 +257,7 @@ function objectModifierTileId(modifierId: string): string {
 
 /**
  * Register object modifier tiles labelled as the host apps' own object tiles
- * are: the label, which the chip carries, is the noun a user types.
+ * are: the label, which the tile shows, is the noun a user types.
  */
 function registerObjectModifiers(): void {
   const specs: readonly (readonly [string, string])[] = [
@@ -278,13 +279,13 @@ let accentedSensorTileId: string;
 function registerAccentedSensor(): string {
   const fnEntry = services.runtime.functions.register(
     4916,
-    "strip-fold-accented",
+    "offering-fold-accented",
     false,
     { exec: () => VOID_VALUE },
     mkCallDef(bag())
   );
   const tileDef = new BrainTileSensorDef(
-    "strip-fold-accented",
+    "offering-fold-accented",
     mkActionDescriptor("sensor", fnEntry, CoreTypeIds.Boolean),
     { metadata: { label: "café" } }
   );
@@ -299,13 +300,13 @@ let objectSensorTileId: string;
 function registerObjectSensor(): string {
   const fnEntry = services.runtime.functions.register(
     4915,
-    "strip-object-sensor",
+    "offering-object-sensor",
     false,
     { exec: () => VOID_VALUE },
     mkCallDef(bag(optional(choice(mod(objectModifierIds.carnivore), mod(objectModifierIds.plant)))))
   );
   const tileDef = new BrainTileSensorDef(
-    "strip-object-sensor",
+    "offering-object-sensor",
     mkActionDescriptor("sensor", fnEntry, CoreTypeIds.Boolean),
     { metadata: { label: "bump" } }
   );
@@ -326,8 +327,8 @@ let labelAliasRankTileIds: Record<LabelAliasRankProbe, string>;
  */
 function registerLabelAliasRankSensors(): Record<LabelAliasRankProbe, string> {
   const specs: readonly (readonly [LabelAliasRankProbe, string, string, number])[] = [
-    ["aliasOnly", "strip-alias-later-word", "clear the beacon", 4917],
-    ["wholeLabel", "strip-alias-whole-label", "beacon", 4918],
+    ["aliasOnly", "offering-alias-later-word", "clear the beacon", 4917],
+    ["wholeLabel", "offering-alias-whole-label", "beacon", 4918],
   ];
   const tileIds = {} as Record<LabelAliasRankProbe, string>;
   for (const [probe, sensorId, label, fnId] of specs) {
@@ -359,7 +360,7 @@ before(() => {
   labelAliasRankTileIds = registerLabelAliasRankSensors();
 });
 
-/** Folds text for search the way the strip's localizer folds it. */
+/** Folds text for search the way the picker's localizer folds it. */
 function foldText(text: string): string {
   return services.app.localizer.foldForSearch(text);
 }
@@ -370,8 +371,8 @@ function coreTile(tileId: string): IBrainTileDef {
   return tileDef;
 }
 
-/** A candidate over a real tile def, labelled for the filter and commit assertions. */
-function candidate(tileId: string, label: string): StripCandidate {
+/** A candidate over a real tile def, labelled for the search assertions. */
+function candidate(tileId: string, label: string): TileCandidate {
   const tileDef = coreTile(tileId);
   return {
     key: `${tileId}:${label}`,
@@ -383,7 +384,7 @@ function candidate(tileId: string, label: string): StripCandidate {
 }
 
 /** A candidate over a real tile def that fits its position only through a conversion. */
-function conversionCandidate(tileId: string, label: string): StripCandidate {
+function conversionCandidate(tileId: string, label: string): TileCandidate {
   return { ...candidate(tileId, label), key: `conv:${tileId}:${label}`, viaConversion: true };
 }
 
@@ -400,12 +401,12 @@ function result(exact: TileSuggestion[], withConversion: TileSuggestion[]): Tile
 }
 
 /**
- * The label the strip puts on a tile's chip, exactly as the strip itself
- * resolves it from a host supplying no visual resolver: the tile's own label,
+ * The label the picker shows on a tile, exactly as the picker itself resolves
+ * it from a host supplying no visual resolver: the tile's own label,
  * else its kind's default label (a variable's name, a literal's formatted
  * value, an accessor's field name, an output's name, or the catalog fallback).
  */
-function stripLabel(tileDef: IBrainTileDef): string {
+function offeredLabel(tileDef: IBrainTileDef): string {
   return resolveTileVisualFrom(undefined, tileDef).label;
 }
 
@@ -422,7 +423,7 @@ function offeringForEmptySide(
   side: RuleSide,
   options: OfferingOptions = {}
 ): {
-  candidates: StripCandidate[];
+  candidates: TileCandidate[];
   brain: BrainDef;
   target: ArmedTileTarget;
 } {
@@ -439,19 +440,19 @@ function offeringForEmptySide(
   });
   const suggested = suggestTiles(context, catalogs, services);
   return {
-    candidates: buildStripCandidates(suggested, stripLabel),
+    candidates: buildTileCandidates(suggested, offeredLabel),
     brain,
     target: { ruleDef: rule, side, mode: "append", onTileSelected: () => true },
   };
 }
 
 /** The oracle's offering for the empty WHEN side of a fresh brain's first rule. */
-function offeringForEmptyWhenSide(): { candidates: StripCandidate[]; brain: BrainDef; target: ArmedTileTarget } {
+function offeringForEmptyWhenSide(): { candidates: TileCandidate[]; brain: BrainDef; target: ArmedTileTarget } {
   return offeringForEmptySide(RuleSide.When);
 }
 
 /** The tile ids of the "see" collision sensors present in `candidates`, in list order. */
-function seeCollisionOrder(candidates: readonly StripCandidate[]): string[] {
+function seeCollisionOrder(candidates: readonly TileCandidate[]): string[] {
   const collisionIds = new Set(Object.values(seeTileIds));
   return candidates.map((c) => c.tileDef.tileId).filter((tileId) => collisionIds.has(tileId));
 }
@@ -496,9 +497,9 @@ const demotedTileIds = [
   stringVarFactoryId,
 ];
 
-describe("buildStripCandidates", () => {
+describe("buildTileCandidates", () => {
   test("offers exact matches in oracle order, then conversion matches by cost", () => {
-    const candidates = buildStripCandidates(
+    const candidates = buildTileCandidates(
       result([suggestion(notTileId, 0)], [suggestion(numberVarFactoryId, 3), suggestion(negTileId, 1)]),
       (tileDef) => tileDef.tileId
     );
@@ -520,11 +521,11 @@ describe("buildStripCandidates", () => {
   });
 });
 
-describe("filterStripCandidates", () => {
-  test("an empty filter offers every candidate", () => {
+describe("searchTileCandidates", () => {
+  test("an empty search offers every candidate", () => {
     const candidates = [candidate(notTileId, "not"), candidate(negTileId, "negate")];
     assert.deepEqual(
-      filterStripCandidates(candidates, "", foldText).map((c) => c.label),
+      searchTileCandidates(candidates, "", foldText).map((c) => c.label),
       ["not", "negate"]
     );
   });
@@ -536,13 +537,13 @@ describe("filterStripCandidates", () => {
       candidate(numberVarFactoryId, "number"),
     ];
     assert.deepEqual(
-      filterStripCandidates(candidates, "ne", foldText).map((c) => c.label),
+      searchTileCandidates(candidates, "ne", foldText).map((c) => c.label),
       ["negate", "number"]
     );
   });
 });
 
-describe("filterStripCandidates ranking", () => {
+describe("searchTileCandidates ranking", () => {
   test("the offering leads with the bag match the exact-label tile has to outrank", () => {
     const { candidates } = offeringForEmptyWhenSide();
 
@@ -558,7 +559,7 @@ describe("filterStripCandidates ranking", () => {
   test("the exact-label candidate is the top match, ahead of a bag match offered before it", () => {
     const { candidates } = offeringForEmptyWhenSide();
 
-    const visible = filterStripCandidates(candidates, "see", foldText);
+    const visible = searchTileCandidates(candidates, "see", foldText);
 
     assert.equal(visible[0]?.tileDef.tileId, seeTileIds.exact);
     assert.equal(visible[0]?.tileDef.tileId, seeTileIds.exact);
@@ -567,7 +568,7 @@ describe("filterStripCandidates ranking", () => {
   test("orders matches exact, prefix, substring, then bag, breaking ties by oracle order", () => {
     const { candidates } = offeringForEmptyWhenSide();
 
-    const visible = filterStripCandidates(candidates, "see", foldText);
+    const visible = searchTileCandidates(candidates, "see", foldText);
 
     assert.deepEqual(seeCollisionOrder(visible), [
       seeTileIds.exact,
@@ -578,24 +579,13 @@ describe("filterStripCandidates ranking", () => {
     ]);
   });
 
-  test("an empty filter keeps the oracle's order", () => {
+  test("an empty search keeps the oracle's order", () => {
     const { candidates } = offeringForEmptyWhenSide();
 
     assert.deepEqual(
-      filterStripCandidates(candidates, "", foldText).map((c) => c.key),
+      searchTileCandidates(candidates, "", foldText).map((c) => c.key),
       candidates.map((c) => c.key)
     );
-  });
-});
-
-describe("isUnknownFilterText", () => {
-  test("text matching no candidate is unknown", () => {
-    assert.equal(isUnknownFilterText([], "zzz"), true);
-  });
-
-  test("empty text and matched text are not unknown", () => {
-    assert.equal(isUnknownFilterText([], ""), false);
-    assert.equal(isUnknownFilterText([candidate(notTileId, "not")], "not"), false);
   });
 });
 
@@ -610,60 +600,40 @@ function offeringWithNumberVariables(...names: string[]) {
   });
 }
 
-describe("resolveStripOffering", () => {
-  test("an empty filter offers every candidate, in order", () => {
+describe("searchTileCandidates over an offering", () => {
+  test("an empty search offers every candidate, in order", () => {
     const { candidates } = offeringForEmptyWhenSide();
-    const offering = resolveStripOffering(candidates, "", foldText);
-    assert.deepEqual(offering.visible, candidates);
-    assert.deepEqual(offering.offered, candidates);
-    assert.equal(offering.isUnknown, false);
+    assert.deepEqual(searchTileCandidates(candidates, "", foldText), candidates);
   });
 
-  test("typed digits, a $name and an unknown word offer no chip, whatever the position takes", () => {
+  test("typed digits, a $name and an unknown word match no tile, whatever the position takes", () => {
     const { candidates } = offeringWithNumberVariables("speedy");
     const ids = candidates.map((c) => c.tileDef.tileId);
     assert.ok(ids.includes(numberLiteralFactoryId), "the position takes a number literal");
     assert.ok(ids.includes(numberVarFactoryId), "and a number variable");
 
-    for (const filter of ["42", "-7", "1.5", "$speedy", "$fresh", "zzqx"]) {
-      const offering = resolveStripOffering(candidates, filter, foldText);
-      assert.deepEqual(offering.visible, [], `${filter} offers no chip`);
-      assert.equal(offering.isUnknown, true, `${filter} reads as matching no tile`);
-      assert.equal(offering.visible[0], undefined, `${filter} leaves nothing for Enter`);
-      assert.deepEqual(offering.offered, candidates, `${filter} adds nothing to the offering`);
+    for (const search of ["42", "-7", "1.5", "$speedy", "$fresh", "zzqx"]) {
+      assert.deepEqual(searchTileCandidates(candidates, search, foldText), [], `${search} matches no tile`);
     }
   });
 
   test("a leading $ is a character of the text, reaching a variable named with it", () => {
     const { candidates } = offeringWithNumberVariables("$value");
 
-    const lead = resolveStripOffering(candidates, "$value", foldText).visible[0];
+    const lead = searchTileCandidates(candidates, "$value", foldText)[0];
 
     assert.equal(lead?.tileDef.kind, "variable");
     assert.equal((lead?.tileDef as BrainTileVariableDef).varName, "$value");
   });
 });
 
-describe("identityCandidateRanker", () => {
-  test("preserves the oracle's candidate order", () => {
-    const { candidates } = offeringForEmptyWhenSide();
-
-    const ranked = identityCandidateRanker(candidates, null);
-
-    assert.deepEqual(
-      ranked.map((c) => c.key),
-      candidates.map((c) => c.key)
-    );
-  });
-});
-
 describe("categoryPriorityCandidateRanker", () => {
-  /** The leading run of the ranked offering that the strip shows as the best-next row. */
-  function bestNextOf(candidates: readonly StripCandidate[], target: ArmedTileTarget): StripCandidate[] {
+  /** The leading run of the ranked offering that the picker shows as its suggestions. */
+  function bestNextOf(candidates: readonly TileCandidate[], target: ArmedTileTarget): TileCandidate[] {
     return [...categoryPriorityCandidateRanker(candidates, target)].slice(0, kBestNextCandidateCount);
   }
 
-  test("sensors fill the best-next row on an empty WHEN side", () => {
+  test("sensors fill the suggestions on an empty WHEN side", () => {
     const { candidates, target } = offeringForEmptySide(RuleSide.When);
 
     const bestNext = bestNextOf(candidates, target);
@@ -675,7 +645,7 @@ describe("categoryPriorityCandidateRanker", () => {
     );
   });
 
-  test("the bare structural and create-variable tiles leave the best-next row but stay in the offering", () => {
+  test("the bare structural and create-variable tiles leave the suggestions but stay in the offering", () => {
     const { candidates, target } = offeringForEmptySide(RuleSide.When);
 
     const ranked = categoryPriorityCandidateRanker(candidates, target);
@@ -729,7 +699,7 @@ describe("categoryPriorityCandidateRanker", () => {
 
     assert.deepEqual(seeCollisionOrder(ranked), seeCollisionOrder(candidates));
     for (const band of ["application", "library", "core"] as const) {
-      const inBand = (list: readonly StripCandidate[]) =>
+      const inBand = (list: readonly TileCandidate[]) =>
         list
           .filter((c) => c.group === "sensor" && candidateProvenanceBand(c.tileDef, provenanceContext) === band)
           .map((c) => c.key);
@@ -846,16 +816,16 @@ describe("orderBestNext", () => {
   let accessorCatalog: ITileCatalog;
 
   before(() => {
-    const animalType = services.runtime.types.addStructType("StripAnimal", {
+    const animalType = services.runtime.types.addStructType("OfferingAnimal", {
       atomId: 4920,
       fields: List.from([{ name: "energy", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
     });
-    const opaqueType = services.runtime.types.addStructType("StripOpaque", { atomId: 4921, fields: List.empty() });
+    const opaqueType = services.runtime.types.addStructType("OfferingOpaque", { atomId: 4921, fields: List.empty() });
     one = new BrainTileLiteralDef(CoreTypeIds.Number, 1, {}, services);
     yes = new BrainTileLiteralDef(CoreTypeIds.Boolean, true, {}, services);
-    animalLiteral = new BrainTileLiteralDef(animalType, null, { valueLabel: "strip-animal" }, services);
-    animalVariable = new BrainTileVariableDef("strip.pet", "pet", animalType, "strip-pet");
-    opaqueVariable = new BrainTileVariableDef("strip.box", "box", opaqueType, "strip-box");
+    animalLiteral = new BrainTileLiteralDef(animalType, null, { valueLabel: "offering-animal" }, services);
+    animalVariable = new BrainTileVariableDef("offering.pet", "pet", animalType, "offering-pet");
+    opaqueVariable = new BrainTileVariableDef("offering.box", "box", opaqueType, "offering-box");
     accessorCatalog = new TileCatalog();
     accessorCatalog.registerTileDef(createAccessorTileDef(animalType, "energy", CoreTypeIds.Number));
   });
@@ -872,16 +842,16 @@ describe("orderBestNext", () => {
     const context = buildInsertionContext({ side, existingTiles: ruleDef.side(side).tiles(), ruleDef });
     const target: ArmedTileTarget = { ruleDef, side, mode: "append", onTileSelected: () => true };
     const ranked = categoryPriorityCandidateRanker(
-      buildStripCandidates(suggestTiles(context, catalogs, services), stripLabel),
+      buildTileCandidates(suggestTiles(context, catalogs, services), offeredLabel),
       target
     );
     return { ranked, ordered: orderBestNext(ranked, target, typesReadThroughFields(catalogs)) };
   }
 
-  const idsOf = (candidates: readonly StripCandidate[]) => candidates.map((c) => c.tileDef.tileId);
+  const idsOf = (candidates: readonly TileCandidate[]) => candidates.map((c) => c.tileDef.tileId);
 
   /** Asserts that every one of `tileIds` is offered, in that relative order. */
-  function assertOrder(candidates: readonly StripCandidate[], ...tileIds: string[]): void {
+  function assertOrder(candidates: readonly TileCandidate[], ...tileIds: string[]): void {
     assert.deepEqual(
       idsOf(candidates).filter((tileId) => tileIds.includes(tileId)),
       tileIds
@@ -975,9 +945,9 @@ describe("tileCandidateGroup", () => {
   });
 });
 
-describe("the strip's shaper section", () => {
+describe("the shapers' group", () => {
   /** A candidate over `tileDef`, which no catalog needs to hold. */
-  const candidateOf = (tileDef: IBrainTileDef): StripCandidate => ({
+  const candidateOf = (tileDef: IBrainTileDef): TileCandidate => ({
     key: tileDef.tileId,
     tileDef,
     label: tileDef.tileId,
@@ -993,7 +963,7 @@ describe("the strip's shaper section", () => {
       candidate(switchPageTileId, "switch page"),
     ];
     for (const pagesFirst of [false, true]) {
-      const keys = groupStripCandidates(candidates, pagesFirst).map((section) => section.key);
+      const keys = groupTileCandidates(candidates, pagesFirst).map((section) => section.key);
       assert.deepEqual(keys, ["actuator", "sensor", "shaper", "operator+controlFlow"], `pagesFirst ${pagesFirst}`);
     }
   });
@@ -1039,13 +1009,13 @@ describe("the strip's shaper section", () => {
   });
 });
 
-describe("groupStripCandidates", () => {
+describe("groupTileCandidates", () => {
   test("a group's conversion candidates join the group's own section", () => {
     const direct = candidate(notTileId, "not");
     const converted = conversionCandidate(negTileId, "negate");
     assert.equal(tileCandidateGroup(direct.tileDef), tileCandidateGroup(converted.tileDef));
 
-    const sections = groupStripCandidates([direct, converted]);
+    const sections = groupTileCandidates([direct, converted]);
 
     assert.equal(sections.length, 1);
     assert.deepEqual(
@@ -1056,7 +1026,7 @@ describe("groupStripCandidates", () => {
 
   test("every section is keyed by the group it holds, conversions included", () => {
     const converted = conversionCandidate(negTileId, "negate");
-    const sections = groupStripCandidates([candidate(timeoutTileId, "timeout"), converted]);
+    const sections = groupTileCandidates([candidate(timeoutTileId, "timeout"), converted]);
 
     assert.equal(sections.length, 2);
     for (const section of sections) assert.equal(section.key, section.group);
@@ -1066,11 +1036,11 @@ describe("groupStripCandidates", () => {
 
 describe("arrangeCandidateSubcategories", () => {
   /** The provenance probes as candidates, keyed by the layer each stands in for. */
-  function probe(layer: ProvenanceProbe, label: string): StripCandidate {
+  function probe(layer: ProvenanceProbe, label: string): TileCandidate {
     return candidate(provenanceSensorTileIds[layer], label);
   }
 
-  test("a mixed section leads with the application chips, then each library, then core", () => {
+  test("a mixed section leads with the application tiles, then each library, then core", () => {
     const clusters = arrangeCandidateSubcategories(
       toCandidateEntries([
         candidate(onPageEnteredTileId, "page entered"),
@@ -1110,7 +1080,7 @@ describe("arrangeCandidateSubcategories", () => {
     assert.equal(clusters[0].key, "core");
   });
 
-  test("conversion chips follow the direct chips of their own subcategory", () => {
+  test("conversion tiles follow the direct tiles of their own subcategory", () => {
     const clusters = arrangeCandidateSubcategories(
       toCandidateEntries([
         conversionCandidate(provenanceSensorTileIds.library, "scan"),
@@ -1145,7 +1115,7 @@ describe("arrangeCandidateSubcategories", () => {
     );
   });
 
-  test("a subcategory whose chips the filter removed is absent from the arrangement", () => {
+  test("a subcategory whose tiles the search removed is absent from the arrangement", () => {
     const clusters = arrangeCandidateSubcategories(
       toCandidateEntries([probe("platform", "listen"), candidate(timeoutTileId, "timeout")]),
       provenanceContext,
@@ -1161,7 +1131,7 @@ describe("arrangeCandidateSubcategories", () => {
 });
 
 describe("toCandidateEntries", () => {
-  test("wraps every candidate as its chip, in order", () => {
+  test("wraps every candidate as its tile, in order", () => {
     const { candidates } = offeringForEmptyWhenSide();
 
     const entries = toCandidateEntries(candidates);
@@ -1176,9 +1146,9 @@ describe("toCandidateEntries", () => {
 describe("an object word", () => {
   /**
    * The oracle's offering at the object position after the object sensor,
-   * labelled as the strip labels its chips.
+   * labelled as the picker labels its tiles.
    */
-  function offeringAfterObjectSensor(): StripCandidate[] {
+  function offeringAfterObjectSensor(): TileCandidate[] {
     const brain = BrainDef.emptyBrainDef(services);
     const rule = brain.pages().get(0).children().get(0) as BrainRuleDef;
     rule.when().appendTile(coreTile(objectSensorTileId));
@@ -1189,7 +1159,7 @@ describe("an object word", () => {
       existingTiles: tileSet.tiles(),
       ruleDef: rule,
     });
-    return buildStripCandidates(suggestTiles(context, catalogs, services), stripLabel);
+    return buildTileCandidates(suggestTiles(context, catalogs, services), offeredLabel);
   }
 
   /** The noun a user types for the object modifier, which is the tile's own label. */
@@ -1207,7 +1177,7 @@ describe("an object word", () => {
     );
   });
 
-  test("the chip carries the modifier's label", () => {
+  test("the tile carries the modifier's label", () => {
     const offering = offeringAfterObjectSensor();
     const plantTileId = objectModifierTileId(objectModifierIds.plant);
     const plant = offering.find((c) => c.tileDef.tileId === plantTileId);
@@ -1217,13 +1187,13 @@ describe("an object word", () => {
 
   test("the typed noun narrows the offering to that object word", () => {
     const noun = objectNoun(objectModifierTileId(objectModifierIds.plant));
-    const visible = filterStripCandidates(offeringAfterObjectSensor(), noun, foldText);
+    const visible = searchTileCandidates(offeringAfterObjectSensor(), noun, foldText);
     assert.equal(visible[0]?.tileDef.tileId, objectModifierTileId(objectModifierIds.plant));
   });
 });
 
 describe("operator symbol aliases", () => {
-  /** Each symbol the filter text reaches an operator by, paired with the tile it finds. */
+  /** Each symbol a search reaches an operator by, paired with the tile it finds. */
   const aliasTable: readonly (readonly [string, string])[] = [
     ["+", mkOperatorTileId(CoreOpId.Add)],
     ["-", mkOperatorTileId(CoreOpId.Subtract)],
@@ -1244,13 +1214,13 @@ describe("operator symbol aliases", () => {
 
   /**
    * The oracle's offering at the position that follows a number operand on
-   * `side`, which is where an infix operator is valid, labelled as the strip
-   * labels its chips.
+   * `side`, which is where an infix operator is valid, labelled as the picker
+   * labels its tiles.
    */
   function offeringAfterOperand(
     side: RuleSide,
     seed: "literal" | "variable"
-  ): { candidates: StripCandidate[]; brain: BrainDef } {
+  ): { candidates: TileCandidate[]; brain: BrainDef } {
     const brain = BrainDef.emptyBrainDef(services);
     const rule = brain.pages().get(0).children().get(0) as BrainRuleDef;
     const tileSet = side === RuleSide.When ? rule.when() : rule.do();
@@ -1267,11 +1237,11 @@ describe("operator symbol aliases", () => {
       ruleDef: rule,
     });
     const suggested = suggestTiles(context, catalogs, services);
-    return { candidates: buildStripCandidates(suggested, stripLabel), brain };
+    return { candidates: buildTileCandidates(suggested, offeredLabel), brain };
   }
 
   /** The offering `symbol` is typed against: the assignment is a DO-side operator, every other symbol a WHEN-side one. */
-  function operatorOffering(symbol: string): StripCandidate[] {
+  function operatorOffering(symbol: string): TileCandidate[] {
     return symbol === "="
       ? offeringAfterOperand(RuleSide.Do, "variable").candidates
       : offeringAfterOperand(RuleSide.When, "literal").candidates;
@@ -1285,61 +1255,58 @@ describe("operator symbol aliases", () => {
         `${symbol} is typed at a position offering its operator`
       );
 
-      const offering = resolveStripOffering(candidates, symbol, foldText);
+      const visible = searchTileCandidates(candidates, symbol, foldText);
 
-      assert.equal(offering.visible[0]?.tileDef.tileId, tileId, symbol);
-      assert.equal(offering.isUnknown, false, symbol);
-      assert.equal(offering.visible[0]?.tileDef.tileId, tileId, symbol);
+      assert.equal(visible[0]?.tileDef.tileId, tileId, symbol);
     }
   });
 
   test("the alias never becomes the candidate's word", () => {
     for (const [symbol, tileId] of aliasTable) {
-      const offering = resolveStripOffering(operatorOffering(symbol), symbol, foldText);
-      const placed = offering.visible[0];
+      const visible = searchTileCandidates(operatorOffering(symbol), symbol, foldText);
+      const placed = visible[0];
 
       assert.ok(placed, symbol);
       assert.equal(placed.tileDef.tileId, tileId, symbol);
-      assert.equal(placed.label, stripLabel(placed.tileDef), `${symbol} keeps the operator's own word`);
+      assert.equal(placed.label, offeredLabel(placed.tileDef), `${symbol} keeps the operator's own word`);
       assert.notEqual(placed.label, symbol, symbol);
     }
   });
 
-  test("the chip an alias leads with is the operator tile, carrying its own word", () => {
+  test("the tile an alias leads with is the operator tile, carrying its own word", () => {
     const { candidates } = offeringAfterOperand(RuleSide.When, "literal");
 
-    const offering = resolveStripOffering(candidates, ">", foldText);
-    const placed = offering.visible[0];
+    const visible = searchTileCandidates(candidates, ">", foldText);
+    const placed = visible[0];
 
     assert.ok(placed);
     assert.equal(placed.tileDef.tileId, greaterThanTileId);
-    assert.equal(placed.label, stripLabel(coreTile(greaterThanTileId)));
+    assert.equal(placed.label, offeredLabel(coreTile(greaterThanTileId)));
     assert.notEqual(placed.label, ">");
   });
 
   test("a symbol that opens a longer one surfaces both, the exact hit first", () => {
-    const offering = resolveStripOffering(operatorOffering(">"), ">", foldText);
+    const visible = searchTileCandidates(operatorOffering(">"), ">", foldText);
 
     assert.deepEqual(
-      offering.visible.map((c) => c.tileDef.tileId),
+      visible.map((c) => c.tileDef.tileId),
       [greaterThanTileId, greaterOrEqualTileId]
     );
   });
 
   test("the next character narrows to the compound comparison", () => {
-    const offering = resolveStripOffering(operatorOffering(">="), ">=", foldText);
+    const visible = searchTileCandidates(operatorOffering(">="), ">=", foldText);
 
     assert.deepEqual(
-      offering.visible.map((c) => c.tileDef.tileId),
+      visible.map((c) => c.tileDef.tileId),
       [greaterOrEqualTileId]
     );
   });
 
   test("text no alias opens matches no operator", () => {
-    const offering = resolveStripOffering(operatorOffering(">"), ">x", foldText);
+    const visible = searchTileCandidates(operatorOffering(">"), ">x", foldText);
 
-    assert.deepEqual(offering.visible, []);
-    assert.equal(offering.isUnknown, true);
+    assert.deepEqual(visible, []);
   });
 
   test("a word alias climbs the same ladder a label does", () => {
@@ -1352,9 +1319,9 @@ describe("operator symbol aliases", () => {
   });
 
   test("digits after the symbol leave the alias behind", () => {
-    const offering = resolveStripOffering(operatorOffering("-"), "-5", foldText);
+    const visible = searchTileCandidates(operatorOffering("-"), "-5", foldText);
 
-    assert.deepEqual(offering.visible, [], "a longer filter opens no alias");
+    assert.deepEqual(visible, [], "a longer text opens no alias");
   });
 
   test("a lone minus finds the subtraction and neither number tile", () => {
@@ -1364,20 +1331,19 @@ describe("operator symbol aliases", () => {
       candidate(numberVarFactoryId, "number variable"),
     ];
 
-    const offering = resolveStripOffering(both, "-", foldText);
+    const visible = searchTileCandidates(both, "-", foldText);
 
     assert.deepEqual(
-      offering.visible.map((c) => c.tileDef.tileId),
+      visible.map((c) => c.tileDef.tileId),
       [subTileId],
       "the operator the symbol names is offered"
     );
-    assert.equal(offering.isUnknown, false);
   });
 });
 
 describe("a tile whose label holds several words", () => {
   /** The oracle's offering at the empty DO side of a fresh brain's first rule. */
-  function doSideOffering(): StripCandidate[] {
+  function doSideOffering(): TileCandidate[] {
     return offeringForEmptySide(RuleSide.Do).candidates;
   }
 
@@ -1392,7 +1358,7 @@ describe("a tile whose label holds several words", () => {
   test("the tile leads the offering its own whole label narrows", () => {
     const label = severalWordLabel(switchPageTileId);
 
-    const visible = filterStripCandidates(doSideOffering(), label, foldText);
+    const visible = searchTileCandidates(doSideOffering(), label, foldText);
 
     assert.equal(visible[0]?.tileDef.tileId, switchPageTileId);
   });
@@ -1402,15 +1368,15 @@ describe("a tile whose label holds several words", () => {
     const words = label.split(" ");
     assert.ok(words.length > 1, "the label carries a later word to type");
 
-    const visible = filterStripCandidates(doSideOffering(), words[words.length - 1], foldText);
+    const visible = searchTileCandidates(doSideOffering(), words[words.length - 1], foldText);
 
     assert.ok(visible.some((c) => c.tileDef.tileId === switchPageTileId));
   });
 
-  test("the chip carries the label", () => {
+  test("the tile carries the label", () => {
     const label = severalWordLabel(switchPageTileId);
 
-    const placed = filterStripCandidates(doSideOffering(), label, foldText)[0];
+    const placed = searchTileCandidates(doSideOffering(), label, foldText)[0];
 
     assert.ok(placed);
     assert.equal(placed.label, label);
@@ -1420,15 +1386,15 @@ describe("a tile whose label holds several words", () => {
     const label = severalWordLabel(switchPageTileId);
     assert.ok(label.includes(" "), "the label under test holds a space");
 
-    const lead = filterStripCandidates(doSideOffering(), label, foldText)[0];
+    const lead = searchTileCandidates(doSideOffering(), label, foldText)[0];
 
     assert.equal(lead?.tileDef.tileId, switchPageTileId);
-    assert.equal(lead?.label, stripLabel(coreTile(switchPageTileId)));
+    assert.equal(lead?.label, offeredLabel(coreTile(switchPageTileId)));
     assert.equal(classifyTileMatch(label, lead?.label ?? "", [], foldText), "exact", "the whole label, space and all");
   });
 
   test("a later word of a label climbs the ladder without jumping it", () => {
-    const noun = stripLabel(coreTile(labelAliasRankTileIds.wholeLabel));
+    const noun = offeredLabel(coreTile(labelAliasRankTileIds.wholeLabel));
     const { candidates } = offeringForEmptyWhenSide();
     const offered = candidates.map((c) => c.tileDef.tileId);
     assert.ok(
@@ -1436,7 +1402,7 @@ describe("a tile whose label holds several words", () => {
       "the oracle offers the alias-only tile first, so the ranking has to move it"
     );
 
-    const visible = filterStripCandidates(candidates, noun, foldText).map((c) => c.tileDef.tileId);
+    const visible = searchTileCandidates(candidates, noun, foldText).map((c) => c.tileDef.tileId);
 
     assert.ok(visible.includes(labelAliasRankTileIds.aliasOnly), "the later word reaches its tile");
     assert.ok(
@@ -1447,10 +1413,10 @@ describe("a tile whose label holds several words", () => {
 });
 
 describe("search folding", () => {
-  /** The tile ids the filter text leaves of the empty WHEN side's offering, best match first. */
-  function visibleIds(filter: string): string[] {
+  /** The tile ids the search text leaves of the empty WHEN side's offering, best match first. */
+  function visibleIds(search: string): string[] {
     const { candidates } = offeringForEmptyWhenSide();
-    return filterStripCandidates(candidates, filter, foldText).map((c) => c.tileDef.tileId);
+    return searchTileCandidates(candidates, search, foldText).map((c) => c.tileDef.tileId);
   }
 
   test("a query typed without the accent reaches the accented label at exact quality", () => {
@@ -1473,7 +1439,7 @@ describe("search folding", () => {
   test("an ASCII query keeps the quality ladder it already ranked by", () => {
     const { candidates } = offeringForEmptyWhenSide();
 
-    assert.deepEqual(seeCollisionOrder(filterStripCandidates(candidates, "see", foldText)), [
+    assert.deepEqual(seeCollisionOrder(searchTileCandidates(candidates, "see", foldText)), [
       seeTileIds.exact,
       seeTileIds.prefixFirst,
       seeTileIds.prefixSecond,
@@ -1484,16 +1450,14 @@ describe("search folding", () => {
 
   test("the unaccented query leads the offering, and the lead is what Enter places", () => {
     const { candidates } = offeringForEmptyWhenSide();
-    const offering = resolveStripOffering(candidates, "cafe", foldText);
-
-    assert.equal(offering.isUnknown, false);
-    assert.equal(offering.visible[0]?.tileDef.tileId, accentedSensorTileId);
+    const visible = searchTileCandidates(candidates, "cafe", foldText);
+    assert.equal(visible[0]?.tileDef.tileId, accentedSensorTileId);
   });
 });
 
 describe("a variable name whose accent the search fold removes", () => {
   /** The number variables `candidates` offers as existing tiles, by name and in offering order. */
-  function existingVariableNames(candidates: readonly StripCandidate[]): string[] {
+  function existingVariableNames(candidates: readonly TileCandidate[]): string[] {
     return candidates
       .filter((c) => c.tileDef.kind === "variable")
       .map((c) => (c.tileDef as BrainTileVariableDef).varName);
@@ -1502,9 +1466,8 @@ describe("a variable name whose accent the search fold removes", () => {
   test("the unaccented word reaches the existing variable", () => {
     const { candidates } = offeringWithNumberVariables("café");
 
-    const offering = resolveStripOffering(candidates, "cafe", foldText);
+    const visible = searchTileCandidates(candidates, "cafe", foldText);
 
-    assert.ok(existingVariableNames(offering.visible).includes("café"));
-    assert.equal(offering.isUnknown, false);
+    assert.ok(existingVariableNames(visible).includes("café"));
   });
 });

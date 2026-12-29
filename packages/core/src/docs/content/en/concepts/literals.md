@@ -16,8 +16,8 @@ To create a number tile:
    the **Format** list. Without it, the format is **Default**.
 4. Choose **Create**. The new tile is placed where you were adding a tile.
 
-A number tile's value cannot be changed after it is created. To use another number, create a new
-number tile in its place.
+A number tile's value cannot be changed after it is created. To use another number, select the tile
+in the rule and create a new number tile, which takes its place.
 
 ### Display Formats
 
@@ -42,10 +42,11 @@ The two time formats are for a number of seconds, such as the duration of
 `tile:tile.sensor->sensor.timeout`. With either one, the value is still a number of seconds: a
 tile showing `250ms` holds `0.25`.
 
-To change the format of a number tile already in a rule, open the tile's menu (right-click the
-tile, press Shift+F10 or the Menu key, or press and hold it on a touch screen), choose **Edit
-Format**, pick a format from the **Format** list, and choose **Apply**. This changes the tile in
-that one place; the same number elsewhere in the brain keeps its own format.
+To change the format of a number tile already in a rule, select the tile, open its menu with the
+**...** button above the tile picker, and choose **Edit Format**. Pick a format from the **Format**
+list, and choose **Apply**. This changes the tile in that one place; the same number elsewhere in
+the brain keeps its own format. Right-clicking the tile, pressing Shift+F10 or the Menu key on it,
+or pressing and holding it on a touch screen opens the same menu.
 
 ## Text Tiles
 
@@ -56,14 +57,15 @@ To create a text tile:
    holding empty text.
 3. Choose **Create**. The new tile is placed where you were adding a tile.
 
-A text tile's value cannot be changed after it is created. To use other text, create a new text
-tile in its place.
+A text tile's value cannot be changed after it is created. To use other text, select the tile in the
+rule and create a new text tile, which takes its place.
 
 ## True and False
 
 `tile:tile.literal->boolean:<boolean>->true` and `tile:tile.literal->boolean:<boolean>->false`
-are the two true/false values. They do not have to be created: they are always in the tile
-picker. Use them to assign a true/false variable, or to compare with a true/false value.
+are the two true/false values. They do not have to be created: the tile picker offers them wherever
+a true/false value can go. Use them to assign a true/false variable, or to compare with a
+true/false value.
 
 ```brain
 {
@@ -117,6 +119,7 @@ picker. Use them to assign a true/false variable, or to compare with a true/fals
 ## Nothing
 
 `tile:tile.literal->nil:<nil>->nil` stands for **nothing**, which means there is no value at all.
-It does not have to be created: it is always in the tile picker. Compare a value with it to test whether the
-value is nothing, or assign it to a variable to make the variable hold nothing. Placed as a
-tile's parameter, it counts the same as leaving the parameter out. `concept:nothing` has the details.
+It does not have to be created: the tile picker offers it wherever it can go. Compare a value with
+it to test whether the value is nothing, or assign it to a variable to make the variable hold
+nothing. Placed as a tile's parameter, it counts the same as leaving the parameter out.
+`concept:nothing` has the details.

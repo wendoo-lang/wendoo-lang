@@ -12,7 +12,7 @@ const toneClasses = {
     "border-destructive/40 bg-destructive/15 text-destructive enabled:hover:border-destructive enabled:hover:bg-destructive/30 enabled:hover:text-destructive-foreground",
 } as const;
 
-interface StripBarButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> {
+interface BarButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> {
   /** The glyph the button carries. */
   icon: LucideIcon;
   /** The button's accessible name, which is its tooltip as well. */
@@ -22,7 +22,7 @@ interface StripBarButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElemen
 }
 
 /** One round icon button of the tile picker's bar and of the rule bar, sized for a finger. Forwards a ref to the button. */
-export const StripBarButton = forwardRef<HTMLButtonElement, StripBarButtonProps>(
+export const BarButton = forwardRef<HTMLButtonElement, BarButtonProps>(
   ({ icon: Icon, name, tone = "plain", ...props }, ref) => (
     // The rules show through neither a dimmed button nor a tinted one.
     <span
@@ -43,4 +43,4 @@ export const StripBarButton = forwardRef<HTMLButtonElement, StripBarButtonProps>
   )
 );
 
-StripBarButton.displayName = "StripBarButton";
+BarButton.displayName = "BarButton";

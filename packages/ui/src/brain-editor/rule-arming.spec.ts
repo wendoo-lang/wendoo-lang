@@ -85,7 +85,7 @@ class Picker {
     this.armed.onTileSelected(tileDef, seed);
   }
 
-  /** Take out the marked tile as the strip does: the removal, then the gap it left. */
+  /** Take out the marked tile as the picker does: the removal, then the gap it left. */
   deleteMarked(): void {
     const tile: PlacedTile | undefined = markedTile(this.armed ?? null);
     assert.ok(tile, "a tile is marked");

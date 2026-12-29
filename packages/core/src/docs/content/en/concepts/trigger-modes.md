@@ -1,7 +1,7 @@
 # Rule Triggers: WHEN, ELSE and THEN
 
 The label at the start of a rule's WHEN side sets when the rule is evaluated: **WHEN**,
-**ELSE**, or **THEN**. Click the label to change it to the next setting.
+**ELSE**, or **THEN**. Select the label to change it to the next setting.
 
 - **WHEN** is the default. The rule is evaluated every time the brain reaches it.
 - With **ELSE**, the rule is evaluated only on the frames where the rule above it did not

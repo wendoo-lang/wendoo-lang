@@ -155,7 +155,7 @@
   --color-brain-rule-lit-to: oklch(38% 0.075 262);
   --color-brain-rule-half-lit-from: oklch(29% 0.055 262);
   --color-brain-rule-half-lit-to: oklch(29% 0.055 262);
-  /* Candidate offering: a raised tray, clear of both the desk and its own cards. */
+  /* The tile picker's dial: a raised panel, clear of both the desk and the rule cards. */
   --color-brain-panel: oklch(32% 0.05 262);
   /* Panels behind the tiles that belong together: violet on WHEN, blue on DO. */
   --color-brain-association-when: rgba(128, 70, 255, 0.27);

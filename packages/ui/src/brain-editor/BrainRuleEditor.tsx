@@ -35,7 +35,7 @@ import { CreateLiteralDialog } from "./CreateLiteralDialog";
 import { CreateVariableDialog } from "./CreateVariableDialog";
 import { editPointPositionOf } from "./edit-point";
 import { kRuleChromeLayer, kRuleContentLayer } from "./editor-layers";
-import { useCandidateStrip } from "./hooks/useCandidateStrip";
+import { useTileOffering } from "./hooks/useTileOffering";
 import { useTileSelection } from "./hooks/useTileSelection";
 import { literalNameBase, takenLiteralNamesAround, unusedNumberedName } from "./literal-naming";
 import { insertedRuleArmingSide, usePageGrid } from "./PageGridContext";
@@ -210,7 +210,7 @@ interface BrainRuleEditorCardProps extends BrainRuleEditorProps {
    * another rule or on nothing. Every other rule is handed the same null, so an
    * arming renders the two cards it names and no other.
    */
-  stripTarget: ArmedTileTarget | null;
+  targetOnRule: ArmedTileTarget | null;
 }
 
 function BrainRuleEditorCard({
@@ -221,7 +221,7 @@ function BrainRuleEditorCard({
   revision,
   commandHistory,
   mark,
-  stripTarget,
+  targetOnRule,
 }: BrainRuleEditorCardProps) {
   const { brainServices, tileCatalogs, isBrokenTile, customLiteralTypes, dataTypeNames } = useBrainEditorConfig();
   const localizer = useLocalizer();
@@ -230,12 +230,12 @@ function BrainRuleEditorCard({
   const ruleId = ruleDef.ruleId();
   const isMarked = mark === "marked";
   // The rule holds the selection while it is marked, or while the picker is armed anywhere on it.
-  const holdsSelection = isMarked || stripTarget !== null;
+  const holdsSelection = isMarked || targetOnRule !== null;
   const ground = holdsSelection ? "lit" : mark === "moves-along" ? "half-lit" : "plain";
   const isDragging = useRuleDragController().draggingRuleId === ruleId;
   const armedTarget = useArmedTargetActions();
   // The side whose end the picker is armed at, where its add-tile button marks the place.
-  const armedEndSide = isAppendTargetForRule(stripTarget, ruleDef) ? stripTarget?.side : undefined;
+  const armedEndSide = isAppendTargetForRule(targetOnRule, ruleDef) ? targetOnRule?.side : undefined;
   const pickerId = useId();
   const [whenBadges, setWhenBadges] = useState<Map<number, TileBadge>>(new Map());
   // The badge the trigger switch carries, read from the same typecheck result
@@ -272,9 +272,9 @@ function BrainRuleEditorCard({
   // rests on another rule's.
   const selectedCell = useRuleSelection();
 
-  const offering = useCandidateStrip({
+  const offering = useTileOffering({
     ruleDef,
-    target: stripTarget,
+    target: targetOnRule,
     catalogs,
     revision,
   });
@@ -374,8 +374,8 @@ function BrainRuleEditorCard({
 
   // The picker stays open while the rule changes by other means than its own.
   useLayoutEffect(
-    () => (stripTarget === null ? undefined : followRuleEdits(arming, stripTarget)),
-    [arming, stripTarget]
+    () => (targetOnRule === null ? undefined : followRuleEdits(arming, targetOnRule)),
+    [arming, targetOnRule]
   );
 
   const handleAppendTileClick = (side: RuleSide) => () => armRuleSideEnd(arming, side);
@@ -474,19 +474,19 @@ function BrainRuleEditorCard({
   };
 
   // The marked tile, which the picker's bar acts on, and where the edit point sits on it.
-  const marked = markedTile(stripTarget);
+  const marked = markedTile(targetOnRule);
   const markedTileDef = marked && ruleDef.side(marked.side).tiles().at(marked.tileIndex);
-  const markedPosition = stripTarget && marked && editPointPositionOf(stripTarget, marked.tileIndex);
+  const markedPosition = targetOnRule && marked && editPointPositionOf(targetOnRule, marked.tileIndex);
   // A card standing again under an open picker, as the editor's content is built
   // anew when the documentation opens, arms it for itself: the target it finds
   // places through the card that is gone.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only the target found as the card first stands is another card's
   useLayoutEffect(() => {
-    if (stripTarget === null) return;
+    if (targetOnRule === null) return;
     armRuleSide(
       arming,
-      stripTarget.side,
-      marked && { tileIndex: marked.tileIndex, position: editPointPositionOf(stripTarget, marked.tileIndex) }
+      targetOnRule.side,
+      marked && { tileIndex: marked.tileIndex, position: editPointPositionOf(targetOnRule, marked.tileIndex) }
     );
   }, []);
   const markedDuplication: MarkedTileDuplication = { run: offering.duplicateMarked };
@@ -600,7 +600,7 @@ function BrainRuleEditorCard({
    * one the next tile goes in. Undefined for any other side and at Replace.
    */
   const caretGapOf = (side: RuleSide, tileCount: number): number | undefined => {
-    if (stripTarget?.side !== side || markedPosition === "replace") return undefined;
+    if (targetOnRule?.side !== side || markedPosition === "replace") return undefined;
     if (marked === undefined) return tileCount;
     return markedPosition === "before" ? marked.tileIndex : marked.tileIndex + 1;
   };
@@ -630,7 +630,7 @@ function BrainRuleEditorCard({
             ruleDef={ruleDef}
             commandHistory={commandHistory}
             badge={badges.get(idx)}
-            stripTarget={stripTarget}
+            targetOnRule={targetOnRule}
             armEditPoint={(position) => armRuleSide(arming, side, { tileIndex: idx, position })}
             markedDuplication={marked?.side === side && marked.tileIndex === idx ? markedDuplication : undefined}
           />
@@ -760,11 +760,11 @@ function BrainRuleEditorCard({
         </div>
         {/* The picker stays this card's own child in the React tree, though the
             page docks it at the bottom of the rules. */}
-        {stripTarget && (
+        {targetOnRule && (
           <TilePicker
             id={pickerId}
             state={offering}
-            target={stripTarget}
+            target={targetOnRule}
             onClose={armedTarget.disarm}
             onPositionChange={(position) =>
               marked && armRuleSide(arming, marked.side, { tileIndex: marked.tileIndex, position })
@@ -838,6 +838,6 @@ BrainRuleEditorMemoCard.displayName = "BrainRuleEditorCard";
  */
 export function BrainRuleEditor(props: BrainRuleEditorProps) {
   const { target } = useArmedTargetController();
-  const stripTarget = armedTargetForRule(target, props.ruleDef);
-  return <BrainRuleEditorMemoCard {...props} stripTarget={stripTarget} />;
+  const targetOnRule = armedTargetForRule(target, props.ruleDef);
+  return <BrainRuleEditorMemoCard {...props} targetOnRule={targetOnRule} />;
 }

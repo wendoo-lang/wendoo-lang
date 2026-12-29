@@ -15,13 +15,7 @@ import {
 } from "react";
 import { useBrainEditorConfig } from "./BrainEditorContext";
 import { kPickerWellFill } from "./brain-desk";
-import {
-  type CandidateEntry,
-  candidateAccessibleName,
-  type StripCandidate,
-  tileCandidateGroupNames,
-} from "./candidate-strip-model";
-import type { CandidateStripSection } from "./hooks/useCandidateStrip";
+import type { TileOfferingSection } from "./hooks/useTileOffering";
 import { kLitAttribute } from "./rule-elements";
 import { TileCornerIcon, TileValueFrame, tileFace } from "./TileFace";
 import {
@@ -43,6 +37,12 @@ import {
   turnShowing,
   turnToPart,
 } from "./tile-dial-geometry";
+import {
+  type CandidateEntry,
+  candidateAccessibleName,
+  type TileCandidate,
+  tileCandidateGroupNames,
+} from "./tile-offering-model";
 
 /** One part of the dial's list: the suggestions, or a group of tiles. */
 export interface DialPart {
@@ -64,7 +64,7 @@ const kSuggestionsPartName = "Suggested";
  */
 export function dialParts(
   suggestions: readonly CandidateEntry[],
-  sections: readonly Pick<CandidateStripSection, "key" | "group" | "entries">[],
+  sections: readonly Pick<TileOfferingSection, "key" | "group" | "entries">[],
   layout: DialLayout
 ): DialPart[] {
   const groups = sections
@@ -116,7 +116,7 @@ interface TileDialProps {
    * which may be one out of view. Keep its identity stable: every tile renders
    * again when it changes.
    */
-  onChoose: (candidate: StripCandidate) => void;
+  onChoose: (candidate: TileCandidate) => void;
   /** Called when the user turns the dial by any means but the keyboard, which drops the keyboard ring. */
   onTurnedByHand: () => void;
 }
@@ -172,7 +172,7 @@ function labelFontSize(label: string, tileWidth: number, tileHeight: number): nu
 }
 
 interface DialTileProps {
-  candidate: StripCandidate;
+  candidate: TileCandidate;
   side: RuleSide;
   optionId: string;
   index: number;
@@ -181,7 +181,7 @@ interface DialTileProps {
   isMarked: boolean;
   isRinged: boolean;
   bind: (index: number, element: HTMLElement | null) => void;
-  onChoose: (candidate: StripCandidate, index: number) => void;
+  onChoose: (candidate: TileCandidate, index: number) => void;
 }
 
 /** One tile of the dial. The dial itself places it, through `bind`. */
@@ -421,7 +421,7 @@ export function TileDial({
 
   // A tile activated out of view shows itself as it is chosen.
   const chooseTile = useCallback(
-    (candidate: StripCandidate, index: number) => {
+    (candidate: TileCandidate, index: number) => {
       glideTo(turnShowing(list, restingTurn.current, index));
       onChoose(candidate);
     },

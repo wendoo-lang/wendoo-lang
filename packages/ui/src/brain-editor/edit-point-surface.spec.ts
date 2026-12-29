@@ -55,11 +55,11 @@ const editorConfig: BrainEditorConfig = {
 const documentingConfig: BrainEditorConfig = { ...editorConfig, onTileDocs: () => {} };
 
 /** Marks the control the bar stands to open the marked tile's menu. */
-const kTileMenuControl = "data-strip-tile-menu=";
+const kTileMenuControl = "data-picker-tile-menu=";
 
 /** True when the control opening the marked tile's menu can be pressed. */
 function menuOpens(markup: string): boolean {
-  const tag = /<button[^>]*data-strip-tile-menu=""[^>]*>/.exec(markup)?.[0];
+  const tag = /<button[^>]*data-picker-tile-menu=""[^>]*>/.exec(markup)?.[0];
   assert.ok(tag, "the bar stands the control");
   return !tag.includes('disabled=""');
 }

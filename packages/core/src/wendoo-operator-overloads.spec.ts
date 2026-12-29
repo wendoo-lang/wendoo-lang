@@ -117,7 +117,7 @@ function spotRuleBrain(
   return { brainDef, rule };
 }
 
-/** Whether the candidate strip offers the core `opId` operator tile at the end of `rule`'s WHEN side. */
+/** Whether the tile picker offers the core `opId` operator tile at the end of `rule`'s WHEN side. */
 function offersOperator(environment: WendooEnvironment, brainDef: BrainDef, rule: BrainRuleDef, opId: string): boolean {
   brainDef.typecheck();
   const context = buildInsertionContext({
@@ -187,7 +187,7 @@ describe("operator overload extension", () => {
     );
   });
 
-  test("the strip offers eq after an expression of a type with an eq overload, and withholds it without one", () => {
+  test("the picker offers eq after an expression of a type with an eq overload, and withholds it without one", () => {
     const plain = createWendooEnvironment({ modules: [coreModule(), spotModule(() => {})] });
     const extended = createWendooEnvironment({
       modules: [

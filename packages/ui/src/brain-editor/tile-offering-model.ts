@@ -142,7 +142,7 @@ export function shouldOrderPagesFirst(
 }
 
 /** One tile offered at the armed position. */
-export interface StripCandidate {
+export interface TileCandidate {
   /** Stable identity within one offering; unique across the candidate list. */
   readonly key: string;
   /** The tile placed when this candidate commits. */
@@ -165,7 +165,7 @@ export function tileDefersToCreateDialog(tileDef: IBrainTileDef): boolean {
   return isVariableFactoryTileId(tileDef.tileId) || isLiteralFactoryTileId(tileDef.tileId);
 }
 
-function toCandidate(suggestion: TileSuggestion, label: string, viaConversion: boolean): StripCandidate {
+function toCandidate(suggestion: TileSuggestion, label: string, viaConversion: boolean): TileCandidate {
   return {
     key: viaConversion ? `conv:${suggestion.tileDef.tileId}` : suggestion.tileDef.tileId,
     tileDef: suggestion.tileDef,
@@ -180,11 +180,11 @@ function toCandidate(suggestion: TileSuggestion, label: string, viaConversion: b
  * exact matches first as returned, then conversion matches ordered by
  * conversion cost. `labelOf` supplies each tile's label.
  */
-export function buildStripCandidates(
+export function buildTileCandidates(
   result: TileSuggestionResult,
   labelOf: (tileDef: IBrainTileDef) => string
-): StripCandidate[] {
-  const candidates: StripCandidate[] = [];
+): TileCandidate[] {
+  const candidates: TileCandidate[] = [];
   for (let i = 0; i < result.exact.size(); i++) {
     const suggestion = result.exact.get(i);
     candidates.push(toCandidate(suggestion, labelOf(suggestion.tileDef), false));
@@ -205,7 +205,7 @@ export interface CandidateSection {
   /** Stable identity of the section, unique within one offering. */
   readonly key: string;
   readonly group: TileCandidateGroup;
-  readonly candidates: readonly StripCandidate[];
+  readonly candidates: readonly TileCandidate[];
 }
 
 /**
@@ -213,8 +213,8 @@ export interface CandidateSection {
  * Candidate order within a section is the input order. `pagesFirst` leads with
  * page tiles.
  */
-export function groupStripCandidates(
-  candidates: readonly StripCandidate[],
+export function groupTileCandidates(
+  candidates: readonly TileCandidate[],
   pagesFirst: boolean = false
 ): CandidateSection[] {
   const order = pagesFirst ? pagesFirstGroupOrder : defaultGroupOrder;
@@ -243,15 +243,15 @@ function fuzzyTileMatch(needle: string, haystack: string): boolean {
 
 /**
  * How well one of a tile's matchable texts -- its label, or an alias it is also
- * reachable by -- matches filter text, best quality first:
+ * reachable by -- matches the search text, best quality first:
  *
- * - "exact" -- the whole text is the filter text
- * - "prefix" -- the text starts with the filter text
- * - "word-prefix" -- the filter text starts a later word of the text, so a
+ * - "exact" -- the whole text is the search text
+ * - "prefix" -- the text starts with the search text
+ * - "word-prefix" -- the search text starts a later word of the text, so a
  *   multi-word form is reachable by any word it opens with
- * - "substring" -- the filter text appears contiguously inside the text,
+ * - "substring" -- the search text appears contiguously inside the text,
  *   starting inside a word
- * - "fuzzy" -- every character of the filter text appears in the text, in any order
+ * - "fuzzy" -- every character of the search text appears in the text, in any order
  */
 export type TileMatchQuality = "exact" | "prefix" | "word-prefix" | "substring" | "fuzzy";
 
@@ -274,16 +274,16 @@ function startsLaterWord(needle: string, haystack: string): boolean {
 }
 
 /**
- * The quality with which `text` matches `filter`, or undefined when it does not
+ * The quality with which `text` matches `search`, or undefined when it does not
  * match at all. Both sides are compared trimmed and folded through `foldText`;
- * empty filter text matches nothing, so callers handle it before classifying.
+ * empty search text matches nothing, so callers handle it before classifying.
  */
 function classifyTextMatch(
-  filter: string,
+  search: string,
   text: string,
   foldText: (text: string) => string
 ): TileMatchQuality | undefined {
-  const needle = foldText(filter.trim());
+  const needle = foldText(search.trim());
   if (needle.length === 0) return undefined;
   const haystack = foldText(text.trim());
   if (haystack === needle) return "exact";
@@ -294,21 +294,21 @@ function classifyTextMatch(
 }
 
 /**
- * The best quality with which `filter` matches `label` or any of `aliases`, or
+ * The best quality with which `search` matches `label` or any of `aliases`, or
  * undefined when it matches none of them. An alias climbs the same ladder the
  * label does, so a partly typed alias reaches its tile exactly as a partly typed
- * label would. `foldText` normalizes the filter text and every matchable text
+ * label would. `foldText` normalizes the search text and every matchable text
  * alike, so a query typed without a candidate's diacritics still reaches it.
  */
 export function classifyTileMatch(
-  filter: string,
+  search: string,
   label: string,
   aliases: readonly string[],
   foldText: (text: string) => string
 ): TileMatchQuality | undefined {
-  let best = classifyTextMatch(filter, label, foldText);
+  let best = classifyTextMatch(search, label, foldText);
   for (const alias of aliases) {
-    const quality = classifyTextMatch(filter, alias, foldText);
+    const quality = classifyTextMatch(search, alias, foldText);
     if (quality === undefined) continue;
     if (best === undefined || tileMatchRank[quality] < tileMatchRank[best]) best = quality;
   }
@@ -316,7 +316,7 @@ export function classifyTileMatch(
 }
 
 /**
- * The notation each core operator is also reachable by in the filter text,
+ * The notation each core operator is also reachable by in a search,
  * keyed by tile id. A symbol is matching input only: it never reaches a tile or
  * a placed tile, both of which read the operator's own word.
  */
@@ -338,7 +338,7 @@ const operatorSymbolAliases: ReadonlyMap<string, readonly string[]> = new Map([
 const noTileMatchAliases: readonly string[] = [];
 
 /**
- * The alias texts `tileDef` is matched by in the filter text, alongside its
+ * The alias texts `tileDef` is matched by in a search, alongside its
  * label: an operator's notation, then the tile's own non-empty
  * `metadata.label`. Aliases are matching input only and never become what a tile
  * shows.
@@ -351,35 +351,35 @@ function tileMatchAliases(tileDef: IBrainTileDef): readonly string[] {
 }
 
 /**
- * The quality with which `candidate` matches `filter`, over its label and the
+ * The quality with which `candidate` matches `search`, over its label and the
  * aliases its tile carries. An alias repeating the label already
  * matched on is dropped, so a tile labelled by its own `metadata.label` is
  * matched once.
  */
 function classifyCandidateMatch(
-  filter: string,
-  candidate: StripCandidate,
+  search: string,
+  candidate: TileCandidate,
   foldText: (text: string) => string
 ): TileMatchQuality | undefined {
   const aliases = tileMatchAliases(candidate.tileDef).filter((alias) => alias !== candidate.label);
-  return classifyTileMatch(filter, candidate.label, aliases, foldText);
+  return classifyTileMatch(search, candidate.label, aliases, foldText);
 }
 
 /**
- * The candidates matching `filter` on their label or on an alias their tile
- * carries, best match first: exact texts, then prefixes, then substrings, then
- * fuzzy matches, with candidates of equal quality left in input order. An empty
- * filter matches everything, in input order. `foldText` normalizes the filter
- * text and every candidate text alike.
+ * The candidates matching `search` on their label or on an alias their tile
+ * carries, best {@link TileMatchQuality} first, with candidates of equal quality
+ * left in input order. Blank text matches everything, in input order. `foldText`
+ * normalizes the search text and every candidate text alike, so a word typed
+ * without a candidate's diacritics still matches it.
  */
-export function filterStripCandidates(
-  candidates: readonly StripCandidate[],
-  filter: string,
+export function searchTileCandidates(
+  candidates: readonly TileCandidate[],
+  search: string,
   foldText: (text: string) => string
-): StripCandidate[] {
-  const trimmed = filter.trim();
+): TileCandidate[] {
+  const trimmed = search.trim();
   if (trimmed.length === 0) return [...candidates];
-  const matched: { candidate: StripCandidate; rank: number; index: number }[] = [];
+  const matched: { candidate: TileCandidate; rank: number; index: number }[] = [];
   for (let i = 0; i < candidates.length; i++) {
     const quality = classifyCandidateMatch(trimmed, candidates[i], foldText);
     if (quality === undefined) continue;
@@ -389,47 +389,17 @@ export function filterStripCandidates(
   return matched.map((entry) => entry.candidate);
 }
 
-/** True when the user has typed text that matches no candidate. */
-export function isUnknownFilterText(visible: readonly StripCandidate[], filter: string): boolean {
-  return filter.trim().length > 0 && visible.length === 0;
-}
-
 /**
  * True when the armed position takes a literal of `dataType` as it stands,
  * through a literal factory of any provenance it offers directly. A position
  * that reaches the type only through a conversion takes none.
  */
-export function positionTakesLiteralOfType(candidates: readonly StripCandidate[], dataType: TypeId): boolean {
+export function positionTakesLiteralOfType(candidates: readonly TileCandidate[], dataType: TypeId): boolean {
   return candidates.some((candidate) => {
     const tileDef = candidate.tileDef;
     if (candidate.viaConversion || tileDef.kind !== "factory" || !isLiteralFactoryTileId(tileDef.tileId)) return false;
     return (tileDef as BrainTileFactoryDef).producedDataType === dataType;
   });
-}
-
-/** What the picker offers for one search text over the position's ranked candidates. */
-export interface StripOffering {
-  /** Every candidate the position offers, before the filter narrows it. */
-  readonly offered: readonly StripCandidate[];
-  /** The candidates the filter text leaves, best match first. */
-  readonly visible: readonly StripCandidate[];
-  /** True when the filter text matches no candidate. */
-  readonly isUnknown: boolean;
-}
-
-/**
- * The offering `filter` leaves of the ranked `candidates`: every candidate the
- * text matches on its label or an alias, best match first. `foldText`
- * normalizes the typed text and every candidate text alike, so a word typed
- * without a candidate's diacritics still matches it.
- */
-export function resolveStripOffering(
-  candidates: readonly StripCandidate[],
-  filter: string,
-  foldText: (text: string) => string
-): StripOffering {
-  const visible = filterStripCandidates(candidates, filter, foldText);
-  return { offered: candidates, visible, isUnknown: isUnknownFilterText(visible, filter) };
 }
 
 /**
@@ -496,13 +466,10 @@ export function candidateProvenanceBand(
  * omitted context bands every namespaced tile as `library`.
  */
 export type CandidateRanker = (
-  candidates: readonly StripCandidate[],
+  candidates: readonly TileCandidate[],
   target: ArmedTileTarget | null,
   provenance?: CandidateProvenanceContext
-) => readonly StripCandidate[];
-
-/** A {@link CandidateRanker} that returns the candidates in oracle order, unchanged. */
-export const identityCandidateRanker: CandidateRanker = (candidates) => candidates;
+) => readonly TileCandidate[];
 
 /**
  * The priority tiers {@link categoryPriorityCandidateRanker} orders by, best first:
@@ -547,7 +514,7 @@ function leadingGroupFor(target: ArmedTileTarget | null): TileCandidateGroup | u
 }
 
 /** The tier `candidate` ranks in, given the group that leads the offering. */
-function candidateRankTier(candidate: StripCandidate, leadingGroup: TileCandidateGroup | undefined): CandidateRankTier {
+function candidateRankTier(candidate: TileCandidate, leadingGroup: TileCandidateGroup | undefined): CandidateRankTier {
   if (isBareStructuralTile(candidate.tileDef)) return "structural";
   if (candidate.tileDef.kind === "factory" && candidate.group === "variable") return "factory";
   return candidate.group === leadingGroup ? "leading" : "content";
@@ -618,9 +585,9 @@ function placedValueType(tileDef: IBrainTileDef): TypeId | undefined {
  * comparison fits directly. Operators that fit directly and those that fit by
  * conversion are ordered apart, each among its own places.
  */
-function orderOperators(candidates: readonly StripCandidate[]): StripCandidate[] {
+function orderOperators(candidates: readonly TileCandidate[]): TileCandidate[] {
   const comparesDirectly = candidates.some((c) => !c.viaConversion && orderingOpIds.has(infixOpId(c.tileDef) ?? ""));
-  const rank = (candidate: StripCandidate): number => {
+  const rank = (candidate: TileCandidate): number => {
     const opId = infixOpId(candidate.tileDef) ?? "";
     if (logicalOpIds.has(opId)) return comparesDirectly ? 1 : 0;
     if (comparisonOpIds.has(opId)) return comparesDirectly ? 0 : 1;
@@ -628,7 +595,7 @@ function orderOperators(candidates: readonly StripCandidate[]): StripCandidate[]
   };
   const ordered = [...candidates];
   for (const viaConversion of [false, true]) {
-    const holdsPlace = (c: StripCandidate) => c.viaConversion === viaConversion && infixOpId(c.tileDef) !== undefined;
+    const holdsPlace = (c: TileCandidate) => c.viaConversion === viaConversion && infixOpId(c.tileDef) !== undefined;
     const operators = candidates.filter(holdsPlace).sort((a, b) => rank(a) - rank(b));
     let next = 0;
     candidates.forEach((c, index) => {
@@ -644,10 +611,10 @@ function orderOperators(candidates: readonly StripCandidate[]): StripCandidate[]
  * tile that fits by conversion. The group leading the offering keeps its lead.
  */
 function leadWithFieldValues(
-  candidates: readonly StripCandidate[],
+  candidates: readonly TileCandidate[],
   leadingGroup: TileCandidateGroup | undefined,
   fieldTypes: ReadonlySet<TypeId>
-): readonly StripCandidate[] {
+): readonly TileCandidate[] {
   const takesBoolean = candidates.some(
     (c) =>
       !c.viaConversion &&
@@ -655,7 +622,7 @@ function leadWithFieldValues(
       (c.tileDef as BrainTileLiteralDef).valueType === CoreTypeIds.Boolean
   );
   if (!takesBoolean) return candidates;
-  const hasFields = (c: StripCandidate): boolean => {
+  const hasFields = (c: TileCandidate): boolean => {
     const valueType = placedValueType(c.tileDef);
     return valueType !== undefined && fieldTypes.has(valueType);
   };
@@ -676,21 +643,21 @@ function leadWithFieldValues(
  * `docs/devs/dial-picker.md`.
  */
 export function orderBestNext(
-  ranked: readonly StripCandidate[],
+  ranked: readonly TileCandidate[],
   target: ArmedTileTarget | null,
   fieldTypes: ReadonlySet<TypeId>
-): readonly StripCandidate[] {
+): readonly TileCandidate[] {
   if (target?.side !== RuleSide.When) return ranked;
   return leadWithFieldValues(orderOperators(ranked), leadingGroupFor(target), fieldTypes);
 }
 
 /** A candidate as one tile of the offering. */
 export interface CandidateEntry {
-  readonly candidate: StripCandidate;
+  readonly candidate: TileCandidate;
 }
 
 /** Wrap each candidate as the tile it renders as, preserving order. */
-export function toCandidateEntries(candidates: readonly StripCandidate[]): CandidateEntry[] {
+export function toCandidateEntries(candidates: readonly TileCandidate[]): CandidateEntry[] {
   return candidates.map((candidate) => ({ candidate }));
 }
 
@@ -700,7 +667,7 @@ export function toCandidateEntries(candidates: readonly StripCandidate[]): Candi
  * converting the value.
  */
 export function candidateAccessibleName(
-  candidate: StripCandidate,
+  candidate: TileCandidate,
   libraries: readonly TileSourceLibrary[] | undefined
 ): string {
   const namespace = tileSourceNamespace(candidate.tileDef);

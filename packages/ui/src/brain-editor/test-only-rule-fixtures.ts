@@ -14,7 +14,7 @@ import {
 } from "@wendoo/core/runtime";
 import { createElement } from "react";
 import type { ArmedTileTarget } from "./ArmedTargetContext";
-import type { CandidateStripState } from "./hooks/useCandidateStrip";
+import type { TileOfferingState } from "./hooks/useTileOffering";
 import { TilePicker } from "./TilePicker";
 
 /** Tile id of the object modifier a fixture sensor's object slot accepts. */
@@ -91,12 +91,12 @@ export function makeAsyncActuator(services: BrainServices, actuatorId: string): 
 export interface PickerSurfaceOptions {
   readonly target: ArmedTileTarget;
   /** What the offering holds; whatever is left out is an offering of no tile. */
-  readonly state?: Partial<CandidateStripState>;
+  readonly state?: Partial<TileOfferingState>;
 }
 
 /** The tile picker as a rule card renders it, showing the offering it is given. */
 export function PickerSurface({ target, state }: PickerSurfaceOptions) {
-  const offering: CandidateStripState = {
+  const offering: TileOfferingState = {
     bestNext: [],
     sections: [],
     search: undefined,

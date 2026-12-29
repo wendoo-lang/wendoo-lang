@@ -1,9 +1,9 @@
 /**
- * Pins that the label a chip and a placed tile show -- `resolveTileVisualFrom`
+ * Pins that the label an offered and a placed tile show -- `resolveTileVisualFrom`
  * with no host override -- is core's `tileLabel` in the default locale, for a
  * tile of each kind and for each way a literal is named: by the name a user
  * gave it, by its value, by its value under a display format, and by the label
- * a host authored on it. Pins too the chip category a shaper renders as.
+ * a host authored on it. Pins too the visual category a shaper renders as.
  */
 
 import assert from "node:assert/strict";
@@ -32,26 +32,26 @@ before(() => {
   localizer = createDefaultLocalizer();
 });
 
-/** The label a chip of `tileDef` shows where the host overrides nothing. */
-function chipLabel(tileDef: IBrainTileDef): string {
+/** The label `tileDef` shows where the host overrides nothing. */
+function shownLabel(tileDef: IBrainTileDef): string {
   return resolveTileVisualFrom(undefined, tileDef).label;
 }
 
-function assertReadsAsChip(tileDef: IBrainTileDef): void {
-  assert.equal(tileLabel(tileDef, localizer), chipLabel(tileDef), tileDef.tileId);
+function assertReadsAsShown(tileDef: IBrainTileDef): void {
+  assert.equal(tileLabel(tileDef, localizer), shownLabel(tileDef), tileDef.tileId);
 }
 
-describe("a literal reads as its chip does", () => {
+describe("a literal reads as its tile shows it", () => {
   test("a named literal", () => {
     const literal = new BrainTileLiteralDef(CoreTypeIds.Number, 42, { displayName: "answer" }, services);
-    assert.equal(chipLabel(literal), literal.displayName);
-    assertReadsAsChip(literal);
+    assert.equal(shownLabel(literal), literal.displayName);
+    assertReadsAsShown(literal);
   });
 
   test("an unnamed literal", () => {
     const literal = new BrainTileLiteralDef(CoreTypeIds.String, "go left", {}, services);
-    assert.equal(chipLabel(literal), literal.value);
-    assertReadsAsChip(literal);
+    assert.equal(shownLabel(literal), literal.value);
+    assertReadsAsShown(literal);
   });
 
   test("a formatted literal", () => {
@@ -61,43 +61,43 @@ describe("a literal reads as its chip does", () => {
       { displayFormat: LiteralDisplayFormats.Percent },
       services
     );
-    assert.notEqual(chipLabel(literal), literal.valueLabel, "the chip shows the formatted value");
-    assertReadsAsChip(literal);
+    assert.notEqual(shownLabel(literal), literal.valueLabel, "the tile shows the formatted value");
+    assertReadsAsShown(literal);
   });
 
   test("a host literal carrying a metadata label", () => {
     const literal = new BrainTileLiteralDef(
       CoreTypeIds.Number,
       7,
-      { valueLabel: "chip-host-seven", metadata: { label: "chip-host-word" } },
+      { valueLabel: "label-host-seven", metadata: { label: "label-host-word" } },
       services
     );
-    assert.equal(chipLabel(literal), literal.metadata?.label);
-    assertReadsAsChip(literal);
+    assert.equal(shownLabel(literal), literal.metadata?.label);
+    assertReadsAsShown(literal);
   });
 });
 
-describe("the other kinds read as their chips do", () => {
+describe("the other kinds read as their tiles show them", () => {
   test("a variable, a page, an accessor, an output, and a labelled core tile", () => {
     const operator = services.edit.tiles.get(mkOperatorTileId(CoreOpId.EqualTo));
     assert.ok(operator, "the core equal-to operator is registered");
     const tiles: IBrainTileDef[] = [
-      new BrainTileVariableDef(mkVariableTileId("chip-var"), "pace", CoreTypeIds.Number, "chip-var"),
-      new BrainTilePageDef("chip-page", "home"),
-      new BrainTileAccessorDef("struct:chip-probe", "heading", CoreTypeIds.Number),
+      new BrainTileVariableDef(mkVariableTileId("label-var"), "pace", CoreTypeIds.Number, "label-var"),
+      new BrainTilePageDef("label-page", "home"),
+      new BrainTileAccessorDef("struct:label-probe", "heading", CoreTypeIds.Number),
       new BrainTileOutputDef(CoreTypeIds.Number, "distance"),
       operator,
     ];
     for (const tileDef of tiles) {
-      assertReadsAsChip(tileDef);
+      assertReadsAsShown(tileDef);
     }
   });
 });
 
-describe("a shaper's chip", () => {
-  test("has the action chip category whatever its domains", () => {
-    const bitToBit = __test__mkShaperTileDef("chip.once", { reads: "bit", produces: "bit" });
-    const bitToValue = __test__mkShaperTileDef("chip.count", {
+describe("a shaper's tile", () => {
+  test("has the action category whatever its domains", () => {
+    const bitToBit = __test__mkShaperTileDef("visual.once", { reads: "bit", produces: "bit" });
+    const bitToValue = __test__mkShaperTileDef("visual.count", {
       reads: "bit",
       produces: "value",
       outputType: CoreTypeIds.Number,

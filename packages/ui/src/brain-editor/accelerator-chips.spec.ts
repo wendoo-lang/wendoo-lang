@@ -102,6 +102,6 @@ describe("live accelerator section", () => {
   });
 
   test("a mode nothing documents stands no live section", () => {
-    assert.equal(liveAcceleratorSection("tray-armed", []), undefined);
+    assert.equal(liveAcceleratorSection("picker-armed", []), undefined);
   });
 });

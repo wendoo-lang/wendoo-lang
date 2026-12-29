@@ -28,18 +28,18 @@ export function tileBorderColor(baseColor: string): string {
 }
 
 /**
- * How a tile chip renders, derived from its kind:
+ * How a tile renders, derived from its kind:
  *
  * - "value" -- shows its value in a boxed value field (literal, variable, output)
- * - "accessor" -- an icon chip whose corner carries its result data type's icon (accessor)
- * - "action" -- an icon chip that may carry the async-completion badge (sensor, actuator, shaper)
- * - "parameter" -- an icon chip with a data-type badge (parameter)
- * - "factory" -- an icon chip drawn at reduced scale (factory)
- * - "generic" -- a plain icon chip (all other kinds)
+ * - "accessor" -- an icon whose corner carries its result data type's icon (accessor)
+ * - "action" -- an icon that may carry the async-completion badge (sensor, actuator, shaper)
+ * - "parameter" -- an icon with a data-type badge (parameter)
+ * - "factory" -- an icon drawn at reduced scale (factory)
+ * - "generic" -- a plain icon (all other kinds)
  */
 export type TileVisualCategory = "value" | "accessor" | "action" | "parameter" | "factory" | "generic";
 
-/** Maps every {@link BrainTileKind} to the {@link TileVisualCategory} its chip renders as. */
+/** Maps every {@link BrainTileKind} to the {@link TileVisualCategory} it renders as. */
 export const tileVisualCategoryByKind: Record<BrainTileKind, TileVisualCategory> = {
   undefined: "generic",
   sensor: "action",

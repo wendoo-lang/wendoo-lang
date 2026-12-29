@@ -16,28 +16,28 @@ import {
 } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { type ArmedTileTarget, markedTile } from "./ArmedTargetContext";
+import { BarButton, kBarShadow } from "./BarButton";
 import { useLocalizer } from "./BrainEditorContext";
 import { kPickerWellFill } from "./brain-desk";
-import type { StripCandidate } from "./candidate-strip-model";
 import { type EditPointPosition, editPointPositionOf, kEditPointPositions } from "./edit-point";
 import { deriveEditorMode, type EditorMode } from "./editor-mode";
 import { decideHistoryShortcut } from "./history-shortcut";
-import type { CandidateStripState } from "./hooks/useCandidateStrip";
+import type { TileOfferingState } from "./hooks/useTileOffering";
 import { usePageGrid } from "./PageGridContext";
 import { kPageGridCellAttribute, pageGridCellKey, type RuleMoveDirection } from "./page-grid-model";
 import { keyboardIsUnheld } from "./page-grid-selection";
+import { pickerKeyEffect } from "./picker-keys";
 import { kPutAwayAttribute } from "./put-away";
 import { kBrainRulesAttribute } from "./rules-region";
-import { kBarShadow, StripBarButton } from "./StripBarButton";
-import { pickerKeyEffect } from "./strip-input-model";
 import { type DialPart, dialOptionId, dialParts, TileDial, type TileDialHandle } from "./TileDial";
 import { dialLayout } from "./tile-dial-geometry";
+import type { TileCandidate } from "./tile-offering-model";
 
 /** Attribute marking the tile picker, valued empty. */
 const kTilePickerAttribute = "data-tile-picker";
 
 /** Attribute marking the search box, valued empty. */
-const kSearchBoxAttribute = "data-strip-filter";
+const kSearchBoxAttribute = "data-picker-search-box";
 
 /** The height of the bar above the dial, in CSS pixels. */
 const kBarHeight = 52;
@@ -177,8 +177,8 @@ function FlatButton({ icon: Icon, name, ...props }: FlatButtonProps) {
 interface TilePickerProps {
   /** DOM id of the picker, for the controls that open it to name. */
   id: string;
-  /** What the armed position offers, from `useCandidateStrip`. */
-  state: CandidateStripState;
+  /** What the armed position offers, from `useTileOffering`. */
+  state: TileOfferingState;
   target: ArmedTileTarget;
   onClose: () => void;
   /** Arm `position` of the marked tile. */
@@ -450,17 +450,17 @@ export function TilePicker({
       onBlur={handleBlur}
     >
       <div
-        data-strip-position-row=""
+        data-picker-bar=""
         {...{ [kPutAwayAttribute]: "search" }}
         className="flex items-center justify-center gap-1.5 px-2 sm:gap-2.5"
         style={{ height: kBarHeight }}
       >
         <span className="sr-only">{positionName}</span>
-        <StripBarButton
+        <BarButton
           icon={Trash2}
           name={word === undefined ? tr("Delete") : tr("Delete {word}", word)}
           tone="destructive"
-          data-strip-delete=""
+          data-picker-delete=""
           disabled={word === undefined}
           onClick={onDelete}
         />
@@ -491,7 +491,7 @@ export function TilePicker({
           ))}
         </div>
         {tileMenu}
-        <StripBarButton icon={X} name={tr("Close the tile picker")} data-strip-close="" onClick={onClose} />
+        <BarButton icon={X} name={tr("Close the tile picker")} data-picker-close="" onClick={onClose} />
       </div>
       <TileDial
         ref={dialRef}
@@ -502,12 +502,12 @@ export function TilePicker({
         markedTileId={position === "replace" ? markedDef?.tileId : undefined}
         ringedIndex={ringed}
         emptyLine={
-          <p data-strip-empty="" className={isUnknown ? "text-brain-amber-ink" : undefined}>
+          <p data-picker-empty="" className={isUnknown ? "text-brain-amber-ink" : undefined}>
             {emptyLine}
           </p>
         }
         besideNames={
-          <FlatButton name={searchName} icon={Search} data-strip-search="" onClick={() => changeSearch("")} />
+          <FlatButton name={searchName} icon={Search} data-picker-search="" onClick={() => changeSearch("")} />
         }
         inPlaceOfNames={searchBox || undefined}
         onChoose={commit}

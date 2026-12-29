@@ -4,16 +4,21 @@
  *
  * - `grid-selection` -- the page's selection rests on a cell, nothing is armed
  * - `rule-marked` -- a rule is marked, and the arrows step it
- * - `tray-armed` -- the keyboard is in the tile picker, with no search open
- * - `tray-filtering` -- the same with a search open
+ * - `picker-armed` -- the keyboard is in the tile picker, with no search open
+ * - `picker-searching` -- the same with a search open
  */
-export type EditorMode = "grid-selection" | "rule-marked" | "tray-armed" | "tray-filtering";
+export type EditorMode = "grid-selection" | "rule-marked" | "picker-armed" | "picker-searching";
 
 /**
  * Every mode, in the order a reader meets them: the page's two, then each
  * arming from the least to the most typed into.
  */
-export const kEditorModes: readonly EditorMode[] = ["grid-selection", "rule-marked", "tray-armed", "tray-filtering"];
+export const kEditorModes: readonly EditorMode[] = [
+  "grid-selection",
+  "rule-marked",
+  "picker-armed",
+  "picker-searching",
+];
 
 /** What an armed tile picker reads about itself. */
 export interface EditorArmingFacts {
@@ -32,13 +37,13 @@ export interface EditorModeFacts {
 /**
  * The mode `facts` stand in.
  *
- * An arming decides the mode on its own: `tray-filtering` while the picker's
- * search box stands and `tray-armed` otherwise. Without one the keyboard is the
+ * An arming decides the mode on its own: `picker-searching` while the picker's
+ * search box stands and `picker-armed` otherwise. Without one the keyboard is the
  * page's: `rule-marked` while a rule is marked, and `grid-selection`
  * otherwise.
  */
 export function deriveEditorMode(facts: EditorModeFacts): EditorMode {
   const arming = facts.arming;
   if (arming === undefined) return facts.ruleIsMarked === true ? "rule-marked" : "grid-selection";
-  return arming.boxIsShown ? "tray-filtering" : "tray-armed";
+  return arming.boxIsShown ? "picker-searching" : "picker-armed";
 }

@@ -18,9 +18,9 @@ import { contrastRatio, readableInk } from "../lib/color";
 import type { ArmedTileTarget } from "./ArmedTargetContext";
 import { type BrainEditorConfig, BrainEditorProvider } from "./BrainEditorContext";
 import { BrainTile } from "./BrainTile";
-import { type StripCandidate, tileCandidateGroup } from "./candidate-strip-model";
 import { tileFace } from "./TileFace";
 import { PickerSurface } from "./test-only-rule-fixtures";
+import { type TileCandidate, tileCandidateGroup } from "./tile-offering-model";
 
 /** The default tile color the editor falls back to when no visual supplies one. */
 const kFallbackTileColor = "#475569";
@@ -65,7 +65,7 @@ function renderTile(color: string | undefined, tileDef: IBrainTileDef): string {
   );
 }
 
-function candidate(tileDef: IBrainTileDef): StripCandidate {
+function candidate(tileDef: IBrainTileDef): TileCandidate {
   return {
     key: tileDef.tileId,
     tileDef,

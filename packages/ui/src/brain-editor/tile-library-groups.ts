@@ -9,11 +9,11 @@ import type {
   BrainTileShaperDef,
 } from "@wendoo/core/brain/tiles";
 
-/** An installed library whose tiles the editor subgroups: its coordinate identity and manifest display name. */
+/** An installed library whose tiles are shown under its name: its coordinate identity and manifest display name. */
 export interface TileSourceLibrary {
   /** The library's `<owner>/<repo>` coordinate, matched against a tile's identity namespace. */
   readonly coordinate: string;
-  /** Display name from the library's `wendoo.json`, shown as the subgroup heading. */
+  /** Display name from the library's `wendoo.json`, which names it beside its tiles. */
   readonly name: string;
 }
 
@@ -61,22 +61,6 @@ export function tileSourceNamespace(tileDef: IBrainTileDef): string | undefined 
     default:
       return assertUnreachable(tileDef.kind);
   }
-}
-
-/**
- * True when the tile is a sensor, actuator or shaper compiled from the active
- * project's own TypeScript: its identity namespace equals `projectNamespace`.
- * False for library tiles, platform tiles, other tile kinds, and when
- * `projectNamespace` is undefined.
- */
-export function isProjectAuthoredActionTile(tileDef: IBrainTileDef, projectNamespace: string | undefined): boolean {
-  if (
-    projectNamespace === undefined ||
-    (tileDef.kind !== "sensor" && tileDef.kind !== "actuator" && tileDef.kind !== "shaper")
-  ) {
-    return false;
-  }
-  return tileSourceNamespace(tileDef) === projectNamespace;
 }
 
 /**

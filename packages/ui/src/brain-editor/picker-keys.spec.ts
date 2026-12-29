@@ -7,7 +7,7 @@
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { type PickerEffect, type PickerFacts, type PickerPress, pickerKeyEffect } from "./strip-input-model";
+import { type PickerEffect, type PickerFacts, type PickerPress, pickerKeyEffect } from "./picker-keys";
 
 /** A dial of three parts, of three, four and two tiles, with the ring on the first tile. */
 const fullDial: PickerFacts = {

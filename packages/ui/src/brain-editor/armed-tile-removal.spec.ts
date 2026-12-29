@@ -119,12 +119,12 @@ function offersRemoval(markup: string): boolean {
 
 /** The opening tag of the removal control, or undefined when no panel stands. */
 function removalTag(markup: string): string | undefined {
-  return /<button[^>]*data-strip-delete=""[^>]*>/.exec(markup)?.[0];
+  return /<button[^>]*data-picker-delete=""[^>]*>/.exec(markup)?.[0];
 }
 
 describe("removing the tile the armed position stands on", () => {
   test("a position armed in the tile row offers the removal", () => {
-    const { ruleDef } = makeBrain([makeSensor(services, "removal-tray-see")], []);
+    const { ruleDef } = makeBrain([makeSensor(services, "removal-marked-see")], []);
     const markup = renderRuleCard(ruleDef, tileTarget(ruleDef, RuleSide.When, 0));
     assert.ok(removalTag(markup), "the panel offers the removal");
   });
@@ -149,7 +149,7 @@ describe("removing the tile the armed position stands on", () => {
   test("it is rendered before the position pivot", () => {
     const { ruleDef } = makeBrain([makeSensor(services, "removal-before-pivot")], []);
     const markup = renderRuleCard(ruleDef, tileTarget(ruleDef, RuleSide.When, 0));
-    const removal = markup.indexOf('data-strip-delete=""');
+    const removal = markup.indexOf('data-picker-delete=""');
     const pivot = markup.indexOf("data-edit-point-pivot=");
     assert.ok(removal >= 0, "the panel offers the removal");
     assert.ok(pivot >= 0, "the panel shows the pivot");

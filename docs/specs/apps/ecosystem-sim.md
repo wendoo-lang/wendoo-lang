@@ -868,7 +868,7 @@ The panel is 20rem wide from `lg` up and 18rem between `md` and `lg`; as a slide
 
 ### Brain Editor Dialog
 
-Opens as a modal overlay when "Edit Brain" is clicked for an archetype. Uses `BrainEditorDialog` from `@wendoo/ui`, configured via `BrainEditorConfig`. The editor displays the full brain program as pages of rules, each rule having When-side (sensors/conditions) and Do-side (actuators/actions) tiles. Users drag tiles from a picker, snap them together, set parameters, and see changes reflected immediately in the simulation.
+Opens as a modal overlay when "Edit Brain" is clicked for an archetype. Uses `BrainEditorDialog` from `@wendoo/ui`, configured via `BrainEditorConfig`. The editor displays the full brain program as pages of rules, each rule having When-side (sensors/conditions) and Do-side (actuators/actions) tiles. Users choose tiles from the picker docked at the bottom of the rules (`docs/specs/dial-picker.md`), set parameters, and see the edited brain at work in the simulation once they choose OK.
 
 ### Score Snapshot Polling
 
@@ -898,7 +898,7 @@ The `DocsSidebarProvider` context manages sidebar visibility, active tab, and na
 
 Two connection points:
 
-1. **Tile documentation**: The brain editor config includes an `onTileDocs` callback. It is reached two ways: right-clicking a tile and selecting "Docs", and the control the offering's position row stands for the armed tile -- a direct docs button for a tile whose menu holds nothing else, or a "Docs" entry in that tile's `...` menu. Either opens the docs sidebar to that tile's documentation page.
+1. **Tile documentation**: The brain editor config includes an `onTileDocs` callback. It is reached from the "Docs" entry of a placed tile's menu, which a right-click or a long press on the tile opens, and the `...` button of the tile picker's bar for the marked tile. It opens the docs sidebar to that tile's documentation page.
 2. **Docs toggle in editor toolbar**: `docsIntegration: { isOpen, toggle, close }` adds a docs toggle button to the brain editor toolbar and auto-closes docs when the editor dialog closes.
 
 ### Content Format
@@ -1150,7 +1150,7 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 - Navigating to `/docs` shows the standalone documentation page
 - Docs sidebar opens via BookOpen button in the simulation sidebar
 - Right-clicking a tile in the brain editor and selecting "Docs" opens its documentation
-- The armed tile's docs control in the offering's position row opens its documentation
+- Selecting "Docs" in the `...` menu of the tile picker's bar opens the marked tile's documentation
 - Docs toggle button in brain editor toolbar shows/hides docs sidebar
 - All tile documentation pages render correctly with brain-fence code blocks and inline tile chips
 - Pattern documentation pages display correctly

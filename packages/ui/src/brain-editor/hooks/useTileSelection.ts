@@ -5,7 +5,7 @@ import { manufactureLiteralTile, manufactureVariableTile } from "@wendoo/core/br
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LiteralCreationSeed } from "../ArmedTargetContext";
 import { useBrainEditorConfig } from "../BrainEditorContext";
-import { tileDefersToCreateDialog } from "../candidate-strip-model";
+import { tileDefersToCreateDialog } from "../tile-offering-model";
 import { resolveTileVisual } from "../tile-visual-utils";
 import { createdVariableNameClash } from "../variable-naming";
 

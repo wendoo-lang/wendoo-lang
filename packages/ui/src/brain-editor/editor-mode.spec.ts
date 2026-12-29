@@ -17,14 +17,14 @@ describe("editor mode", () => {
     assert.equal(deriveEditorMode({ ruleIsMarked: true }), "rule-marked");
   });
 
-  test("a tray arming with its box hidden is tray-armed", () => {
+  test("an armed picker with its box hidden is picker-armed", () => {
     const mode = deriveEditorMode({ arming: { boxIsShown: false }, ruleIsMarked: true });
-    assert.equal(mode, "tray-armed");
+    assert.equal(mode, "picker-armed");
   });
 
-  test("a tray arming with its box shown is tray-filtering", () => {
+  test("an armed picker with its box shown is picker-searching", () => {
     const mode = deriveEditorMode({ arming: { boxIsShown: true } });
-    assert.equal(mode, "tray-filtering");
+    assert.equal(mode, "picker-searching");
   });
 
   test("an arming decides the mode whether or not a rule is marked", () => {

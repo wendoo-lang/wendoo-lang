@@ -1,7 +1,7 @@
 /**
  * Pins the tile picker's search and what its bar and its dial say of the marked
  * tile. Structure only: roles, states, id references and the word a tile is
- * named by. What the keys do is pinned in `strip-input-model.spec.ts`.
+ * named by. What the keys do is pinned in `picker-keys.spec.ts`.
  */
 
 import assert from "node:assert/strict";
@@ -11,10 +11,10 @@ import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ArmedTileTarget } from "./ArmedTargetContext";
 import { BrainEditorProvider } from "./BrainEditorContext";
-import { type CandidateEntry, tileCandidateGroup } from "./candidate-strip-model";
-import type { CandidateStripState } from "./hooks/useCandidateStrip";
+import type { TileOfferingState } from "./hooks/useTileOffering";
 import { dialOptionId } from "./TileDial";
 import { makeBrain, makeSensor, PickerSurface } from "./test-only-rule-fixtures";
+import { type CandidateEntry, tileCandidateGroup } from "./tile-offering-model";
 
 let services: BrainServices;
 let offered: CandidateEntry[];
@@ -29,7 +29,7 @@ before(() => {
 });
 
 /** The picker armed on the first of the offered tiles, placed on a WHEN side, at `mode`. */
-function render(mode: ArmedTileTarget["mode"], state: Partial<CandidateStripState> = {}): string {
+function render(mode: ArmedTileTarget["mode"], state: Partial<TileOfferingState> = {}): string {
   const { ruleDef } = makeBrain(services, [offered[0].candidate.tileDef], []);
   const target: ArmedTileTarget = {
     ruleDef,
@@ -67,9 +67,9 @@ describe("the search", () => {
     const open = render("append", { search: "" });
 
     assert.equal(tags(closed, 'role="combobox"').length, 0);
-    assert.equal(tags(closed, "data-strip-search=").length, 1);
+    assert.equal(tags(closed, "data-picker-search=").length, 1);
     assert.equal(tags(open, 'role="combobox"').length, 1);
-    assert.equal(tags(open, "data-strip-search=").length, 0);
+    assert.equal(tags(open, "data-picker-search=").length, 0);
     assert.deepEqual(dialLabels(open), dialLabels(closed));
   });
 
@@ -87,7 +87,7 @@ describe("the search", () => {
     const markup = render("append", { search: "zzz", matches: [] });
     const box = tags(markup, 'role="combobox"')[0];
 
-    assert.equal(tags(markup, "data-strip-empty=").length, 1);
+    assert.equal(tags(markup, "data-picker-empty=").length, 1);
     assert.deepEqual(dialLabels(markup), []);
     assert.equal(attribute(box, "aria-invalid"), "true");
     assert.equal(attribute(box, "aria-expanded"), "false");
@@ -98,7 +98,7 @@ describe("the search", () => {
 describe("the marked tile", () => {
   test("is named by every position of the edit point and by Delete", () => {
     const markup = render("replace");
-    const controls = [...tags(markup, "data-edit-point-position="), ...tags(markup, "data-strip-delete=")];
+    const controls = [...tags(markup, "data-edit-point-position="), ...tags(markup, "data-picker-delete=")];
     assert.equal(controls.length, 4);
     for (const tag of controls) assert.ok(attribute(tag, "aria-label")?.includes("picker-see"), tag);
   });

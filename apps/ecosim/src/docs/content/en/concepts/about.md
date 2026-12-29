@@ -6,6 +6,8 @@ This is a small world to play with. **Carnivores**, **herbivores** and **plants*
 
 1. **Watch** the world for a moment.
 2. **Change a brain.** Select **Edit Brain** on a card, add or change a rule, then select **OK**. Every creature of that kind follows the new brain at once.
+   - To add a tile, select a **+** in the rule and choose a tile from the dial at the bottom.
+   - Select a tile to replace it, delete it or add one beside it. Select a rule's number to move or delete the rule.
 3. **Change the world.** Move a **Population** slider, or drag creatures and obstacles around.
 
 Need an idea? Make the plants tell jokes, have the herbivores follow each other, or let the carnivores be afraid of plants. You can also open a brain and ask the AI assistant for ideas. `concept:assistant` has the details.

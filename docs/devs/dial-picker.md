@@ -10,12 +10,13 @@ are built. The design, with its sizes and its keys, is
 | --- | --- |
 | The picker: bar, search, keyboard, announcements, room among the rules | `TilePicker.tsx` |
 | The dial: arc, tiles, track, group names | `TileDial.tsx`, geometry in `tile-dial-geometry.ts` |
-| What the armed position offers, and the search over it | `useCandidateStrip` in `hooks/` |
-| Ranking, suggestion order, grouping, matching | `candidate-strip-model.ts` |
-| What a key does | `pickerKeyEffect` in `strip-input-model.ts` |
+| What the armed position offers, and the search over it | `useTileOffering` in `hooks/` |
+| Ranking, suggestion order, grouping, matching | `tile-offering-model.ts` |
+| What a key does | `pickerKeyEffect` in `picker-keys.ts` |
 | Every arming, and what a placement or another edit leaves armed | `rule-arming.ts` |
 | The marked tile's menu | `BrainTileMenu.tsx` |
 | The rule bar, and the marked rule's menu | `RuleBar.tsx`, `RuleMenu.tsx` |
+| A round button of either bar | `BarButton.tsx` |
 | Which rule is marked, and the steps it has taken | `MarkedRuleContext.tsx`, `marked-rule-steps.ts` |
 | A rule's number | `RuleNumber.tsx` |
 
@@ -41,8 +42,8 @@ and the picker's bar, with `search`. The editor's dialog is a size container nam
 `brain-editor`, and one container query in `ui.css` leaves the marked elements out of
 the layout while the container is less than 520 px high and the picker, or its search
 box, stands in it, or while a text field of a side panel in the rules' place holds the
-keyboard. No component holds a state for this. `:focus-within` keeps what
-holds the keyboard.
+keyboard. No component holds a state for this. `:focus-within` keeps what holds the
+keyboard.
 
 The picker measures its own height, since its bar may be away, and shows the armed
 rule again whenever that height or the frame's changes. The frame changes as a
@@ -76,12 +77,12 @@ the same place.
   `--color-brain-rule-lit-*` tokens while the rule is marked or the armed target is
   on it, and from `--color-brain-rule-half-lit-*` while it is nested under a marked
   rule. `data-lit` is on a card that holds the selection, and `data-rule-mark` tells
-  a marked rule and those moving with it alone. Write token
-  names out in full: Tailwind keeps only those it finds in the source.
+  a marked rule and those moving with it alone. Write token names out in full:
+  Tailwind keeps only those it finds in the source.
 - THE WHITE LINE. `--color-brain-armed` draws it: a shadow around the marked tile at
-  Replace, an outline around the marked rule's number, and `EditPointCaret` in a gap. `SideTiles` draws the caret beside its
-  tiles. An empty side has none, so there the rule card draws it before the add
-  button. All are out of the layout.
+  Replace, an outline around the marked rule's number, and `EditPointCaret` in a gap.
+  `SideTiles` draws the caret beside its tiles. An empty side has none, so there the
+  rule card draws it before the add button. All are out of the layout.
 - THE KEYBOARD RING is one rule in `ui.css`. `useKeyboardUse` keeps
   `data-keyboard-use` on the rules' frame while the last input was a key. Inside such
   a frame the ring is on the focused button, or on the dial's selected option while
@@ -93,9 +94,9 @@ the same place.
 Close, Escape, a tap on the empty desk, a move to another page, marking a rule,
 and the armed rule leaving its page close it. The keyboard moving elsewhere does
 not, so the rule can be edited by other means while the picker is open.
-`followRuleEdits` then keeps the arming good: after an undo or a redo, and after any other edit
-that leaves the armed side with more or fewer tiles, the picker is armed at the
-end of that side.
+`followRuleEdits` then keeps the arming good: after an undo or a redo, and after any
+other edit that leaves the armed side with more or fewer tiles, the picker is armed
+at the end of that side.
 
 The documentation panel opening builds the editor's content anew. The armed
 rule's new card arms the same position for itself, since a target places through
@@ -131,7 +132,7 @@ these the tiles that fit directly come before those that fit by conversion.
 
 ## Literals, Variables and Duplicates
 
-Numbers, texts, variables and the host's own literal types are made by choosing
+Numbers, text values, variables and the host's own literal types are made by choosing
 their factory tile, which opens the create dialog. Nothing is placed until the
 dialog is submitted, and the tile made there is placed at the armed position as a
 chosen one is. A dialog abandoned places nothing and leaves the picker, a search

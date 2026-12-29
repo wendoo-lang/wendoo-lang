@@ -1,7 +1,7 @@
 /**
  * Pins the name every shipped tile goes by: each visible tile not named by its
- * own data authors a label, core's `tileLabel` reads every visible tile as its
- * chip shows it except where `tileVisuals` gives the label, and no tile reads as
+ * own data authors a label, core's `tileLabel` reads every visible tile as the
+ * editor shows it except where `tileVisuals` gives the label, and no tile reads as
  * a fragment of its tile id. Sweeps the other direction too: every
  * `tileVisuals` entry names a tile the environment ships.
  *
@@ -67,12 +67,12 @@ function visibleCatalogTiles(): IBrainTileDef[] {
   return catalogTiles().filter((tileDef) => !tileDef.hidden && !tileDef.deprecated);
 }
 
-/** The label the editor's chip shows for `tileDef`, through the app's own visual resolver. */
-function chipLabel(tileDef: IBrainTileDef): string {
+/** The label the editor shows for `tileDef`, through the app's own visual resolver. */
+function shownLabel(tileDef: IBrainTileDef): string {
   return resolveTileVisualFrom(genVisualForTile, tileDef).label;
 }
 
-/** True for a tile whose `tileVisuals` entry carries a label of the app's own, which the chip shows over the tile's. */
+/** True for a tile whose `tileVisuals` entry carries a label of the app's own, which is shown over the tile's. */
 function appOverridesLabel(tileDef: IBrainTileDef): boolean {
   return tileVisuals.get(tileDef.tileId)?.label !== undefined;
 }
@@ -100,13 +100,13 @@ describe("ecosim tile visuals", () => {
     const leaking = visibleCatalogTiles()
       .filter(
         (tileDef) =>
-          tileLabel(tileDef, localizer).includes(kTileIdSeparator) || chipLabel(tileDef).includes(kTileIdSeparator)
+          tileLabel(tileDef, localizer).includes(kTileIdSeparator) || shownLabel(tileDef).includes(kTileIdSeparator)
       )
       .map((tileDef) => tileDef.tileId);
     assert.deepEqual(leaking, [], `tiles reading as a tile-id fragment: ${leaking.join(", ")}`);
   });
 
-  test("every visible tile reads in the default locale as its chip does, except where the app overrides the label", () => {
+  test("every visible tile reads in the default locale as it is shown, except where the app overrides the label", () => {
     const localizer = createDefaultLocalizer();
     const visible = [
       ...visibleCatalogTiles(),
@@ -118,9 +118,9 @@ describe("ecosim tile visuals", () => {
     assert.ok(overridden.length > 0, "the app overrides some labels, so the exception is exercised");
     const disagreeing = visible
       .filter((tileDef) => !appOverridesLabel(tileDef))
-      .filter((tileDef) => tileLabel(tileDef, localizer) !== chipLabel(tileDef))
-      .map((tileDef) => `${tileDef.tileId}: ${tileLabel(tileDef, localizer)} / ${chipLabel(tileDef)}`);
-    assert.deepEqual(disagreeing, [], `tiles whose name differs from their chip: ${disagreeing.join(", ")}`);
+      .filter((tileDef) => tileLabel(tileDef, localizer) !== shownLabel(tileDef))
+      .map((tileDef) => `${tileDef.tileId}: ${tileLabel(tileDef, localizer)} / ${shownLabel(tileDef)}`);
+    assert.deepEqual(disagreeing, [], `tiles whose name differs from the label shown: ${disagreeing.join(", ")}`);
   });
 
   test("every tile-visuals map entry targets a shipped catalog tile and carries an icon", () => {

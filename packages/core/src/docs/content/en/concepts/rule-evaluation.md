@@ -5,6 +5,10 @@ A brain is a list of rules. Each rule has two sides:
 - the **WHEN** side holds a condition, such as a sensor or a comparison;
 - the **DO** side holds an action, such as setting a variable or going to another page.
 
+To add a tile, select the **+** button of a side and choose a tile in the tile picker. To change a
+tile already in the rule, select it: the bar above the tile picker deletes it, or sets whether the
+next tile goes before it, in its place or after it.
+
 While the brain runs, it evaluates its rules again and again. Each time a rule is evaluated,
 its WHEN side is evaluated first. If the condition is true, the rule fires: its DO side carries
 out the action. If the condition is false, the rule does not fire, and its DO side is not
@@ -147,6 +151,9 @@ WHEN side. When the WHEN side ends with a shaper, what the DO side receives is d
 ## Child Rules
 
 A rule indented under another rule is its child rule, and the rule above it is its parent rule.
+To indent a rule, select its number, then the right arrow in the bar that opens. The same bar moves
+the rule up, down and back out, and deletes it.
+
 A child rule is evaluated only on the frames where its parent rule fires, and only after the
 parent's DO side has finished its action:
 

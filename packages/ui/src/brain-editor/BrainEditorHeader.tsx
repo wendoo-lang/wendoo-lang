@@ -154,8 +154,7 @@ function MenuIcon({ children }: { children: ReactNode }) {
  * host's panels and the editor's menu. It is one row in both its shapes: a toolbar
  * of groups, which cuts the names where they are too long for it, or with `isSlim`
  * a row 40 px high, where the names are edited and the documentation is opened from
- * the menu. Render it inside a `Dialog`, which
- * it names and describes.
+ * the menu. Render it inside a `Dialog`, which it names and describes.
  */
 export function BrainEditorHeader({
   isSlim,
