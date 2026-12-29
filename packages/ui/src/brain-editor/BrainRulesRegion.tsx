@@ -2,12 +2,14 @@ import type { ReactNode } from "react";
 import { LoadingIndicator } from "../ui/loading-indicator";
 import { kBrainDeskFill } from "./brain-desk";
 import { type RulesAreaStand, rulesAreaStand, useLatchedPage } from "./rules-latch";
-import { kBrainRulesAttribute } from "./rules-region";
+import { kBrainRulesAttribute, kRulesAwayAttribute } from "./rules-region";
 
 /** Props for {@link BrainRulesRegion}. */
 export interface BrainRulesRegionProps {
   /** What the region stands, from {@link rulesAreaStand}. */
   stand: RulesAreaStand;
+  /** Whether the side panel stands in the region's place, which leaves it laid out but out of sight and reach. */
+  isAway?: boolean;
   /** The rules, rendered only while `stand` is `"rules"`. */
   children: ReactNode;
 }
@@ -17,11 +19,11 @@ export interface BrainRulesRegionProps {
  * the `"rules"` stand; until then it marks itself busy and stands a loading
  * indicator in their place.
  */
-export function BrainRulesRegion({ stand, children }: BrainRulesRegionProps) {
+export function BrainRulesRegion({ stand, isAway = false, children }: BrainRulesRegionProps) {
   return (
     <section
-      {...{ [kBrainRulesAttribute]: "" }}
-      className="overflow-hidden grow rounded-lg"
+      {...{ [kBrainRulesAttribute]: "", ...(isAway && { [kRulesAwayAttribute]: "" }) }}
+      className="overflow-hidden grow rounded-lg data-rules-away:invisible"
       style={{
         background: `radial-gradient(130% 90% at 50% -10%, var(--color-brain-desk-glow) 0%, transparent 55%), radial-gradient(circle at center, rgba(255, 255, 255, 0.035) 1px, transparent 1.3px), ${kBrainDeskFill}`,
         backgroundSize: "100% 100%, 22px 22px, 100% 100%",
@@ -41,6 +43,8 @@ export function BrainRulesRegion({ stand, children }: BrainRulesRegionProps) {
 export interface LatchedBrainRulesRegionProps<T> {
   /** Identity of the page being shown, or undefined while there is no page. */
   shownPage: T | undefined;
+  /** As in {@link BrainRulesRegionProps}. */
+  isAway?: boolean;
   /** The rules of `shownPage`, rendered once they are latched on. */
   children: ReactNode;
 }
@@ -51,6 +55,11 @@ export interface LatchedBrainRulesRegionProps<T> {
  * the editor's chrome and the loading indicator, and the rules follow on the
  * next commit.
  */
-export function LatchedBrainRulesRegion<T>({ shownPage, children }: LatchedBrainRulesRegionProps<T>) {
-  return <BrainRulesRegion stand={rulesAreaStand(shownPage, useLatchedPage(shownPage))}>{children}</BrainRulesRegion>;
+export function LatchedBrainRulesRegion<T>({ shownPage, isAway, children }: LatchedBrainRulesRegionProps<T>) {
+  const stand = rulesAreaStand(shownPage, useLatchedPage(shownPage));
+  return (
+    <BrainRulesRegion stand={stand} isAway={isAway}>
+      {children}
+    </BrainRulesRegion>
+  );
 }

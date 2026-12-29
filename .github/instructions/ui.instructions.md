@@ -53,13 +53,13 @@ src/
     BrainEditorContext.tsx   BrainEditorConfig interface, BrainEditorProvider, useBrainEditorConfig
     BrainEditorDialog.tsx    Full editor: the dialog, its session, its history and its footer
     BrainEditorHeader.tsx    The editor's header in both its shapes: pages, names, undo/redo, the host's panels, the menu
-    put-away.ts              The attribute on what the editor puts away while the tile picker is open in a low space
+    put-away.ts              The attribute on what the editor puts away in a low space, for the tile picker or for typing in the side panel
     editor-session.ts        What a host sees of a session: edit reporting, the brain it is handed, whole-brain loads, footer chrome
     discard-guard.ts         Whether closing a modal session would lose user work
     edit-telemetry.ts        createEditTelemetryBatcher(): the history's edits counted into brain.edits bursts
     brain-editor-events.ts   BrainEditorEventProps, the editor's usage-event catalog, and trackBrainEditorEvent
-    BrainEditorSidePanel.tsx The side region beside the rules, holding what the host put in it
-    side-panel.ts            The side region's id, its lazy content latch, whether it holds the keyboard, and the classes it lays out with
+    BrainEditorSidePanel.tsx The side region beside or below the rules or in their place, holding what the host put in it
+    side-panel.ts            The side region's id, its lazy content latch, the classes it lays out with, and the keyboard in it
     BrainPageEditor.tsx      Page rules list with depth flattening
     BrainRuleEditor.tsx      WHEN/DO rule row
     association-panels.ts    Which tiles of a side belong together, read from the side's parse, for the panels behind them
@@ -102,7 +102,8 @@ src/
     hooks/
       useKeyboardUse.ts        Whether the last input was a key, for the keyboard ring
       useTileSelection.ts      Tile selection flow + factory tile handoff
-      useEditorShape.ts        How the window holds the editor, and whether its header and footer are slim
+      useShownSidePanel.ts     Whether the side panel is in sight, where it and the rules cannot both be
+      useEditorShape.ts        How the window holds the editor, whether its header and footer are slim, and where the side panel stands
       useCandidateStrip.ts     Oracle query, offering, search and placement for the picker
 ```
 
@@ -125,7 +126,7 @@ Host apps supply a `BrainEditorConfig` object with:
 | `getDefaultBrain`            | `() => IBrainDef`             | Optional factory for creating new empty brains          |
 | `onTileDocs` | `(tileDef: IBrainTileDef) => void` | Optional callback opening a tile's documentation (docs integration) |
 | `docsIntegration` | `{ isOpen, toggle, close }` | Optional docs sidebar controls for the editor toolbar |
-| `sidePanel` | `{ isOpen, toggle, content, label?, icon? }` | Optional side region laid out beside the rules, holding host-supplied content; `label` is what the host calls the region, which its toggle takes its accessible name from |
+| `sidePanel` | `{ isOpen, isOpenByDefault?, setOpen, content, label?, icon? }` | Optional side region laid out beside or below the rules, or in their place, holding host-supplied content; `label` is what the host calls the region, which its toggle takes its accessible name from; `setOpen` is told whether the press was made by touch |
 | `telemetry` | `TelemetryProvider` | Optional sink for the editor's usage events (see Usage Events below); absent, the editor reports none |
 
 ### CustomLiteralType
@@ -504,6 +505,36 @@ width.
   coarse pointer, whose buttons are wider. The header is one row in both shapes, and
   the full toolbar cuts long names with an ellipsis.
 
+- THE SIDE PANEL. An open one stands `beside` the rules from a window 1024 px wide
+  on; `below` them in a window at least 640 px wide and 880 px high; and
+  `in-rules-place` in every other, which is every phone. At 880 px a stacked editor
+  has 347 px of rules, which hold the tile picker with one whole rule above it, and
+  293 px of panel, about 150 of them the assistant's conversation.
+
+`useShownSidePanel` settles which of the two is in sight where only one can be. A panel
+the host has open by default alone gives way to the rules until the person asks for it.
+As a window loses the room for both, the one the keyboard is in stays, and the rules
+where it is in neither. The host is told of none of this, only of what the person
+presses, through `setOpen`.
+
+While the side panel stands in the rules' place:
+
+- The rules stay laid out under it (`kRulesAwayAttribute`), so they keep page, zoom
+  and scroll position, and a reveal still scrolls them. `visibility: hidden` takes
+  them out of the reach of Tab, of a screen reader and of `focus()`.
+- Going out of sight closes the tile picker and lets a marked rule go, keeping its
+  steps, so nothing of the rules listens for keys.
+- The panel's button in the header is the way back, in glyph and in name. So are a
+  page chosen, added or removed in the header's menus, and a place revealed for the
+  person. A reveal of an assistant's edit leaves the panel where it is.
+- In a low editor the header and the footer are put away while a text field of the
+  panel holds the keyboard. The panel may put away parts of its own then, marked with
+  the same attribute. While anything is away, a press elsewhere in the panel takes the
+  keyboard from the field only as it ends, so that the header coming back does not move what is
+  being pressed.
+- The dialog settles the keyboard as the rules go and come back, never leaving it on
+  what is out of sight.
+
 The full header holds the page's name, the brain's name, the panels with undo and
 redo, and the page controls with the menu. The slim header is a row 40 px high: one
 button with the page's name and number, which opens the list of pages; Undo and Redo;
@@ -620,12 +651,14 @@ stands in the layout that follows and takes no room in it.
 ## Bringing an Edit into View
 
 `EditedBrain.reveal(place)` is the one way into the rules from outside the
-editor. A place names a page, a rule, and the tiles of that rule to show, or the
-gap between two of them. The assistant's landed edits name the tiles they placed
-or the gap they left (`LandedEdit.tiles` in `packages/assistant-bridge`). Whether
-a landed edit moves the view at all is decided once, before `reveal` is called,
-by the assistant panel's workspaces. The person's own placing, undo and redo do
-not go through it.
+editor. Its second argument says that the person asked for the place, which
+brings back rules the side panel stands in the place of. A place names a page, a
+rule, and the tiles of that rule to show, or the gap between two of them. The
+assistant's landed edits name the tiles they placed or the gap they left
+(`LandedEdit.tiles` in `packages/assistant-bridge`). Whether a landed edit moves
+the view at all is decided once, before `reveal` is called, by the assistant
+panel's workspaces. The person's own placing, undo and redo do not go through
+it.
 
 `showReveal` (`brain-editor/rule-reveal.ts`) carries it out in the page:
 

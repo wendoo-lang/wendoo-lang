@@ -111,7 +111,9 @@ const assistant = createAssistant({
 - `renderGuide` draws a provider's guide: trusted markdown with links and nested lists.
 - `AssistantPanelStanding` and its functions say when the panel stands open in the brain
   editor: by default while a provider is in use, and as the person left it for a brain they
-  opened or closed it for. The app holds the value for as long as it runs.
+  opened or closed it for. `isPanelOpenByDefault` tells the two apart, for the editor's
+  `sidePanel.isOpenByDefault`. The app holds the value for as long as it runs. It also counts
+  the person's opens, and those made by touch, for `opensByPerson` and `opensByTouch`.
 - Call `assistant.stopAll()` when the editor closes. It stops the running turns
   and drops what waits behind them. A request held for a sign-in goes back in the box.
 - Call `assistant.forgetConversations()` when the person signed in to the app signs
@@ -284,6 +286,7 @@ src/
     ActivityIndicator.tsx           That a turn is running, and what it is at
     ChangeListView.tsx              The change list, folded under its counts
     ending-words.ts                 Why a turn was cut short, and what the person can do
+    last-press.ts                   Whether the last press was made by touch, for where the keyboard goes
     panel-standing.ts               Whether the panel stands open, by brain and by what the person did
     surface-change.ts               What the panel does as another surface comes to stand
   introduction/

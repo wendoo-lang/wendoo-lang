@@ -3,9 +3,10 @@ import {
   AssistantGlyph,
   brainKeyOf,
   isPanelOpen,
+  isPanelOpenByDefault,
   panelAtBrainChange,
   panelAtEditorOpening,
-  panelToggledByPerson,
+  panelSetByPerson,
 } from "@wendoo/assistant-panel";
 import type { BrainDef } from "@wendoo/core/app";
 import { useDocsSidebar } from "@wendoo/docs";
@@ -91,9 +92,11 @@ function DocsBrainEditorProvider({
   } = useDocsSidebar();
   const store = useEcosimEnvironment();
   const isAssistantOpen = isPanelOpen(panelStanding, brainKey);
-  const assistantOpensByPerson = panelStanding.opensByPerson;
-  const toggleAssistant = useCallback(
-    () => onPanelStandingChange((standing) => panelToggledByPerson(standing, brainKey)),
+  const { opensByPerson: assistantOpensByPerson, opensByTouch: assistantOpensByTouch } = panelStanding;
+  const isAssistantOpenByDefault = isPanelOpenByDefault(panelStanding, brainKey);
+  const setAssistantOpen = useCallback(
+    (isOpen: boolean, isByTouch: boolean) =>
+      onPanelStandingChange((standing) => panelSetByPerson(standing, brainKey, isOpen, isByTouch)),
     [brainKey, onPanelStandingChange]
   );
   useEffect(() => {
@@ -125,7 +128,8 @@ function DocsBrainEditorProvider({
       docsIntegration: { isOpen: isDocsOpen, toggle: toggleDocs, close: closeDocs, reportMode: reportEditorMode },
       sidePanel: {
         isOpen: isAssistantOpen,
-        toggle: toggleAssistant,
+        isOpenByDefault: isAssistantOpenByDefault,
+        setOpen: setAssistantOpen,
         label: entityName,
         icon: <AssistantGlyph />,
         content: (
@@ -134,6 +138,7 @@ function DocsBrainEditorProvider({
             workspaces={workspaces}
             assistant={assistant}
             opensByPerson={assistantOpensByPerson}
+            opensByTouch={assistantOpensByTouch}
           />
         ),
       },
@@ -153,8 +158,10 @@ function DocsBrainEditorProvider({
     closeDocs,
     reportEditorMode,
     isAssistantOpen,
-    toggleAssistant,
+    isAssistantOpenByDefault,
+    setAssistantOpen,
     assistantOpensByPerson,
+    assistantOpensByTouch,
   ]);
   return <BrainEditorProvider config={config}>{children}</BrainEditorProvider>;
 }

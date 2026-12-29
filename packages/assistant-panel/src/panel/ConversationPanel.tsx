@@ -1,6 +1,6 @@
 import type { ModelProvider } from "@wendoo/assistant-providers";
 import { scrollIntoScroller } from "@wendoo/ui/scroll-into-scroller";
-import { type ReactNode, useCallback, useMemo, useRef } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef } from "react";
 import type { BrainConversationState } from "../assistant/brain-conversation";
 import { seenNames } from "../assistant/seen-names";
 import { CopyControl } from "../conversation/CopyControl";
@@ -50,7 +50,9 @@ export interface ConversationPanelProps {
   /** Hand the keyboard to whatever stands around the panel. Answers whether anything took it. */
   onLeaveIntent?: (() => boolean) | undefined;
   /** How many times something the person did asked for the keyboard in the box. Absent lands it nowhere. */
-  opensByPerson?: number | undefined;
+  asksForKeyboard?: number | undefined;
+  /** How many times something done by touch asked for it, each of which lands the keyboard on the panel itself. */
+  asksByTouch: number;
 }
 
 /**
@@ -59,7 +61,7 @@ export interface ConversationPanelProps {
  * the person has scrolled up.
  */
 export function ConversationPanel(props: ConversationPanelProps) {
-  const { conversation, heldFor, name, switcher } = props;
+  const { conversation, asksByTouch, heldFor, name, switcher } = props;
   const { draft, turns, waiting } = conversation;
   const latest = useRef(props);
   latest.current = props;
@@ -69,6 +71,10 @@ export function ConversationPanel(props: ConversationPanelProps) {
   const newest = turns[turns.length - 1];
   const running = newest && !newest.ending ? newest : undefined;
   const isEmpty = turns.length === 0 && waiting.length === 0;
+
+  useEffect(() => {
+    if (asksByTouch > 0) surface.current?.focus({ preventScroll: true });
+  }, [asksByTouch]);
 
   /** Do what a control asked for that goes away with it, keeping the keyboard in the panel. */
   const act = useCallback((action: () => void): void => {
@@ -111,35 +117,34 @@ export function ConversationPanel(props: ConversationPanelProps) {
     >
       <ActivityAnnouncer activity={running?.activity} />
       <HeldAnnouncer standing={heldFor} />
-      <div
-        ref={scroller}
-        onScroll={noteScroll}
-        className="relative flex min-h-0 grow flex-col gap-5 overflow-y-auto px-3 py-4"
-      >
-        {isEmpty && (
-          <p data-assistant-resting className="text-muted-foreground text-sm">
-            Hi! What should we build?
-          </p>
-        )}
-        {turns.map((turn) => (
-          <TurnView key={turn.id} turn={turn} seen={seen} actions={actions} />
-        ))}
-        {waiting.map((ask) => (
-          <WaitingAskView
-            key={ask.id}
-            ask={ask}
-            onCancelAsk={(id) => act(() => props.onTakeBack(id))}
-            onSendNow={heldFor ? undefined : (id) => act(() => props.onSendNow(id))}
-          />
-        ))}
-        {heldFor && (
-          <HeldForSignIn
-            standing={heldFor}
-            onSignIn={props.onSignIn}
-            onCancel={props.onCancelSignIn}
-            onChooseProvider={() => props.onManage()}
-          />
-        )}
+      <div ref={scroller} onScroll={noteScroll} className="relative min-h-0 grow overflow-y-auto">
+        {/* The padding stands inside what scrolls, so that a low panel can give all its room to the box. */}
+        <div className="flex flex-col gap-5 px-3 py-4">
+          {isEmpty && (
+            <p data-assistant-resting className="text-muted-foreground text-sm">
+              Hi! What should we build?
+            </p>
+          )}
+          {turns.map((turn) => (
+            <TurnView key={turn.id} turn={turn} seen={seen} actions={actions} />
+          ))}
+          {waiting.map((ask) => (
+            <WaitingAskView
+              key={ask.id}
+              ask={ask}
+              onCancelAsk={(id) => act(() => props.onTakeBack(id))}
+              onSendNow={heldFor ? undefined : (id) => act(() => props.onSendNow(id))}
+            />
+          ))}
+          {heldFor && (
+            <HeldForSignIn
+              standing={heldFor}
+              onSignIn={props.onSignIn}
+              onCancel={props.onCancelSignIn}
+              onChooseProvider={() => props.onManage()}
+            />
+          )}
+        </div>
       </div>
       <RequestBox
         text={draft}
@@ -152,7 +157,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
         onLeave={() => {
           if (props.onLeaveIntent?.() !== true) surface.current?.focus();
         }}
-        opensByPerson={props.opensByPerson}
+        asksForKeyboard={props.asksForKeyboard}
       />
     </SurfaceFrame>
   );

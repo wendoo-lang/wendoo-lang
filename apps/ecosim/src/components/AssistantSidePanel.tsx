@@ -18,6 +18,8 @@ export interface AssistantSidePanelProps {
    * editor opened it, which lands the keyboard nowhere.
    */
   opensByPerson?: number | undefined;
+  /** How many of those opens were made by touch, which land the keyboard on the region instead. */
+  opensByTouch?: number | undefined;
 }
 
 /**
@@ -25,7 +27,13 @@ export interface AssistantSidePanelProps {
  * editing as the one an assistant turn may reach, and shows that brain's
  * conversation.
  */
-export function AssistantSidePanel({ fallbackName, workspaces, assistant, opensByPerson }: AssistantSidePanelProps) {
+export function AssistantSidePanel({
+  fallbackName,
+  workspaces,
+  assistant,
+  opensByPerson,
+  opensByTouch,
+}: AssistantSidePanelProps) {
   const edited = useEditedBrain();
   const editorConfig = useOptionalBrainEditorConfig();
   const brainSurface = useMemo(() => brainSurfaceOf(editorConfig, edited?.brainDef.catalog()), [editorConfig, edited]);
@@ -44,6 +52,7 @@ export function AssistantSidePanel({ fallbackName, workspaces, assistant, opensB
       name={edited?.brainDef.name() ?? fallbackName}
       onLeaveIntent={edited?.takeKeyboard}
       opensByPerson={opensByPerson}
+      opensByTouch={opensByTouch}
       brainSurface={brainSurface}
       brainPlaces={brainPlaces}
       libraryOffers={workspaces.libraryOffers}

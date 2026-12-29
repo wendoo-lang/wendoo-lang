@@ -14,6 +14,7 @@ import {
   PanelLeft,
   Pencil,
   Redo,
+  Rows3,
   Save,
   Undo,
 } from "lucide-react";
@@ -62,6 +63,18 @@ export interface HeaderPanel {
   toggle(): void;
 }
 
+/** What the header shows of the side panel. */
+export interface HeaderSidePanel {
+  readonly isOpen: boolean;
+  /** Whether it stands in the rules' place while it is open, which makes its button the way back to them. */
+  readonly isInRulesPlace: boolean;
+  /** The host's own name and glyph for it. */
+  readonly label?: string | undefined;
+  readonly icon?: ReactNode;
+  /** Opens or closes it. `isByTouch` is true for a press made with a finger or a pen. */
+  toggle(isByTouch: boolean): void;
+}
+
 export interface BrainEditorHeaderProps {
   /** Whether the header is one slim row, rather than the full toolbar. */
   isSlim: boolean;
@@ -78,8 +91,8 @@ export interface BrainEditorHeaderProps {
   canRedo: boolean;
   /** The documentation panel, where the host has one. */
   docs?: HeaderPanel | undefined;
-  /** The side panel, where the host has one, with the host's own name and glyph for it. */
-  sidePanel?: (HeaderPanel & { readonly label?: string; readonly icon?: ReactNode }) | undefined;
+  /** The side panel, where the host has one. */
+  sidePanel?: HeaderSidePanel | undefined;
   /** What the menu holds, in the groups it stands in. */
   actions: readonly (readonly BrainMenuAction[])[];
   /** Shows the page before or after the one shown. */
@@ -169,6 +182,8 @@ export function BrainEditorHeader({
   const [menuIsOpen, setMenuIsOpen] = useState(false);
   const fieldRef = useRef<HTMLInputElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
+  /** The kind of pointer the side panel's button was last pressed with. */
+  const pressedWithRef = useRef("mouse");
 
   const editName = (kind: NameKind) => {
     if ((kind === "page" ? pageDef : brainDef) !== undefined) setEdited({ kind, text: names[kind] });
@@ -244,16 +259,29 @@ export function BrainEditorHeader({
     );
   });
 
+  const isWayToRules = sidePanel?.isOpen === true && sidePanel.isInRulesPlace;
   const sidePanelButton = sidePanel && (
     <Button
       className={isSlim ? kSlimButtonClasses : kToolButtonClasses}
-      onClick={sidePanel.toggle}
-      title={sidePanel.label ?? "Side panel"}
-      aria-label={sidePanelToggleLabel(sidePanel.label)}
-      aria-expanded={sidePanel.isOpen}
-      aria-controls={kSidePanelRegionId}
+      onPointerDown={(event) => {
+        pressedWithRef.current = event.pointerType;
+      }}
+      // A control pressed from the keyboard reports a click of no presses.
+      onClick={(event) => sidePanel.toggle(event.detail > 0 && pressedWithRef.current !== "mouse")}
+      {...(isWayToRules
+        ? { title: "Rules", "aria-label": "Show the rules" }
+        : {
+            title: sidePanel.label ?? "Side panel",
+            "aria-label": sidePanelToggleLabel(sidePanel.label),
+            "aria-expanded": sidePanel.isOpen,
+            "aria-controls": kSidePanelRegionId,
+          })}
     >
-      {sidePanel.icon ?? <PanelLeft className="h-4 w-4" aria-hidden="true" />}
+      {isWayToRules ? (
+        <Rows3 className="h-4 w-4" aria-hidden="true" />
+      ) : (
+        (sidePanel.icon ?? <PanelLeft className="h-4 w-4" aria-hidden="true" />)
+      )}
     </Button>
   );
 

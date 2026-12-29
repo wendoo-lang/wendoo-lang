@@ -828,11 +828,78 @@ The panel is a request box with results above it.
 | Finished | the final message, then the change list, folded |
 | Ended otherwise | one line saying why, what the person can do, then the change list |
 
-With a provider in use, the brain editor opens with the panel open. With none, it opens
-with the panel closed. Once the person has opened or closed the panel for a brain, it
+With a provider in use, the brain editor opens with the panel open, where the window has
+room for it and the rules; where it has not, the editor opens on the rules. With no
+provider in use it opens with the panel closed. Once the person has opened or closed the panel for a brain, it
 stands as they left it whenever that brain is opened again while the app runs. This is
 decided as the editor opens: choosing or removing a provider later neither opens nor
 closes the panel. A panel that opens by itself leaves the keyboard with the editor.
+
+### Where the panel stands
+
+| Window | The open panel stands |
+| --- | --- |
+| at least 1024 px wide | beside the rules |
+| narrower, at least 640 px wide and 880 px high: a tablet held upright | below the rules, with 45% of the height |
+| any other: a phone either way, a low or a narrow window | in the rules' place |
+
+880 px is the height from which both parts serve: the rules hold the tile picker with
+one whole rule above it, and the conversation has about 150 px. The window decides, not
+the device and not the on-screen keyboard, so nothing switches as a keyboard slides in.
+
+**In the rules' place** the editor shows either the assistant or the rules:
+
+- The panel's button in the editor's header switches, and while the assistant is shown
+  it is the way back to the rules, in its glyph and its name. Undo, Redo, the pages and
+  the menu stay beside it.
+- The rules keep their page, zoom and scroll position, out of reach of Tab, the keys and
+  a screen reader. Showing the assistant closes the tile picker and lets a marked rule
+  go, keeping its steps.
+- Choosing a page shows the rules, and so does tapping a rule or a page the assistant
+  names, which is then brought into view.
+- A turn goes on whichever is shown. An edit does not switch to the rules by itself. It
+  brings its rule into view out of sight, so the rules come back at the last one.
+
+**A window that changes** while the editor is open, as a phone or a tablet is turned or a
+window resized:
+
+- Where it loses the room for both, the one the keyboard is in stays in sight, and the
+  rules where it is in neither.
+- Between windows without room for both, nothing changes.
+- Where it gains the room, both are in sight if the panel is open, by the person or by
+  default.
+- None of this counts as the person opening or closing the panel, so none of it is
+  remembered.
+
+**The keyboard.** What the person does in the panel or to open it may end with the keyboard
+in the request box: opening it, a new conversation, taking a waiting request back, a
+provider set up or its dialog closed. After a mouse or a key it goes to the box. After a
+touch it goes to the panel, since only a tap on the box itself is to raise an on-screen
+keyboard; a request taken back stands in the box, ready to be tapped. The press decides,
+not the device. As the rules come back the keyboard stays on the button, or goes to the
+page's selected cell.
+
+**Typing in little room.** Where the panel stands in the rules' place and the editor is
+low (`docs/specs/dial-picker.md`, "Low spaces"), its header and footer are put away while
+the box holds the keyboard, and return when it is let go. In a panel less than 240 px high,
+wherever it stands, the box is one line high and grows to two, and the panel's own header
+is put away with the editor's while the box holds the keyboard.
+
+The conversation, without an on-screen keyboard and with one of the height given:
+
+| Window | Conversation | Typing |
+| --- | --- | --- |
+| 320 x 568 | 308 px | 154 px (250 px) |
+| 360 x 640 | 380 px | 176 px (300 px) |
+| 375 x 667 | 407 px | 243 px (260 px) |
+| 390 x 844 | 584 px | 344 px (336 px) |
+| 667 x 375 | 135 px | 104 px (200 px), 59 px (245 px) |
+| 844 x 390 | 150 px | 119 px (200 px), 74 px (245 px) |
+| 768 x 1024 | 208 px | 162 px (320 px) |
+| 1014 x 620 | 348 px | |
+
+A second line typed takes 18 px of it. The 245 px are a keyboard with a browser's address
+bar beside it.
 
 ### The activity indicator
 

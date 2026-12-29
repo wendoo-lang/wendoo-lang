@@ -64,7 +64,7 @@ export function brainPlacesOf(
     hasPage: (pageId: string): boolean => holdsPage(brainDef, pageId),
     reveal: (place: EditedBrainPlace): void => {
       workspaces.notePersonInteraction(brainDef.id());
-      reveal(place);
+      reveal(place, true);
     },
     onChange: (listener: () => void): (() => void) => history.onChange(() => listener()),
   };

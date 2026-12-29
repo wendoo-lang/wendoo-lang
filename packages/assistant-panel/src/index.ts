@@ -19,9 +19,10 @@ export {
   brainKeyOf,
   initialPanelStanding,
   isPanelOpen,
+  isPanelOpenByDefault,
   panelAtBrainChange,
   panelAtEditorOpening,
-  panelToggledByPerson,
+  panelSetByPerson,
 } from "./panel/panel-standing";
 export type { AssistantSettingsProps } from "./settings/AssistantSettings";
 export { AssistantSettings } from "./settings/AssistantSettings";

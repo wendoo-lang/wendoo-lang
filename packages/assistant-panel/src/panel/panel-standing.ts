@@ -13,6 +13,8 @@ export interface AssistantPanelStanding {
   readonly isOpenForNoBrain: boolean;
   /** How many times the person opened the panel for the brain the editor holds; absent while they have not. */
   readonly opensByPerson: number | undefined;
+  /** How many of those opens were made by touch. */
+  readonly opensByTouch: number;
 }
 
 /** The standing before the editor is first opened. */
@@ -21,6 +23,7 @@ export const initialPanelStanding: AssistantPanelStanding = {
   leftByBrain: {},
   isOpenForNoBrain: false,
   opensByPerson: undefined,
+  opensByTouch: 0,
 };
 
 /** Whether the panel stands open for the brain `brainKey` names, or for none when it is absent. */
@@ -34,21 +37,33 @@ export function panelAtEditorOpening(
   standing: AssistantPanelStanding,
   isProviderInUse: boolean
 ): AssistantPanelStanding {
-  return { ...standing, opensByDefault: isProviderInUse, opensByPerson: undefined };
+  return { ...standing, opensByDefault: isProviderInUse, opensByPerson: undefined, opensByTouch: 0 };
 }
 
-/** The standing once the person has opened or closed the panel for the brain `brainKey` names, or for none when it is absent. */
-export function panelToggledByPerson(
+/** Whether the panel stands open for the brain `brainKey` names without the person having opened it. */
+export function isPanelOpenByDefault(standing: AssistantPanelStanding, brainKey: string | undefined): boolean {
+  return brainKey !== undefined && standing.leftByBrain[brainKey] === undefined && standing.opensByDefault;
+}
+
+/**
+ * The standing once the person has opened or closed the panel for the brain
+ * `brainKey` names, or for none when it is absent, by touch where `isByTouch`
+ * says so. Opening one that is open by default counts as an open.
+ */
+export function panelSetByPerson(
   standing: AssistantPanelStanding,
-  brainKey: string | undefined
+  brainKey: string | undefined,
+  isOpen: boolean,
+  isByTouch = false
 ): AssistantPanelStanding {
-  const isOpen = !isPanelOpen(standing, brainKey);
   const opensByPerson = isOpen ? (standing.opensByPerson ?? 0) + 1 : standing.opensByPerson;
-  if (brainKey === undefined) return { ...standing, isOpenForNoBrain: isOpen, opensByPerson };
-  return { ...standing, leftByBrain: { ...standing.leftByBrain, [brainKey]: isOpen }, opensByPerson };
+  const opensByTouch = standing.opensByTouch + (isOpen && isByTouch ? 1 : 0);
+  const counted = { ...standing, opensByPerson, opensByTouch };
+  if (brainKey === undefined) return { ...counted, isOpenForNoBrain: isOpen };
+  return { ...counted, leftByBrain: { ...standing.leftByBrain, [brainKey]: isOpen } };
 }
 
 /** The standing once the editor holds another brain, or none. */
 export function panelAtBrainChange(standing: AssistantPanelStanding): AssistantPanelStanding {
-  return standing.opensByPerson === undefined ? standing : { ...standing, opensByPerson: undefined };
+  return standing.opensByPerson === undefined ? standing : { ...standing, opensByPerson: undefined, opensByTouch: 0 };
 }

@@ -1,4 +1,5 @@
 import { kBrainDeskFill } from "@wendoo/ui/brain-editor/brain-desk";
+import { kPutAwayAttribute } from "@wendoo/ui/brain-editor/put-away";
 import type { ButtonHTMLAttributes, ReactNode, RefObject } from "react";
 
 /** What stands in the assistant's region, and what heads it. */
@@ -11,16 +12,24 @@ export interface SurfaceFrameProps {
   ref?: RefObject<HTMLDivElement | null> | undefined;
 }
 
-/** The desk the assistant's region stands on, headed by the entity it is about. It can hold the keyboard itself. */
+/**
+ * The desk the assistant's region stands on, headed by the entity it is about. It
+ * can hold the keyboard itself, and is the size container `assistant`. While it is
+ * less than 240 px high and a text field in it holds the keyboard, it stands no
+ * header.
+ */
 export function SurfaceFrame({ name, controls, children, ref }: SurfaceFrameProps) {
   return (
     <div
       ref={ref}
       tabIndex={-1}
-      className="relative flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border outline-none"
+      className="group/assistant [container:assistant/size] relative flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border outline-none"
       style={{ background: kBrainDeskFill }}
     >
-      <header className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
+      <header
+        {...{ [kPutAwayAttribute]: "typing" }}
+        className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2 [@container_assistant_(height<240px)]:group-has-[textarea:focus]/assistant:hidden"
+      >
         <span className="h-8 w-8 shrink-0 rounded-full border border-border bg-muted" aria-hidden="true" />
         <span data-assistant-entity className="grow truncate text-sm font-semibold text-card-foreground">
           {name}

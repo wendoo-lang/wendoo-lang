@@ -9,7 +9,7 @@ The assistant is a helper in the brain editor. Ask it in your own words:
 
 ## Ask It
 
-1. **Open a brain.** The speech bubble at the top of the editor shows and hides the assistant.
+1. **Open a brain.** The speech bubble at the top of the editor shows and hides the assistant. On a phone the assistant takes the place of the rules, and the button in the same spot brings them back.
 2. **Write what you want**, and send it.
 3. **Read the answer.** Under it is a list of the rules that were added, changed or removed.
 

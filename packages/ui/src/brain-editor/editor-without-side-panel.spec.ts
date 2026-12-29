@@ -53,13 +53,13 @@ describe("the editor without a side region", () => {
   });
 
   test("renders with a side panel configured and closed", () => {
-    const config = hostConfig({ isOpen: false, toggle: () => {}, content: null });
+    const config = hostConfig({ isOpen: false, setOpen: () => {}, content: null });
     assert.equal(typeof renderEditor(config), "string");
   });
 
   test("renders with content that reads the brain being edited", () => {
     const read: { brain?: unknown } = {};
-    const config = hostConfig({ isOpen: true, toggle: () => {}, content: readingContent(read) });
+    const config = hostConfig({ isOpen: true, setOpen: () => {}, content: readingContent(read) });
 
     assert.equal(typeof renderEditor(config), "string");
     assert.equal(read.brain, undefined, "portaled content stands nothing in a server render");
@@ -83,7 +83,7 @@ describe("what the editor stands over its side region", () => {
   });
 
   test("stands the rules, then the region, then the buttons, which is the order a stacked editor reads in", () => {
-    const box = dialogSource.indexOf("kSidePanelLayoutClasses}>");
+    const box = dialogSource.indexOf("className={sidePanelLayoutClasses(");
     const rules = dialogSource.indexOf("{rulesRegion}", box);
     const region = dialogSource.indexOf("<BrainEditorSidePanel", box);
     const buttons = dialogSource.indexOf("<DialogFooter", box);

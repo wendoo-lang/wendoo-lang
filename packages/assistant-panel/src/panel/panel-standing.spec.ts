@@ -12,9 +12,10 @@ import {
   brainKeyOf,
   initialPanelStanding,
   isPanelOpen,
+  isPanelOpenByDefault,
   panelAtBrainChange,
   panelAtEditorOpening,
-  panelToggledByPerson,
+  panelSetByPerson,
 } from "./panel-standing";
 
 describe("the assistant panel's standing", () => {
@@ -27,7 +28,7 @@ describe("the assistant panel's standing", () => {
   });
 
   test("a panel the person closed stays closed for that brain alone", () => {
-    const closed = panelToggledByPerson(panelAtEditorOpening(initialPanelStanding, true), "a");
+    const closed = panelSetByPerson(panelAtEditorOpening(initialPanelStanding, true), "a", false);
     assert.equal(isPanelOpen(closed, "a"), false);
     const reopened = panelAtEditorOpening(closed, true);
     assert.equal(isPanelOpen(reopened, "a"), false);
@@ -35,7 +36,7 @@ describe("the assistant panel's standing", () => {
   });
 
   test("a panel the person opened stays open for that brain alone", () => {
-    const opened = panelToggledByPerson(panelAtEditorOpening(initialPanelStanding, false), "a");
+    const opened = panelSetByPerson(panelAtEditorOpening(initialPanelStanding, false), "a", true);
     assert.equal(isPanelOpen(opened, "a"), true);
     const reopened = panelAtEditorOpening(opened, false);
     assert.equal(isPanelOpen(reopened, "a"), true);
@@ -44,9 +45,19 @@ describe("the assistant panel's standing", () => {
 
   test("a project and its copy, whose brains share their ids, have standings of their own", () => {
     const original = brainKeyOf("original", "a");
-    const closed = panelToggledByPerson(panelAtEditorOpening(initialPanelStanding, true), original);
+    const closed = panelSetByPerson(panelAtEditorOpening(initialPanelStanding, true), original, false);
     assert.equal(isPanelOpen(closed, brainKeyOf("copy", "a")), true);
     assert.equal(isPanelOpen(panelAtEditorOpening(closed, true), original), false);
+  });
+
+  test("tells a panel open by default from one the person opened, and counts opening the first as an open", () => {
+    const byDefault = panelAtEditorOpening(initialPanelStanding, true);
+    assert.equal(isPanelOpenByDefault(byDefault, "a"), true);
+    const asked = panelSetByPerson(byDefault, "a", true);
+    assert.equal(isPanelOpen(asked, "a"), true);
+    assert.equal(isPanelOpenByDefault(asked, "a"), false);
+    assert.equal(asked.opensByPerson, 1);
+    assert.equal(isPanelOpenByDefault(panelAtEditorOpening(initialPanelStanding, false), "a"), false);
   });
 
   // The editor holds no brain while it is closing, so a default that reached
@@ -58,15 +69,26 @@ describe("the assistant panel's standing", () => {
   test("only an open the person made counts as theirs", () => {
     const byDefault = panelAtEditorOpening(initialPanelStanding, true);
     assert.equal(byDefault.opensByPerson, undefined);
-    const closed = panelToggledByPerson(byDefault, "a");
+    const closed = panelSetByPerson(byDefault, "a", false);
     assert.equal(closed.opensByPerson, undefined);
-    const opened = panelToggledByPerson(closed, "a");
+    const opened = panelSetByPerson(closed, "a", true);
     assert.equal(opened.opensByPerson, 1);
-    assert.equal(panelToggledByPerson(panelToggledByPerson(opened, "a"), "a").opensByPerson, 2);
+    assert.equal(panelSetByPerson(panelSetByPerson(opened, "a", false), "a", true).opensByPerson, 2);
+  });
+
+  test("an open made by touch is counted as such, and a close by touch is not", () => {
+    const byKey = panelSetByPerson(panelAtEditorOpening(initialPanelStanding, false), "a", true);
+    assert.equal(byKey.opensByTouch, 0);
+    const closedByTouch = panelSetByPerson(byKey, "a", false, true);
+    assert.equal(closedByTouch.opensByTouch, 0);
+    const openedByTouch = panelSetByPerson(closedByTouch, "a", true, true);
+    assert.deepEqual([openedByTouch.opensByPerson, openedByTouch.opensByTouch], [2, 1]);
+    assert.equal(panelAtEditorOpening(openedByTouch, true).opensByTouch, 0);
+    assert.equal(panelAtBrainChange(openedByTouch).opensByTouch, 0);
   });
 
   test("the person's count ends with the opening and with the brain it was made in", () => {
-    const opened = panelToggledByPerson(panelAtEditorOpening(initialPanelStanding, false), "a");
+    const opened = panelSetByPerson(panelAtEditorOpening(initialPanelStanding, false), "a", true);
     assert.equal(panelAtEditorOpening(opened, true).opensByPerson, undefined);
     assert.equal(panelAtBrainChange(opened).opensByPerson, undefined);
     assert.equal(isPanelOpen(panelAtBrainChange(opened), "a"), true);

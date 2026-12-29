@@ -57,20 +57,27 @@ interface Stand {
   readonly edited: EditedBrain;
   readonly workspaces: EditedBrainWorkspaces;
   readonly revealed: EditedBrainPlace[];
+  /** Whether each of them was shown as something the person asked to see. */
+  readonly asked: (boolean | undefined)[];
   readonly noted: string[];
 }
 
 /** Stand `brainDef` as the brain being edited, watching what it is asked to show and to record. */
 function standing(brainDef: BrainDef): Stand {
   const revealed: EditedBrainPlace[] = [];
+  const asked: Stand["asked"] = [];
   const noted: string[] = [];
   return {
     revealed,
+    asked,
     noted,
     edited: {
       brainDef,
       history: undefined as never,
-      reveal: (place) => revealed.push(place),
+      reveal: (place, isAskedByPerson) => {
+        revealed.push(place);
+        asked.push(isAskedByPerson);
+      },
       takeKeyboard: () => false,
     },
     workspaces: {
@@ -172,6 +179,7 @@ describe("showing a place the person tapped", () => {
     brainPlacesOf(stand.edited, stand.workspaces)?.reveal({ pageId: "page-0", ruleId: "rule-b" });
 
     assert.deepEqual(stand.revealed, [{ pageId: "page-0", ruleId: "rule-b" }]);
+    assert.deepEqual(stand.asked, [true]);
   });
 
   test("records the person's own reaching for it, so the view is left alone", () => {

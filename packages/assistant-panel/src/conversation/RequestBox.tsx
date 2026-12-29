@@ -25,13 +25,12 @@ export function intentKeyAction(key: string, shiftKey: boolean, isComposing: boo
 }
 
 /**
- * Land the keyboard in `box` for an open the person asked for, leaving what
- * stands around the box scrolled where it is. `opens` counts the opens the
- * person asked for; an absent count is an open they did not ask for, which
- * lands the keyboard nowhere.
+ * Land the keyboard in `box` for something the person did, leaving what stands
+ * around the box scrolled where it is. `asks` counts what they did that asks for
+ * it; an absent count lands the keyboard nowhere.
  */
-export function landKeyboardInIntent(box: HTMLTextAreaElement | null, opens: number | undefined): void {
-  if (opens === undefined) return;
+export function landKeyboardInIntent(box: HTMLTextAreaElement | null, asks: number | undefined): void {
+  if (asks === undefined) return;
   box?.focus({ preventScroll: true });
 }
 
@@ -49,11 +48,11 @@ export interface RequestBoxProps {
    * How many times something the person did asked for the keyboard here. Each
    * new count lands it in the box; absent lands it nowhere.
    */
-  opensByPerson?: number | undefined;
+  asksForKeyboard?: number | undefined;
 }
 
 /** The box the next request is typed into, with the control that sends it or stops the running turn. */
-export function RequestBox({ text, onTextChange, onSend, onStop, onLeave, opensByPerson }: RequestBoxProps) {
+export function RequestBox({ text, onTextChange, onSend, onStop, onLeave, asksForKeyboard }: RequestBoxProps) {
   const box = useRef<HTMLTextAreaElement>(null);
   const latest = useRef({ text, onSend, onLeave });
   latest.current = { text, onSend, onLeave };
@@ -79,15 +78,16 @@ export function RequestBox({ text, onTextChange, onSend, onStop, onLeave, opensB
   }, []);
 
   useEffect(() => {
-    landKeyboardInIntent(box.current, opensByPerson);
-  }, [opensByPerson]);
+    landKeyboardInIntent(box.current, asksForKeyboard);
+  }, [asksForKeyboard]);
 
   return (
     <div className="flex shrink-0 items-end gap-2 border-t border-border p-2">
       <textarea
         ref={box}
         data-assistant-intent
-        className="min-h-16 grow resize-none rounded-md border border-input bg-background px-2 py-1.5 text-sm text-foreground placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:text-base"
+        // In a panel too low for two lines it is one line high, and grows to two as it is typed in.
+        className="min-h-16 grow resize-none rounded-md border border-input bg-background px-2 py-1.5 text-sm text-foreground placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:text-base [@container_assistant_(height<240px)]:h-11 [@container_assistant_(height<240px)]:max-h-16 [@container_assistant_(height<240px)]:min-h-11 [@container_assistant_(height<240px)]:supports-[field-sizing:content]:field-sizing-content [@container_assistant_(height<240px)]:supports-[field-sizing:content]:h-auto"
         rows={2}
         value={text}
         onChange={(event) => onTextChange(event.target.value)}

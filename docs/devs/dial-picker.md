@@ -40,7 +40,8 @@ rules clear, down to 50 px, and then the arc flatter to keep one clear.
 and the picker's bar, with `search`. The editor's dialog is a size container named
 `brain-editor`, and one container query in `ui.css` leaves the marked elements out of
 the layout while the container is less than 520 px high and the picker, or its search
-box, stands in it. No component holds a state for this. `:focus-within` keeps what
+box, stands in it, or while a text field of a side panel in the rules' place holds the
+keyboard. No component holds a state for this. `:focus-within` keeps what
 holds the keyboard.
 
 The picker measures its own height, since its bar may be away, and shows the armed

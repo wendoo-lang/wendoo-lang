@@ -1,17 +1,19 @@
 /**
  * Pins the editor's side region: when its content is put in, what a closed
- * region does with the space and the keyboard, and where an open one lays out
- * at a narrow editor and at a wide one.
+ * region does with the space and the keyboard, and how an open one lays out in
+ * each of its three places.
  */
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { sidePanelIsShown } from "./hooks/useShownSidePanel";
 import {
   keyboardIsInSidePanel,
-  kSidePanelLayoutClasses,
+  kInRulesPlaceAttribute,
   kSidePanelRegionId,
+  sidePanelLayoutClasses,
   sidePanelRegionClasses,
   sidePanelToggleLabel,
   standsSidePanelContent,
@@ -32,53 +34,77 @@ describe("what the side region holds", () => {
 });
 
 describe("the closed side region", () => {
-  test("is laid out nowhere rather than moved out of view", () => {
-    const closed = sidePanelRegionClasses(false);
-    assert.match(closed, /(^|\s)hidden(\s|$)/);
-    assert.doesNotMatch(closed, /translate|opacity|invisible/);
-  });
-
-  test("claims no space the rules could have had, at any width", () => {
-    assert.doesNotMatch(sidePanelRegionClasses(false), /(^|\s)(lg:)?(flex|basis-\[|w-80)(\s|$)/);
-  });
+  for (const place of ["beside", "below", "in-rules-place"] as const) {
+    test(`is laid out nowhere rather than moved out of view, where an open one stands ${place}`, () => {
+      const closed = sidePanelRegionClasses(false, place);
+      assert.match(closed, /(^|\s)hidden(\s|$)/);
+      assert.doesNotMatch(closed, /translate|opacity|invisible/);
+      assert.doesNotMatch(closed, /(^|\s)(flex|absolute|basis-\[\S+|w-80)(\s|$)/);
+    });
+  }
 });
 
 describe("the open side region", () => {
-  test("stands at every width, narrow ones included", () => {
-    const open = sidePanelRegionClasses(true);
+  test("below the rules takes a bounded share of the height, rather than growing with what it holds", () => {
+    const open = sidePanelRegionClasses(true, "below");
     assert.match(open, /(^|\s)flex(\s|$)/);
-    assert.doesNotMatch(open, /(^|\s)hidden(\s|$)/);
-  });
-
-  test("takes a bounded share of the height it is stacked in, rather than growing with what it holds", () => {
-    const open = sidePanelRegionClasses(true);
     assert.match(open, /(^|\s)basis-\[\d+%\](\s|$)/);
     assert.match(open, /(^|\s)grow-0(\s|$)/);
     assert.match(open, /(^|\s)shrink-0(\s|$)/);
+    assert.match(sidePanelLayoutClasses("below"), /(^|\s)flex-col(\s|$)/);
   });
 
-  test("takes its own column at its side of the rules once there is room for both across", () => {
-    const open = sidePanelRegionClasses(true);
-    assert.match(open, /(^|\s)lg:w-80(\s|$)/);
-    assert.match(open, /(^|\s)lg:basis-auto(\s|$)/);
-    assert.match(open, /(^|\s)lg:order-first(\s|$)/);
+  test("beside the rules takes a column of its own at their side", () => {
+    const open = sidePanelRegionClasses(true, "beside");
+    assert.match(open, /(^|\s)flex(\s|$)/);
+    assert.match(open, /(^|\s)w-80(\s|$)/);
+    assert.match(open, /(^|\s)order-first(\s|$)/);
+    assert.doesNotMatch(open, /basis-/);
+    assert.match(sidePanelLayoutClasses("beside"), /(^|\s)flex-row(\s|$)/);
   });
 
-  test("scrolls nothing of its own, leaving that to what it holds", () => {
-    assert.match(sidePanelRegionClasses(true), /(^|\s)overflow-hidden(\s|$)/);
+  test("in the rules' place fills the box it shares with them, which it is placed by", () => {
+    const open = sidePanelRegionClasses(true, "in-rules-place");
+    assert.match(open, /(^|\s)flex(\s|$)/);
+    assert.match(open, /(^|\s)absolute inset-0(\s|$)/);
+    assert.match(sidePanelLayoutClasses("in-rules-place"), /(^|\s)relative(\s|$)/);
+  });
+
+  test("scrolls nothing of its own, and stands in a box that shrinks under what it holds", () => {
+    for (const place of ["beside", "below", "in-rules-place"] as const) {
+      assert.match(sidePanelRegionClasses(true, place), /(^|\s)overflow-hidden(\s|$)/);
+      assert.match(sidePanelLayoutClasses(place), /(^|\s)grow(\s|$)/);
+      assert.match(sidePanelLayoutClasses(place), /(^|\s)min-h-0(\s|$)/);
+    }
   });
 });
 
-describe("the box holding the rules and the side region", () => {
-  test("stacks them until there is room for both across, and stands them in a row from there", () => {
-    assert.match(kSidePanelLayoutClasses, /(^|\s)flex-col(\s|$)/);
-    assert.match(kSidePanelLayoutClasses, /(^|\s)lg:flex-row(\s|$)/);
+describe("which open side region is in sight", () => {
+  const byPerson = { isOpen: true, isOpenByDefault: false };
+  const byDefault = { isOpen: true, isOpenByDefault: true };
+
+  test("every one, where there is room for the rules as well", () => {
+    for (const place of ["beside", "below"] as const) {
+      assert.equal(sidePanelIsShown(byDefault, place, undefined), true);
+      assert.equal(sidePanelIsShown(byPerson, place, "rules"), true);
+    }
   });
 
-  test("is the editor's one growing box, and shrinks under what it holds", () => {
-    assert.match(kSidePanelLayoutClasses, /(^|\s)grow(\s|$)/);
-    assert.match(kSidePanelLayoutClasses, /(^|\s)min-h-0(\s|$)/);
+  test("in the rules' place, one the person opened and none that is open by default alone", () => {
+    assert.equal(sidePanelIsShown(byPerson, "in-rules-place", undefined), true);
+    assert.equal(sidePanelIsShown(byDefault, "in-rules-place", undefined), false);
   });
+
+  test("in the rules' place, whichever of the two was settled to hold it, while the region is open", () => {
+    assert.equal(sidePanelIsShown(byPerson, "in-rules-place", "rules"), false);
+    assert.equal(sidePanelIsShown(byDefault, "in-rules-place", "panel"), true);
+    assert.equal(sidePanelIsShown({ isOpen: false, isOpenByDefault: false }, "in-rules-place", "panel"), false);
+  });
+});
+
+test("ui.css knows a region in the rules' place by the attribute it carries", () => {
+  const css = readFileSync(fileURLToPath(new URL("../ui.css", import.meta.url)), "utf8");
+  assert.ok(css.includes(`[${kInRulesPlaceAttribute}]`));
 });
 
 describe("what the control toggling the side region is called", () => {

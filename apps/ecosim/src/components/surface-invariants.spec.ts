@@ -46,12 +46,8 @@ describe("the assistant region opens and takes the keyboard only when it should"
     assert.ok(uses[0] > from && uses[0] < to, `${change} stands in ${start}`);
   }
 
-  test("ProjectView.tsx counts an open as the person's nowhere but in the region's toggle", () => {
-    assertOnlyWithin(
-      "panelToggledByPerson",
-      "const toggleAssistant = useCallback(",
-      "[brainKey, onPanelStandingChange]"
-    );
+  test("ProjectView.tsx counts an open as the person's nowhere but where they open and close the region", () => {
+    assertOnlyWithin("panelSetByPerson", "const setAssistantOpen = useCallback(", "[brainKey, onPanelStandingChange]");
   });
 
   test("ProjectView.tsx starts the count over for the brain the editor stands, so a restored open takes no keyboard", () => {

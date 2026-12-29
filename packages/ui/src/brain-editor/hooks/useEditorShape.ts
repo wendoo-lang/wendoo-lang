@@ -8,11 +8,19 @@ import { useLayoutEffect, useState, useSyncExternalStore } from "react";
  */
 export type EditorWindow = "roomy" | "narrow" | "low";
 
+/**
+ * Where an open side panel stands: `beside` the rules, `below` them, or
+ * `in-rules-place`, where the editor shows either the one or the other.
+ */
+export type SidePanelPlace = "beside" | "below" | "in-rules-place";
+
 /** The shape the brain editor stands in. */
 export interface EditorShape {
   readonly window: EditorWindow;
   /** Whether the header and the footer each are one slim row, rather than the full toolbar and footer. */
   readonly isSlim: boolean;
+  /** Where the side panel stands while it is open. */
+  readonly sidePanelPlace: SidePanelPlace;
 }
 
 /**
@@ -25,9 +33,18 @@ const kFullToolbarWidth = { fine: 916, coarse: 1024 } as const;
 const kLowQuery = "(height < 560px)";
 const kNarrowQuery = "(width < 40rem)";
 const kCoarseQuery = "(pointer: coarse)";
+/** A window with room for the rules and the side panel side by side. */
+const kBesideQuery = "(width >= 64rem)";
+/**
+ * A window with room for the rules and the side panel one above the other: the
+ * rules then hold the tile picker with one whole rule above it.
+ */
+const kBelowQuery = "(width >= 40rem) and (height >= 880px)";
 
 function subscribe(onChange: () => void): () => void {
-  const queries = [kLowQuery, kNarrowQuery, kCoarseQuery].map((query) => window.matchMedia(query));
+  const queries = [kLowQuery, kNarrowQuery, kCoarseQuery, kBesideQuery, kBelowQuery].map((query) =>
+    window.matchMedia(query)
+  );
   for (const query of queries) query.addEventListener("change", onChange);
   return () => {
     for (const query of queries) query.removeEventListener("change", onChange);
@@ -43,6 +60,11 @@ function readPointer(): keyof typeof kFullToolbarWidth {
   return window.matchMedia(kCoarseQuery).matches ? "coarse" : "fine";
 }
 
+function readSidePanelPlace(): SidePanelPlace {
+  if (window.matchMedia(kBesideQuery).matches) return "beside";
+  return window.matchMedia(kBelowQuery).matches ? "below" : "in-rules-place";
+}
+
 /**
  * The shape for the window and for the width of `dialog`, the editor's dialog
  * content, or null while none stands. Neither depends on the shape: `dialog`
@@ -51,6 +73,7 @@ function readPointer(): keyof typeof kFullToolbarWidth {
 export function useEditorShape(dialog: HTMLElement | null): EditorShape {
   const window = useSyncExternalStore<EditorWindow>(subscribe, readWindow, () => "roomy");
   const pointer = useSyncExternalStore(subscribe, readPointer, () => "fine" as const);
+  const sidePanelPlace = useSyncExternalStore<SidePanelPlace>(subscribe, readSidePanelPlace, () => "beside");
   const [width, setWidth] = useState(Number.POSITIVE_INFINITY);
   useLayoutEffect(() => {
     if (dialog === null) return;
@@ -60,5 +83,5 @@ export function useEditorShape(dialog: HTMLElement | null): EditorShape {
     observer.observe(dialog);
     return () => observer.disconnect();
   }, [dialog]);
-  return { window, isSlim: window !== "roomy" || width < kFullToolbarWidth[pointer] };
+  return { window, isSlim: window !== "roomy" || width < kFullToolbarWidth[pointer], sidePanelPlace };
 }

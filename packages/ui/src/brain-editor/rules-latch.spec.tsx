@@ -15,6 +15,7 @@ import { type BrainEditorConfig, BrainEditorProvider } from "./BrainEditorContex
 import { BrainPageEditor } from "./BrainPageEditor";
 import { BrainRulesRegion } from "./BrainRulesRegion";
 import { type RulesAreaStand, rulesAreaStand } from "./rules-latch";
+import { kRulesAwayAttribute } from "./rules-region";
 import { makeActuator, makeSensor } from "./test-only-rule-fixtures";
 
 let services: BrainServices;
@@ -89,6 +90,18 @@ describe("the rules region", () => {
     const pageDef = makePage(4);
     assert.equal(handleCount(renderRegion("loading", pageDef)), 0);
     assert.equal(handleCount(renderRegion("rules", pageDef)), 4);
+  });
+
+  test("keeps its rules while the side panel stands in their place, and says they are away", () => {
+    const markup = renderToStaticMarkup(
+      <BrainEditorProvider config={editorConfig}>
+        <BrainRulesRegion stand="rules" isAway>
+          <BrainPageEditor pageDef={makePage(2)} commandHistory={new BrainCommandHistory()} />
+        </BrainRulesRegion>
+      </BrainEditorProvider>
+    );
+    assert.equal(handleCount(markup), 2);
+    assert.match(markup, new RegExp(`<section[^>]* ${kRulesAwayAttribute}=""`));
   });
 
   test("marks itself busy only while the page is loading", () => {

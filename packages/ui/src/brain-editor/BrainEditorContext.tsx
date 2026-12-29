@@ -140,13 +140,23 @@ export interface BrainEditorConfig {
   /**
    * Optional region the editor lays out beside its rules, holding content the
    * host supplies. The host owns whether it stands open; the editor's toolbar
-   * stands the control that toggles it.
+   * stands the control that opens and closes it.
    */
   sidePanel?: {
     /** Whether the region stands open. */
     isOpen: boolean;
-    /** Opens the region when it is closed, and closes it when it is open. */
-    toggle: () => void;
+    /**
+     * Whether it stands open without the person having asked for it. An editor
+     * with no room for both then shows its rules until the person asks.
+     */
+    isOpenByDefault?: boolean;
+    /**
+     * Opens or closes the region for the person. It may ask for what stands
+     * already: a region open by default is asked open where the rules were shown
+     * in its place. `isByTouch` is true for a press made with a finger or a pen,
+     * after which a text field that takes the keyboard raises the on-screen one.
+     */
+    setOpen: (isOpen: boolean, isByTouch: boolean) => void;
     /** What the region holds. It is put in on the region's first open. */
     content: ReactNode;
     /**

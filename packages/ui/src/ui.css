@@ -446,19 +446,21 @@
 }
 
 /* ==========================================================================
-   The tile picker in a low space
+   Low spaces
 
    In an editor less than 520 px high inside its border and padding, the header,
    the footer, the picker's bar, its dial and one whole rule do not all fit. The
    header and the footer are then not laid out while the picker is open, nor the
-   bar while its search box stands. The editor's height follows from the window
-   and the soft keyboard and from nothing inside the editor, so putting these away
-   cannot bring them back. See src/brain-editor/put-away.ts.
+   bar while its search box stands. Neither are the header and the footer while a
+   side panel standing in the rules' place is typed in. The editor's height
+   follows from the window and the soft keyboard and from nothing inside the
+   editor, so putting these away cannot bring them back. See src/brain-editor/put-away.ts.
    ========================================================================== */
 
 @layer utilities {
   @container brain-editor (height < 520px) {
-    [data-brain-editor-content]:has([data-tile-picker]) [data-put-away="picker"]:not(:focus-within),
+    [data-brain-editor-content]:has([data-tile-picker], [data-in-rules-place] :is(input, textarea):focus)
+      [data-put-away="picker"]:not(:focus-within),
     [data-brain-editor-content]:has([data-strip-filter]) [data-put-away="search"]:not(:focus-within) {
       display: none;
     }

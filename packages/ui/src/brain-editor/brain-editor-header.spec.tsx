@@ -55,7 +55,10 @@ function tags(markup: string, marker: string): string[] {
   return [...markup.matchAll(/<[a-z0-9]+ [^>]*>/g)].map(([tag]) => tag).filter((tag) => tag.includes(marker));
 }
 
-const kPanels = { docs: { isOpen: false, toggle: () => {} }, sidePanel: { isOpen: true, toggle: () => {} } };
+const kPanels = {
+  docs: { isOpen: false, toggle: () => {} },
+  sidePanel: { isOpen: true, isInRulesPlace: false, toggle: () => {} },
+};
 
 for (const isSlim of [false, true]) {
   describe(isSlim ? "the slim row" : "the full toolbar", () => {
@@ -83,6 +86,17 @@ for (const isSlim of [false, true]) {
     });
   });
 }
+
+// Named as the way back to the rules, the button would contradict itself by
+// reporting an expanded panel.
+test("the side panel's button reports a panel only while it is not the way back to the rules", () => {
+  const reports = (isOpen: boolean) =>
+    tags(
+      render({ isSlim: true, sidePanel: { isOpen, isInRulesPlace: true, toggle: () => {} } }),
+      `aria-controls="${kSidePanelRegionId}"`
+    ).length;
+  assert.deepEqual([reports(false), reports(true)], [1, 0]);
+});
 
 test("the brain's name and the documentation's button stand in the full toolbar, and in the slim row's menu", () => {
   const holds = (isSlim: boolean) => {

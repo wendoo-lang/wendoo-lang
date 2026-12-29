@@ -10,6 +10,7 @@ import type { BrainSurface } from "../conversation/tile-visuals";
 import { BrainSurfaceProvider } from "../conversation/tile-visuals";
 import { ProvidersDialog } from "../setup/ProvidersDialog";
 import { ConversationPanel } from "./ConversationPanel";
+import { useLastPressIsByTouch } from "./last-press";
 import { NoConversation } from "./NoConversation";
 import { ProviderSwitcher } from "./ProviderSwitcher";
 import { useChangeOfSurface } from "./surface-change";
@@ -35,6 +36,11 @@ export interface AssistantPanelProps {
    * which lands the keyboard nowhere.
    */
   opensByPerson?: number | undefined;
+  /**
+   * How many of those opens were made by touch. Each of them lands the keyboard
+   * on the panel in place of the box, where a phone would raise its own.
+   */
+  opensByTouch?: number | undefined;
   /** What the tiles the assistant names are drawn as. Absent draws each by the word it was last seen under. */
   brainSurface?: BrainSurface | undefined;
   /** Where the rules and pages of the open brain stand. Absent leaves nothing tappable. */
@@ -60,6 +66,7 @@ export function AssistantPanel({
   renderGuide,
   onLeaveIntent,
   opensByPerson,
+  opensByTouch = 0,
   brainSurface,
   brainPlaces,
   libraryOffers,
@@ -80,8 +87,12 @@ export function AssistantPanel({
   const opener = useRef<Element | null>(null);
   /** The providers dialog, with the provider whose view it opens at; absent until it is first opened. */
   const [dialog, setDialog] = useState<{ readonly isOpen: boolean; readonly at?: string | undefined }>();
-  /** How many times what stands changed under the keyboard. Each moves the keyboard as an open of the panel does. */
-  const [moves, setMoves] = useState(0);
+  /**
+   * How many times what stands changed under the keyboard, and how many of those
+   * followed a touch. Each moves the keyboard as an open of the panel does.
+   */
+  const [moves, setMoves] = useState({ all: 0, byTouch: 0 });
+  const lastPressIsByTouch = useLastPressIsByTouch(opensByTouch > 0);
   const [announced, setAnnounced] = useState("");
   const inUseId = inUse?.listed.id;
   const nameInUse = inUse?.listed.displayName;
@@ -96,8 +107,12 @@ export function AssistantPanel({
   );
 
   const isConversing = inUse !== undefined && !inUse.didNotLoad;
-  const opens = moves === 0 ? opensByPerson : (opensByPerson ?? 0) + moves;
-  const moveKeyboard = (): void => setMoves((count) => count + 1);
+  const opens = moves.all === 0 ? opensByPerson : (opensByPerson ?? 0) + moves.all;
+  const asksByTouch = opensByTouch + moves.byTouch;
+  const moveKeyboard = (): void => {
+    const touches = lastPressIsByTouch.current ? 1 : 0;
+    setMoves(({ all, byTouch }) => ({ all: all + 1, byTouch: byTouch + touches }));
+  };
 
   useChangeOfSurface(inUseId ?? "", root, () =>
     setAnnounced(nameInUse === undefined ? "No provider is in use." : `${nameInUse} is in use.`)
@@ -191,7 +206,9 @@ export function AssistantPanel({
                   })
                 }
                 onLeaveIntent={onLeaveIntent}
-                opensByPerson={opens}
+                // A count of zero is no ask.
+                asksForKeyboard={(opens ?? 0) - asksByTouch || undefined}
+                asksByTouch={asksByTouch}
               />
             </div>
             {dialog && (
@@ -205,8 +222,9 @@ export function AssistantPanel({
                 renderGuide={renderGuide}
                 onReturnKeyboard={() => {
                   const from = opener.current;
-                  if (from instanceof HTMLElement && from !== document.body) from.focus();
-                  if (from === null || document.activeElement !== from) moveKeyboard();
+                  const isBoxByTouch = from instanceof HTMLTextAreaElement && lastPressIsByTouch.current;
+                  if (from instanceof HTMLElement && from !== document.body && !isBoxByTouch) from.focus();
+                  if (from === null || isBoxByTouch || document.activeElement !== from) moveKeyboard();
                 }}
               />
             )}

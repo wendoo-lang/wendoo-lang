@@ -145,6 +145,10 @@ rows are phones held sideways.
   reader. What holds the keyboard, such as a name being edited, stays until it lets
   go. The search box keeps the keyboard throughout.
 - The rule bar takes little room, so a marked rule puts nothing away.
+- On a phone the assistant stands in the rules' place, not under them
+  (`docs/specs/assistant.md`, "Where the panel stands"), so it takes nothing from the
+  picker's space. Showing it closes the picker. The header and the footer are put
+  away in a low editor while a request is typed as well.
 
 The armed rule is then wholly in view above the picker, without a keyboard from 320
 px of width and 352 px of rules area on. The space for the rules above the picker,

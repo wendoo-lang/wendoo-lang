@@ -38,9 +38,11 @@ export interface EditedBrain {
    * Show `place`: move to its page when the editor is showing another one, and
    * bring its rule into view when it names one, and across to the tiles it
    * names. Moves neither the selection nor the keyboard, and does nothing for a
-   * page the edited brain does not hold.
+   * page the edited brain does not hold. Pass true for `isAskedByPerson` where
+   * the person asked to see the place: a side region standing in the rules' place
+   * then gives way to them, and the keyboard goes with it.
    */
-  readonly reveal: (place: EditedBrainPlace) => void;
+  readonly reveal: (place: EditedBrainPlace, isAskedByPerson?: boolean) => void;
   /**
    * Give the keyboard to the cell the edited page's selection rests on, which
    * the arrow keys then move. Answers whether that cell took it; an editor

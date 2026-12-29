@@ -67,11 +67,13 @@ import {
 } from "./editor-session";
 import { decideHistoryShortcut } from "./history-shortcut";
 import { useEditorShape } from "./hooks/useEditorShape";
+import { useShownSidePanel } from "./hooks/useShownSidePanel";
 import { MarkedRuleProvider, useMarkedRuleState } from "./MarkedRuleContext";
-import { takePageGridKeyboard } from "./page-grid-selection";
+import { keyboardIsUnheld, takePageGridKeyboard } from "./page-grid-selection";
 import { kPutAwayAttribute } from "./put-away";
 import type { RuleReveal } from "./rule-reveal";
-import { kSidePanelLayoutClasses } from "./side-panel";
+import { kBrainRulesAttribute } from "./rules-region";
+import { keyboardIsInSidePanel, sidePanelLayoutClasses } from "./side-panel";
 import { keyboardIsInTilePicker } from "./TilePicker";
 
 // Top-edge brand accent. Uses each app's signature strip tokens when defined
@@ -165,8 +167,24 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
   const isDocsOpen = docsIntegration?.isOpen ?? false;
   const toggleDocs = docsIntegration?.toggle;
   const closeDocs = docsIntegration?.close;
-  const isSidePanelOpen = sidePanel?.isOpen ?? false;
-  const toggleSidePanel = sidePanel?.toggle;
+  const { isShown: isSidePanelShown, noteShown: noteSidePanelShown } = useShownSidePanel(
+    isOpen,
+    { isOpen: sidePanel?.isOpen ?? false, isOpenByDefault: sidePanel?.isOpenByDefault ?? false },
+    shape.sidePanelPlace
+  );
+  /** Shows or hides the side panel for the person. */
+  const showSidePanel = (isShown: boolean, isByTouch: boolean) => {
+    noteSidePanelShown(isShown);
+    sidePanel?.setOpen(isShown, isByTouch);
+  };
+  // True while the side panel stands in the rules' place.
+  const rulesAreAway = isSidePanelShown && shape.sidePanelPlace === "in-rules-place";
+  /** Shows the rules, where the side panel stands in their place. */
+  const showRules = () => {
+    if (rulesAreAway) showSidePanel(false, false);
+  };
+  const showRulesRef = useRef(showRules);
+  showRulesRef.current = showRules;
 
   const createEditableBrain = useCallback(
     (sourceBrainDef?: BrainDef): BrainDef => {
@@ -209,11 +227,12 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
   const brainDefRef = useRef(brainDef);
   brainDefRef.current = brainDef;
 
-  const reveal = useCallback((place: EditedBrainPlace) => {
+  const reveal = useCallback((place: EditedBrainPlace, isAskedByPerson = false) => {
     const pages = brainDefRef.current?.pages();
     if (pages === undefined) return;
     for (let index = 0; index < pages.size(); index++) {
       if ((pages.get(index) as BrainPageDef).pageId() !== place.pageId) continue;
+      if (isAskedByPerson) showRulesRef.current();
       setCurrentPageNumber(index + 1);
       if (place.ruleId !== undefined) setRevealRule({ ruleId: place.ruleId, tiles: place.tiles });
       return;
@@ -423,7 +442,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
   );
 
   const rulesRegion = (
-    <LatchedBrainRulesRegion shownPage={shownPage}>
+    <LatchedBrainRulesRegion shownPage={shownPage} isAway={rulesAreAway}>
       {currentPageDef === undefined ? null : (
         <ArmedTargetProvider value={armedTargetController}>
           <MarkedRuleProvider value={markedRule}>
@@ -501,8 +520,14 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
     onOpenChange(false);
   }, [onOpenChange]);
 
-  const handleInsertPageAfterCurrentClick = () => {
+  /** Ready the editor for another page a menu moves to: its rules in sight, and the keyboard left to its landing. */
+  const landOnNewPage = () => {
     landsOnNewPageRef.current = true;
+    showRules();
+  };
+
+  const handleInsertPageAfterCurrentClick = () => {
+    landOnNewPage();
     if (brainDef && totalPageCount > 0) {
       const currentIndex = currentPageNumber - 1;
       const command = new AddPageCommand(brainDef, currentIndex + 1);
@@ -517,7 +542,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
   };
 
   const handleInsertPageBeforeCurrentClick = () => {
-    landsOnNewPageRef.current = true;
+    landOnNewPage();
     if (brainDef && totalPageCount > 0) {
       const currentIndex = currentPageNumber - 1;
       const command = new AddPageCommand(brainDef, currentIndex);
@@ -532,7 +557,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
   };
 
   const handleRemovePageClick = () => {
-    landsOnNewPageRef.current = true;
+    landOnNewPage();
     if (brainDef && totalPageCount > 0) {
       const pageIndexToRemove = currentPageNumber - 1;
 
@@ -558,7 +583,8 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
    * the keyboard alone for: the page opening takes it onto its own selection.
    */
   const goToPageFromMenu = (pageNumber: number) => {
-    landsOnNewPageRef.current = true;
+    if (pageNumber === currentPageNumber) showRules();
+    else landOnNewPage();
     setCurrentPageNumber(pageNumber);
   };
 
@@ -585,6 +611,26 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
     disarmTileTarget();
     letMarkedRuleGo();
   }, [brainDef, currentPageNumber, pageChangeCounter, disarmTileTarget, letMarkedRuleGo]);
+
+  // Rules that go out of sight close the picker and let a marked rule go, keeping
+  // its steps.
+  useEffect(() => {
+    if (!rulesAreAway) return;
+    disarmTileTarget();
+    letMarkedRuleGo();
+  }, [rulesAreAway, disarmTileTarget, letMarkedRuleGo]);
+
+  // The keyboard never stays on what has gone out of sight. As the rules come back
+  // it goes to the cell their selection rests on, unless something in sight holds it.
+  const rulesWereAwayRef = useRef(rulesAreAway);
+  useLayoutEffect(() => {
+    if (rulesWereAwayRef.current === rulesAreAway) return;
+    rulesWereAwayRef.current = rulesAreAway;
+    const isLost = rulesAreAway
+      ? document.activeElement?.closest(`[${kBrainRulesAttribute}]`) != null
+      : keyboardIsUnheld() || (keyboardIsInSidePanel() && !isSidePanelShown);
+    if (isLost && !takePageGridKeyboard(document)) content?.focus({ preventScroll: true });
+  }, [rulesAreAway, isSidePanelShown, content]);
 
   // A structural change that deletes the armed rule invalidates the target's
   // closures; disarm when the armed rule leaves the document.
@@ -835,11 +881,12 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
             canRedo={canRedo}
             docs={toggleDocs && { isOpen: isDocsOpen, toggle: toggleDocs }}
             sidePanel={
-              toggleSidePanel && {
-                isOpen: isSidePanelOpen,
-                toggle: toggleSidePanel,
-                label: sidePanel?.label,
-                icon: sidePanel?.icon,
+              sidePanel && {
+                isOpen: isSidePanelShown,
+                isInRulesPlace: shape.sidePanelPlace === "in-rules-place",
+                toggle: (isByTouch) => showSidePanel(!isSidePanelShown, isByTouch),
+                label: sidePanel.label,
+                icon: sidePanel.icon,
               }
             }
             actions={brainActions}
@@ -848,10 +895,14 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
             onPageMenuCloseAutoFocus={handlePageMenuCloseAutoFocus}
           />
           {sidePanel ? (
-            <div className={kSidePanelLayoutClasses}>
+            <div className={sidePanelLayoutClasses(shape.sidePanelPlace)}>
               {rulesRegion}
               <EditedBrainProvider value={editedBrain}>
-                <BrainEditorSidePanel isOpen={isSidePanelOpen} content={sidePanel.content} />
+                <BrainEditorSidePanel
+                  isOpen={isSidePanelShown}
+                  place={shape.sidePanelPlace}
+                  content={sidePanel.content}
+                />
               </EditedBrainProvider>
             </div>
           ) : (
