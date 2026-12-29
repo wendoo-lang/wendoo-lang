@@ -12,8 +12,9 @@ const LEAST_SCALE = 1.5;
 const MOST_SCALE = 2;
 /** The room the creatures get, in square world pixels, wherever a scale between the two gives it. */
 const ROOM = 90_000;
-/** CSS pixels the creatures keep from the element they stand clear of. */
+/** CSS pixels the creatures keep from the element they stand clear of, and the most of the room beside it that takes. */
 const CLEARANCE = 92;
+const MOST_CLEARANCE_SHARE = 1 / 3;
 /** What the creatures' first places and their wandering follow from. */
 const SEED = 8;
 
@@ -109,7 +110,8 @@ function layoutOf({ parent, clearOf }: HomeWorldPlace): Layout | undefined {
   const { left, bottom, width, height } = parent.getBoundingClientRect();
   if (width < 1 || height < 1) return undefined;
   const beside = clearOf.getBoundingClientRect();
-  const clear = beside.top < bottom ? beside.right - left + CLEARANCE : 0;
+  const taken = beside.right - left;
+  const clear = beside.top < bottom ? taken + Math.min(CLEARANCE, (width - taken) * MOST_CLEARANCE_SHARE) : 0;
   return { width, height, clear, pixelRatio: window.devicePixelRatio };
 }
 

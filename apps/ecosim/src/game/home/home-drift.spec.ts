@@ -10,7 +10,7 @@ import { describe, test } from "node:test";
 import { actorBodyRadius } from "@/brain/archetypes";
 import { type Area, type Drifter, HomeDrift } from "./home-drift";
 
-/** Areas as the page gives them, in world pixels: beside the text on three widths of screen, and over it on two. */
+/** Areas as the page gives them, in world pixels: beside the text on three widths of screen, over it on two, and beside it on two phones held sideways. */
 const BESIDE_THE_TEXT: readonly Area[] = [
   { left: 480, top: 260, width: 218, height: 330 },
   { left: 540, top: 260, width: 330, height: 250 },
@@ -18,7 +18,11 @@ const BESIDE_THE_TEXT: readonly Area[] = [
 ];
 const ON_A_PHONE: Area = { left: 387, top: 299, width: 250, height: 170 };
 const ON_A_TABLET: Area = { left: 262, top: 294, width: 500, height: 180 };
-const AREAS = [...BESIDE_THE_TEXT, ON_A_PHONE, ON_A_TABLET];
+const ON_PHONES_HELD_SIDEWAYS: readonly Area[] = [
+  { left: 598, top: 299, width: 75, height: 171 },
+  { left: 619, top: 299, width: 115, height: 171 },
+];
+const AREAS = [...BESIDE_THE_TEXT, ON_A_PHONE, ON_A_TABLET, ...ON_PHONES_HELD_SIDEWAYS];
 
 const FRAME = 1 / 30;
 

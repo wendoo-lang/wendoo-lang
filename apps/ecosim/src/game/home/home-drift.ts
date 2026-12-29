@@ -49,6 +49,9 @@ const POPULATION: Population = { carnivore: 1, herbivore: 5, plant: 8 };
 /** The population of an area under {@link SMALL_AREA} square world pixels. */
 const SMALL_POPULATION: Population = { carnivore: 1, herbivore: 3, plant: 5 };
 const SMALL_AREA = 60_000;
+/** The population of an area under {@link TINY_AREA} square world pixels. */
+const TINY_POPULATION: Population = { carnivore: 1, herbivore: 1, plant: 4 };
+const TINY_AREA = 18_000;
 
 /** Longest time in seconds one step moves the creatures by. */
 const MAX_STEP = 0.05;
@@ -89,7 +92,11 @@ const wrapAngle = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle)
 
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 
-const populationOf = ({ width, height }: Area) => (width * height < SMALL_AREA ? SMALL_POPULATION : POPULATION);
+function populationOf({ width, height }: Area): Population {
+  const size = width * height;
+  if (size < TINY_AREA) return TINY_POPULATION;
+  return size < SMALL_AREA ? SMALL_POPULATION : POPULATION;
+}
 
 /**
  * The calm motion of the creatures on the home screen. The animals drift about

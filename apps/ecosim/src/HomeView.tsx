@@ -96,7 +96,7 @@ export function HomeView({ assistant, projectActions, arrivalRef }: HomeViewProp
 
       <main aria-label="Home">
         <HomeBand assistant={assistant} onCreate={createProject} isBusy={isChanging} isPageReady={areProjectsLoaded} />
-        <div className="mx-auto w-full max-w-[77.5rem] space-y-12 px-4 pt-9 pb-14 sm:px-6 lg:pt-11">
+        <div className="mx-auto w-full max-w-[77.5rem] space-y-12 px-4 pt-9 pb-14 sm:px-6 lg:pt-11 low:pt-4">
           {areProjectsLoaded && (
             <ProjectGroups
               title={isSignedIn ? "Your projects" : SHARED_TITLE}

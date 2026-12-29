@@ -44,6 +44,7 @@ interface HomeBandProps {
 /**
  * The band at the top of the home screen: what the app is, with the way to the
  * assistant's providers, a rule, and the ways on, over the live world on a wide screen and under it on a narrow one.
+ * In a low window it is over the world too, in a narrower column and without the rule.
  */
 export function HomeBand({ assistant, onCreate, isBusy, isPageReady }: HomeBandProps) {
   const { open: openDocs, navigateToEntry } = useDocsSidebar();
@@ -51,32 +52,35 @@ export function HomeBand({ assistant, onCreate, isBusy, isPageReady }: HomeBandP
   const titleId = useId();
   return (
     <section aria-labelledby={titleId} className="relative isolate overflow-hidden bg-canvas">
-      <div className="relative h-64 sm:h-72 lg:absolute lg:inset-0 lg:h-auto">
+      <div className="relative h-64 sm:h-72 lg:absolute lg:inset-0 lg:h-auto low:absolute low:inset-0 low:h-auto">
         <LiveWorld isPageReady={isPageReady} clearOfRef={textRef} />
         {/* Softens the edge between the world and the text under it. */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-linear-to-b from-transparent to-canvas lg:hidden"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-linear-to-b from-transparent to-canvas lg:hidden low:hidden"
         />
       </div>
-      <div className="mx-auto w-full max-w-[77.5rem] px-4 pt-7 pb-8 sm:px-6 lg:pointer-events-none lg:py-11">
+      <div className="mx-auto w-full max-w-[77.5rem] px-4 pt-7 pb-8 sm:px-6 lg:pointer-events-none lg:py-11 low:pointer-events-none low:pt-3 low:pb-4">
         <div
           ref={textRef}
           inert={isBusy}
-          className={cn("relative isolate max-w-[37rem] lg:pointer-events-auto", isBusy && "opacity-60")}
+          className={cn(
+            "relative isolate max-w-[37rem] lg:pointer-events-auto low:pointer-events-auto low:max-w-96",
+            isBusy && "opacity-60"
+          )}
         >
           {/* Shades the world from the left edge of the screen to past the text. */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -inset-y-11 -right-44 -z-10 hidden w-screen bg-linear-to-l from-transparent via-canvas-shade/40 via-[4.5rem] to-canvas-shade to-[11rem] lg:block"
+            className="pointer-events-none absolute -inset-y-11 -right-44 -z-10 hidden w-screen bg-linear-to-l from-transparent via-canvas-shade/40 via-[4.5rem] to-canvas-shade to-[11rem] lg:block low:-right-24 low:block low:via-[2.5rem] low:to-[6rem]"
           />
           <h2
             id={titleId}
-            className="text-[clamp(1.625rem,8.1vw,2.0625rem)] leading-[1.08] font-bold tracking-tight text-balance lg:text-[2.75rem]"
+            className="text-[clamp(1.625rem,8.1vw,2.0625rem)] leading-[1.08] font-bold tracking-tight text-balance lg:text-[2.75rem] low:text-[1.75rem]"
           >
             Program the creatures of a small world
           </h2>
-          <p className="mt-4 text-[1.0625rem] leading-relaxed text-pretty text-foreground/90">
+          <p className="mt-4 text-[1.0625rem] leading-relaxed text-pretty text-foreground/90 low:mt-2.5 low:text-base low:leading-normal">
             Carnivores, herbivores and plants each follow a brain you can change. Build it from tiles instead of typing,
             or ask the{" "}
             <AssistantProvidersButton
@@ -87,12 +91,14 @@ export function HomeBand({ assistant, onCreate, isBusy, isPageReady }: HomeBandP
             >
               AI assistant
             </AssistantProvidersButton>{" "}
-            to write the rules. With a rule like this one, a herbivore runs from carnivores:
+            to write the rules.
+            <span className="low:hidden"> With a rule like this one, a herbivore runs from carnivores:</span>
           </p>
-          <div className="mt-5">
+          <div className="mt-5 low:hidden">
             <RulePicture />
           </div>
-          <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2">
+          {/* In a low window the row is as wide as its content, past the column, and has a soft shade of its own. */}
+          <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2 low:relative low:mt-3.5 low:w-max low:max-w-[calc(100vw-2rem)] low:gap-x-5 low:before:absolute low:before:-inset-x-2 low:before:inset-y-0 low:before:-z-10 low:before:bg-canvas-shade low:before:blur-sm">
             <button
               type="button"
               onClick={onCreate}

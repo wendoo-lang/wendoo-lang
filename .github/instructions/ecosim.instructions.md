@@ -156,7 +156,8 @@ const target = getRuleTarget(ctx);
 - Home, from the top: `components/home/HomeBand.tsx`, what the app is over the live world; and `ProjectGroups` of
   `@wendoo/ui`, with the person's projects, the examples and the shared projects. The band's rule is
   `docs/introduction-rule.ts`, drawn as the documentation draws rules, with its DO side under its WHEN side
-  on a narrow screen (`standalone`). Its text names the AI assistant, by an `AssistantProvidersButton` of
+  on a narrow screen (`standalone`). In a low window, such as a phone held sideways, the band leaves the rule out and
+  stands its text beside the creatures: the `low:` variant of `globals.css`, the one place with that condition. Its text names the AI assistant, by an `AssistantProvidersButton` of
   `@wendoo/assistant-panel` that opens the providers dialog. The band stays mounted while the projects load
   anew, since a sign-in can come from that dialog
 - Live world of home: `components/home/LiveWorld.tsx` mounts it and holds its pause button, `game/home/home-world.ts`

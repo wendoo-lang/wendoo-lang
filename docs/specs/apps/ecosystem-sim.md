@@ -260,7 +260,8 @@ it. It is not part of the project a person exports: neither a `.wendoo` file nor
 ### The Live World of the Home Screen
 
 A few creatures drift slowly over the ground of the simulation, as decoration: five herbivores, eight
-plants and a carnivore, or three, five and one where there is little room. Nothing hunts, eats, speaks,
+plants and a carnivore; three, five and one where there is little room; or one, four and one where there is
+hardly any. Nothing hunts, eats, speaks,
 hungers or dies, and there are no gauges or obstacles. A herbivore glides off when the carnivore comes
 near, plants sway where they stand, and no two bodies touch.
 
@@ -273,6 +274,10 @@ near, plants sway where they stand, and no two bodies touch.
   of the screen, up to the limit of the simulation's canvas (`MAX_CANVAS_WIDTH`)
 - On a wide screen the world fills the band, the creatures keep to the right of the text, and a shade lies
   under the text. On a narrow one the world stands above the text
+- In a low window with room for two columns, such as a phone held sideways, the band has the arrangement of the
+  wide screen with a narrower column of smaller text, and has neither the rule nor the sentence that leads to
+  it. New Project and the links stand on one line, which may run past the column. The band and the start of the
+  projects then fit in one screen of 667x375. The condition is the Tailwind variant `low` in `globals.css`
 - It drifts whatever `prefers-reduced-motion` says. A button in its corner pauses it, and the browser
   remembers that, in `localStorage`
 - It starts once the projects have loaded and been painted. Its loop sleeps while it is paused or scrolled out
