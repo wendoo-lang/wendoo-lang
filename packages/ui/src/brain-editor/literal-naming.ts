@@ -1,5 +1,6 @@
 import type { ITileCatalog } from "@wendoo/core/brain";
 import type { BrainTileLiteralDef } from "@wendoo/core/brain/tiles";
+import type { LiteralCreationSeed } from "./ArmedTargetContext";
 import type { CustomLiteralType } from "./BrainEditorContext";
 import { resolveTileVisualFrom } from "./tile-visual-utils";
 
@@ -94,4 +95,13 @@ export function unusedNumberedName(sourceWord: string, taken: ReadonlySet<string
   let index = taken.has(stem) ? 2 : 1;
   while (taken.has(`${stem} ${index}`)) index += 1;
   return `${stem} ${index}`;
+}
+
+/**
+ * The seed a duplicate of `literalDef` opens its create dialog on: that
+ * literal's own value, and the smallest numbered name free of `taken` built from
+ * the word it reads by (a duplicate of "image 1" is offered "image 2").
+ */
+export function literalForkSeed(literalDef: BrainTileLiteralDef, taken: ReadonlySet<string>): LiteralCreationSeed {
+  return { value: literalDef.value, displayName: unusedNumberedName(literalWord(literalDef), taken) };
 }

@@ -60,7 +60,9 @@ function renderRuleCard(ruleDef: BrainRuleDef, pickup: RulePickup | null): strin
               grabRule: () => {},
               moveRule: () => {},
               cycleTrigger: () => {},
-              offeringRail: null,
+              pickerDock: null,
+              keepRoomForPicker: () => {},
+              showCell: () => {},
             },
           },
           createElement(

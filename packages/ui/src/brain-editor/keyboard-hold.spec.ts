@@ -1,11 +1,9 @@
 /**
  * Pins which elements the editor reads as holding the keyboard, and which of
- * them the candidate strip counts as its own. Only three landings count as
- * nowhere -- no element, the document body, and the editor's own dialog
- * container -- and everything else, including a popup a portal renders outside
- * the editor's subtree, is left holding what it has. The strip's own elements
- * are its filter box, the offering panel, and a popup one of the panel's
- * controls opened.
+ * them stand in the tile picker. Only three landings count as nowhere -- no
+ * element, the document body, and the editor's own dialog container -- and
+ * everything else, including a popup a portal renders outside the editor's
+ * subtree, is left holding what it has.
  *
  * Both predicates read the live document, so each case installs a stand-in
  * document whose elements they can only tell apart by identity.
@@ -13,8 +11,9 @@
 
 import assert from "node:assert/strict";
 import { afterEach, describe, test } from "node:test";
-import { isCandidateStripElement, keyboardIsInCandidateStrip, keyboardIsUnheld } from "./BrainCandidateStrip";
 import { kPageGridCellAttribute } from "./page-grid-model";
+import { keyboardIsUnheld } from "./page-grid-selection";
+import { keyboardIsInTilePicker } from "./TilePicker";
 
 /** A stand-in element: identity, plus the one ancestor lookup the predicate makes. */
 interface FakeElement {
@@ -82,45 +81,16 @@ describe("keyboard hold", () => {
   });
 });
 
-/** The marked ancestor a stand-in element reports, standing for the strip element it sits in. */
-const markedAncestor: FakeElement = { closest: () => null };
-
-/**
- * A stand-in element sitting inside an element marked `marker`, or under no
- * marked ancestor at all when `marker` is null.
- */
-function elementUnder(marker: string | null): FakeElement {
-  return { closest: (selector) => (marker !== null && selector.includes(`[${marker}]`) ? markedAncestor : null) };
-}
-
-describe("candidate strip elements", () => {
-  test("no element is not the strip's", () => {
-    assert.equal(isCandidateStripElement(null), false);
-  });
-
-  test("the filter box is the strip's", () => {
-    assert.equal(isCandidateStripElement(elementUnder("data-strip-filter") as unknown as Element), true);
-  });
-
-  test("what the offering panel holds is the strip's", () => {
-    assert.equal(isCandidateStripElement(elementUnder("data-strip-panel") as unknown as Element), true);
-  });
-
-  test("what a popup the strip opened holds is the strip's", () => {
-    assert.equal(isCandidateStripElement(elementUnder("data-strip-popup") as unknown as Element), true);
-  });
-
-  test("an element under none of the strip's markers is not the strip's", () => {
-    assert.equal(isCandidateStripElement(elementUnder(null) as unknown as Element), false);
-  });
-
-  test("the keyboard is in the strip when it stands on one of the strip's elements", () => {
-    installDocument(elementUnder("data-strip-panel"));
-    assert.equal(keyboardIsInCandidateStrip(), true);
-  });
-
-  test("the keyboard is outside the strip when it stands anywhere else", () => {
-    installDocument(elementUnder(null));
-    assert.equal(keyboardIsInCandidateStrip(), false);
+describe("the keyboard in the tile picker", () => {
+  test("is read from what holds it, which nothing outside the picker is", () => {
+    const inPicker: FakeElement = {
+      closest: (selector) => (selector === "[data-tile-picker]" ? portaledPopup : null),
+    };
+    installDocument(inPicker);
+    assert.equal(keyboardIsInTilePicker(), true);
+    for (const elsewhere of [gridCell, body, null]) {
+      installDocument(elsewhere === gridCell ? { closest: () => null } : elsewhere);
+      assert.equal(keyboardIsInTilePicker(), false);
+    }
   });
 });

@@ -5,7 +5,7 @@
  * role, and the shadows cast on the desk and by a rule card. Each test asserts
  * the token reference a component emits and the absence of a palette literal.
  *
- * Also pins that a placed tile and a candidate chip take their border from the
+ * Also pins that a placed tile and a tile of the picker take their border from the
  * one shared computation.
  */
 
@@ -23,15 +23,9 @@ import { type BrainEditorConfig, BrainEditorProvider } from "./BrainEditorContex
 import { BrainRuleEditor } from "./BrainRuleEditor";
 import { BrainRulesRegion, type BrainRulesRegionProps } from "./BrainRulesRegion";
 import { BrainTile } from "./BrainTile";
-import {
-  arrangeCandidateSubcategories,
-  type CandidateEntry,
-  type StripCandidate,
-  tileCandidateGroup,
-  toCandidateEntries,
-} from "./candidate-strip-model";
-import type { CandidateStripSection, CandidateStripState } from "./hooks/useCandidateStrip";
-import { makeActuator, makeAsyncActuator, makeBrain, makeSensor, StripSurface } from "./test-only-rule-fixtures";
+import { type StripCandidate, tileCandidateGroup } from "./candidate-strip-model";
+import type { CandidateStripState } from "./hooks/useCandidateStrip";
+import { makeActuator, makeAsyncActuator, makeBrain, makeSensor, PickerSurface } from "./test-only-rule-fixtures";
 import type { TileBadge } from "./tile-badges";
 import { tileBorderColor } from "./tile-visual-utils";
 
@@ -58,17 +52,6 @@ function candidate(tileDef: IBrainTileDef): StripCandidate {
     label: tileDef.tileId,
     group: tileCandidateGroup(tileDef),
     viaConversion: false,
-  };
-}
-
-function section(entries: readonly CandidateEntry[]): CandidateStripSection {
-  const subcategories = arrangeCandidateSubcategories(entries, {}, []);
-  return {
-    key: entries[0].candidate.group,
-    group: entries[0].candidate.group,
-    subcategories,
-    entries: subcategories.flatMap((subcategory) => subcategory.entries),
-    totalCount: entries.length,
   };
 }
 
@@ -101,33 +84,21 @@ function renderRuleCard(): string {
   );
 }
 
-/** The offering, open on one candidate, with `isUnknown` deciding its reading. */
-function renderStrip(tileDef: IBrainTileDef, isUnknown = false): string {
-  const entries = toCandidateEntries([candidate(tileDef)]);
-  const { ruleDef } = makeBrain(services, [], []);
-  const target: ArmedTileTarget = {
-    ruleDef: ruleDef as BrainRuleDef,
+/** The tile picker armed on `target`, or at the end of an empty WHEN side, offering `tileDef`. */
+function renderPicker(tileDef: IBrainTileDef, state?: Partial<CandidateStripState>, target?: ArmedTileTarget): string {
+  const armed: ArmedTileTarget = target ?? {
+    ruleDef: makeBrain(services, [], []).ruleDef as BrainRuleDef,
     side: RuleSide.When,
     mode: "append",
     onTileSelected: () => true,
   };
-  const state: CandidateStripState = {
-    commands: [],
-    runCommand: () => {},
-    bestNext: entries,
-    sections: [section(entries)],
-    filter: isUnknown ? "nothing fits" : "",
-    positionOffersTile: true,
-    isUnknown,
-    setFilter: () => {},
-    commit: () => {},
-    commitByKey: () => {},
-  };
+  const offered = candidate(tileDef);
+  const sections = [{ key: offered.group, group: offered.group, entries: [{ candidate: offered }] }];
   return renderToStaticMarkup(
     createElement(
       BrainEditorProvider,
       { config: editorConfig },
-      createElement(StripSurface, { id: "strip", state, target, onDismiss: () => {} })
+      createElement(PickerSurface, { target: armed, state: { sections, ...state } })
     )
   );
 }
@@ -143,43 +114,18 @@ function renderTile(tileDef: IBrainTileDef, badge?: TileBadge): string {
   );
 }
 
-/** The offering armed on a placed tile, which is what opens its position pivot and removal control. */
-function renderEditPointStrip(): string {
+/** The picker armed on a placed tile, which its bar then acts on. */
+function renderEditPointPicker(): string {
   const tileDef = makeSensor(services, "token-edit-point");
-  const entries = toCandidateEntries([candidate(tileDef)]);
   const { ruleDef } = makeBrain(services, [tileDef], []);
-  const target: ArmedTileTarget = {
+  return renderPicker(tileDef, undefined, {
     ruleDef: ruleDef as BrainRuleDef,
     side: RuleSide.When,
     mode: "replace",
     tileIndex: 0,
+    anchorTileIndex: 0,
     onTileSelected: () => true,
-  };
-  const state: CandidateStripState = {
-    commands: [],
-    runCommand: () => {},
-    bestNext: entries,
-    sections: [section(entries)],
-    filter: "",
-    positionOffersTile: true,
-    isUnknown: false,
-    setFilter: () => {},
-    commit: () => {},
-    commitByKey: () => {},
-  };
-  return renderToStaticMarkup(
-    createElement(
-      BrainEditorProvider,
-      { config: editorConfig },
-      createElement(StripSurface, {
-        id: "edit-point-strip",
-        state,
-        target,
-        onDismiss: () => {},
-        editPoint: { position: "replace", arm: () => {} },
-      })
-    )
-  );
+  });
 }
 
 /** The class attributes of `markup`, joined into one searchable run. */
@@ -205,22 +151,22 @@ describe("the editor's chrome reads the token contract", () => {
     assert.ok(!/-slate-(?:100|200|300|700)\b/.test(found));
   });
 
-  test("the rule card and the offering hold no white or black alpha step of their own", () => {
-    for (const found of [classes(renderRuleCard()), classes(renderStrip(makeSensor(services, "token-ink")))]) {
+  test("the rule card and the picker hold no white or black alpha step of their own", () => {
+    for (const found of [classes(renderRuleCard()), classes(renderPicker(makeSensor(services, "token-ink")))]) {
       assert.ok(!/-white\/\d/.test(found), found);
       assert.ok(!/-black\/\d/.test(found), found);
     }
   });
 
-  test("the rule card and the offering hold no accent value of their own", () => {
-    for (const found of [classes(renderRuleCard()), classes(renderStrip(makeSensor(services, "token-accent")))]) {
+  test("the rule card and the picker hold no accent value of their own", () => {
+    for (const found of [classes(renderRuleCard()), classes(renderPicker(makeSensor(services, "token-accent")))]) {
       assert.ok(!/-violet-\d/.test(found), found);
     }
-    assert.ok(classes(renderStrip(makeSensor(services, "token-accent"))).includes("focus:ring-brain-accent"));
+    assert.ok(classes(renderPicker(makeSensor(services, "token-accent"))).includes("stroke-brain-accent"));
   });
 
   test("text naming no tile that fits reads in the amber tokens", () => {
-    const found = classes(renderStrip(makeSensor(services, "token-amber"), true));
+    const found = classes(renderPicker(makeSensor(services, "token-amber"), { search: "nothing fits", matches: [] }));
     assert.ok(found.includes("border-brain-amber"));
     assert.ok(found.includes("text-brain-amber-ink"));
     assert.ok(!/-amber-\d/.test(found), found);
@@ -264,8 +210,8 @@ describe("the shared destructive role", () => {
     assert.ok(warning.includes("text-brain-warn-ink") && !warning.includes("destructive"), warning);
   });
 
-  test("the offering's removal control takes the destructive tokens", () => {
-    const found = classes(renderEditPointStrip());
+  test("the picker's removal control takes the destructive tokens", () => {
+    const found = classes(renderEditPointPicker());
     assert.ok(found.includes("bg-destructive/15"));
     assert.ok(found.includes("border-destructive/40"));
     assert.ok(found.includes("text-destructive"));
@@ -274,11 +220,11 @@ describe("the shared destructive role", () => {
 });
 
 describe("tile borders", () => {
-  test("a placed tile and a candidate chip take the same border computation", () => {
+  test("a placed tile and a tile of the picker take the same border computation", () => {
     const tileDef = makeSensor(services, "token-border");
     const expected = tileBorderColor(tileHues.when);
     assert.ok(renderRuleCard().includes(expected));
-    assert.ok(renderStrip(tileDef).includes(expected));
+    assert.ok(renderPicker(tileDef).includes(expected));
   });
 });
 
@@ -296,8 +242,8 @@ describe("the editor's shadows", () => {
     assert.ok(!shadeLiteral.test(found), found);
   });
 
-  test("the offering panel's drop shadow takes the desk-shade token", () => {
-    const found = renderStrip(makeSensor(services, "token-shade"));
+  test("the shadow the bar's controls cast takes the desk-shade token", () => {
+    const found = renderPicker(makeSensor(services, "token-shade"));
     assert.ok(found.includes("var(--color-brain-desk-shade)"), found);
     assert.ok(!shadeLiteral.test(found), found);
   });

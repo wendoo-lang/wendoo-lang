@@ -4,8 +4,8 @@
  *
  * - `grid-selection` -- the page's selection rests on a cell, nothing is armed
  * - `rule-held` -- a rule has been picked up from its handle, and the arrows step it
- * - `tray-armed` -- the tile picker is armed with its filter box hidden
- * - `tray-filtering` -- the same arming with the filter box shown, which narrows the offering
+ * - `tray-armed` -- the keyboard is in the tile picker, with no search open
+ * - `tray-filtering` -- the same with a search open
  */
 export type EditorMode = "grid-selection" | "rule-held" | "tray-armed" | "tray-filtering";
 
@@ -17,27 +17,23 @@ export const kEditorModes: readonly EditorMode[] = ["grid-selection", "rule-held
 
 /** What an armed tile picker reads about itself. */
 export interface EditorArmingFacts {
-  /**
-   * True while the picker's filter box stands shown. The box stays hidden until
-   * something is typed or the tray's search control shows it.
-   */
+  /** True while the picker's search box stands. */
   readonly boxIsShown: boolean;
 }
 
 /** What {@link deriveEditorMode} reads. */
 export interface EditorModeFacts {
-  /** The tile picker's arming, or undefined while nothing is armed. */
+  /** The tile picker's arming, or undefined while the keyboard is not in the picker. */
   readonly arming?: EditorArmingFacts;
-  /** True while the page has picked a rule up. Read only while nothing is armed. */
+  /** True while the page has picked a rule up. Read only without an arming. */
   readonly ruleIsHeld?: boolean;
 }
 
 /**
  * The mode `facts` stand in.
  *
- * An arming decides the mode on its own: the keyboard is the picker's for as
- * long as one stands, `tray-armed` while its box is hidden and
- * `tray-filtering` while it is shown. With nothing armed the keyboard is the
+ * An arming decides the mode on its own: `tray-filtering` while the picker's
+ * search box stands and `tray-armed` otherwise. Without one the keyboard is the
  * page's: `rule-held` while a rule has been picked up, and `grid-selection`
  * otherwise.
  */

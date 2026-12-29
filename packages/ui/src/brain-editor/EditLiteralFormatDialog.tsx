@@ -3,8 +3,8 @@ import type { BrainTileLiteralDef } from "@wendoo/core/brain/tiles";
 import { useState } from "react";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
-import { kStripPopupAttribute } from "./BrainCandidateStrip";
 import { DisplayFormatPicker } from "./DisplayFormatPicker";
+import { kEditorPopupAttribute } from "./rule-elements";
 
 interface EditLiteralFormatDialogProps {
   isOpen: boolean;
@@ -21,8 +21,8 @@ interface EditLiteralFormatDialogProps {
 
 /**
  * Dialog that edits the {@link LiteralDisplayFormat} of an existing literal
- * tile. Its content carries {@link kStripPopupAttribute}, so the keyboard
- * landing in it counts as staying in the candidate strip the tile's menu was
+ * tile. Its content carries {@link kEditorPopupAttribute}, so the keyboard
+ * landing in it counts as staying in the rules the tile's menu was
  * opened from.
  */
 export function EditLiteralFormatDialog({
@@ -50,7 +50,7 @@ export function EditLiteralFormatDialog({
       <DialogContent
         className="sm:max-w-106.25 bg-popover border-2 border-border rounded-2xl"
         onCloseAutoFocus={onCloseAutoFocus}
-        {...{ [kStripPopupAttribute]: "" }}
+        {...{ [kEditorPopupAttribute]: "" }}
       >
         <DialogHeader className="border-b border-border pb-4">
           <DialogTitle className="text-foreground font-semibold">Edit Display Format</DialogTitle>

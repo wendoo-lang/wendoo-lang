@@ -13,8 +13,8 @@ import {
 } from "@wendoo/core/brain/model";
 import { Plus } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { scrollIntoScroller } from "../scroll-into-scroller";
-import { keyboardIsUnheld, kStripPopupAttribute } from "./BrainCandidateStrip";
+import { scrollCellIntoScroller, scrollIntoScroller } from "../scroll-into-scroller";
+import { useArmedTargetActions } from "./ArmedTargetContext";
 import { useLocalizer } from "./BrainEditorContext";
 import { BrainRuleEditor, kAddButtonClasses } from "./BrainRuleEditor";
 import { endEditMark, showEditMarks } from "./edit-mark-display";
@@ -38,11 +38,11 @@ import {
   resolvePageGridCursor,
   ruleMoveDirections,
 } from "./page-grid-model";
-import { pageGridSelectionProps, ruleSelectionCell } from "./page-grid-selection";
+import { keyboardIsUnheld, pageGridSelectionProps, ruleSelectionCell } from "./page-grid-selection";
 import { RuleDragProvider } from "./RuleDragContext";
 import { useRulePickup } from "./RulePickupContext";
 import { RuleSelectionProvider } from "./RuleSelectionContext";
-import { kRulesEndAttribute } from "./rule-elements";
+import { kEditorPopupAttribute, kRulesEndAttribute, ruleCard } from "./rule-elements";
 import { releaseHeldRule } from "./rule-pickup-release";
 import { type RuleReveal, showReveal } from "./rule-reveal";
 import { type RevisionRuleNode, ruleRevisions } from "./rule-revision";
@@ -102,16 +102,21 @@ function cellOf(target: EventTarget | null): HTMLElement | null {
   return target instanceof Element ? target.closest<HTMLElement>(`[${kPageGridCellAttribute}]`) : null;
 }
 
+/** True for the empty desk: ground of the rules that no rule and no control stands on. */
+function isEmptyDesk(rules: HTMLElement, target: EventTarget | null): boolean {
+  return target instanceof Element && rules.contains(target) && target.closest("[data-rule-id], button") === null;
+}
+
 /**
  * True when the keyboard passing to `gaining` keeps it in the rules `container`
- * holds: an element the container contains, or one inside a popup a control of
+ * holds, or in the tile picker docked beside them: an element the container contains, or one inside a popup a control of
  * the rules opened, which a portal renders outside the container's subtree. A
  * `gaining` of null is the keyboard landing on the document body, which no
  * element holds.
  */
 function keyboardStaysInGrid(container: HTMLElement | null, gaining: Element | null): boolean {
   if (gaining === null) return false;
-  return container?.contains(gaining) === true || gaining.closest(`[${kStripPopupAttribute}]`) !== null;
+  return container?.contains(gaining) === true || gaining.closest(`[${kEditorPopupAttribute}]`) !== null;
 }
 
 /** The command that takes `ruleDef` one step in `direction`. */
@@ -208,9 +213,11 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule,
   const revisions = ruleRevisions(revisionNodes(topLevelRules));
 
   const containerRef = useRef<HTMLDivElement | null>(null);
-  // The rail the armed rule stands its offering in, held as state so the rule
-  // renders into it on the commit that mounts it.
-  const [offeringRail, setOfferingRail] = useState<HTMLDivElement | null>(null);
+  // The rules and the picker docked over them.
+  const frameRef = useRef<HTMLDivElement | null>(null);
+  const [pickerDock, setPickerDock] = useState<HTMLDivElement | null>(null);
+  const [pickerHeight, keepRoomForPicker] = useState(0);
+  const { disarm } = useArmedTargetActions();
 
   const dragController = useRuleDrag({ pageDef, commandHistory, containerRef, zoom });
   const dragContextValue = useMemo(
@@ -263,8 +270,7 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule,
   const focusCellRef = useRef(focusCell);
   focusCellRef.current = focusCell;
   // True while the rules hold the keyboard: it rests somewhere in them,
-  // including inside the offering a rule has open, or a press has just landed
-  // in them.
+  // including inside the tile picker, or a press has just landed in them.
   const heldKeyboardRef = useRef(false);
 
   // The keyboard is given back to the selected cell whenever it lands outside
@@ -275,7 +281,7 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule,
   useEffect(() => {
     const reclaim = (event: FocusEvent) => {
       const target = event.target as HTMLElement | null;
-      if (target !== null && containerRef.current?.contains(target) === true) {
+      if (target !== null && frameRef.current?.contains(target) === true) {
         heldKeyboardRef.current = true;
         return;
       }
@@ -325,8 +331,15 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule,
   // the keyboard, so a press landing on ground no control stands on drops the
   // keyboard on the dialog around the rules and is given straight back to the
   // selection.
-  const handleGridPointerDown = () => {
+  const pressedDeskRef = useRef(false);
+  const handleGridPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     heldKeyboardRef.current = true;
+    pressedDeskRef.current = isEmptyDesk(event.currentTarget, event.target);
+  };
+
+  // A tap on the empty desk closes the picker. A drag that only ends there is no tap.
+  const handleGridClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (pressedDeskRef.current && isEmptyDesk(event.currentTarget, event.target)) disarm();
   };
 
   // The keyboard landing anywhere in a cell makes that cell the selected one,
@@ -566,9 +579,17 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule,
   // the whole pick-up makes. Steps within the grid, and a popup a control of the
   // rules opens, keep the keyboard here and leave the rule held.
   const handleGridBlur = (event: React.FocusEvent<HTMLDivElement>) => {
-    if (pickup === null || keyboardStaysInGrid(containerRef.current, event.relatedTarget)) return;
+    if (pickup === null || keyboardStaysInGrid(frameRef.current, event.relatedTarget)) return;
     dropHeldRule();
   };
+
+  const showCell = useCallback((ruleId: string, cellKeys: readonly string[]) => {
+    const scroller = containerRef.current;
+    const card = scroller && ruleCard(scroller, ruleId);
+    if (!scroller || !card) return;
+    const cell = cellKeys.map((key) => cellElement(scroller, key)).find((element) => element !== null);
+    scrollCellIntoScroller(scroller, card, cell ?? card);
+  }, []);
 
   const appendRuleSelected = cursor !== undefined && cursor.cell.kind === "append-rule";
 
@@ -580,9 +601,11 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule,
       grabRule,
       moveRule,
       cycleTrigger,
-      offeringRail,
+      pickerDock,
+      keepRoomForPicker,
+      showCell,
     }),
-    [registerRule, ruleToArm, grabRule, moveRule, cycleTrigger, offeringRail]
+    [registerRule, ruleToArm, grabRule, moveRule, cycleTrigger, pickerDock, showCell]
   );
 
   // The pick-up as it stands at the last render, which the cleanup running
@@ -599,7 +622,7 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule,
         {/* The frame the rules stand inside. It does not scroll, and the ring
             it wears while the rules hold the keyboard lies on its border,
             outside the box the scrolling rules are clipped to. */}
-        <div className="brain-page-frame h-full">
+        <div ref={frameRef} className="brain-page-frame relative h-full">
           {/* Positioned, so what the rules place out of flow, such as text for a
               screen reader alone, scrolls in here and adds nothing to the
               height of the dialog around the editor. */}
@@ -607,24 +630,18 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule,
           <div
             ref={containerRef}
             className="relative h-full overflow-auto"
+            style={{ scrollPaddingBottom: pickerHeight }}
             role="list"
             aria-label="Brain rules"
             onPointerDownCapture={endReveal}
             onKeyDownCapture={endReveal}
             onPointerDown={handleGridPointerDown}
+            onClick={handleGridClick}
             onFocus={handleGridFocus}
             onBlur={handleGridBlur}
             onKeyDown={handleGridKeyDown}
             onAnimationEnd={endEditMark}
           >
-            {/* The rail the armed rule's offering stands in. It takes no space
-                and lays out at the top of the scroller's content, so an
-                offering placed against it scrolls with the rules up and down;
-                sticking it to the left edge holds it against the scrollport
-                sideways, on the compositor and with no measurement of the
-                scroll. It stands outside the transform below, so what it holds
-                keeps its own size whatever the rules are zoomed to. */}
-            <div ref={setOfferingRail} className={`sticky left-0 h-0 w-full ${kOfferingLayer}`} />
             {/* The column the rule cards lay out in. */}
             <div
               className="p-2 sm:p-4"
@@ -666,11 +683,14 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule,
                   <Plus className={`h-4 w-4 relative ${kRuleContentLayer}`} aria-hidden="true" />
                 </button>
               </div>
+              {/* The room the picker takes, so the last rule scrolls clear of it. */}
+              <div style={{ height: pickerHeight / zoom }} />
             </div>
             <output aria-live="polite" className="sr-only">
               {announcement}
             </output>
           </div>
+          <div ref={setPickerDock} className={`pointer-events-none absolute inset-x-0 bottom-0 ${kOfferingLayer}`} />
         </div>
       </PageGridProvider>
     </RuleDragProvider>

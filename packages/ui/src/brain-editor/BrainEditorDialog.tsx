@@ -51,7 +51,6 @@ import {
 import { Input } from "../ui/input";
 import { Slider } from "../ui/slider";
 import { ArmedTargetProvider, useArmedTargetState } from "./ArmedTargetContext";
-import { keyboardIsInCandidateStrip } from "./BrainCandidateStrip";
 import { useBrainEditorConfig } from "./BrainEditorContext";
 import { BrainEditorSidePanel } from "./BrainEditorSidePanel";
 import { BrainPageEditor } from "./BrainPageEditor";
@@ -88,6 +87,7 @@ import { takePageGridKeyboard } from "./page-grid-selection";
 import { RulePickupProvider, useRulePickupState } from "./RulePickupContext";
 import type { RuleReveal } from "./rule-reveal";
 import { kSidePanelLayoutClasses, kSidePanelRegionId, sidePanelToggleLabel } from "./side-panel";
+import { keyboardIsInTilePicker } from "./TilePicker";
 
 // Top-edge brand accent. Uses each app's signature strip tokens when defined
 // (microbit-sim's blue->green->teal), else falls back to the brand primary/ring
@@ -223,24 +223,15 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
   const rulePickup = useRulePickupState();
   const disarmTileTarget = armedTarget.disarm;
 
-  // The context the editor's keyboard stands in: the armed tile picker's own,
-  // as the rule card standing it reports, and the page's while nothing is
-  // armed. A closed editor stands no context at all.
+  // The context the editor's keyboard stands in: the tile picker's own while it
+  // holds the keyboard, as it reports, and the page's otherwise. A closed editor
+  // stands no context at all.
   const reportModeRef = useRef(docsIntegration?.reportMode);
   reportModeRef.current = docsIntegration?.reportMode;
-  const isTileTargetArmed = armedTarget.target !== null;
   const isRuleHeld = rulePickup.pickup !== null;
-  const armedMode = armedTarget.mode;
-  const editorMode: EditorMode | undefined = isTileTargetArmed
-    ? (armedMode ?? undefined)
-    : deriveEditorMode({ ruleIsHeld: isRuleHeld });
-  useEffect(() => {
-    if (!isOpen) {
-      reportModeRef.current?.(undefined);
-      return;
-    }
-    if (editorMode !== undefined) reportModeRef.current?.(editorMode);
-  }, [isOpen, editorMode]);
+  const editorMode: EditorMode =
+    armedTarget.mode === null || isRuleHeld ? deriveEditorMode({ ruleIsHeld: isRuleHeld }) : armedTarget.mode;
+  useEffect(() => reportModeRef.current?.(isOpen ? editorMode : undefined), [isOpen, editorMode]);
   useEffect(() => () => reportModeRef.current?.(undefined), []);
   const [canUndo, setCanUndo] = useState(false);
   const [hasBrainClipboard, setHasBrainClipboard] = useState(hasBrainInClipboard);
@@ -585,17 +576,8 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
     event.preventDefault();
   };
 
-  const handleUndo = useCallback(() => {
-    // Undo can restructure the document out from under an armed picker
-    // target, so drop the target before mutating.
-    disarmTileTarget();
-    commandHistory.undo();
-  }, [commandHistory, disarmTileTarget]);
-
-  const handleRedo = useCallback(() => {
-    disarmTileTarget();
-    commandHistory.redo();
-  }, [commandHistory, disarmTileTarget]);
+  const handleUndo = useCallback(() => commandHistory.undo(), [commandHistory]);
+  const handleRedo = useCallback(() => commandHistory.redo(), [commandHistory]);
 
   // The armed target carries closures from the arming components, which are
   // remounted on a page switch or page-editor key bump. Disarm at those
@@ -745,9 +727,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
-      const mode = editorModeRef.current;
-      if (mode === undefined) return;
-      const step = decideHistoryShortcut(mode, {
+      const step = decideHistoryShortcut(editorModeRef.current, {
         key: e.key,
         withCommand: e.metaKey || e.ctrlKey,
         withShift: e.shiftKey,
@@ -783,7 +763,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
           // the panel publishes (0% when it covers nothing), and in the height
           // the soft keyboard leaves free, read the same way from
           // --keyboard-inset (0px with no keyboard up). Both shapes give up the
-          // covered height, so the rules and the candidate strip stay on screen
+          // covered height, so the rules and the tile picker stay on screen
           // alongside the keyboard.
           className="left-0 top-0 translate-x-0 translate-y-0 h-[calc(100dvh-var(--keyboard-inset,0))] max-w-full p-2 gap-2 sm:left-[calc(50%-var(--docs-panel-inset,0%)*0.5)] sm:top-[calc(50%-var(--keyboard-inset,0)*0.5)] sm:translate-x-[-50%] sm:translate-y-[-50%] sm:max-w-[min(75%,100%-var(--docs-panel-inset,0%)-2rem)] sm:h-[calc(90%-var(--keyboard-inset,0)*0.9)] sm:p-4 sm:gap-3 flex flex-col bg-card border-2 border-border rounded-none sm:rounded-2xl overflow-hidden"
           onInteractOutside={(e) => e.preventDefault()}
@@ -812,20 +792,18 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
             e.preventDefault();
             takeReturnFocus(returnTo);
           }}
-          // While a tile picker is armed, Escape belongs to the candidate strip
-          // for as long as the strip holds the keyboard: it clears the strip's
-          // filter text and then disarms. Armed with the keyboard anywhere else,
-          // no part of the strip serves the press, so the arming ends here and
-          // the strip hands the keyboard on as it closes. While a rule is picked
-          // up it belongs to that rule, and the page gives it back to where it
-          // was picked up from. An open documentation panel takes it next and
-          // closes, leaving the editor open. Once nothing else claims it, it
-          // closes the editor, through the discard confirmation when a modal
-          // session holds user work.
+          // Escape belongs to the tile picker while the keyboard is in it, and
+          // closes an open picker from anywhere else in the editor. While a rule
+          // is picked up it belongs to that rule, and the page gives it back to
+          // where it was picked up from. An open documentation panel takes it
+          // next and closes, leaving the editor open. Once nothing else claims
+          // it, it closes the editor, through the discard confirmation when a
+          // modal session holds user work.
           onEscapeKeyDown={(e) => {
-            if (armedTarget.target || rulePickup.pickup) {
+            const isInDocs = isDocsOpen && !document.activeElement?.closest(`[${kEditorContentAttribute}]`);
+            if (rulePickup.pickup || (armedTarget.target && !isInDocs)) {
               e.preventDefault();
-              if (armedTarget.target !== null && !keyboardIsInCandidateStrip()) disarmTileTarget();
+              if (rulePickup.pickup === null && !keyboardIsInTilePicker()) disarmTileTarget();
               return;
             }
             if (isDocsOpen) {

@@ -13,7 +13,7 @@ The brain editor's tile picker: a shallow arc of tiles, the DIAL, docked at the
 bottom of the rules area. The user turns it to move through every tile that
 fits the armed position and taps one to place it. A bar above the arc holds the
 controls that act on a placed tile. The dial picker replaces the candidate
-strip (`docs/devs/candidate-strip.md`).
+strip. How it is built is described in `docs/devs/dial-picker.md`.
 
 Terms:
 
@@ -82,8 +82,8 @@ The dial is one linear list in two parts:
 
 1. SUGGESTIONS: the six leading tiles for the position, on a lighter part of
    the dial.
-2. GROUPS: every offered tile, in the candidate strip's groups, with its group
-   names, group order and order inside a group. Pages lead the groups after a
+2. GROUPS: every offered tile, in its group. The application's tiles lead a
+   group, then each library's, then the core ones. Pages lead the groups after a
    tile that switches pages.
 
 A suggested tile stands in its group as well, so a group is always whole. The
@@ -93,7 +93,7 @@ What is offered is the oracle's answer, from `suggestTiles`.
 
 ### Suggestion order
 
-The suggestions take the candidate strip's ranking with the rules below. They
+The suggestions take the offering's ranking with the rules below. They
 apply to the suggestions on a WHEN side; the DO side takes the ranking as it
 stands, and groups keep their order.
 
@@ -190,23 +190,28 @@ tile's place, as at Replace.
 ### Closing
 
 Close, Escape, or a tap on the empty desk closes the picker. A page switch and
-the removal of the armed rule close it too. What undo and redo do to it is open
-(see Open decisions). The keyboard moving elsewhere in the editor leaves the
-picker open.
+the removal of the armed rule close it too. The keyboard moving elsewhere in the
+editor leaves the picker open.
+
+Undo and redo leave the picker open. After the step the end of the same side is
+armed, with its last tile marked at After. Where the step takes the armed rule
+away or shows another page, the picker closes. Any other edit that adds a tile to
+the armed side or takes one out, made past the picker, arms the end of the side
+as well.
 
 ## Search
 
 - A button beside the group names opens search, and so does typing any
   character. The search box takes the place of the group names.
-- The dial narrows to the matches, best first. Matching is the candidate
-  strip's: labels, aliases and operator symbols, with accents and case folded.
+- The dial narrows to the matches, best first. Matching reads
+  labels, aliases and operator symbols, with accents and case folded.
 - The keyboard ring starts on the first match. Left and right move it, and
   Enter places the ringed tile. Turning the matches by hand drops the ring, as
   on the full dial (see Keyboard).
 - Text that matches no tile shows a line saying so, and Enter does nothing.
 - Escape, or the box's close button, restores the full dial. Escape again
   closes the picker.
-- Placing a tile ends the search.
+- Placing a tile ends the search, and so does arming another position.
 
 Typed text only searches. It never makes a value or a variable.
 
@@ -238,7 +243,7 @@ is out of view.
 | any character | opens search with that character |
 | Escape | closes search, then the picker |
 | Cmd/Ctrl+arrow | moves the armed rule |
-| Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z, Cmd/Ctrl+Y | undo and redo (what they leave armed is open) |
+| Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z, Cmd/Ctrl+Y | undo and redo, which arm the end of the same side |
 
 While the search box is shown, Delete and Backspace edit its text, and Up and
 Down do nothing, since the matches stand in no groups.
@@ -278,16 +283,17 @@ unless they start with `packages/`.
 | Querying the oracle, search text, placing | `hooks/useCandidateStrip.ts` |
 | Grouping, suggestion order, matching | `candidate-strip-model.ts` |
 | Keys to effects | `strip-input-model.ts` |
-| The armed position, and what a placement leaves armed | `ArmedTargetContext.tsx` |
+| The armed position | `ArmedTargetContext.tsx` |
+| What a placement, an undo or another edit leaves armed | `rule-arming.ts` |
 | Before / Replace / After as armings | `edit-point.ts` |
 | The create dialogs | `hooks/useTileSelection.ts` |
 | The tile's menu | `BrainTileMenu.tsx`, `tile-menu-model.ts` |
 | The ring and the caret in the rule | `BrainTileEditor.tsx`, `BrainRuleEditor.tsx` |
-| Room below the last rule | `BrainPageEditor.tsx` |
+| Room below the last rule, the dock, scrolling to the armed position | `BrainPageEditor.tsx` |
 | The arc's geometry | `tile-dial-geometry.ts` |
 | The arc, the track and the group names | `TileDial.tsx` |
 | A tile's face, shared by a placed tile and the dial | `TileFace.tsx` |
-| The bar, and the dial in the editor | a new component, replacing `BrainCandidateStrip.tsx` |
+| The bar, the search box and the dial in the editor | `TilePicker.tsx` |
 
 ## Where each piece of the candidate strip goes
 
@@ -335,14 +341,8 @@ All 2026-12-28.
 - GROUP NAMES scroll sideways on overflow.
 - REGROUPING the tiles is deferred.
 - This spec replaces the lens picker (`docs/specs/lens-picker.md`).
+- UNDO AND REDO leave the picker open, at the end of the same side.
 - The picker does not absorb the assistant.
-
-## Open decisions
-
-- UNDO AND REDO: in the candidate strip they end the arming, which here would
-  close the picker and break "open until closed". Keeping it open means finding
-  the position again in the changed rule. Lean: keep it open at the end of the
-  same side, and close it only where the rule is gone.
 
 ## Deferred
 

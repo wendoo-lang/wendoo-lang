@@ -1,6 +1,6 @@
 /**
- * Pins the label ink the tile surfaces render: a placed tile and a candidate
- * chip both take their label color from `readableInk` applied to the gradient's
+ * Pins the label ink the tile surfaces render: a placed tile and a tile of the
+ * picker both take their label color from `readableInk` applied to the gradient's
  * dark stop, so a dark tile color gets light text and a light one keeps dark
  * text. Assertions are on the rendered color values, never on label wording.
  */
@@ -18,15 +18,8 @@ import { readableInk } from "../lib/color";
 import type { ArmedTileTarget } from "./ArmedTargetContext";
 import { type BrainEditorConfig, BrainEditorProvider } from "./BrainEditorContext";
 import { BrainTile } from "./BrainTile";
-import {
-  arrangeCandidateSubcategories,
-  type CandidateEntry,
-  type StripCandidate,
-  tileCandidateGroup,
-  toCandidateEntries,
-} from "./candidate-strip-model";
-import type { CandidateStripSection, CandidateStripState } from "./hooks/useCandidateStrip";
-import { StripSurface } from "./test-only-rule-fixtures";
+import { type StripCandidate, tileCandidateGroup } from "./candidate-strip-model";
+import { PickerSurface } from "./test-only-rule-fixtures";
 
 /** The default tile color the editor falls back to when no visual supplies one. */
 const kFallbackTileColor = "#475569";
@@ -81,43 +74,24 @@ function candidate(tileDef: IBrainTileDef): StripCandidate {
   };
 }
 
-function section(entries: readonly CandidateEntry[]): CandidateStripSection {
-  const subcategories = arrangeCandidateSubcategories(entries, {}, []);
-  return {
-    key: entries[0].candidate.group,
-    group: entries[0].candidate.group,
-    subcategories,
-    entries: subcategories.flatMap((subcategory) => subcategory.entries),
-    totalCount: entries.length,
-  };
-}
-
-/** An append target on a real rule's WHEN side, the shape the strip is always rendered for. */
+/** An append target on a real rule's WHEN side, the shape the picker is always rendered for. */
 function whenAppendTarget(): ArmedTileTarget {
   const brainDef = BrainDef.emptyBrainDef(services);
   const ruleDef = brainDef.pages().get(0).children().get(0) as BrainRuleDef;
   return { ruleDef, side: RuleSide.When, mode: "append", onTileSelected: () => true };
 }
 
-function renderStrip(color: string | undefined, tileDef: IBrainTileDef): string {
-  const entries = toCandidateEntries([candidate(tileDef)]);
-  const state: CandidateStripState = {
-    commands: [],
-    runCommand: () => {},
-    bestNext: entries,
-    sections: [section(entries)],
-    filter: "",
-    positionOffersTile: true,
-    isUnknown: false,
-    setFilter: () => {},
-    commit: () => {},
-    commitByKey: () => {},
-  };
+function renderPicker(color: string | undefined, tileDef: IBrainTileDef): string {
   return renderToStaticMarkup(
     createElement(
       BrainEditorProvider,
       { config: configWithTileColor(color) },
-      createElement(StripSurface, { id: "strip", state, target: whenAppendTarget(), onDismiss: () => {} })
+      createElement(PickerSurface, {
+        target: whenAppendTarget(),
+        state: {
+          sections: [{ key: "operators", group: "operator+controlFlow", entries: [{ candidate: candidate(tileDef) }] }],
+        },
+      })
     )
   );
 }
@@ -138,13 +112,13 @@ describe("tile label ink", () => {
     assert.ok(!inlineColors(markup).includes("#ffffff"));
   });
 
-  test("a candidate chip on the fallback color renders the ink that color calls for", () => {
-    const markup = renderStrip(undefined, notTile());
+  test("a tile of the picker on the fallback color renders the ink that color calls for", () => {
+    const markup = renderPicker(undefined, notTile());
     assert.ok(inlineColors(markup).includes(readableInk(kFallbackTileColor)));
   });
 
-  test("a candidate chip on a light color keeps dark ink", () => {
-    const markup = renderStrip(kLightTileColor, notTile());
+  test("a tile of the picker on a light color keeps dark ink", () => {
+    const markup = renderPicker(kLightTileColor, notTile());
     assert.ok(inlineColors(markup).includes(readableInk(kLightTileColor)));
   });
 });

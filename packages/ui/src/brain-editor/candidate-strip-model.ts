@@ -26,10 +26,9 @@ import {
   type TypeId,
 } from "@wendoo/core/runtime";
 import type { ArmedTileTarget } from "./ArmedTargetContext";
-import type { StripCommand } from "./strip-commands";
 import { groupTilesByLibrary, type TileSourceLibrary, tileSourceNamespace } from "./tile-library-groups";
 
-/** The category a candidate is filed under in the strip's accordion. */
+/** The group a candidate is filed under in the picker. */
 export type TileCandidateGroup =
   | "actuator"
   | "sensor"
@@ -148,7 +147,7 @@ export interface StripCandidate {
   readonly key: string;
   /** The tile placed when this candidate commits. */
   readonly tileDef: IBrainTileDef;
-  /** Word-chip label, resolved by the caller from the tile's visual. */
+  /** The tile's label, resolved by the caller from its visual. */
   readonly label: string;
   readonly group: TileCandidateGroup;
   /** True when the tile fits the position only through a conversion. */
@@ -179,7 +178,7 @@ function toCandidate(suggestion: TileSuggestion, label: string, viaConversion: b
 /**
  * Flatten a {@link TileSuggestionResult} into candidates in oracle order:
  * exact matches first as returned, then conversion matches ordered by
- * conversion cost. `labelOf` supplies each tile's word-chip label.
+ * conversion cost. `labelOf` supplies each tile's label.
  */
 export function buildStripCandidates(
   result: TileSuggestionResult,
@@ -201,7 +200,7 @@ export function buildStripCandidates(
   return candidates;
 }
 
-/** One accordion section: the candidates of a single group, whether they fit directly or by conversion. */
+/** The candidates of a single group, whether they fit directly or by conversion. */
 export interface CandidateSection {
   /** Stable identity of the section, unique within one offering. */
   readonly key: string;
@@ -210,7 +209,7 @@ export interface CandidateSection {
 }
 
 /**
- * Partition candidates into one accordion section per group, in group order.
+ * Partition candidates into one section per group, in group order.
  * Candidate order within a section is the input order. `pagesFirst` leads with
  * page tiles.
  */
@@ -318,7 +317,7 @@ export function classifyTileMatch(
 
 /**
  * The notation each core operator is also reachable by in the filter text,
- * keyed by tile id. A symbol is matching input only: it never reaches a chip or
+ * keyed by tile id. A symbol is matching input only: it never reaches a tile or
  * a placed tile, both of which read the operator's own word.
  */
 const operatorSymbolAliases: ReadonlyMap<string, readonly string[]> = new Map([
@@ -340,9 +339,9 @@ const noTileMatchAliases: readonly string[] = [];
 
 /**
  * The alias texts `tileDef` is matched by in the filter text, alongside its
- * chip's label: an operator's notation, then the tile's own non-empty
- * `metadata.label`. Aliases are matching input only and never become chip text
- * or a placed tile.
+ * label: an operator's notation, then the tile's own non-empty
+ * `metadata.label`. Aliases are matching input only and never become what a tile
+ * shows.
  */
 function tileMatchAliases(tileDef: IBrainTileDef): readonly string[] {
   const symbols = operatorSymbolAliases.get(tileDef.tileId);
@@ -353,8 +352,8 @@ function tileMatchAliases(tileDef: IBrainTileDef): readonly string[] {
 
 /**
  * The quality with which `candidate` matches `filter`, over its label and the
- * aliases its tile carries. An alias repeating the label the chip already
- * matches on is dropped, so a tile whose chip reads its own `metadata.label` is
+ * aliases its tile carries. An alias repeating the label already
+ * matched on is dropped, so a tile labelled by its own `metadata.label` is
  * matched once.
  */
 function classifyCandidateMatch(
@@ -390,16 +389,6 @@ export function filterStripCandidates(
   return matched.map((entry) => entry.candidate);
 }
 
-/**
- * The candidate the strip highlights while the cursor stands on no cell: the
- * first of `visible`, which is the best match once `visible` comes from
- * {@link filterStripCandidates} and the offering's leading candidate while no
- * filter text narrows it. Undefined when nothing is visible.
- */
-export function leadStripCandidate(visible: readonly StripCandidate[]): StripCandidate | undefined {
-  return visible[0];
-}
-
 /** True when the user has typed text that matches no candidate. */
 export function isUnknownFilterText(visible: readonly StripCandidate[], filter: string): boolean {
   return filter.trim().length > 0 && visible.length === 0;
@@ -418,7 +407,7 @@ export function positionTakesLiteralOfType(candidates: readonly StripCandidate[]
   });
 }
 
-/** What the strip offers for one filter text over the position's ranked candidates. */
+/** What the picker offers for one search text over the position's ranked candidates. */
 export interface StripOffering {
   /** Every candidate the position offers, before the filter narrows it. */
   readonly offered: readonly StripCandidate[];
@@ -501,7 +490,7 @@ export function candidateProvenanceBand(
 }
 
 /**
- * Reorders and emphasizes the offering at an armed position. The strip's
+ * Reorders and emphasizes the offering at an armed position. The picker's
  * default is {@link categoryPriorityCandidateRanker}. `provenance` supplies the
  * project identity a ranker needs to band candidates by defining layer; an
  * omitted context bands every namespaced tile as `library`.
@@ -565,7 +554,7 @@ function candidateRankTier(candidate: StripCandidate, leadingGroup: TileCandidat
 }
 
 /**
- * The strip's default {@link CandidateRanker}: a pure, deterministic ordering
+ * The picker's default {@link CandidateRanker}: a pure, deterministic ordering
  * by category priority, then by provenance. Sensors lead an empty WHEN side and
  * actuators lead an empty DO side; bare structural tokens and create-variable
  * factories fall behind every concrete content tile. Inside one tier, the
@@ -679,30 +668,28 @@ function leadWithFieldValues(
 }
 
 /**
- * The order the best-next row takes its tiles in, over the `visible` candidates
- * `filter` leaves of the offering ranked for `target`. While nothing is typed, a
- * WHEN side puts comparisons ahead of arithmetic, and values read through their
- * fields ahead of other values where a boolean fits. Any other target, and any
- * filter text, keeps the order of `visible`. `fieldTypes` comes from
+ * The order the suggestions are taken in, over the offering `ranked` for
+ * `target`. A WHEN side puts comparisons ahead of arithmetic, and values read
+ * through their fields ahead of other values where a boolean fits; any other
+ * target keeps the order of `ranked`. `fieldTypes` comes from
  * {@link typesReadThroughFields}. The rules are set out in
- * `docs/devs/candidate-strip.md`.
+ * `docs/devs/dial-picker.md`.
  */
 export function orderBestNext(
-  visible: readonly StripCandidate[],
-  filter: string,
+  ranked: readonly StripCandidate[],
   target: ArmedTileTarget | null,
   fieldTypes: ReadonlySet<TypeId>
 ): readonly StripCandidate[] {
-  if (filter.trim().length > 0 || target?.side !== RuleSide.When) return visible;
-  return leadWithFieldValues(orderOperators(visible), leadingGroupFor(target), fieldTypes);
+  if (target?.side !== RuleSide.When) return ranked;
+  return leadWithFieldValues(orderOperators(ranked), leadingGroupFor(target), fieldTypes);
 }
 
-/** A candidate as one chip of the offering. */
+/** A candidate as one tile of the offering. */
 export interface CandidateEntry {
   readonly candidate: StripCandidate;
 }
 
-/** Wrap each candidate as the chip it renders as, preserving order. */
+/** Wrap each candidate as the tile it renders as, preserving order. */
 export function toCandidateEntries(candidates: readonly StripCandidate[]): CandidateEntry[] {
   return candidates.map((candidate) => ({ candidate }));
 }
@@ -725,21 +712,11 @@ export function candidateAccessibleName(
   ].join(", ");
 }
 
-/** Heading of the subcategory holding the host application's own tiles. */
-const kApplicationSubcategoryHeading = "Application";
-
-/** Heading of the subcategory holding the language's built-in tiles. */
-const kCoreSubcategoryHeading = "Core";
-
-/** One provenance cluster of an open accordion section: the chips of a single defining layer. */
+/** One provenance cluster of a group: the tiles of a single defining layer. */
 export interface CandidateSubcategory {
-  /** Stable identity of the cluster within its section. */
+  /** Stable identity of the cluster within its group. */
   readonly key: string;
-  /** The defining layer the cluster holds, as {@link candidateProvenanceBand} resolves it. */
-  readonly band: CandidateProvenanceBand;
-  /** Heading naming the cluster: an installed library's display name, or the layer's own name. */
-  readonly heading: string;
-  /** The chips of the cluster: those that fit directly, then those that fit by conversion. */
+  /** The tiles of the cluster: those that fit directly, then those that fit by conversion. */
   readonly entries: readonly CandidateEntry[];
 }
 
@@ -752,13 +729,12 @@ function directEntriesFirst(entries: readonly CandidateEntry[]): CandidateEntry[
 }
 
 /**
- * Arrange one section's chips into provenance clusters, in display order: the
+ * Arrange one group's tiles into provenance clusters, in display order: the
  * application's own tiles first, then one cluster per installed library ordered
- * by display name, then the core built-ins. A cluster holds its direct chips in
- * the input order, followed by its via-conversion chips. Only layers with a chip
- * produce a cluster, so a single-provenance section arranges into one cluster
- * and a filtered-out layer disappears. An entry whose namespace names no
- * installed library files under the core cluster.
+ * by display name, then the core built-ins. A cluster holds its direct tiles in
+ * the input order, followed by its via-conversion tiles. Only layers with a tile
+ * produce a cluster. An entry whose namespace names no installed library files
+ * under the core cluster.
  */
 export function arrangeCandidateSubcategories(
   entries: readonly CandidateEntry[],
@@ -766,362 +742,13 @@ export function arrangeCandidateSubcategories(
   libraries: readonly TileSourceLibrary[] | undefined
 ): CandidateSubcategory[] {
   const byLibrary = groupTilesByLibrary(entries, (entry) => entry.candidate.tileDef, libraries);
-  const application: CandidateEntry[] = [];
-  const core: CandidateEntry[] = [];
-  for (const entry of byLibrary.unattributed) {
-    const band = candidateProvenanceBand(entry.candidate.tileDef, provenance);
-    (band === "application" ? application : core).push(entry);
-  }
-  const clusters: CandidateSubcategory[] = [];
-  if (application.length > 0) {
-    clusters.push({
-      key: "application",
-      band: "application",
-      heading: kApplicationSubcategoryHeading,
-      entries: directEntriesFirst(application),
-    });
-  }
-  for (const cluster of byLibrary.clusters) {
-    clusters.push({
-      key: `library:${cluster.library.coordinate}`,
-      band: "library",
-      heading: cluster.library.name,
-      entries: directEntriesFirst(cluster.items),
-    });
-  }
-  if (core.length > 0) {
-    clusters.push({
-      key: "core",
-      band: "core",
-      heading: kCoreSubcategoryHeading,
-      entries: directEntriesFirst(core),
-    });
-  }
-  return clusters;
-}
-
-/** Band key of the strip's leading cross-category row of chips. */
-export const kBestNextBandKey = "best";
-
-/** One rendered row of candidate chips: the best-next row, or one open accordion section. */
-export interface StripOptionBand {
-  /** Identity of the band, unique among the bands of one render. */
-  readonly key: string;
-  /** The command chips the band leads with, before the tiles it offers. */
-  readonly commands?: readonly StripCommand[];
-  /** The chips the band renders, in display order. */
-  readonly entries: readonly CandidateEntry[];
-}
-
-/** One rendered chip, addressable by the active-descendant highlight. */
-export interface StripOption {
-  /** DOM id of the chip element, unique within one strip. */
-  readonly optionId: string;
-  /** Band the chip renders in. */
-  readonly bandKey: string;
-  /** Key of what the chip runs: a candidate's, or a command's. */
-  readonly candidateKey: string;
-}
-
-/**
- * Encode `value` so it is safe in a DOM id: every character outside
- * `[A-Za-z0-9]` becomes an underscore followed by its four-digit hex code
- * point. Distinct inputs always encode to distinct output.
- */
-function encodeIdPart(value: string): string {
-  return value.replace(/[^A-Za-z0-9]/g, (char) => `_${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
-}
-
-/** DOM id of the chip that offers `candidateKey` in the band `bandKey` of the strip `stripId`. */
-export function stripOptionId(stripId: string, bandKey: string, candidateKey: string): string {
-  return `${stripId}-${encodeIdPart(bandKey)}-${encodeIdPart(candidateKey)}`;
-}
-
-/**
- * DOM id of the element the band `bandKey` renders its chips into: the
- * `role="listbox"` container while the band shows its chips, and the collapsed
- * placeholder an accordion header points `aria-controls` at while it is closed.
- */
-export function stripBandPanelId(stripId: string, bandKey: string): string {
-  return `${stripId}-panel-${encodeIdPart(bandKey)}`;
-}
-
-/**
- * DOM id of the heading naming the subcategory `subcategoryKey` inside the band
- * `bandKey`, which the subcategory's group points `aria-labelledby` at.
- */
-export function stripSubcategoryHeadingId(stripId: string, bandKey: string, subcategoryKey: string): string {
-  return `${stripId}-${encodeIdPart(bandKey)}-sub-${encodeIdPart(subcategoryKey)}`;
-}
-
-/**
- * DOM id of the accordion heading naming the section `sectionKey`, which the
- * cursor takes the keyboard to when it stands on that heading.
- */
-export function stripSectionHeadingId(stripId: string, sectionKey: string): string {
-  return `${stripId}-heading-${encodeIdPart(sectionKey)}`;
-}
-
-/**
- * Every chip the strip renders, in the order the highlight walks them: the
- * best-next row first, then the chips of each open section in band order. A
- * band's command chips lead its tiles.
- */
-export function visibleStripOptions(stripId: string, bands: readonly StripOptionBand[]): StripOption[] {
-  const options: StripOption[] = [];
-  for (const band of bands) {
-    for (const command of band.commands ?? []) {
-      options.push({
-        optionId: stripOptionId(stripId, band.key, command.key),
-        bandKey: band.key,
-        candidateKey: command.key,
-      });
-    }
-    for (const entry of band.entries) {
-      options.push({
-        optionId: stripOptionId(stripId, band.key, entry.candidate.key),
-        bandKey: band.key,
-        candidateKey: entry.candidate.key,
-      });
-    }
-  }
-  return options;
-}
-
-/** The option `activeOptionId` addresses, or undefined when no rendered chip carries that id. */
-export function activeStripOption(
-  options: readonly StripOption[],
-  activeOptionId: string | undefined
-): StripOption | undefined {
-  if (activeOptionId === undefined) return undefined;
-  return options.find((option) => option.optionId === activeOptionId);
-}
-
-/**
- * The band key of the option `activeOptionId` addresses, or undefined when no
- * rendered chip carries that id.
- */
-export function bandOfStripOption(
-  options: readonly StripOption[],
-  activeOptionId: string | undefined
-): string | undefined {
-  return activeStripOption(options, activeOptionId)?.bandKey;
-}
-
-/**
- * Where the strip's one cursor stands over the offering's grid:
- *
- * - `chip` -- a candidate chip, addressed by the DOM id its band's listbox
- *   points `aria-activedescendant` at
- * - `heading` -- the accordion heading of a section, named by its section key,
- *   which holds the keyboard itself
- */
-export type StripCursor =
-  | { readonly kind: "chip"; readonly optionId: string }
-  | { readonly kind: "heading"; readonly sectionKey: string };
-
-/** The cursor standing on the chip `optionId`. */
-function chipCursor(optionId: string): StripCursor {
-  return { kind: "chip", optionId };
-}
-
-/** True when both cursors stand on the same cell of the grid. */
-function sameStripCursor(left: StripCursor, right: StripCursor): boolean {
-  if (left.kind === "chip") return right.kind === "chip" && left.optionId === right.optionId;
-  return right.kind === "heading" && left.sectionKey === right.sectionKey;
-}
-
-/** The chip `cursor` stands on, or undefined when it stands on a heading or nowhere. */
-function cursorOptionId(cursor: StripCursor | undefined): string | undefined {
-  return cursor?.kind === "chip" ? cursor.optionId : undefined;
-}
-
-/**
- * The element the active-descendant highlight is anchored on:
- *
- * - `typing` -- the filter box, which the user is typing into
- * - `browsing` -- the listbox of the band whose chips the user is walking
- */
-export type StripHighlightMode = "typing" | "browsing";
-
-/** The element DOM focus belongs on while the cursor rests where it does. */
-export type StripFocusTarget =
-  | { readonly kind: "input" }
-  | { readonly kind: "band"; readonly bandKey: string }
-  | { readonly kind: "heading"; readonly sectionKey: string };
-
-const inputFocusTarget: StripFocusTarget = { kind: "input" };
-
-/**
- * Where DOM focus belongs while the cursor stands at `cursor` in `mode`. A
- * cursor on a heading puts focus on that heading. Typing mode otherwise keeps
- * focus in the filter box; browsing mode follows the cursor to the listbox of
- * the band rendering its chip, and falls back to the filter box when the
- * offering no longer renders that chip.
- */
-export function decideStripFocusTarget(
-  options: readonly StripOption[],
-  cursor: StripCursor | undefined,
-  mode: StripHighlightMode
-): StripFocusTarget {
-  if (cursor?.kind === "heading") return { kind: "heading", sectionKey: cursor.sectionKey };
-  if (mode === "typing") return inputFocusTarget;
-  const bandKey = bandOfStripOption(options, cursorOptionId(cursor));
-  return bandKey === undefined ? inputFocusTarget : { kind: "band", bandKey };
-}
-
-/**
- * The chip the strip draws as highlighted: the chip `cursor` stands on, and
- * while `cursor` stands on no cell at all the chip offering `leadCandidateKey`.
- * Undefined while the cursor stands on a heading, and whenever no rendered chip
- * carries the id or the candidate key asked for.
- */
-export function highlightedStripOption(
-  options: readonly StripOption[],
-  cursor: StripCursor | undefined,
-  leadCandidateKey: string | undefined
-): StripOption | undefined {
-  if (cursor !== undefined) return cursor.kind === "chip" ? activeStripOption(options, cursor.optionId) : undefined;
-  if (leadCandidateKey === undefined) return undefined;
-  return options.find((option) => option.candidateKey === leadCandidateKey);
-}
-
-/**
- * The cell the highlight rests on while the cursor stands on none: the chip
- * offering `leadCandidateKey`. Undefined when no lead candidate is asked for and
- * whenever no rendered chip offers it.
- */
-export function leadStripCursor(
-  options: readonly StripOption[],
-  leadCandidateKey: string | undefined
-): StripCursor | undefined {
-  const option = highlightedStripOption(options, undefined, leadCandidateKey);
-  return option === undefined ? undefined : chipCursor(option.optionId);
-}
-
-/**
- * True when pressing `key` enters or edits the filter text, so the keystroke
- * belongs in the filter box: any single printable character, or Backspace.
- */
-export function isStripFilterTypingKey(key: string): boolean {
-  return key === "Backspace" || key.length === 1;
-}
-
-/**
- * The cursor's step along the rendered chip sequence: `delta` 1 steps toward
- * the end of the offering and -1 toward its start, crossing the visual wraps the
- * chips are drawn in. From a cursor standing on no chip -- nowhere, or on a
- * heading -- stepping forward takes the first chip and stepping back the last.
- * Neither end wraps: a step off the last chip or off the first returns
- * undefined, as does a step where no chip is rendered.
- */
-export function moveStripCursorAlongChips(
-  options: readonly StripOption[],
-  cursor: StripCursor | undefined,
-  delta: 1 | -1
-): StripCursor | undefined {
-  if (options.length === 0) return undefined;
-  const optionId = cursorOptionId(cursor);
-  const current = options.findIndex((option) => option.optionId === optionId);
-  if (current === -1) return chipCursor(delta === 1 ? options[0].optionId : options[options.length - 1].optionId);
-  const next = current + delta;
-  return next < 0 || next >= options.length ? undefined : chipCursor(options[next].optionId);
-}
-
-/** Where one cell of the offering's grid sits, measured from the strip's rendered layout. */
-export interface StripCellGeometry {
-  /** Where the cursor stands when it lands on this cell. */
-  readonly cursor: StripCursor;
-  /** Left edge of the cell. */
-  readonly left: number;
-  /** Rendered width of the cell. */
-  readonly width: number;
-  /** Top edge of the cell. */
-  readonly top: number;
-}
-
-/**
- * How far two cells' top edges may differ and still count as the same wrapped
- * row, in the units the geometry is measured in.
- */
-const kStripRowTolerance = 8;
-
-/**
- * The cells grouped into the grid's rows, topmost row first and each row
- * ordered left to right. Chips sharing a top edge wrap into one row, and a
- * heading holds a row of its own.
- */
-function stripGridRows(geometry: readonly StripCellGeometry[]): StripCellGeometry[][] {
-  const ordered = geometry.map((cell, index) => ({ cell, index }));
-  ordered.sort((a, b) => (a.cell.top !== b.cell.top ? a.cell.top - b.cell.top : a.index - b.index));
-  const rows: StripCellGeometry[][] = [];
-  let rowTop = 0;
-  for (const entry of ordered) {
-    const row = rows[rows.length - 1];
-    const joinsRow =
-      row !== undefined &&
-      entry.cell.top - rowTop <= kStripRowTolerance &&
-      entry.cell.cursor.kind === "chip" &&
-      row[0].cursor.kind === "chip";
-    if (!joinsRow) {
-      rows.push([entry.cell]);
-      rowTop = entry.cell.top;
-      continue;
-    }
-    row.push(entry.cell);
-  }
-  for (const row of rows) row.sort((a, b) => a.left - b.left);
-  return rows;
-}
-
-/** The horizontal center of a measured cell. */
-function stripCellCenter(cell: StripCellGeometry): number {
-  return cell.left + cell.width / 2;
-}
-
-/**
- * The cursor's step between the grid's rows: `delta` 1 steps to the row below
- * and -1 to the row above, taking the cell of that row whose horizontal center
- * is nearest the cursor's own and the leading cell of two equally near ones.
- * Rows are read from `geometry`, so the step crosses band and section
- * boundaries wherever the layout puts one row under another, and it comes to
- * rest on a heading as readily as on a chip. Nothing wraps: a step off either
- * end of the grid returns undefined, as does a step in an empty grid. A cursor
- * standing on no cell of `geometry` stands above the grid, so stepping forward
- * takes its first cell and stepping back leaves nothing.
- */
-export function moveStripCursorBetweenRows(
-  geometry: readonly StripCellGeometry[],
-  cursor: StripCursor | undefined,
-  delta: 1 | -1
-): StripCursor | undefined {
-  if (geometry.length === 0) return undefined;
-  const active = cursor === undefined ? undefined : geometry.find((cell) => sameStripCursor(cell.cursor, cursor));
-  if (!active) return delta === 1 ? geometry[0].cursor : undefined;
-  const rows = stripGridRows(geometry);
-  const rowIndex = rows.findIndex((row) => row.some((cell) => sameStripCursor(cell.cursor, active.cursor)));
-  const target = rows[rowIndex + delta];
-  if (target === undefined) return undefined;
-  const center = stripCellCenter(active);
-  let nearest = target[0];
-  let nearestDistance = Math.abs(stripCellCenter(nearest) - center);
-  for (const cell of target) {
-    const distance = Math.abs(stripCellCenter(cell) - center);
-    if (distance < nearestDistance) {
-      nearest = cell;
-      nearestDistance = distance;
-    }
-  }
-  return nearest.cursor;
-}
-
-/** What Escape does while the strip is open. */
-export type StripEscapeAction = "clear-filter" | "dismiss";
-
-/**
- * Escape's action for the given filter text: typed text is cleared first, and
- * a second Escape on empty text closes the strip.
- */
-export function decideStripEscape(filter: string): StripEscapeAction {
-  return filter.length > 0 ? "clear-filter" : "dismiss";
+  const isApplicationTile = ({ candidate }: CandidateEntry) =>
+    candidateProvenanceBand(candidate.tileDef, provenance) === "application";
+  return [
+    { key: "application", entries: byLibrary.unattributed.filter(isApplicationTile) },
+    ...byLibrary.clusters.map(({ library, items }) => ({ key: `library:${library.coordinate}`, entries: items })),
+    { key: "core", entries: byLibrary.unattributed.filter((entry) => !isApplicationTile(entry)) },
+  ]
+    .filter((cluster) => cluster.entries.length > 0)
+    .map(({ key, entries: held }) => ({ key, entries: directEntriesFirst(held) }));
 }

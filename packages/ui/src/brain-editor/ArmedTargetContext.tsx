@@ -36,7 +36,7 @@ export interface ArmedTileTarget {
    * alone, which holds no tile to mark.
    */
   anchorTileIndex?: number;
-  /** True for the target a placement leaves armed, which ends the search the tile was found by. */
+  /** True for the target a placement leaves armed, which the picker announces that placement at. */
   followsPlacement?: boolean;
   /**
    * Receives the chosen tile, and for a literal factory whose create dialog the
@@ -56,15 +56,15 @@ export interface ArmedTargetActions {
   arm(target: ArmedTileTarget): void;
   /** Clear the armed target. */
   disarm(): void;
-  /** Record the context the armed picker stands in. */
-  reportMode(mode: EditorMode): void;
+  /** Record the context the keyboard stands in while it is in the armed picker, and null once it has left. */
+  reportMode(mode: EditorMode | null): void;
 }
 
 /** Arm/disarm surface shared through {@link ArmedTargetProvider}. */
 export interface ArmedTargetController extends ArmedTargetActions {
   /** The currently armed target, or null when no picker target is armed. */
   target: ArmedTileTarget | null;
-  /** The context the armed tile picker holds the keyboard in, or null while nothing is armed. */
+  /** The context the armed tile picker holds the keyboard in, or null while it does not hold it. */
   mode: EditorMode | null;
 }
 
@@ -127,7 +127,7 @@ export function useArmedTargetState(): ArmedTargetController {
     setTarget(null);
     setMode(null);
   }, []);
-  const reportMode = useCallback((next: EditorMode) => setMode(next), []);
+  const reportMode = useCallback((next: EditorMode | null) => setMode(next), []);
   return useMemo(() => ({ target, mode, arm, disarm, reportMode }), [target, mode, arm, disarm, reportMode]);
 }
 

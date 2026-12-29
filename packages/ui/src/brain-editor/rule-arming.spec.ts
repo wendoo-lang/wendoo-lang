@@ -11,13 +11,21 @@ import { before, describe, test } from "node:test";
 import type { BrainServices, IBrainTileDef } from "@wendoo/core/brain";
 import { CoreLiteralFactoryId, mkLiteralFactoryTileId, RuleSide } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
-import { BrainCommandHistory, RemoveTileCommand } from "@wendoo/core/brain/model";
+import {
+  AddRuleCommand,
+  AddTileCommand,
+  BrainCommandHistory,
+  type BrainPageDef,
+  type BrainRuleDef,
+  RemoveTileCommand,
+  ReplaceTileCommand,
+} from "@wendoo/core/brain/model";
 import { type BrainTileFactoryDef, BrainTileLiteralDef } from "@wendoo/core/brain/tiles";
 import { CoreTypeIds } from "@wendoo/core/runtime";
 import { type ArmedTileTarget, type LiteralCreationSeed, markedTile } from "./ArmedTargetContext";
 import { type EditPointPosition, editPointPositionOf, type PlacedTile } from "./edit-point";
 import { routeTileSelection } from "./hooks/useTileSelection";
-import { armRuleGap, armRuleSide, armRuleSideEnd, type RuleArming } from "./rule-arming";
+import { armRuleGap, armRuleSide, armRuleSideEnd, followRuleEdits, type RuleArming } from "./rule-arming";
 import { makeBrain } from "./test-only-rule-fixtures";
 
 let services: BrainServices;
@@ -39,7 +47,7 @@ class Picker {
   armed: ArmedTileTarget | undefined;
   /** What the open create dialog runs on submission, and the seed it opened on; undefined while none is open. */
   dialog: { submit(tileDef: IBrainTileDef): void; seed: LiteralCreationSeed | undefined } | undefined;
-  private readonly arming: RuleArming;
+  readonly arming: RuleArming;
 
   constructor(...values: number[]) {
     const { brainDef, ruleDef } = makeBrain(services, values.map(literal), []);
@@ -182,8 +190,7 @@ describe("a tile made in a create dialog", () => {
   });
 });
 
-describe("a placement ends the search", () => {
-  // The strip hides its filter box at a target carrying `followsPlacement`.
+describe("a target tells whether a placement armed it", () => {
   test("a chosen tile and a created one each leave a target that says so, at every position", () => {
     for (const position of ["before", "replace", "after"] as const) {
       const picker = new Picker(1, 2).armAt(1, position);
@@ -197,7 +204,7 @@ describe("a placement ends the search", () => {
     }
   });
 
-  test("arming by hand and deleting leave the search as it stands", () => {
+  test("arming by hand and deleting leave one that says no placement did", () => {
     const picker = new Picker(1, 2).armEnd();
     assert.equal(picker.armed?.followsPlacement, false);
     picker.deleteMarked();
@@ -247,5 +254,67 @@ describe("duplicating the marked tile", () => {
       picker.dialog?.submit(literal(9));
       assert.deepEqual(picker.values(), values, position);
     }
+  });
+});
+
+describe("an edit made by other means than the picker", () => {
+  /** Follow the edits of `picker`'s rule from the position it is armed at. */
+  function follow(picker: Picker): () => void {
+    assert.ok(picker.armed);
+    return followRuleEdits(picker.arming, picker.armed);
+  }
+
+  test("an undo and a redo each arm the end of the same side, wherever the picker stood", () => {
+    const picker = new Picker(1, 2, 3).armAt(0, "replace");
+    picker.choose(literal(7));
+    follow(picker);
+    picker.history.undo();
+    assert.deepEqual(picker.values(), [1, 2, 3]);
+    assert.deepEqual(picker.mark(), [3, "after"]);
+
+    picker.armAt(1, "before");
+    picker.history.redo();
+    assert.deepEqual(picker.values(), [7, 2, 3]);
+    assert.deepEqual(picker.mark(), [3, "after"]);
+  });
+
+  test("a step along the history that leaves the rule as it is arms the end as well", () => {
+    const picker = new Picker(1, 2);
+    const page = picker.rule.page() as BrainPageDef;
+    picker.history.executeCommand(new AddRuleCommand(page));
+    follow(picker.armAt(0, "before"));
+    picker.history.undo();
+    assert.deepEqual(picker.mark(), [2, "after"]);
+  });
+
+  test("a step that takes the armed rule away arms nothing", () => {
+    const picker = new Picker(1);
+    const page = picker.rule.page() as BrainPageDef;
+    picker.history.executeCommand(new AddRuleCommand(page));
+    const added = page.children().get(1) as BrainRuleDef;
+    let armings = 0;
+    const arming: RuleArming = { ...picker.arming, ruleDef: added, arm: () => armings++ };
+    followRuleEdits(arming, { ruleDef: added, side: kSide, mode: "append", onTileSelected: () => {} });
+    picker.history.undo();
+    assert.equal(armings, 0);
+  });
+
+  test("a tile added or taken out arms the end, and one replaced leaves the picker where it stands", () => {
+    const picker = new Picker(1, 2, 3).armAt(1, "replace");
+    follow(picker);
+    picker.history.executeCommand(new ReplaceTileCommand(picker.rule, kSide, 0, literal(8)));
+    assert.deepEqual(picker.mark(), [2, "replace"]);
+    picker.history.executeCommand(new RemoveTileCommand(picker.rule, kSide, 0));
+    assert.deepEqual(picker.mark(), [3, "after"]);
+    follow(picker.armAt(0, "replace"));
+    picker.history.executeCommand(new AddTileCommand(picker.rule, kSide, literal(9)));
+    assert.deepEqual(picker.mark(), [9, "after"]);
+  });
+
+  test("no edit is followed once the picker has closed", () => {
+    const picker = new Picker(1, 2).armAt(0, "before");
+    follow(picker)();
+    picker.history.executeCommand(new RemoveTileCommand(picker.rule, kSide, 1));
+    assert.deepEqual(picker.mark(), [1, "before"]);
   });
 });

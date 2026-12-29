@@ -1,6 +1,6 @@
 import type { IBrainTileDef, RuleSide } from "@wendoo/core/brain";
 import type { BrainCommand, BrainCommandHistory, BrainRuleDef } from "@wendoo/core/brain/model";
-import { AddTileCommand, InsertTileCommand, ReplaceTileCommand } from "@wendoo/core/brain/model";
+import { AddTileCommand, BrainChangeKind, InsertTileCommand, ReplaceTileCommand } from "@wendoo/core/brain/model";
 import type { ArmedTileTarget, LiteralCreationSeed } from "./ArmedTargetContext";
 import {
   armEditPoint,
@@ -88,4 +88,30 @@ export function armRuleGap(arming: RuleArming, gap: TileGap): void {
 /** Arm the picker at the end of `side`. */
 export function armRuleSideEnd(arming: RuleArming, side: RuleSide): void {
   armRuleGap(arming, { side, tileIndex: arming.ruleDef.side(side).tiles().size() });
+}
+
+/**
+ * Keep the picker armed at `target` while the rule is edited by other means than
+ * the picker's own, until the returned call ends it. After a step along the
+ * history, and after any other edit that leaves the side with more or fewer
+ * tiles, the picker is armed at the end of the side, since the tile that was
+ * marked may be gone or have moved. A rule that has left its page arms nothing.
+ * An edit of the picker's own arms its own position after this one.
+ */
+export function followRuleEdits(arming: RuleArming, target: ArmedTileTarget): () => void {
+  const { ruleDef, commandHistory } = arming;
+  const tileCount = () => ruleDef.side(target.side).tiles().size();
+  const armedCount = tileCount();
+  let stands = true;
+  const stopWatchingRule = ruleDef.events().on("rule_deleted", () => {
+    stands = false;
+  });
+  const stopWatchingEdits = commandHistory.onChange((_origin, kind) => {
+    const stepped = kind === BrainChangeKind.Undo || kind === BrainChangeKind.Redo;
+    if (stands && (stepped || tileCount() !== armedCount)) armRuleSideEnd(arming, target.side);
+  });
+  return () => {
+    stopWatchingRule();
+    stopWatchingEdits();
+  };
 }

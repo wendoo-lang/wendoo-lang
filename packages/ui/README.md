@@ -98,7 +98,7 @@ src/
     BrainRuleEditor.tsx      WHEN/DO rule row
     BrainTile.tsx            Individual tile button with marquee overflow
     BrainTileEditor.tsx      Tile with dropdown context menu
-    BrainCandidateStrip.tsx  Inline candidate strip under the armed rule (type or tap)
+    TilePicker.tsx           The tile picker docked at the bottom of the rules: bar, dial and search
     TileValue.tsx            Renders literal values or variable names
     CreateVariableDialog.tsx   Dialog for naming a new variable
     CreateLiteralDialog.tsx    Dialog for custom literal types

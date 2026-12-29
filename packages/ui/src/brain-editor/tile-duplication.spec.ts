@@ -1,8 +1,7 @@
 /**
- * Pins the commands the offering leads with: which of them each armed position
- * offers, where they sit among the chips, what a duplicate seeds its editor
- * with, and that opening a duplicate and abandoning it leaves the brain exactly
- * as it stood.
+ * Pins duplicating the marked literal from its menu: at which armed positions it
+ * is offered, what it hands the create dialog, and that opening that dialog and
+ * abandoning it leaves the brain exactly as it stood.
  */
 
 import assert from "node:assert/strict";
@@ -10,7 +9,7 @@ import { before, describe, test } from "node:test";
 import { List } from "@wendoo/core";
 import type { BrainServices, IBrainTileDef } from "@wendoo/core/brain";
 import { mkLiteralFactoryTileId, RuleSide } from "@wendoo/core/brain";
-import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
+import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import {
   BrainCommandHistory,
   BrainDef,
@@ -22,16 +21,18 @@ import {
 import { BrainTileFactoryDef, BrainTileLiteralDef, manufactureLiteralTile } from "@wendoo/core/brain/tiles";
 import type { StructValue, TypeId, Value } from "@wendoo/core/runtime";
 import { CoreTypeIds, mkClosedStructValue, mkNumberValue, TARGET_TYPE_ATOM_BASE } from "@wendoo/core/runtime";
-import { kBestNextBandKey, type StripOptionBand, visibleStripOptions } from "./candidate-strip-model";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { ArmedTileTarget, LiteralCreationSeed } from "./ArmedTargetContext";
+import { BrainEditorProvider } from "./BrainEditorContext";
+import { armEditPoint, type EditPointPosition } from "./edit-point";
+import { type CandidateStripState, useCandidateStrip } from "./hooks/useCandidateStrip";
 import { routeTileSelection } from "./hooks/useTileSelection";
-import { literalForkSeed, type StripCommandContext, StripCommandKinds, stripCommands } from "./strip-commands";
-import { reduceStripInput, type StripInputFacts, type StripInputState } from "./strip-input-model";
+import { literalForkSeed } from "./literal-naming";
+import { makeSensor } from "./test-only-rule-fixtures";
 
 /** Factory id of the unique-identity literal factory these specs register. */
 const kBadgeFactoryId = "badge";
-
-/** Strip id the option ids of these specs are built under. */
-const kStripId = "strip";
 
 let services: BrainServices;
 let badgeTypeId: TypeId;
@@ -72,74 +73,6 @@ function namedBadge(displayName: string): BrainTileLiteralDef {
     services
   );
 }
-
-/** The context of a position standing on an editable literal of the brain's own. */
-function context(overrides: Partial<StripCommandContext>): StripCommandContext {
-  return {
-    mode: "replace",
-    standsOnLiteral: true,
-    literalIsEditable: true,
-    positionTakesType: true,
-    ...overrides,
-  };
-}
-
-/** The kinds of the commands `overrides` offers. */
-function commandKinds(overrides: Partial<StripCommandContext>): string[] {
-  return stripCommands(context(overrides)).map((command) => command.kind);
-}
-
-describe("the commands an armed position offers", () => {
-  test("replacing a literal of the brain's own offers editing it and duplicating it", () => {
-    assert.deepEqual(commandKinds({ mode: "replace" }), [StripCommandKinds.Edit, StripCommandKinds.Duplicate]);
-  });
-
-  test("replacing a literal an environment catalog provides offers duplicating it alone", () => {
-    assert.deepEqual(commandKinds({ mode: "replace", literalIsEditable: false }), [StripCommandKinds.Duplicate]);
-  });
-
-  test("inserting beside a literal offers duplicating it, and never editing it", () => {
-    assert.deepEqual(commandKinds({ mode: "insert" }), [StripCommandKinds.Duplicate]);
-    assert.deepEqual(commandKinds({ mode: "append" }), [StripCommandKinds.Duplicate]);
-    assert.deepEqual(commandKinds({ mode: "insert", literalIsEditable: false }), [StripCommandKinds.Duplicate]);
-  });
-
-  test("inserting where the position takes no literal of that type offers nothing", () => {
-    assert.deepEqual(commandKinds({ mode: "insert", positionTakesType: false }), []);
-    assert.deepEqual(commandKinds({ mode: "append", positionTakesType: false }), []);
-  });
-
-  test("replacing offers duplicating even where the position is read as taking no such literal", () => {
-    assert.deepEqual(commandKinds({ mode: "replace", positionTakesType: false }), [
-      StripCommandKinds.Edit,
-      StripCommandKinds.Duplicate,
-    ]);
-  });
-
-  test("a position standing on no such literal offers nothing, in every mode", () => {
-    for (const mode of ["replace", "insert", "append"] as const) {
-      assert.deepEqual(commandKinds({ mode, standsOnLiteral: false }), []);
-    }
-  });
-});
-
-describe("where the command chips sit among the offering", () => {
-  test("they lead their band, before the tiles it offers", () => {
-    const commands = stripCommands(context({}));
-    const band: StripOptionBand = {
-      key: kBestNextBandKey,
-      commands,
-      entries: [],
-    };
-
-    const options = visibleStripOptions(kStripId, [band]);
-
-    assert.deepEqual(
-      options.map((option) => option.candidateKey),
-      commands.map((command) => command.key)
-    );
-  });
-});
 
 describe("the seed a duplicate opens its editor on", () => {
   test("carries the literal's own value and the next free number under its word", () => {
@@ -214,47 +147,75 @@ describe("opening a duplicate and abandoning it", () => {
   }
 });
 
-/** The input state a strip stands in while its chips are browsed. */
-function browsingState(optionId: string): StripInputState {
-  return { filter: "", cursor: { kind: "chip", optionId }, highlightMode: "browsing" };
-}
+describe("where the marked literal can be duplicated", () => {
+  /** What the picker offers for the edit point at `position` of the one tile `tileDef` of a WHEN side. */
+  function duplicateAt(tileDef: IBrainTileDef, position: EditPointPosition) {
+    const brainDef = BrainDef.emptyBrainDef(services);
+    const ruleDef = brainDef.pages().get(0).children().get(0) as BrainRuleDef;
+    if (tileDef.kind === "literal") brainDef.catalog().registerTileDef(tileDef);
+    __test__appendTile(ruleDef.when(), tileDef);
+    ruleDef.typecheck();
+    const chosen: { tileDef: IBrainTileDef; seed: LiteralCreationSeed | undefined }[] = [];
+    const arming = armEditPoint(position, 0, 1);
+    const target: ArmedTileTarget = {
+      ruleDef,
+      side: RuleSide.When,
+      mode: arming.mode,
+      tileIndex: arming.mode === "append" ? undefined : arming.tileIndex,
+      anchorTileIndex: 0,
+      onTileSelected: (chosenDef, seed) => chosen.push({ tileDef: chosenDef, seed }),
+    };
+    let state: CandidateStripState | undefined;
+    function Probe() {
+      state = useCandidateStrip({
+        ruleDef,
+        target,
+        catalogs: List.from([services.edit.tiles, brainDef.catalog()]).asReadonly(),
+        revision: "",
+      });
+      return null;
+    }
+    const config = {
+      dataTypeIcons: new Map(),
+      dataTypeNames: new Map(),
+      customLiteralTypes: [
+        {
+          typeId: badgeTypeId,
+          description: "",
+          isValid: () => true,
+          parseValue: () => badge(1),
+          toInputState: () => ({}),
+          renderInputFields: () => null,
+          formatValue: () => "",
+        },
+      ],
+      brainServices: services,
+      tileCatalogs: [services.edit.tiles],
+    };
+    renderToStaticMarkup(createElement(BrainEditorProvider, { config }, createElement(Probe)));
+    return { run: state?.duplicateMarked, chosen };
+  }
 
-/** Facts reading the offering as standing one highlighted command and nothing else. */
-function factsHighlighting(command: ReturnType<typeof stripCommands>[number] | undefined): StripInputFacts {
-  return {
-    highlightedCandidate: undefined,
-    highlightedCommand: command,
-    leadCursor: undefined,
-    options: [],
-    cellGeometry: [],
-  };
-}
-
-describe("the keyboard on a command chip", () => {
-  test("runs the command it stands on", () => {
-    const command = stripCommands(context({}))[0];
-    const { effects } = reduceStripInput(
-      browsingState("chip"),
-      { kind: "enter", from: "band" },
-      factsHighlighting(command)
-    );
-
-    assert.deepEqual(
-      effects.map((effect) => effect.kind),
-      ["consume-key", "run-command"]
-    );
+  test("in its own place, and at an insertion point that takes a value of its type", () => {
+    assert.ok(duplicateAt(namedBadge("rock"), "replace").run);
+    assert.ok(duplicateAt(namedBadge("rock"), "before").run);
   });
 
-  test("standing on no command runs none", () => {
-    const { effects } = reduceStripInput(
-      browsingState("chip"),
-      { kind: "enter", from: "band" },
-      factsHighlighting(undefined)
-    );
+  test("not at an insertion point that takes no value of its type", () => {
+    assert.equal(duplicateAt(namedBadge("rock"), "after").run, undefined);
+  });
 
-    assert.equal(
-      effects.some((effect) => effect.kind === "run-command"),
-      false
-    );
+  test("not on a tile that is no such literal", () => {
+    for (const position of ["before", "replace", "after"] as const) {
+      assert.equal(duplicateAt(makeSensor(services, `duplicate-${position}`), position).run, undefined, position);
+    }
+  });
+
+  test("it chooses the type's factory at the armed position, seeded from the literal", () => {
+    const { run, chosen } = duplicateAt(namedBadge("rock"), "before");
+    run?.();
+    assert.equal(chosen.length, 1);
+    assert.equal(chosen[0].tileDef.tileId, mkLiteralFactoryTileId(kBadgeFactoryId));
+    assert.ok(chosen[0].seed);
   });
 });

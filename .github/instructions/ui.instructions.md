@@ -64,15 +64,15 @@ src/
     SideTiles.tsx            One side's tiles on a baseline with the panels behind them, for the editor and the docs
     BrainTile.tsx            Individual tile button with marquee overflow
     TileFace.tsx             What a tile's face shows and in which colors, and its corner icon and value frame, for a placed tile and the dial
-    TileDial.tsx             The dial of tiles: arc, track and grip, and group names; the editor does not stand it yet (docs/specs/dial-picker.md)
+    TileDial.tsx             The dial of tiles: arc, track and grip, and group names (docs/specs/dial-picker.md)
     tile-dial-geometry.ts    The dial's size, where its tiles stand at a turn, and where a turn comes to rest
     BrainTileEditor.tsx      Placed tile: tap arms the edit point, right-click/long-press opens its menu
-    BrainCandidateStrip.tsx  Candidate offering laid over the rules below the armed one, with its filter box
-    StripBarButton.tsx       One icon button of the tile picker's bar
+    TilePicker.tsx           The tile picker docked at the bottom of the rules: its bar, the dial, the search box, its keyboard and announcements
+    StripBarButton.tsx       One round icon button of the tile picker's bar
     edit-point.ts            Edit-point positions around a placed tile, the arming each one takes, and what a gap or a placement marks
-    rule-arming.ts           Arms the picker on a rule: at an edit point, a gap or a side's end, and again after each placement
+    rule-arming.ts           Arms the picker on a rule: at an edit point, a gap or a side's end, and again after each placement and each edit made past the picker
     flatten-rules.ts         A page's rules as one list, each with its nesting depth and the number its row shows, and those of them a print shows
-    editor-layers.ts         The editor's stacking steps: association panels, rule content, card chrome, offering, side panel, dialog chrome
+    editor-layers.ts         The editor's stacking steps: association panels, rule content, card chrome, tile picker, side panel, dialog chrome
     TileValue.tsx            Renders literal values or variable names
     CreateVariableDialog.tsx   Dialog for naming a new variable
     variable-naming.ts       Which names the create and rename variable dialogs refuse
@@ -89,11 +89,11 @@ src/
     edit-mark-display.ts     Starts and ends the marks that fade where an edit placed or removed something
     rule-elements.ts         Finds a rule's card, a tile's box and the place of a gap among the page's elements
     tile-offering.ts         Whether the oracle offers a tile at a side's end or at a position
-    candidate-strip-model.ts Candidate grouping, filtering, cursor geometry, ranker seam
-    strip-input-model.ts     The strip's keyboard: one reducer from key tokens to effects
+    candidate-strip-model.ts Candidate grouping, matching, ranking and suggestion order
+    strip-input-model.ts     The picker's keyboard: what a key does
     hooks/
       useTileSelection.ts      Tile selection flow + factory tile handoff
-      useCandidateStrip.ts     Oracle query + filter/offering/commit state for the strip
+      useCandidateStrip.ts     Oracle query, offering, search and placement for the picker
 ```
 
 The editing command classes and `BrainCommandHistory` (undo/redo) live in
@@ -198,14 +198,14 @@ literal in place. Two facts bind anything touching this:
 - **The name is the literal's `displayName`, which the `displayName` option
   and `setDisplayName` write into its `metadata.label`.** Core's `tileLabel`
   reads that label, which is the name the parser's messages and the assistant
-  use, and `resolveTileVisualFrom` reads it, which is the name the candidate
-  strip's chips, the tile captions and the assistant transcript's chips show.
+  use, and `resolveTileVisualFrom` reads it, which is the name the picker's
+  tiles, the tile captions and the assistant transcript's chips show.
 
 `renderValue` is resolved by the literal's value type alone, so a literal the
 environment catalog provides and one a document catalog holds draw the same.
 `TileValue` is the only surface that consults it, which covers the value box of
-a placed tile and of a printed one; the candidate strip's chips and the
-assistant transcript's chips carry a tile's label rather than its value box.
+a placed tile, of a tile on the picker's dial and of a printed one; the assistant
+transcript's chips carry a tile's label rather than its value box.
 `customLiteralValueNode` (exported from `TileValue.tsx`) is the shared reading
 of it. **Every value tile frames the same, at the same minimums:** the white
 frame -- the element marked `kTileValueFrameAttribute`, a `border-[3px]` white
@@ -235,16 +235,13 @@ minimum width (`min-w-24`) the value box is 52px wide. So a node has 50px of
 height, beyond which the value box clips it rather than let it push the label
 out, and 30px of width before the tile widens toward `max-w-72` to carry it.
 
-### When the candidate strip's panel stands
+### The tile picker
 
-The offering panel stands for as long as the picker is armed, and at no other
-time. `CandidateStripState.positionOffersTile` says whether the armed position
-offers at least one tile (true throughout for a host that supplies no brain
-services). Never gate the panel on it: the panel's bar acts on the marked tile
-whether or not a tile fits, so where the position offers nothing the panel keeps
-the bar and shows one line saying so (`data-strip-empty`). The empty line, its
-place in the filter box's description, and its announcement are what read
-`positionOffersTile`.
+The picker stands for as long as a position is armed, and at no other time.
+Never gate it on whether the position offers a tile
+(`CandidateStripState.positionOffersTile`): its bar acts on the marked tile
+either way, and where nothing is offered the dial shows one line saying so
+(`data-strip-empty`).
 
 On a side that holds tiles every target carries the marked tile's index
 (`anchorTileIndex`), and only an empty side's target carries none. Build targets
@@ -254,34 +251,24 @@ each placement, and read the marked tile with `markedTile` in
 `brain-editor/ArmedTargetContext.tsx`. A control of the bar that has nothing to
 act on is disabled, never left out.
 
-The strip's placements, filter text, keys and cursor are described in
-`docs/devs/candidate-strip.md`.
+The picker stays open while the keyboard is elsewhere, so a rule can change under
+it. An edit that is not the picker's own needs nothing from its author:
+`followRuleEdits` arms the picker anew. Anything that scrolls the rules holds
+clear of the picker by the scroller's `scroll-padding-bottom`, which
+`src/scroll-into-scroller.ts` reads and the browser's own scrolling obeys.
 
-### The candidate strip's command chips
+A menu or a dialog a control of the rules opens carries `kEditorPopupAttribute`
+(`brain-editor/rule-elements.ts`), which is how the keyboard moving into it counts
+as staying in the rules.
 
-The offering leads with chips that act on the literal the armed position stands
-on rather than placing a tile: `brain-editor/strip-commands.ts` decides which,
-`useCandidateStrip` resolves the anchor tile and runs them, and
-`BrainCandidateStrip` draws them at the head of the best-next listbox in the
-app's `secondary` tokens, which is what separates them from the tile chips.
+The marked tile's menu offers Duplicate through `duplicateMarked`: at Replace
+always, and at Before and After only where the position takes a literal of that
+value type as it stands. It hands the type's factory and a `LiteralCreationSeed`
+to the target's `onTileSelected`, so nothing is minted, placed or recorded until
+the create dialog is submitted.
 
-- `stripCommands` offers **edit** in replace mode over an `editable` literal
-  alone, and **duplicate** in every mode -- replace unconditionally, insert and
-  append only where the position takes a literal of that value type as it stands
-  (`positionTakesLiteralOfType`). A position standing on no such literal offers
-  none, which is why a built-in image tile shows duplicate and nothing else.
-- **Duplicate is deferred.** It hands the value type's factory and a
-  `LiteralCreationSeed` to the armed target's `onTileSelected`, which
-  `routeTileSelection` turns into the same create-dialog deferral a factory tile
-  gets. Nothing is minted, placed, or recorded on the command history until that
-  dialog is submitted, so abandoning it leaves the brain byte-identical.
-- The chips are options of the best-next band: `StripOptionBand.commands`, which
-  `visibleStripOptions` emits ahead of that band's tiles, so the cursor walks
-  them first. Enter over one runs it through the reducer's `highlightedCommand`
-  fact and `run-command` effect. The lead highlight rests on the first tile
-  chip, so Enter with nothing browsed places a tile.
-- The chips are additive. The tile menu's own entries stay, and they carry the
-  keyboard path for a position the strip is not armed on.
+The picker's keys, search and announcements are described in
+`docs/devs/dial-picker.md`.
 
 ## Color Token Contract
 
@@ -293,7 +280,7 @@ canvas and the rule cards, which are GRADIENT PAIRS and have no flat token --
 `desk-from` / `desk-to` / `desk-glow` and `rule-from` / `rule-to`, applied as a
 `linear-gradient` in a style prop, so `bg-brain-desk` and `bg-brain-rule` do not
 exist and resolve to nothing; `desk-shade` (the shade cast onto the desk: the
-desk's inner-edge vignette and the offering panel's drop shadow);
+desk's inner-edge vignette and the shadows of the tile picker's bar);
 `tile-border` and `armed`, `association-when` / `association-do` (the panels
 behind the tiles of a side that belong together, alpha included: every panel
 takes the same fill, so one inside another reads stronger), `edit-mark` (what fades for a moment where a tile
@@ -425,8 +412,8 @@ inset, so a dialog centres itself in the height the keyboard leaves free
 instead of sitting behind it. Every dialog that replaces `top` in its own
 `sm:` overrides has to repeat the subtraction, and every one that pins a
 height has to give up the covered height as well, or its lower half stays
-behind the keyboard. Two do: `BrainEditorDialog` (its rules and candidate
-strip) and `ExtensionBrowserDialog` (its search field).
+behind the keyboard. Two do: `BrainEditorDialog` (its rules and tile
+picker) and `ExtensionBrowserDialog` (its search field).
 
 Rules for this contract:
 
@@ -738,7 +725,7 @@ These are wired up by the host app (see `apps/ecosim/src/ProjectView.tsx` `DocsB
 
 A consuming app must serve three icons under `assets/brain/icons/` of its public root, because
 this package loads them by fixed name through `staticAssetUrl`: `question_mark.svg`, the icon for
-a tile whose visual names none (`TileFace.tsx`, `BrainCandidateStrip.tsx`, `BrainPrintView.tsx`,
+a tile whose visual names none (`TileFace.tsx`, `BrainPrintView.tsx`,
 and `DocsRule.tsx` in `packages/docs`), and `page.svg` and `brain2.svg`, the editor's own chrome
 (`BrainEditorDialog.tsx`).
 

@@ -21,10 +21,9 @@ import { createDefaultLocalizer } from "@wendoo/core/localization";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ArmedTargetMode, ArmedTileTarget } from "./ArmedTargetContext";
-import type { StripEditPointBinding } from "./BrainCandidateStrip";
 import { type BrainEditorConfig, BrainEditorProvider } from "./BrainEditorContext";
 import type { CandidateStripState } from "./hooks/useCandidateStrip";
-import { makeBrain, makeSensor, StripSurface } from "./test-only-rule-fixtures";
+import { makeBrain, makeSensor, PickerSurface } from "./test-only-rule-fixtures";
 
 /** Context tag the offering files its own prose under. */
 const kOfferingContext = "tile-offering";
@@ -76,26 +75,6 @@ function markerLocalizer(calls: TrCall[]): Localizer {
   };
 }
 
-/**
- * An open offering holding no candidates, which is all these renders need, with
- * `overrides` laid over it.
- */
-function stripState(overrides: Partial<CandidateStripState> = {}): CandidateStripState {
-  return {
-    commands: [],
-    runCommand: () => {},
-    bestNext: [],
-    sections: [],
-    filter: "",
-    positionOffersTile: true,
-    isUnknown: false,
-    setFilter: () => {},
-    commit: () => {},
-    commitByKey: () => {},
-    ...overrides,
-  };
-}
-
 /** A position the picker is armed at: the side, the mode, and the tile index an insert or a replace names. */
 interface ArmedPosition {
   readonly side: RuleSide;
@@ -120,20 +99,8 @@ function tileTarget(ruleDef: BrainRuleDef, tileIndex: number): ArmedTileTarget {
   };
 }
 
-/** The pivot binding a target armed in the tile row stands the strip's position pivot on. */
-const tileRowPivot: StripEditPointBinding = { position: "replace", arm: () => {} };
-
-/**
- * The offering panel rendered for `target` from `state`, with every lookup
- * appended to `calls`. `editPoint` stands the position pivot, which a target
- * armed in the tile row carries.
- */
-function renderStrip(
-  target: ArmedTileTarget,
-  calls: TrCall[],
-  editPoint?: StripEditPointBinding,
-  state: CandidateStripState = stripState()
-): string {
+/** The picker rendered for `target`, with every lookup appended to `calls`. It offers no tile but what `state` says. */
+function renderPicker(target: ArmedTileTarget, calls: TrCall[], state?: Partial<CandidateStripState>): string {
   const config: BrainEditorConfig = {
     dataTypeIcons: new Map(),
     dataTypeNames: new Map(),
@@ -141,11 +108,7 @@ function renderStrip(
     localizer: markerLocalizer(calls),
   };
   return renderToStaticMarkup(
-    createElement(
-      BrainEditorProvider,
-      { config },
-      createElement(StripSurface, { state, target, onDismiss: () => {}, editPoint })
-    )
+    createElement(BrainEditorProvider, { config }, createElement(PickerSurface, { target, state }))
   );
 }
 
@@ -178,7 +141,7 @@ function lookupBehind(calls: readonly TrCall[], marker: string): TrCall {
 /** The catalog entry the offering's position row announces `position` through. */
 function announce(ruleDef: BrainRuleDef, position: ArmedPosition): TrCall {
   const calls: TrCall[] = [];
-  const marker = positionRowName(renderStrip(positionTarget(ruleDef, position), calls));
+  const marker = positionRowName(renderPicker(positionTarget(ruleDef, position), calls));
   const call = lookupBehind(calls, marker);
   assert.equal(call.context, kOfferingContext, "the announcement is filed under the offering's context");
   return call;
@@ -232,7 +195,7 @@ describe("the offering's other prose", () => {
   test("the removal control's name and tooltip are one entry, read together", () => {
     const { ruleDef } = makeBrain(services, [makeSensor(services, "position-name-removal")], []);
     const calls: TrCall[] = [];
-    const tag = removalTag(renderStrip(tileTarget(ruleDef, 0), calls, tileRowPivot));
+    const tag = removalTag(renderPicker(tileTarget(ruleDef, 0), calls));
     assert.ok(tag, "the panel offers the removal");
     const name = attributeOf(tag, "aria-label");
     assert.ok(name, "the control carries an accessible name");
@@ -245,7 +208,7 @@ describe("the offering's other prose", () => {
   test("the line saying the position offers no tile is read from the offering's context", () => {
     const { ruleDef } = makeBrain(services, [makeSensor(services, "position-name-empty")], []);
     const calls: TrCall[] = [];
-    const markup = renderStrip(tileTarget(ruleDef, 0), calls, tileRowPivot, stripState({ positionOffersTile: false }));
+    const markup = renderPicker(tileTarget(ruleDef, 0), calls, { positionOffersTile: false });
     const line = /<p[^>]*data-strip-empty=""[^>]*>([\s\S]*?)<\/p>/.exec(markup);
     assert.ok(line, "the panel shows the line");
     const call = lookupBehind(calls, line[1]);
@@ -253,12 +216,12 @@ describe("the offering's other prose", () => {
     assert.equal(call.params, undefined, "and names nothing by parameter");
   });
 
-  test("the filter box is named through the localizer", () => {
+  test("the search box is named through the localizer", () => {
     const { ruleDef } = makeBrain(services, [], []);
     const calls: TrCall[] = [];
     const target: ArmedTileTarget = { ruleDef, side: RuleSide.When, mode: "append", onTileSelected: () => true };
-    const input = /<input[^>]*data-strip-filter=""[^>]*>/.exec(renderStrip(target, calls))?.[0];
-    assert.ok(input, "the panel hosts the filter box");
+    const input = /<input[^>]*data-strip-filter=""[^>]*>/.exec(renderPicker(target, calls, { search: "" }))?.[0];
+    assert.ok(input, "an open search stands its box");
     const name = attributeOf(input, "aria-label");
     assert.ok(name, "the box carries an accessible name");
     assert.equal(lookupBehind(calls, name).context, kOfferingContext, "read from the offering's context");

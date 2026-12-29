@@ -14,6 +14,13 @@ export const kSideEndAttribute = "data-side-end";
 /** Attribute marking the box that follows the last rule of a page. Valued empty. */
 export const kRulesEndAttribute = "data-rules-end";
 
+/**
+ * Attribute marking a menu or a dialog that a control of the rules opens, valued
+ * empty. A portal stands it outside the rules' subtree, and the keyboard moving
+ * into it counts as staying in the rules.
+ */
+export const kEditorPopupAttribute = "data-editor-popup";
+
 /** An element standing beside a gap, and the edge of it the gap lies at. */
 export interface GapPlace {
   readonly element: Element;

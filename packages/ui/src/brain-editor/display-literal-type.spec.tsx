@@ -3,8 +3,7 @@
  * dialog members renders its values -- the node its `renderValue` draws in a
  * placed literal's value box -- and never offers the literal-value editor,
  * even where a literal factory producing its type is registered, so neither
- * the tile menu's value entries nor the candidate strip's edit and duplicate
- * commands stand for it, and the create-literal dialog stands no name field
+ * the tile menu's value entries nor its duplicate stand for it, and the create-literal dialog stands no name field
  * for it.
  */
 

@@ -4,7 +4,7 @@
  * keeps its bar and shows a line saying no tile fits there. Pins with it that
  * the answer agrees with the offering the position would build, that nothing
  * stands while nothing is armed, that the panel references no element it does
- * not render, and the panel's place out of the rule card's flow.
+ * not render, and what the picker stands and in which order.
  *
  * A host supplying no brain services cannot ask the oracle, so its offering
  * stands open; the probes that supply none rely on that.
@@ -32,15 +32,14 @@ import { BrainRuleEditor } from "./BrainRuleEditor";
 import {
   buildStripCandidates,
   type CandidateEntry,
-  kBestNextBandKey,
   type StripCandidate,
   tileCandidateGroup,
   toCandidateEntries,
-  visibleStripOptions,
 } from "./candidate-strip-model";
 import { armEditPoint, type EditPointPosition } from "./edit-point";
 import { type CandidateStripState, useCandidateStrip } from "./hooks/useCandidateStrip";
-import { makeActuator, makeBrain, makeSensor, removeShapers, StripSurface } from "./test-only-rule-fixtures";
+import { dialOptionId } from "./TileDial";
+import { makeActuator, makeBrain, makeSensor, PickerSurface, removeShapers } from "./test-only-rule-fixtures";
 
 let services: BrainServices;
 
@@ -130,9 +129,6 @@ function candidateCountAt(target: ArmedTileTarget): number {
   return buildStripCandidates(suggestTiles(context, catalogs, services), (tileDef) => tileDef.tileId).length;
 }
 
-/** The strip's DOM id in every direct render, so option ids are deterministic. */
-const kStripId = "strip";
-
 /** A candidate over a real core tile, keyed by its tile id as the strip's own candidates are. */
 function candidate(tileId: string): StripCandidate {
   const tileDef = services.edit.tiles.get(tileId);
@@ -154,29 +150,9 @@ function offeredEntries(): CandidateEntry[] {
   ]);
 }
 
-function stripState(overrides: Partial<CandidateStripState>): CandidateStripState {
-  return {
-    commands: [],
-    runCommand: () => {},
-    bestNext: [],
-    sections: [],
-    filter: "",
-    positionOffersTile: true,
-    isUnknown: false,
-    setFilter: () => {},
-    commit: () => {},
-    commitByKey: () => {},
-    ...overrides,
-  };
-}
-
-function renderStrip(state: CandidateStripState, target: ArmedTileTarget | null): string {
+function renderPicker(state: Partial<CandidateStripState>, target: ArmedTileTarget): string {
   return renderToStaticMarkup(
-    createElement(
-      BrainEditorProvider,
-      { config: editorConfig },
-      createElement(StripSurface, { id: kStripId, state, target, onDismiss: () => {} })
-    )
+    createElement(BrainEditorProvider, { config: editorConfig }, createElement(PickerSurface, { state, target }))
   );
 }
 
@@ -238,7 +214,7 @@ describe("arming a position offers the tiles that fit it", () => {
   test("a position armed from the add-tile button renders the offering panel", () => {
     const { ruleDef } = makeBrain(services, [], []);
     const markup = renderRuleCard(ruleDef, appendTarget(ruleDef, RuleSide.When));
-    assert.equal(countOf(markup, 'data-strip-filter=""'), 1);
+    assert.equal(countOf(markup, 'role="listbox"'), 1);
     assert.ok(hasOfferingPanel(markup));
     assert.equal(countOf(markup, 'aria-expanded="true"'), 1, "the arming control reports the panel it opened");
     assert.deepEqual(danglingReferences(markup), []);
@@ -247,7 +223,7 @@ describe("arming a position offers the tiles that fit it", () => {
   test("a position armed on a placed tile offers there, with its pivot", () => {
     const { ruleDef } = makeBrain(services, [makeSensor(services, "offering-hear")], []);
     const markup = renderRuleCard(ruleDef, tileTarget(ruleDef, RuleSide.When, 0));
-    assert.equal(countOf(markup, 'data-strip-filter=""'), 1);
+    assert.equal(countOf(markup, 'role="listbox"'), 1);
     assert.ok(hasOfferingPanel(markup));
     assert.equal(countOf(markup, "data-edit-point-pivot"), 1);
     assert.deepEqual(danglingReferences(markup), []);
@@ -260,8 +236,7 @@ describe("arming a position offers the tiles that fit it", () => {
       [makeActuator(services, "offering-move")]
     );
     const markup = renderRuleCard(ruleDef, null);
-    assert.equal(countOf(markup, "data-strip-filter"), 0);
-    assert.equal(countOf(markup, 'role="combobox"'), 0);
+    assert.equal(countOf(markup, 'role="listbox"'), 0);
     assert.equal(hasOfferingPanel(markup), false);
     assert.equal(countOf(markup, 'aria-expanded="true"'), 0);
     assert.deepEqual(danglingReferences(markup), []);
@@ -284,7 +259,7 @@ describe("the panel stands at every armed position, and says so where no tile fi
       const markup = renderAskedRuleCard(ruleDef, target);
       assert.ok(hasOfferingPanel(markup));
       assert.ok(saysNothingFits(markup));
-      assert.equal(countOf(markup, 'data-strip-filter=""'), 1, "the filter box stands with it");
+      assert.equal(countOf(markup, 'role="listbox"'), 1, "the dial stands with it");
     }
   });
 
@@ -396,7 +371,6 @@ describe("an edit point's panel at a position offering no tile", () => {
         target,
         catalogs: List.from<ITileCatalog>([services.edit.tiles]).asReadonly(),
         revision: "",
-        onEditLiteral: () => {},
       });
       return null;
     }
@@ -437,18 +411,8 @@ describe("an edit point's panel at a position offering no tile", () => {
     assert.equal(countOf(markup, "data-edit-point-pivot="), 1);
     assert.equal(countOf(markup, 'data-strip-empty=""'), 1, "one line says no tile fits");
     assert.equal(countOf(markup, 'role="option"'), 0);
-    assert.equal(countOf(markup, 'data-strip-filter=""'), 1, "the filter box stands");
+    assert.equal(countOf(markup, 'role="listbox"'), 1, "the dial stands");
     assert.deepEqual(danglingReferences(markup), []);
-  });
-
-  test("the filter box is described by the empty line, and reports nothing to browse", () => {
-    const { ruleDef } = valuesInARow();
-    const markup = renderAskedRuleCard(ruleDef, editPointTarget(ruleDef, 2, "replace"));
-    const combobox = tagWithRole(markup, "combobox");
-    const emptyLineId = attributeOf(/<p[^>]*data-strip-empty=""[^>]*>/.exec(markup)?.[0], "id");
-    assert.ok(emptyLineId, "the empty line carries an id");
-    assert.ok(attributeOf(combobox, "aria-describedby")?.split(" ").includes(emptyLineId));
-    assert.equal(attributeOf(combobox, "aria-expanded"), "false");
   });
 
   test("a position of the same edit point that offers tiles shows them, and no empty line", () => {
@@ -457,7 +421,7 @@ describe("an edit point's panel at a position offering no tile", () => {
     assert.ok(hasOfferingPanel(markup));
     assert.ok(countOf(markup, 'role="option"') > 0, "the chips stand");
     assert.equal(countOf(markup, 'data-strip-empty=""'), 0);
-    assert.deepEqual(danglingReferences(markup), [], "the box is described by nothing the panel does not render");
+    assert.deepEqual(danglingReferences(markup), [], "nothing refers to what the picker does not render");
   });
 
   test("each pivot position of one edit point shows chips where it offers tiles and the empty line where it offers none", () => {
@@ -513,40 +477,45 @@ describe("an edit point's panel at a position offering no tile", () => {
   });
 });
 
-describe("the offering while nothing is armed", () => {
-  test("nothing is rendered, whatever the state offers", () => {
-    assert.equal(renderStrip(stripState({ bestNext: offeredEntries() }), null), "");
-  });
-
-  test("an armed position offers every chip", () => {
-    const { ruleDef } = makeBrain(services, [makeSensor(services, "offering-closed-reopen")], []);
-    const target = appendTarget(ruleDef, RuleSide.When);
+describe("what the picker stands", () => {
+  /** The picker at the end of a side holding a tile, offering two tiles in one group. */
+  function standingPicker(): { markup: string; entries: CandidateEntry[] } {
+    const { ruleDef } = makeBrain(services, [makeSensor(services, "picker-stands")], []);
     const entries = offeredEntries();
-    const armed = renderStrip(stripState({ bestNext: entries }), target);
+    const target = { ...appendTarget(ruleDef, RuleSide.When), anchorTileIndex: 0 };
+    return {
+      entries,
+      markup: renderPicker({ sections: [{ key: "sensor", group: "sensor", entries }] }, target),
+    };
+  }
+
+  test("every offered tile is an option of the dial", () => {
+    const { markup, entries } = standingPicker();
     assert.deepEqual(
-      [...armed.matchAll(/<button\s[^>]*role="option"[^>]*>/g)].map((match) => attributeOf(match[0], "id")),
-      visibleStripOptions(kStripId, [{ key: kBestNextBandKey, entries }]).map((option) => option.optionId)
+      [...markup.matchAll(/<button\s[^>]*role="option"[^>]*>/g)].map((match) => attributeOf(match[0], "id")),
+      entries.map((_, index) => dialOptionId("picker-dial", index))
     );
   });
-});
 
-describe("the offering panel's place", () => {
-  test("it fills the box it is rendered into, and positions what is laid over it", () => {
-    const { ruleDef } = makeBrain(services, [makeSensor(services, "panel-place")], []);
-    const markup = renderStrip(stripState({ bestNext: offeredEntries() }), appendTarget(ruleDef, RuleSide.When));
-    const tokens = /<section[^>]*class="([^"]*)"/.exec(markup)?.[1].split(" ") ?? [];
-    assert.ok(tokens.includes("relative"), "the panel is the box its own controls are placed against");
-    assert.ok(!tokens.includes("absolute"), "and takes its place from whatever renders it");
+  test("a press between its controls and the arc goes through to the rules", () => {
+    const tokens = /<section[^>]*class="([^"]*)"/.exec(standingPicker().markup)?.[1].split(" ") ?? [];
+    assert.ok(tokens.includes("pointer-events-none"));
   });
 
-  test("the close button stands in the bar, after its other controls", () => {
-    const { ruleDef } = makeBrain(services, [makeSensor(services, "panel-close")], []);
-    const markup = renderStrip(stripState({ bestNext: offeredEntries() }), appendTarget(ruleDef, RuleSide.When));
-    const order = ["data-strip-position-row", "data-strip-delete", "data-edit-point-pivot", "data-strip-search"].map(
-      (marker) => markup.indexOf(marker)
+  test("the bar ends with the close button, and the dial and the search button follow it", () => {
+    const { markup } = standingPicker();
+    const order = [
+      "data-strip-position-row",
+      "data-strip-delete",
+      "data-edit-point-pivot",
+      "data-strip-close",
+      'role="listbox"',
+      "data-strip-search",
+    ].map((marker) => markup.indexOf(marker));
+    assert.ok(order.every((at) => at >= 0));
+    assert.deepEqual(
+      order,
+      [...order].sort((a, b) => a - b)
     );
-    const close = markup.indexOf("data-strip-close");
-    assert.ok(order.every((at) => at >= 0 && at < close));
-    assert.ok(close < markup.indexOf('data-strip-filter=""'), "ahead of what stands below the bar");
   });
 });

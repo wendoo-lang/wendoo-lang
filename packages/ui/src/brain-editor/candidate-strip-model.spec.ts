@@ -77,20 +77,14 @@ import {
   classifyTileMatch,
   filterStripCandidates,
   groupStripCandidates,
-  highlightedStripOption,
   identityCandidateRanker,
   isUnknownFilterText,
-  kBestNextBandKey,
-  leadStripCandidate,
-  leadStripCursor,
   orderBestNext,
   resolveStripOffering,
   type StripCandidate,
-  stripOptionId,
   tileCandidateGroup,
   toCandidateEntries,
   typesReadThroughFields,
-  visibleStripOptions,
 } from "./candidate-strip-model";
 import { kBestNextCandidateCount } from "./hooks/useCandidateStrip";
 import type { TileSourceLibrary } from "./tile-library-groups";
@@ -567,7 +561,7 @@ describe("filterStripCandidates ranking", () => {
     const visible = filterStripCandidates(candidates, "see", foldText);
 
     assert.equal(visible[0]?.tileDef.tileId, seeTileIds.exact);
-    assert.equal(leadStripCandidate(visible)?.tileDef.tileId, seeTileIds.exact);
+    assert.equal(visible[0]?.tileDef.tileId, seeTileIds.exact);
   });
 
   test("orders matches exact, prefix, substring, then bag, breaking ties by oracle order", () => {
@@ -591,84 +585,6 @@ describe("filterStripCandidates ranking", () => {
       filterStripCandidates(candidates, "", foldText).map((c) => c.key),
       candidates.map((c) => c.key)
     );
-  });
-});
-
-describe("leadStripCandidate", () => {
-  const visible = [
-    candidate(notTileId, "not"),
-    candidate(negTileId, "negate"),
-    candidate(numberVarFactoryId, "number"),
-  ];
-
-  test("an offering nothing narrows leads with its first candidate", () => {
-    assert.equal(leadStripCandidate(visible)?.label, "not");
-  });
-
-  test("the lead is the best match once text narrows the offering", () => {
-    const narrowed = filterStripCandidates(visible, "neg", foldText);
-    assert.equal(leadStripCandidate(narrowed)?.label, "negate");
-  });
-
-  test("an empty offering leads with nothing", () => {
-    assert.equal(leadStripCandidate([]), undefined);
-  });
-});
-
-describe("highlightedStripOption", () => {
-  const entries = toCandidateEntries([candidate(notTileId, "not"), candidate(negTileId, "negate")]);
-  const options = visibleStripOptions("strip", [{ key: kBestNextBandKey, entries }]);
-
-  test("a cursor standing nowhere highlights the chip carrying the lead candidate", () => {
-    assert.equal(
-      highlightedStripOption(options, undefined, entries[1].candidate.key)?.optionId,
-      stripOptionId("strip", kBestNextBandKey, entries[1].candidate.key)
-    );
-  });
-
-  test("a cursor standing on a chip highlights that chip, whatever the lead candidate is", () => {
-    const second = stripOptionId("strip", kBestNextBandKey, entries[1].candidate.key);
-    assert.equal(
-      highlightedStripOption(options, { kind: "chip", optionId: second }, entries[0].candidate.key)?.optionId,
-      second
-    );
-  });
-
-  test("a cursor standing on a heading highlights no chip", () => {
-    assert.equal(
-      highlightedStripOption(options, { kind: "heading", sectionKey: "sensor" }, entries[0].candidate.key),
-      undefined
-    );
-  });
-
-  test("a lead candidate no rendered chip carries highlights nothing", () => {
-    assert.equal(highlightedStripOption(options, undefined, "absent"), undefined);
-    assert.equal(highlightedStripOption(options, undefined, undefined), undefined);
-    assert.equal(highlightedStripOption([], undefined, entries[0].candidate.key), undefined);
-  });
-});
-
-describe("leadStripCursor", () => {
-  const entries = toCandidateEntries([candidate(notTileId, "not"), candidate(negTileId, "negate")]);
-  const options = visibleStripOptions("strip", [{ key: kBestNextBandKey, entries }]);
-
-  test("the lead candidate's chip is the cell the highlight rests on", () => {
-    assert.deepEqual(leadStripCursor(options, entries[1].candidate.key), {
-      kind: "chip",
-      optionId: stripOptionId("strip", kBestNextBandKey, entries[1].candidate.key),
-    });
-  });
-
-  test("a lead candidate no rendered chip carries rests on no cell", () => {
-    assert.equal(leadStripCursor(options, "absent"), undefined);
-    assert.equal(leadStripCursor(options, undefined), undefined);
-    assert.equal(leadStripCursor([], entries[0].candidate.key), undefined);
-  });
-
-  test("the cell it names is the one the cursor stands on once it is stepped to", () => {
-    const lead = leadStripCursor(options, entries[0].candidate.key);
-    assert.ok(lead);
-    assert.deepEqual(highlightedStripOption(options, lead, undefined)?.candidateKey, entries[0].candidate.key);
   });
 });
 
@@ -713,7 +629,7 @@ describe("resolveStripOffering", () => {
       const offering = resolveStripOffering(candidates, filter, foldText);
       assert.deepEqual(offering.visible, [], `${filter} offers no chip`);
       assert.equal(offering.isUnknown, true, `${filter} reads as matching no tile`);
-      assert.equal(leadStripCandidate(offering.visible), undefined, `${filter} leaves nothing for Enter`);
+      assert.equal(offering.visible[0], undefined, `${filter} leaves nothing for Enter`);
       assert.deepEqual(offering.offered, candidates, `${filter} adds nothing to the offering`);
     }
   });
@@ -721,7 +637,7 @@ describe("resolveStripOffering", () => {
   test("a leading $ is a character of the text, reaching a variable named with it", () => {
     const { candidates } = offeringWithNumberVariables("$value");
 
-    const lead = leadStripCandidate(resolveStripOffering(candidates, "$value", foldText).visible);
+    const lead = resolveStripOffering(candidates, "$value", foldText).visible[0];
 
     assert.equal(lead?.tileDef.kind, "variable");
     assert.equal((lead?.tileDef as BrainTileVariableDef).varName, "$value");
@@ -945,7 +861,7 @@ describe("orderBestNext", () => {
   });
 
   /** The ranked offering after `tiles` on `side`, in a brain holding the values above, and the row's order of it. */
-  function orderedAfter(side: RuleSide, tiles: readonly IBrainTileDef[], filter = "") {
+  function orderedAfter(side: RuleSide, tiles: readonly IBrainTileDef[]) {
     const brain = BrainDef.emptyBrainDef(services);
     for (const tileDef of [one, yes, animalLiteral, animalVariable, opaqueVariable]) {
       brain.catalog().registerTileDef(tileDef);
@@ -959,8 +875,7 @@ describe("orderBestNext", () => {
       buildStripCandidates(suggestTiles(context, catalogs, services), stripLabel),
       target
     );
-    const { visible } = resolveStripOffering(ranked, filter, foldText);
-    return { ranked, visible, ordered: orderBestNext(visible, filter, target, typesReadThroughFields(catalogs)) };
+    return { ranked, ordered: orderBestNext(ranked, target, typesReadThroughFields(catalogs)) };
   }
 
   const idsOf = (candidates: readonly StripCandidate[]) => candidates.map((c) => c.tileDef.tileId);
@@ -1027,18 +942,10 @@ describe("orderBestNext", () => {
     }
   });
 
-  test("typed text keeps the best match first", () => {
-    const { visible, ordered } = orderedAfter(RuleSide.When, [one], "t");
-
-    assert.ok(visible.length > 1);
-    assert.deepEqual(idsOf(ordered), idsOf(visible));
-  });
-
   test("the row's order offers the same tiles and leaves the ranked offering the groups read as it was", () => {
-    const { ranked, visible, ordered } = orderedAfter(RuleSide.When, [one]);
+    const { ranked, ordered } = orderedAfter(RuleSide.When, [one]);
 
-    assert.notDeepEqual(idsOf(ordered), idsOf(visible));
-    assert.deepEqual(idsOf(visible), idsOf(ranked));
+    assert.notDeepEqual(idsOf(ordered), idsOf(ranked));
     assert.deepEqual(new Set(ordered), new Set(ranked));
   });
 });
@@ -1177,15 +1084,11 @@ describe("arrangeCandidateSubcategories", () => {
       installedLibraries
     );
 
+    // Libraries stand in the order of their display names.
     assert.deepEqual(
-      clusters.map((cluster) => cluster.band),
-      ["application", "library", "library", "core"]
+      clusters.map((cluster) => cluster.key),
+      ["application", `library:${kSecondLibraryCoordinate}`, `library:${kLibraryCoordinate}`, "core"]
     );
-    assert.deepEqual(
-      clusters.slice(1, 3).map((cluster) => cluster.heading),
-      [kSecondLibraryName, kLibraryName]
-    );
-    assert.equal(new Set(clusters.map((cluster) => cluster.key)).size, clusters.length);
     assert.deepEqual(
       clusters[0].entries.map((entry) => entry.candidate.tileDef.tileId),
       [provenanceSensorTileIds.project, provenanceSensorTileIds.platform]
@@ -1204,7 +1107,7 @@ describe("arrangeCandidateSubcategories", () => {
     );
 
     assert.equal(clusters.length, 1);
-    assert.equal(clusters[0].band, "core");
+    assert.equal(clusters[0].key, "core");
   });
 
   test("conversion chips follow the direct chips of their own subcategory", () => {
@@ -1221,8 +1124,8 @@ describe("arrangeCandidateSubcategories", () => {
     );
 
     assert.deepEqual(
-      clusters.map((cluster) => cluster.band),
-      ["application", "library", "core"]
+      clusters.map((cluster) => cluster.key),
+      ["application", `library:${kLibraryCoordinate}`, "core"]
     );
     for (const cluster of clusters) {
       const converted = cluster.entries.map((entry) => entry.candidate.viaConversion);
@@ -1250,7 +1153,7 @@ describe("arrangeCandidateSubcategories", () => {
     );
 
     assert.deepEqual(
-      clusters.map((cluster) => cluster.band),
+      clusters.map((cluster) => cluster.key),
       ["application", "core"]
     );
     assert.deepEqual(arrangeCandidateSubcategories([], provenanceContext, installedLibraries), []);
@@ -1386,7 +1289,7 @@ describe("operator symbol aliases", () => {
 
       assert.equal(offering.visible[0]?.tileDef.tileId, tileId, symbol);
       assert.equal(offering.isUnknown, false, symbol);
-      assert.equal(leadStripCandidate(offering.visible)?.tileDef.tileId, tileId, symbol);
+      assert.equal(offering.visible[0]?.tileDef.tileId, tileId, symbol);
     }
   });
 
@@ -1406,7 +1309,7 @@ describe("operator symbol aliases", () => {
     const { candidates } = offeringAfterOperand(RuleSide.When, "literal");
 
     const offering = resolveStripOffering(candidates, ">", foldText);
-    const placed = leadStripCandidate(offering.visible);
+    const placed = offering.visible[0];
 
     assert.ok(placed);
     assert.equal(placed.tileDef.tileId, greaterThanTileId);
@@ -1517,7 +1420,7 @@ describe("a tile whose label holds several words", () => {
     const label = severalWordLabel(switchPageTileId);
     assert.ok(label.includes(" "), "the label under test holds a space");
 
-    const lead = leadStripCandidate(filterStripCandidates(doSideOffering(), label, foldText));
+    const lead = filterStripCandidates(doSideOffering(), label, foldText)[0];
 
     assert.equal(lead?.tileDef.tileId, switchPageTileId);
     assert.equal(lead?.label, stripLabel(coreTile(switchPageTileId)));
@@ -1584,7 +1487,7 @@ describe("search folding", () => {
     const offering = resolveStripOffering(candidates, "cafe", foldText);
 
     assert.equal(offering.isUnknown, false);
-    assert.equal(leadStripCandidate(offering.visible)?.tileDef.tileId, accentedSensorTileId);
+    assert.equal(offering.visible[0]?.tileDef.tileId, accentedSensorTileId);
   });
 });
 

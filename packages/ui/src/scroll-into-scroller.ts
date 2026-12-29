@@ -19,13 +19,18 @@ export function scrollDistance(held: Stretch, view: Stretch, startRoom: number):
   return beyondStart <= startRoom ? 0 : beyondStart;
 }
 
-/** How far down `scroller` has to scroll for the whole of `element`, or its top, to stand in view. */
+/**
+ * How far down `scroller` has to scroll for the whole of `element`, or its top,
+ * to stand in view, clear of what `scroller` keeps free at its bottom edge by a
+ * `scroll-padding-bottom`.
+ */
 function distanceDown(scroller: HTMLElement, element: Element): number {
   const held = element.getBoundingClientRect();
   const top = scroller.getBoundingClientRect().top + scroller.clientTop;
+  const covered = Number.parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0;
   return scrollDistance(
     { start: held.top - clearancePx, end: held.bottom + clearancePx },
-    { start: top, end: top + scroller.clientHeight },
+    { start: top, end: top + scroller.clientHeight - covered },
     0
   );
 }
@@ -95,4 +100,20 @@ export function scrollAcrossTo(scroller: HTMLElement, elements: readonly Element
   const end = elements[elements.length - 1].getBoundingClientRect().right - origin + acrossClearancePx;
   const left = acrossOffset({ start: Math.max(0, start), end }, scroller.clientWidth, scroller.scrollLeft, need);
   if (left !== scroller.scrollLeft) scroller.scrollTo({ left });
+}
+
+/**
+ * Bring `row` into the view of `scroller` up or down, and `cell`, which stands in
+ * it, sideways, in one movement that goes no further than it has to.
+ */
+export function scrollCellIntoScroller(scroller: HTMLElement, row: Element, cell: Element): void {
+  const held = cell.getBoundingClientRect();
+  const left = scroller.getBoundingClientRect().left + scroller.clientLeft;
+  const across = scrollDistance(
+    { start: held.left - acrossClearancePx, end: held.right + acrossClearancePx },
+    { start: left, end: left + scroller.clientWidth },
+    0
+  );
+  const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  scroller.scrollBy({ left: across, top: distanceDown(scroller, row), behavior });
 }

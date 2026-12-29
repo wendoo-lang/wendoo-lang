@@ -6,14 +6,13 @@ import { MoreHorizontal } from "lucide-react";
 import { type ButtonHTMLAttributes, forwardRef, type ReactNode, useRef, useState } from "react";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../ui/context-menu";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
-import { kStripPopupAttribute } from "./BrainCandidateStrip";
 import { useBrainEditorConfig } from "./BrainEditorContext";
 import { CreateLiteralDialog } from "./CreateLiteralDialog";
 import { EditLiteralFormatDialog } from "./EditLiteralFormatDialog";
-import { literalWord, takenLiteralNamesAround } from "./literal-naming";
+import { literalForkSeed, literalWord, takenLiteralNamesAround } from "./literal-naming";
 import { RenameVariableDialog } from "./RenameVariableDialog";
+import { kEditorPopupAttribute } from "./rule-elements";
 import { StripBarButton } from "./StripBarButton";
-import { literalForkSeed } from "./strip-commands";
 import {
   buildTileMenuEntries,
   duplicateLiteralValue,
@@ -23,6 +22,7 @@ import {
   literalValueEditor,
   type TileMenuEntry,
 } from "./tile-menu-model";
+import { resolveTileVisual } from "./tile-visual-utils";
 import { renamedVariableNameClash } from "./variable-naming";
 
 /** `MouseEvent.button` of the press a right-click reports. */
@@ -269,7 +269,7 @@ export function BrainTileMenu({
           {children}
         </ContextMenuTrigger>
         {isBuilt && (
-          <ContextMenuContent {...{ [kStripPopupAttribute]: "" }}>
+          <ContextMenuContent {...{ [kEditorPopupAttribute]: "" }}>
             {entries.map((entry) => (
               <ContextMenuItem key={entry.key} onClick={entry.run}>
                 {entry.label}
@@ -290,18 +290,24 @@ export function BrainTileMenu({
  * offers no entry.
  */
 export function BrainTileMenuButton({ tile }: { tile: BrainTileMenuProps | undefined }) {
-  return tile === undefined ? <MenuControl disabled /> : <MarkedTileMenu {...tile} />;
+  return tile === undefined ? <MenuControl name={menuName()} disabled /> : <MarkedTileMenu {...tile} />;
+}
+
+/** How the control reads, naming the tile whose menu it opens. */
+function menuName(word?: string): string {
+  return word === undefined ? "Tile actions" : `Actions for ${word}`;
 }
 
 /** The bar's "..." button, which the menu opens from. */
-const MenuControl = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement>>((props, ref) => (
-  <StripBarButton ref={ref} icon={MoreHorizontal} name="Tile actions" data-strip-tile-menu="" {...props} />
-));
+const MenuControl = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { name: string }>(
+  (props, ref) => <StripBarButton ref={ref} icon={MoreHorizontal} data-strip-tile-menu="" {...props} />
+);
 
 MenuControl.displayName = "MenuControl";
 
 /** {@link BrainTileMenuButton} for a tile, with the dialogs its entries open. */
 function MarkedTileMenu(props: BrainTileMenuProps) {
+  const editorConfig = useBrainEditorConfig();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const { entries, dialogs } = useTileMenu(props, () => triggerRef.current);
   return (
@@ -309,9 +315,9 @@ function MarkedTileMenu(props: BrainTileMenuProps) {
       {/* The open menu takes no pointer events from the rest of the page, so the rules keep scrolling under it. */}
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild disabled={entries.length === 0}>
-          <MenuControl ref={triggerRef} />
+          <MenuControl ref={triggerRef} name={menuName(resolveTileVisual(editorConfig, props.tileDef).label)} />
         </DropdownMenuTrigger>
-        <DropdownMenuContent {...{ [kStripPopupAttribute]: "" }}>
+        <DropdownMenuContent {...{ [kEditorPopupAttribute]: "" }}>
           {entries.map((entry) => (
             <DropdownMenuItem key={entry.key} onClick={entry.run}>
               {entry.label}

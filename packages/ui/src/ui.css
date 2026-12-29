@@ -182,9 +182,8 @@
   --color-ring: oklch(9% 0 0);
   /* Brain editor canvas: the recessed page "desk" and the rule-row cards that
      sit on it. Rule stops read above the desk stops so a rule reads as a card.
-     --color-brain-panel fills the candidate offering, a panel standing on the
-     desk holding cards of its own, and reads a step above the rule stops so it
-     is legible as their container.
+     --color-brain-panel fills the tile picker's dial, which stands over the
+     rules, and reads a step above the rule stops so it is told apart from them.
      --color-brain-association-when and --color-brain-association-do fill the
      panels behind the tiles of each side that belong together, alpha included:
      every panel takes the same fill, so one inside another reads stronger.
@@ -195,8 +194,8 @@
      was removed. It is drawn on the rule card and on the desk, beside any ring a
      tile carries, and must be bright against the rule and desk stops.
      --color-brain-desk-shade is the shade cast onto the desk, alpha included:
-     the vignette along the desk's inner edge and the drop shadow of the
-     offering panel standing on it.
+     the vignette along the desk's inner edge and the shadows of the tile
+     picker's bar over it.
      --shadow-brain-rule is the shadow a rule card casts, a whole box-shadow
      value. Read it as `shadow-(--shadow-brain-rule)`, never
      `shadow-brain-rule`; only the former follows a theme override. */
@@ -212,9 +211,9 @@
   --color-brain-association-do: rgba(38, 104, 255, 0.27);
   --color-brain-armed: #eef1f5;
   --color-brain-edit-mark: #fff;
-  /* The editor's accent, worn by FILLS AND RINGS: the ring around the band the
-     keyboard is walking, the filter box's focus border, the pivot's current
-     position, and the page grid's selection -- both the selected cell's ring and
+  /* The editor's accent, worn by FILLS AND RINGS: the ring around the tile the
+     keyboard is on in the tile picker, its search box, the position its bar is
+     set to, and the page grid's selection -- both the selected cell's ring and
      the ring around the grid while it holds the keyboard -- and, while the tile
      picker is armed beside a tile, that tile's ring and the caret or the add
      button marking the place.
@@ -222,8 +221,7 @@
   --color-brain-accent: oklch(70.2% 0.183 293.541);
   --color-brain-on-accent: #000;
   /* The ink the editor's own chrome is written in on the desk: its text at
-     every step of the alpha scale, the ring around the tile the offering is
-     landing on, its hover washes, and its hairline edges.
+     every step of the alpha scale, its hover washes, and its hairline edges.
      --color-brain-recess is the opposite pole, filling the wells a field or a
      capsule is sunk into. */
   --color-brain-ink: #fff;
@@ -567,6 +565,22 @@
 [data-page-grid-selection="circle"],
 .brain-tile-selected {
   scale: var(--brain-selection-scale);
+}
+
+/* While the keyboard is in the tile picker, the marked tile alone wears a ring.
+   The selection is where the keyboard returns to, and shows once it has. */
+.brain-page-frame:has([data-tile-picker]:focus-within) {
+  [data-page-grid-selection] {
+    outline-color: transparent;
+  }
+
+  [data-page-grid-selection="chip"]::after {
+    box-shadow: none;
+  }
+
+  .brain-tile-selected {
+    scale: 1;
+  }
 }
 
 /* Animations */

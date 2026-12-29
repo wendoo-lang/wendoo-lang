@@ -4,9 +4,9 @@ import { useState } from "react";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
 import { Input } from "../ui/input";
-import { kStripPopupAttribute } from "./BrainCandidateStrip";
 import { type CustomLiteralType, dialogLiteralType, useBrainEditorConfig } from "./BrainEditorContext";
 import { DisplayFormatPicker } from "./DisplayFormatPicker";
+import { kEditorPopupAttribute } from "./rule-elements";
 
 /** The id the dialog's name field carries, which its own label points at. */
 export const kLiteralNameFieldId = "literalDisplayName";
@@ -123,8 +123,8 @@ interface CreateLiteralDialogProps {
  * the given `literalType`: built-in string/number forms, or fields from the
  * matching `customLiteralTypes` entry in {@link BrainEditorConfig} carrying the
  * dialog members; for a display-only type it renders no fields and takes no
- * submission. Its content carries {@link kStripPopupAttribute}, so the keyboard
- * landing in it counts as staying in the candidate strip the dialog was opened
+ * submission. Its content carries {@link kEditorPopupAttribute}, so the keyboard
+ * landing in it counts as staying in the rules the dialog was opened
  * from.
  */
 export function CreateLiteralDialog({
@@ -276,7 +276,7 @@ export function CreateLiteralDialog({
       <DialogContent
         className="sm:max-w-106.25 bg-popover border-2 border-border rounded-2xl"
         onCloseAutoFocus={onCloseAutoFocus}
-        {...{ [kStripPopupAttribute]: "" }}
+        {...{ [kEditorPopupAttribute]: "" }}
       >
         <DialogHeader className="border-b border-border pb-4">
           <DialogTitle className="text-foreground font-semibold">{title}</DialogTitle>

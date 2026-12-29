@@ -3,8 +3,8 @@ import { useEffect, useState } from "react";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
 import { Input } from "../ui/input";
-import { kStripPopupAttribute } from "./BrainCandidateStrip";
 import { useBrainEditorConfig } from "./BrainEditorContext";
+import { kEditorPopupAttribute } from "./rule-elements";
 import { variableNameClashNotice } from "./variable-naming";
 
 interface RenameVariableDialogProps {
@@ -28,8 +28,8 @@ interface RenameVariableDialogProps {
 /**
  * Dialog that prompts for a new name for an existing variable and submits the
  * trimmed name via `onSubmit`, refusing a name `nameClash` refuses. Its content
- * carries {@link kStripPopupAttribute}, so the keyboard landing in it counts as
- * staying in the candidate strip the tile's menu was opened from.
+ * carries {@link kEditorPopupAttribute}, so the keyboard landing in it counts as
+ * staying in the rules the tile's menu was opened from.
  */
 export function RenameVariableDialog({
   isOpen,
@@ -67,7 +67,7 @@ export function RenameVariableDialog({
       <DialogContent
         className="sm:max-w-106.25 bg-popover border-2 border-border rounded-2xl"
         onCloseAutoFocus={onCloseAutoFocus}
-        {...{ [kStripPopupAttribute]: "" }}
+        {...{ [kEditorPopupAttribute]: "" }}
       >
         <DialogHeader className="border-b border-border pb-4">
           <DialogTitle className="text-foreground font-semibold">Rename Variable</DialogTitle>

@@ -95,7 +95,9 @@ function renderRuleCard(ruleDef: BrainRuleDef, currentCell?: PageGridCell): stri
               grabRule: () => {},
               moveRule: () => {},
               cycleTrigger: () => {},
-              offeringRail: null,
+              pickerDock: null,
+              keepRoomForPicker: () => {},
+              showCell: () => {},
             },
           },
           createElement(

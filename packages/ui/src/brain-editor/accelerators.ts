@@ -137,7 +137,7 @@ const arrowBinding: AcceleratorBinding = { kind: "chord", keys: kArrows };
 /** The four arrow keys, drawn as one chord held with the command modifier. */
 const arrowChordBinding: AcceleratorBinding = { kind: "chord", modifiers: ["command"], keys: kArrows };
 
-/** Every mode an armed tile picker stands in, each of which stands an offering. */
+/** Every mode the keyboard stands in while it is in the tile picker. */
 const armedModes: readonly EditorMode[] = ["tray-armed", "tray-filtering"];
 
 /** Every mode the editor's command history is stepped from. */
@@ -265,79 +265,83 @@ export const kAcceleratorContributions: readonly AcceleratorContribution[] = [
     claims: [key("Escape"), chord("z")],
   },
 
-  // -- An armed tile picker ------------------------------------------------
+  // -- The tile picker -----------------------------------------------------
   {
-    id: "offering-browse",
+    id: "picker-step-tile",
     when: armedModes,
-    label: "Move by row",
-    note: "Up off the top row hands the keyboard back to the search box.",
-    bindings: [{ kind: "chord", keys: ["ArrowUp", "ArrowDown"] }],
-    claims: [key("ArrowDown")],
-  },
-  {
-    id: "offering-walk-row",
-    when: armedModes,
-    label: "Move along a row",
-    note: "Starting from the one already highlighted. Nothing wraps.",
+    label: "Next tile, previous tile",
+    note: "The dial turns to keep the ringed tile in view. Nothing wraps.",
     bindings: [{ kind: "chord", keys: ["ArrowLeft", "ArrowRight"] }],
-    claims: [key("ArrowRight")],
+    claims: [key("ArrowLeft"), key("ArrowRight")],
   },
   {
-    id: "offering-place",
+    id: "picker-step-group",
+    when: ["tray-armed"],
+    label: "Next group, previous group",
+    note: "The suggestions count as a group.",
+    bindings: [{ kind: "chord", keys: ["ArrowUp", "ArrowDown"] }],
+    claims: [key("ArrowUp"), key("ArrowDown")],
+  },
+  {
+    id: "picker-place",
     when: armedModes,
     label: "Place tile",
-    note: "Places the highlighted tile.",
+    note: "Places the ringed tile. After a turn by hand it rings the first tile in view instead.",
     bindings: [{ kind: "chord", keys: ["Enter"] }],
     claims: [key("Enter")],
   },
   {
-    id: "offering-type",
+    id: "picker-search",
     when: armedModes,
-    label: "Filter tiles",
-    note: "Typing also opens the search box.",
-    bindings: [{ kind: "gesture", chip: "Type" }],
-    claims: [{ kind: "typing" }],
+    label: "Search tiles",
+    note: "Any character opens the search box.",
+    bindings: [
+      { kind: "gesture", chip: "Type" },
+      { kind: "gesture", chip: "Search button" },
+    ],
+    claims: [{ kind: "typing" }, { kind: "pointer" }],
   },
   {
-    id: "offering-dismiss",
-    when: armedModes,
-    label: "Cancel",
+    id: "picker-close-search",
+    when: ["tray-filtering"],
+    label: "Close search",
     bindings: [{ kind: "chord", keys: ["Escape"] }],
     claims: [key("Escape")],
   },
   {
-    id: "offering-chip-gesture",
-    when: armedModes,
-    label: "Place tile",
-    bindings: [
-      { kind: "gesture", chip: "Tap" },
-      { kind: "gesture", chip: "Drag" },
-    ],
-    claims: [{ kind: "pointer" }],
+    id: "picker-close",
+    when: ["tray-armed"],
+    label: "Close the tile picker",
+    bindings: [{ kind: "chord", keys: ["Escape"] }],
+    claims: [key("Escape")],
   },
   {
-    id: "tray-search-toggle",
-    when: armedModes,
-    label: "Toggle search",
-    note: "The keyboard stays in it either way.",
-    bindings: [{ kind: "gesture", chip: "Search button" }],
-    claims: [{ kind: "pointer" }],
-  },
-  {
-    id: "tray-delete-tile",
+    id: "picker-delete-tile",
     when: ["tray-armed"],
     label: "Delete tile",
-    note: "The ringed tile, in one undoable step. Once the search box is open, both keys belong to the text in it.",
+    note: "The ringed tile of the rule, in one undoable step. While the search box is open, both keys belong to the text in it.",
     bindings: [{ kind: "chord", keys: ["Delete", "Backspace"] }],
     claims: [key("Delete"), key("Backspace")],
   },
   {
-    id: "armed-move-rule",
+    id: "picker-move-rule",
     when: armedModes,
     label: "Move rule",
     note: "Nothing else shifts, so you can carry straight on.",
     bindings: [arrowChordBinding],
     claims: arrowChords,
+  },
+  {
+    id: "picker-pointer",
+    when: armedModes,
+    label: "Place tile, turn the dial",
+    note: "A drag or a swipe turns the dial and never places a tile. The mouse wheel turns it too.",
+    bindings: [
+      { kind: "gesture", chip: "Tap" },
+      { kind: "gesture", chip: "Drag" },
+      { kind: "gesture", chip: "Wheel" },
+    ],
+    claims: [{ kind: "pointer" }],
   },
 ];
 

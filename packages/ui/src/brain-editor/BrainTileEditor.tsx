@@ -44,7 +44,7 @@ interface BrainTileEditorProps {
    * stands elsewhere. The tile reads its own arming out of it.
    */
   stripTarget: ArmedTileTarget | null;
-  /** Arms the edit point on this tile at `position`, which the candidate strip then serves. */
+  /** Arms the edit point on this tile at `position`, which the tile picker then serves. */
   armEditPoint: (position: EditPointPosition) => void;
   /** How the tile's menu duplicates it, passed for the marked tile alone. */
   markedDuplication?: MarkedTileDuplication;

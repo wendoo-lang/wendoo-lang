@@ -42,11 +42,20 @@ export interface PageGridBinding {
    */
   cycleTrigger(ruleId: string): void;
   /**
-   * The element the armed rule renders its offering panel into: a zero-height
-   * strip of the rules scroller, pinned to the scroller's left edge and outside
-   * the transform the rules are zoomed by. Null until the page has mounted it.
+   * The element the tile picker stands in, at the bottom of the rules and over
+   * them. Null until the page has mounted it.
    */
-  readonly offeringRail: HTMLElement | null;
+  readonly pickerDock: HTMLElement | null;
+  /**
+   * Keeps the bottom `height` CSS pixels of the rules clear of what is brought
+   * into view, with as much room below the last rule; 0 as the picker closes.
+   */
+  keepRoomForPicker(height: number): void;
+  /**
+   * Scrolls as little as it takes to show the card of the rule `ruleId` and, in
+   * it, the first cell of `cellKeys` it stands.
+   */
+  showCell(ruleId: string, cellKeys: readonly string[]): void;
 }
 
 const PageGridContext = createContext<PageGridBinding | undefined>(undefined);

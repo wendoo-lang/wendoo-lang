@@ -1,12 +1,5 @@
 import { List } from "@wendoo/core";
-import {
-  type IBrainTileDef,
-  type ITileCatalog,
-  type LiteralDisplayFormat,
-  RuleSide,
-  RuleTriggerMode,
-  type Span,
-} from "@wendoo/core/brain";
+import { type IBrainTileDef, type ITileCatalog, RuleSide, RuleTriggerMode, type Span } from "@wendoo/core/brain";
 import type { TypecheckResult } from "@wendoo/core/brain/compiler";
 import { availableTriggerModes } from "@wendoo/core/brain/language-service";
 import type { BrainCommandHistory, BrainRuleDef, RulePlacement } from "@wendoo/core/brain/model";
@@ -30,7 +23,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
   type ArmedTileTarget,
@@ -42,22 +34,16 @@ import {
 } from "./ArmedTargetContext";
 import { associationSpans } from "./association-panels";
 import { BrainBadge, problemBadgeClasses } from "./BrainBadge";
-import {
-  kCandidateDragMimeType,
-  type StripEditPointBinding,
-  type StripRuleBinding,
-  useCandidateStripSurface,
-} from "./BrainCandidateStrip";
 import { useBrainEditorConfig, useLocalizer } from "./BrainEditorContext";
 import { BrainTileEditor } from "./BrainTileEditor";
 import { BrainTileMenuButton, type MarkedTileDuplication } from "./BrainTileMenu";
 import { CreateLiteralDialog } from "./CreateLiteralDialog";
 import { CreateVariableDialog } from "./CreateVariableDialog";
-import { type EditPointPosition, editPointPositionOf, type PlacedTile } from "./edit-point";
+import { editPointPositionOf } from "./edit-point";
 import { kGrabbedRuleMarkerLayer, kRuleChromeLayer, kRuleContentLayer } from "./editor-layers";
 import { useCandidateStrip } from "./hooks/useCandidateStrip";
 import { useTileSelection } from "./hooks/useTileSelection";
-import { literalNameBase, literalWord, takenLiteralNamesAround, unusedNumberedName } from "./literal-naming";
+import { literalNameBase, takenLiteralNamesAround, unusedNumberedName } from "./literal-naming";
 import { insertedRuleArmingSide, usePageGrid } from "./PageGridContext";
 import {
   decidePageGridGrab,
@@ -73,7 +59,7 @@ import { type PageGridSelectionShape, pageGridSelectionProps } from "./page-grid
 import { useRuleDragController } from "./RuleDragContext";
 import { useRulePickup } from "./RulePickupContext";
 import { useRuleSelection } from "./RuleSelectionContext";
-import { armRuleGap, armRuleSide, armRuleSideEnd } from "./rule-arming";
+import { armRuleGap, armRuleSide, armRuleSideEnd, followRuleEdits } from "./rule-arming";
 import { copyRuleToClipboard, deserializeAllRulesFromClipboard, hasRuleInClipboard } from "./rule-clipboard";
 import { kSideEndAttribute } from "./rule-elements";
 import {
@@ -84,7 +70,7 @@ import {
   ruleMoveMarkerPath,
 } from "./rule-move-marker";
 import { SideTiles } from "./SideTiles";
-import { StripCommandKinds } from "./strip-commands";
+import { focusTilePicker, TilePicker } from "./TilePicker";
 import {
   applyBrokenTileBadges,
   buildNodeMap,
@@ -98,7 +84,6 @@ import {
   importTileFromClipboard,
   peekTileInClipboard,
 } from "./tile-clipboard";
-import { editLiteralValue, type LiteralValueEditor } from "./tile-menu-model";
 import { positionOffersTile, sideOffersAppendedTile } from "./tile-offering";
 import { kTileRowMinHeight } from "./tile-size";
 import { triggerModeLabel, triggerSwitchName, triggerSwitchState } from "./trigger-mode";
@@ -234,16 +219,6 @@ function clipboardReport(verb: keyof typeof kClipboardReports, subject: PageGrid
   return kClipboardReports[verb][subject.kind === "rule" ? "rule" : "tile"];
 }
 
-/** The placed literal a rule's value-editor dialog stands open on. */
-interface LiteralEditTarget {
-  /** The value editor that literal offers. */
-  readonly editor: LiteralValueEditor;
-  /** The side of the rule holding it. */
-  readonly side: RuleSide;
-  /** Its place among the tiles of that side, counting from zero. */
-  readonly tileIndex: number;
-}
-
 /** The up-pointing wedge a rule handle's movement marker is drawn as, in the overlay's user space. */
 const kRuleMoveMarkerPath = ruleMoveMarkerPath(kRuleMoveMarkerShape);
 
@@ -318,7 +293,7 @@ function BrainRuleEditorCard({
   const armedTarget = useArmedTargetActions();
   // The side whose end the picker is armed at, where its add-tile button marks the place.
   const armedEndSide = isAppendTargetForRule(stripTarget, ruleDef) ? stripTarget?.side : undefined;
-  const stripId = useId();
+  const pickerId = useId();
   const [whenBadges, setWhenBadges] = useState<Map<number, TileBadge>>(new Map());
   // The badge the trigger switch carries, read from the same typecheck result
   // the WHEN side's tile badges are read from, and opened at whatever that side
@@ -354,21 +329,11 @@ function BrainRuleEditorCard({
   // rests on another rule's.
   const selectedCell = useRuleSelection();
 
-  // The literal the offering's edit command is editing the value of, and the
-  // element the keyboard came from, which takes it back as the dialog closes.
-  const [literalEdit, setLiteralEdit] = useState<LiteralEditTarget | undefined>(undefined);
-  const literalEditOpenerRef = useRef<HTMLElement | null>(null);
-  const openLiteralEditor = useCallback((editor: LiteralValueEditor, side: RuleSide, tileIndex: number) => {
-    literalEditOpenerRef.current = document.activeElement as HTMLElement | null;
-    setLiteralEdit({ editor, side, tileIndex });
-  }, []);
-
-  const candidateStrip = useCandidateStrip({
+  const offering = useCandidateStrip({
     ruleDef,
     target: stripTarget,
     catalogs,
     revision,
-    onEditLiteral: openLiteralEditor,
   });
 
   // Use the tile selection hook
@@ -479,6 +444,12 @@ function BrainRuleEditorCard({
     [ruleDef, commandHistory, armedTarget, handleTileSelected]
   );
 
+  // The picker stays open while the rule changes by other means than its own.
+  useLayoutEffect(
+    () => (stripTarget === null ? undefined : followRuleEdits(arming, stripTarget)),
+    [arming, stripTarget]
+  );
+
   const handleAppendTileClick = (side: RuleSide) => () => armRuleSideEnd(arming, side);
 
   // An insertion asks for the tile picker to open on the rule it made; that
@@ -548,10 +519,9 @@ function BrainRuleEditorCard({
     return true;
   };
 
-  /** Takes `subject` out of the page, ending any arming standing on this rule. */
+  /** Takes `subject` out of the page. */
   const removeSubject = (subject: PageGridSubject): void => {
     if (subject.kind === "side-end") return;
-    if (stripTarget !== null) armedTarget.disarm();
     commandHistory.executeCommand(
       subject.kind === "rule"
         ? new DeleteRuleCommand(ruleDef)
@@ -605,49 +575,28 @@ function BrainRuleEditorCard({
     }
   };
 
-  // The marked tile, which the picker's bar acts on, and the edit point on it.
+  // The marked tile, which the picker's bar acts on, and where the edit point sits on it.
   const marked = markedTile(stripTarget);
   const markedTileDef = marked && ruleDef.side(marked.side).tiles().at(marked.tileIndex);
-  const editPoint: StripEditPointBinding | undefined =
-    stripTarget !== null && marked !== undefined
-      ? {
-          position: editPointPositionOf(stripTarget, marked.tileIndex),
-          arm: (position: EditPointPosition) =>
-            armRuleSide(arming, marked.side, { tileIndex: marked.tileIndex, position }),
-        }
-      : undefined;
+  const markedPosition = stripTarget && marked && editPointPositionOf(stripTarget, marked.tileIndex);
+  // A card standing again under an open picker, as the editor's content is built
+  // anew when the documentation opens, arms it for itself: the target it finds
+  // places through the card that is gone.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the target found as the card first stands is another card's
+  useLayoutEffect(() => {
+    if (stripTarget === null) return;
+    armRuleSide(
+      arming,
+      stripTarget.side,
+      marked && { tileIndex: marked.tileIndex, position: editPointPositionOf(stripTarget, marked.tileIndex) }
+    );
+  }, []);
+  const markedDuplication: MarkedTileDuplication = { run: offering.duplicateMarked };
 
-  // The marked tile's menu duplicates it by the same command the offering's
-  // duplicate chip runs, which is offered where the position takes the copy.
-  const duplicateCommand = candidateStrip.commands.find((command) => command.kind === StripCommandKinds.Duplicate);
-  const markedDuplication: MarkedTileDuplication = {
-    run: duplicateCommand && (() => candidateStrip.runCommand(duplicateCommand)),
-  };
-
-  const deleteTile = useCallback(
-    (tile: PlacedTile): void => {
-      commandHistory.executeCommand(new RemoveTileCommand(ruleDef, tile.side, tile.tileIndex));
-    },
-    [commandHistory, ruleDef]
-  );
-
-  // The edits the strip makes to this rule. The keyboard returns to the cell of
-  // this rule the selection rests on, which the grid moves to whatever stands in
-  // a vanished cell's place, so a tile removed from the tray leaves the keyboard
-  // where that tile stood, and this rule's handle where the selection rests on
-  // no cell of it.
-  const rule: StripRuleBinding | undefined =
-    stripTarget === null
-      ? undefined
-      : {
-          armGap: (gap) => armRuleGap(arming, gap),
-          deleteTile,
-          moveRule: (direction) => pageGrid?.moveRule(ruleId, direction),
-          exitCellKey: () => pageGridCellKey(selectedCell ?? { kind: "handle", ruleId }),
-        };
-
-  const handleTilePickerCancel = () => {
-    armedTarget.disarm();
+  const deleteMarkedTile = () => {
+    if (marked === undefined) return;
+    commandHistory.executeCommand(new RemoveTileCommand(ruleDef, marked.side, marked.tileIndex));
+    armRuleGap(arming, marked);
   };
 
   /**
@@ -663,116 +612,11 @@ function BrainRuleEditorCard({
     return unusedNumberedName(literalNameBase(literalType, customType, dataTypeNames), taken);
   };
 
-  /** Puts the submitted value and name on the literal the value editor stands open on. */
-  const handleLiteralEditSubmit = (value: unknown, _displayFormat?: LiteralDisplayFormat, displayName?: string) => {
-    if (literalEdit === undefined) return;
-    editLiteralValue({
-      ruleDef,
-      side: literalEdit.side,
-      tileIndex: literalEdit.tileIndex,
-      editor: literalEdit.editor,
-      value,
-      displayName,
-      commandHistory,
-    });
-    setLiteralEdit(undefined);
-  };
-
-  // Hands the keyboard back to the chip the value editor was opened from. A
-  // chip no longer rendering leaves the hand-back to the dialog's own
-  // restoration.
-  const handleLiteralEditCloseAutoFocus = (event: Event) => {
-    const returnTo = literalEditOpenerRef.current;
-    literalEditOpenerRef.current = null;
-    if (returnTo === null || !returnTo.isConnected) return;
-    event.preventDefault();
-    returnTo.focus({ preventScroll: true });
-  };
-
-  // The offering panel laid over the rules below this one.
-  const strip = useCandidateStripSurface({
-    id: stripId,
-    state: candidateStrip,
-    target: stripTarget,
-    onDismiss: handleTilePickerCancel,
-    rule,
-    editPoint,
-    tileMenu: (
-      <BrainTileMenuButton
-        tile={
-          marked &&
-          markedTileDef && {
-            tileDef: markedTileDef,
-            side: marked.side,
-            tileIndex: marked.tileIndex,
-            ruleDef,
-            commandHistory,
-            markedDuplication,
-          }
-        }
-      />
-    ),
-  });
-
-  // The create dialog stands over an armed picker, which takes the keyboard back
-  // as the dialog closes, submitted or not. With nothing armed any more the
+  // The create dialog stands over an open picker, which takes the keyboard back
+  // as the dialog closes, submitted or not. With no picker open any more the
   // hand-back is left to the dialog's own restoration.
   const handleCreateDialogCloseAutoFocus = (event: Event) => {
-    if (strip.takeKeyboard()) event.preventDefault();
-  };
-
-  // Reports the context this rule's armed strip holds the keyboard in to the
-  // armed target. An unarmed strip names no mode and reports nothing.
-  const reportArmedMode = armedTarget.reportMode;
-  const stripMode = strip.mode;
-  useEffect(() => {
-    if (stripMode !== undefined) reportArmedMode(stripMode);
-  }, [stripMode, reportArmedMode]);
-
-  // This rule's card, which the offering it stands is placed against.
-  const cardRef = useRef<HTMLDivElement | null>(null);
-  const offeringRail = pageGrid?.offeringRail ?? null;
-  const offeringStands = strip.panel !== null;
-  // The box the offering stands in, placed against the rail.
-  const offeringBoxRef = useRef<HTMLDivElement | null>(null);
-  // Stands the offering box below the rail by the distance from the rail down to
-  // the bottom edge of this card. Both edges move together as the page scrolls,
-  // so this distance reads the same at every scroll offset. The distance lands
-  // on the box within the layout phase that measured it, so the offering stands
-  // at its own height for the whole of the commit that raised it -- before any
-  // effect scrolls to it or takes the keyboard into it. Does nothing until the
-  // card, the box and the rail all stand.
-  const measureOffering = useCallback(() => {
-    const card = cardRef.current;
-    const box = offeringBoxRef.current;
-    if (card === null || box === null || offeringRail === null) return;
-    box.style.top = `${card.getBoundingClientRect().bottom - offeringRail.getBoundingClientRect().top}px`;
-  }, [offeringRail]);
-  useLayoutEffect(() => {
-    if (offeringStands) measureOffering();
-  });
-  useLayoutEffect(() => {
-    const card = cardRef.current;
-    if (!offeringStands || card === null) return;
-    const observer = new ResizeObserver(measureOffering);
-    observer.observe(card);
-    return () => observer.disconnect();
-  }, [offeringStands, measureOffering]);
-
-  // Dropping a candidate chip on the armed rule places it at the armed
-  // position, the same placement tapping the chip performs.
-  const handleCandidateDragOver = (event: React.DragEvent<HTMLDivElement>) => {
-    if (!stripTarget || !event.dataTransfer.types.includes(kCandidateDragMimeType)) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "copy";
-  };
-
-  const handleCandidateDrop = (event: React.DragEvent<HTMLDivElement>) => {
-    if (!stripTarget) return;
-    const candidateKey = event.dataTransfer.getData(kCandidateDragMimeType);
-    if (!candidateKey) return;
-    event.preventDefault();
-    candidateStrip.commitByKey(candidateKey);
+    if (focusTilePicker(pickerId)) event.preventDefault();
   };
 
   const indentStyle = { marginLeft: `${depth * kRuleIndentStep}px` } as CSSProperties;
@@ -877,9 +721,8 @@ function BrainRuleEditorCard({
    * stands, which marks the place itself.
    */
   const caretGapOf = (side: RuleSide, tileCount: number): number | undefined => {
-    if (marked === undefined || marked.side !== side || editPoint === undefined || editPoint.position === "replace")
-      return undefined;
-    const gap = editPoint.position === "before" ? marked.tileIndex : marked.tileIndex + 1;
+    if (marked === undefined || marked.side !== side || markedPosition === "replace") return undefined;
+    const gap = markedPosition === "before" ? marked.tileIndex : marked.tileIndex + 1;
     const buttonStands = side === RuleSide.When ? appendable.whenSide : appendable.doSide;
     return gap === tileCount && buttonStands ? undefined : gap;
   };
@@ -917,7 +760,6 @@ function BrainRuleEditorCard({
     <>
       {/* biome-ignore lint/a11y/useSemanticElements: changing to li requires restructuring BrainPageEditor */}
       <div
-        ref={cardRef}
         className={`flex flex-col p-2 sm:p-3 mb-1 rounded-xl border border-border shadow-(--shadow-brain-rule) hover:shadow-md transition-shadow w-fit relative${isDragging ? ` ${kRuleChromeLayer}` : ""}`}
         style={{
           ...indentStyle,
@@ -929,8 +771,6 @@ function BrainRuleEditorCard({
         data-rule-id={ruleDef.ruleId()}
         role="listitem"
         aria-label={`Rule ${lineNumber}`}
-        onDragOver={handleCandidateDragOver}
-        onDrop={handleCandidateDrop}
         onKeyDown={handleCardKeyDown}
       >
         {/* As tall as a sensor or actuator tile whatever it holds, so placing one
@@ -1020,7 +860,7 @@ function BrainRuleEditorCard({
               onClick={handleAppendTileClick(RuleSide.When)}
               aria-label="Add tile to when condition"
               aria-expanded={armedEndSide === RuleSide.When}
-              aria-controls={armedEndSide === RuleSide.When ? stripId : undefined}
+              aria-controls={armedEndSide === RuleSide.When ? pickerId : undefined}
               {...(appendable.whenSide
                 ? cellProps({ kind: "append", ruleId, side: RuleSide.When }, "circle")
                 : { tabIndex: -1 })}
@@ -1051,7 +891,7 @@ function BrainRuleEditorCard({
                 onClick={handleAppendTileClick(RuleSide.Do)}
                 aria-label="Add tile to do action"
                 aria-expanded={armedEndSide === RuleSide.Do}
-                aria-controls={armedEndSide === RuleSide.Do ? stripId : undefined}
+                aria-controls={armedEndSide === RuleSide.Do ? pickerId : undefined}
                 {...cellProps({ kind: "append", ruleId, side: RuleSide.Do }, "circle")}
               >
                 <Plus className={`h-4 w-4 relative ${kRuleContentLayer}`} aria-hidden="true" />
@@ -1059,22 +899,38 @@ function BrainRuleEditorCard({
             </div>
           )}
         </div>
-        {/* The box the offering stands in: the page's rail holds it, pinned
-            sideways against the scrollport and inset to the rules list's
-            content edge, at the height this card's bottom edge stands at. It
-            stays this card's own child in the React tree, so what it raises --
-            a chip dropped on it, a key pressed in it -- reaches the card's
-            handlers. A rule standing outside a page has no rail to hand its
-            offering to, and reads it at the foot of its own card. */}
-        {offeringRail === null
-          ? strip.panel
-          : offeringStands &&
-            createPortal(
-              <div ref={offeringBoxRef} className="absolute inset-x-2 sm:inset-x-4">
-                {strip.panel}
-              </div>,
-              offeringRail
-            )}
+        {/* The picker stays this card's own child in the React tree, though the
+            page docks it at the bottom of the rules. */}
+        {stripTarget && (
+          <TilePicker
+            id={pickerId}
+            state={offering}
+            target={stripTarget}
+            onClose={armedTarget.disarm}
+            onPositionChange={(position) =>
+              marked && armRuleSide(arming, marked.side, { tileIndex: marked.tileIndex, position })
+            }
+            onDelete={deleteMarkedTile}
+            onMoveRule={(direction) => pageGrid?.moveRule(ruleId, direction)}
+            reportMode={armedTarget.reportMode}
+            exitCellKey={pageGridCellKey(selectedCell ?? { kind: "handle", ruleId })}
+            tileMenu={
+              <BrainTileMenuButton
+                tile={
+                  marked &&
+                  markedTileDef && {
+                    tileDef: markedTileDef,
+                    side: marked.side,
+                    tileIndex: marked.tileIndex,
+                    ruleDef,
+                    commandHistory,
+                    markedDuplication,
+                  }
+                }
+              />
+            }
+          />
+        )}
         {showCreateVariableDialog && (
           <CreateVariableDialog
             isOpen={showCreateVariableDialog}
@@ -1101,20 +957,6 @@ function BrainRuleEditorCard({
             onSubmit={handleLiteralValueSubmit}
           />
         )}
-        {literalEdit && (
-          <CreateLiteralDialog
-            isOpen
-            title="Edit Value"
-            literalType={literalEdit.editor.literalDef.valueType}
-            initialValue={literalEdit.editor.literalDef.value}
-            initialName={literalWord(literalEdit.editor.literalDef)}
-            onOpenChange={(open) => {
-              if (!open) setLiteralEdit(undefined);
-            }}
-            onCloseAutoFocus={handleLiteralEditCloseAutoFocus}
-            onSubmit={handleLiteralEditSubmit}
-          />
-        )}
       </div>
     </>
   );
@@ -1138,8 +980,6 @@ BrainRuleEditorMemoCard.displayName = "BrainRuleEditorCard";
  */
 export function BrainRuleEditor(props: BrainRuleEditorProps) {
   const { target } = useArmedTargetController();
-  // The strip serves every armed mode for this rule: the append flow armed on
-  // the card, and the insert/replace flows armed by the rule's tile editors.
   const stripTarget = armedTargetForRule(target, props.ruleDef);
   return <BrainRuleEditorMemoCard {...props} stripTarget={stripTarget} />;
 }

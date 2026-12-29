@@ -1,6 +1,6 @@
 import { type IBrainTileDef, RuleSide } from "@wendoo/core/brain";
 import type { BrainTileAccessorDef } from "@wendoo/core/brain/tiles";
-import type { CSSProperties, Ref } from "react";
+import type { CSSProperties, RefObject } from "react";
 import { staticAssetUrl } from "../asset-url";
 import { adjustColor, readableInk } from "../lib/color";
 import type { BrainEditorConfig } from "./BrainEditorContext";
@@ -103,7 +103,7 @@ export function TileValueFrame({
   tileDef: IBrainTileDef;
   face: TileFace;
   style?: CSSProperties;
-  ref?: Ref<HTMLDivElement>;
+  ref?: RefObject<HTMLDivElement | null>;
 }) {
   return (
     <div

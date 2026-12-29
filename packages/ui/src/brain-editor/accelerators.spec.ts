@@ -15,8 +15,8 @@
  * some moments, which the forward check cannot prove from one moment.
  *
  * The presses run through the real decision functions over one representative
- * moment per mode: a rule holding a tile on each side, an offering of two
- * chips wrapped onto two rows, and a cursor standing on no chip. Claims and
+ * moment per mode: a rule holding a tile on each side, and a dial of three
+ * parts of one tile each with the ring on the middle one. Claims and
  * modes are asserted; the markdown a contribution emits is display prose and is
  * asserted nowhere.
  */
@@ -24,15 +24,12 @@
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 import { RuleSide } from "@wendoo/core/brain";
-import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import {
   type AcceleratorBinding,
   type AcceleratorClaim,
   acceleratorsForMode,
   kAcceleratorContributions,
 } from "./accelerators";
-import type { StripCandidate, StripCellGeometry, StripOption } from "./candidate-strip-model";
-import type { PlacedTile } from "./edit-point";
 import { type EditorMode, kEditorModes } from "./editor-mode";
 import { decideHistoryShortcut } from "./history-shortcut";
 import {
@@ -43,14 +40,7 @@ import {
   pageGridRows,
   resolvePageGridCursor,
 } from "./page-grid-model";
-import {
-  reduceStripInput,
-  type StripInputFacts,
-  type StripInputState,
-  stripTokenForKey,
-  stripTrayToken,
-} from "./strip-input-model";
-import { makeSensor } from "./test-only-rule-fixtures";
+import { type PickerFacts, type PickerPress, pickerKeyEffect } from "./strip-input-model";
 
 /** One press, as the decisions read it. */
 interface Press {
@@ -88,7 +78,6 @@ const kProbedKeys: readonly string[] = [
 ];
 
 let rows: readonly (readonly PageGridCell[])[];
-let facts: StripInputFacts;
 
 /** Every cell of the page's grid a press can land on. */
 const kCells: readonly PageGridCell[] = [
@@ -98,22 +87,7 @@ const kCells: readonly PageGridCell[] = [
   { kind: "append-rule" },
 ];
 
-/** The tile the armed position was opened on, which the tray's Delete takes out. */
-const kArmedElement: PlacedTile = { side: RuleSide.When, tileIndex: 0 };
-
-const kOptions: readonly StripOption[] = [
-  { optionId: "opt-lead", bandKey: "best", candidateKey: "lead" },
-  { optionId: "opt-next", bandKey: "best", candidateKey: "next" },
-];
-
-/** Two chips wrapped onto two rows, so the vertical arrows have somewhere to step. */
-const kGeometry: readonly StripCellGeometry[] = [
-  { cursor: { kind: "chip", optionId: "opt-lead" }, left: 0, width: 40, top: 0 },
-  { cursor: { kind: "chip", optionId: "opt-next" }, left: 0, width: 40, top: 40 },
-];
-
 before(() => {
-  const services = __test__createBrainServices();
   rows = pageGridRows([
     {
       ruleId: "r1",
@@ -124,24 +98,22 @@ before(() => {
       triggerSwitchable: true,
     },
   ]);
-  const candidate: StripCandidate = {
-    key: "lead",
-    tileDef: makeSensor(services, "accelerator-candidate"),
-    label: "lead",
-    group: "sensor",
-    viaConversion: false,
-  };
-  facts = {
-    highlightedCandidate: candidate,
-    highlightedCommand: undefined,
-    leadCursor: { kind: "chip", optionId: "opt-lead" },
-    options: kOptions,
-    cellGeometry: kGeometry,
-  };
 });
 
-/** The strip state every armed mode is probed in: no filter text, and a cursor standing on no chip. */
-const kStripState: StripInputState = { filter: "", cursor: undefined, highlightMode: "typing" };
+/** What the picker makes of `press` in `mode`, with the keyboard on the dial, or in the search box while one is open. */
+function pickerEffect(mode: EditorMode, press: Press) {
+  const searchIsOpen = mode === "tray-filtering";
+  const on: PickerPress["on"] = searchIsOpen ? "search" : "dial";
+  const facts: PickerFacts = {
+    searchIsOpen,
+    ringed: 1,
+    firstWholeTile: 0,
+    tileCount: 3,
+    partStarts: [0, 1, 2],
+    tileIsMarked: true,
+  };
+  return pickerKeyEffect({ ...press, on }, facts);
+}
 
 /** What every page-grid decision makes of `press`, over every cell. */
 function gridOutcome(press: Press): string {
@@ -163,14 +135,6 @@ function heldOutcome(press: Press): string {
   return JSON.stringify(decidePageKey(rows, cursor, { ...press, placement: "on-cell" }, "r1"));
 }
 
-/** What the strip makes of `press` in `mode`. */
-function stripOutcome(mode: EditorMode, press: Press): string {
-  const tray = stripTrayToken(press.key, mode, kArmedElement, kStripState.filter) ?? null;
-  const token = stripTokenForKey(press.key, "filter", press.withCommand) ?? null;
-  const reduced = token === null ? [] : reduceStripInput(kStripState, token, facts).effects;
-  return JSON.stringify([tray, token, reduced]);
-}
-
 /** The step `press` takes along the editor's history in `mode`, or null for none. */
 function historyOutcome(mode: EditorMode, press: Press): string {
   return JSON.stringify(decideHistoryShortcut(mode, press) ?? null);
@@ -183,7 +147,7 @@ function outcome(mode: EditorMode, press: Press): string {
       ? gridOutcome(press)
       : mode === "rule-held"
         ? heldOutcome(press)
-        : stripOutcome(mode, press);
+        : JSON.stringify(pickerEffect(mode, press) ?? null);
   return `${surface}|${historyOutcome(mode, press)}`;
 }
 
@@ -203,16 +167,14 @@ function isLive(mode: EditorMode, press: Press): boolean {
     const cursor = resolvePageGridCursor(rows, kCells[0]);
     return decidePageKey(rows, cursor, { ...press, placement: "on-cell" }, "r1").kind !== "inert";
   }
-  if (stripTrayToken(press.key, mode, kArmedElement, kStripState.filter) !== undefined) return true;
-  const token = stripTokenForKey(press.key, "filter", press.withCommand);
-  if (token === undefined) return false;
-  return reduceStripInput(kStripState, token, facts).effects.length > 0;
+  const effect = pickerEffect(mode, press);
+  return effect !== undefined && effect.kind !== "none";
 }
 
 /** True when `mode` takes text typed into its surface. */
 function takesTyping(mode: EditorMode): boolean {
-  if (mode === "grid-selection" || mode === "rule-held") return false;
-  return reduceStripInput(kStripState, { kind: "text", text: `${kStripState.filter}a` }, facts).effects.length > 0;
+  // An open search box takes characters for itself.
+  return mode === "tray-filtering" || (mode === "tray-armed" && isLive(mode, { key: "a", withCommand: false }));
 }
 
 /** How a press reads in a failure message. */

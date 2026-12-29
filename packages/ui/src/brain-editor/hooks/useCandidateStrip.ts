@@ -3,7 +3,7 @@ import { type IBrainTileDef, type ITileCatalog, RuleSide } from "@wendoo/core/br
 import { buildInsertionContext, suggestTiles, type TileSuggestion } from "@wendoo/core/brain/language-service";
 import type { BrainRuleDef } from "@wendoo/core/brain/model";
 import type { TypeId } from "@wendoo/core/runtime";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { ArmedTileTarget } from "../ArmedTargetContext";
 import { useBrainEditorConfig, useLocalizer } from "../BrainEditorContext";
 import {
@@ -11,7 +11,6 @@ import {
   buildStripCandidates,
   type CandidateEntry,
   type CandidateSection,
-  type CandidateSubcategory,
   categoryPriorityCandidateRanker,
   groupStripCandidates,
   orderBestNext,
@@ -22,12 +21,11 @@ import {
   toCandidateEntries,
   typesReadThroughFields,
 } from "../candidate-strip-model";
-import { takenLiteralNamesAround } from "../literal-naming";
-import { literalForkSeed, type StripCommand, StripCommandKinds, stripCommands } from "../strip-commands";
-import { type LiteralValueEditor, literalValueEditor } from "../tile-menu-model";
+import { literalForkSeed, takenLiteralNamesAround } from "../literal-naming";
+import { literalValueEditor } from "../tile-menu-model";
 import { resolveTileVisual } from "../tile-visual-utils";
 
-/** How many candidates the flat best-next row offers before the accordion takes over. */
+/** How many tiles the suggestions hold. */
 export const kBestNextCandidateCount = 6;
 
 /** Inputs {@link useCandidateStrip} resolves the offering from. */
@@ -40,87 +38,68 @@ export interface UseCandidateStripOptions {
   catalogs: ReadonlyList<ITileCatalog>;
   /** The rule's revision, from `ruleRevisions`; re-queries the oracle when it changes. */
   revision: string;
-  /**
-   * Opens the value editor on the literal the armed position stands on, which
-   * the offering's edit command runs.
-   */
-  onEditLiteral: (editor: LiteralValueEditor, side: RuleSide, tileIndex: number) => void;
 }
 
-/** One accordion section of the offering: the whole group, plus the entries matching the filter. */
+/** One group of the offering. */
 export interface CandidateStripSection extends Omit<CandidateSection, "candidates"> {
-  /**
-   * The section's matching entries arranged into provenance clusters. Empty when
-   * the filter excludes the whole group.
-   */
-  readonly subcategories: readonly CandidateSubcategory[];
-  /**
-   * The section's candidates that match the current filter, in the order the
-   * subcategories render them, so the keyboard walks the chips as they are drawn.
-   */
+  /** The group's tiles, in the order the picker shows them. */
   readonly entries: readonly CandidateEntry[];
-  /** How many candidates the group holds regardless of the filter. */
-  readonly totalCount: number;
 }
 
-/** The offering at the armed position plus the filter and commit surface the strip renders. */
+/** The offering at the armed position, the search over it, and the ways to place from it. */
 export interface CandidateStripState {
-  /**
-   * The leading cross-category entries, capped at {@link kBestNextCandidateCount}:
-   * in {@link orderBestNext}'s order, or best match first once text is typed.
-   */
+  /** The suggestions: the leading tiles of the offering, in {@link orderBestNext}'s order. */
   readonly bestNext: readonly CandidateEntry[];
-  /** The filtered offering partitioned into accordion sections. */
+  /** Every offered tile, in its group. */
   readonly sections: readonly CandidateStripSection[];
-  /** The current filter text; every keystroke narrows the offering. */
-  readonly filter: string;
   /**
-   * True while the armed position offers at least one tile, filter text aside.
-   * False while nothing is armed and at a position the oracle offers nothing
-   * at; true throughout for a host that supplies no brain services, which
-   * cannot be asked.
+   * The text of the search box, or undefined while no search is open. A search
+   * belongs to the position it was opened at, so arming another ends it.
+   */
+  readonly search: string | undefined;
+  /** The offered tiles the search text matches, best match first; undefined while no text narrows the offering. */
+  readonly matches: readonly CandidateEntry[] | undefined;
+  /**
+   * True while the armed position offers at least one tile, whatever is searched
+   * for. False while nothing is armed and at a position the oracle offers
+   * nothing at; true throughout for a host that supplies no brain services,
+   * which cannot be asked.
    */
   readonly positionOffersTile: boolean;
-  /** True when the filter text matches no tile the position offers. */
-  readonly isUnknown: boolean;
   /**
-   * The commands the armed position offers over the literal it stands on, in
-   * the order they lead the offering's leading row.
+   * Opens the create dialog on a copy of the marked literal, which goes where
+   * the next tile would. Undefined where the marked tile is no such literal, and
+   * at an insertion point that takes no value of its type.
    */
-  readonly commands: readonly StripCommand[];
-  /** Run `command`, which opens the value editor it names. */
-  runCommand(command: StripCommand): void;
-  setFilter(next: string): void;
+  readonly duplicateMarked: (() => void) | undefined;
+  /** Open the search or change its text, or close it with undefined. */
+  setSearch(text: string | undefined): void;
   /** Place `candidate` at the armed position through the target's selection callback. */
   commit(candidate: StripCandidate): void;
-  /** Place the candidate with `candidateKey`, ignoring keys absent from the offering. */
-  commitByKey(candidateKey: string): void;
 }
 
 /**
- * Query the suggestion oracle for the armed position and expose the filter and
- * commit surface the strip renders. A commit routes through the target's
- * selection callback, so it runs the command and factory deferral the caller
- * armed with. `positionOffersTile` is read off that same query.
+ * Query the suggestion oracle for the armed position and expose what the tile
+ * picker shows of it. A commit routes through the target's selection callback,
+ * so it runs the command and factory deferral the caller armed with.
  */
 export function useCandidateStrip({
   ruleDef,
   target,
   catalogs,
   revision,
-  onEditLiteral,
 }: UseCandidateStripOptions): CandidateStripState {
   const editorConfig = useBrainEditorConfig();
-  const { brainServices } = editorConfig;
-  const [filter, setFilter] = useState("");
+  const { brainServices, projectNamespace, libraries } = editorConfig;
 
-  // Re-arming for a different position starts with empty filter text.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: target is an intentional trigger signal
-  useEffect(() => {
-    setFilter("");
-  }, [target]);
+  const [opened, setOpened] = useState<{ target: ArmedTileTarget | null; text: string } | undefined>(undefined);
+  const search = opened?.target === target ? opened?.text : undefined;
+  const setSearch = useCallback(
+    (text: string | undefined) => setOpened(text === undefined ? undefined : { target, text }),
+    [target]
+  );
 
-  // Every chip carries its tile's resolved label, which is also the text the filter matches.
+  // Every tile carries its resolved label, which is also the text a search matches.
   const labelOf = useCallback(
     (tileDef: IBrainTileDef) => resolveTileVisual(editorConfig, tileDef).label,
     [editorConfig]
@@ -134,8 +113,7 @@ export function useCandidateStrip({
   // biome-ignore lint/correctness/useExhaustiveDependencies: revision is an intentional re-query signal
   const { candidates, pagesFirst, fieldTypes } = useMemo(() => {
     if (!target) return { candidates: [] as StripCandidate[], pagesFirst: false, fieldTypes: new Set<TypeId>() };
-    const tileSet = target.side === RuleSide.When ? ruleDef.when() : ruleDef.do();
-    const existingTiles = tileSet.tiles();
+    const existingTiles = ruleDef.side(target.side).tiles();
     // Insert and replace targets are asked over the tiles before their index;
     // an append target over the whole side.
     const positionIndex =
@@ -159,117 +137,57 @@ export function useCandidateStrip({
     };
   }, [ruleDef, target, catalogs, brainServices, labelOf, revision]);
 
-  // Whether the armed position offers a tile is read off the same query the
-  // chips are built from. A host that supplies no brain services cannot be
-  // asked, so every position offers a tile there.
   const positionOffersTile = target !== null && (brainServices === undefined || candidates.length > 0);
 
   const ranked = useMemo(
-    () => categoryPriorityCandidateRanker(candidates, target, { projectNamespace: editorConfig.projectNamespace }),
-    [candidates, target, editorConfig.projectNamespace]
+    () => categoryPriorityCandidateRanker(candidates, target, { projectNamespace }),
+    [candidates, target, projectNamespace]
   );
-
-  const offering = useMemo(() => resolveStripOffering(ranked, filter, foldText), [ranked, filter, foldText]);
-  const { offered, visible } = offering;
-
   const bestNext = useMemo(
-    () => toCandidateEntries(orderBestNext(visible, filter, target, fieldTypes).slice(0, kBestNextCandidateCount)),
-    [visible, filter, target, fieldTypes]
+    () => toCandidateEntries(orderBestNext(ranked, target, fieldTypes).slice(0, kBestNextCandidateCount)),
+    [ranked, target, fieldTypes]
   );
-  const sections = useMemo(() => {
-    const matchesByGroup = new Map(
-      groupStripCandidates(visible, pagesFirst).map((section) => [section.key, section.candidates])
-    );
-    const provenance = { projectNamespace: editorConfig.projectNamespace };
-    return groupStripCandidates(offered, pagesFirst).map((section) => {
-      const subcategories = arrangeCandidateSubcategories(
-        toCandidateEntries(matchesByGroup.get(section.key) ?? []),
-        provenance,
-        editorConfig.libraries
-      );
-      return {
-        key: section.key,
-        group: section.group,
-        subcategories,
-        entries: subcategories.flatMap((subcategory) => subcategory.entries),
-        totalCount: section.candidates.length,
-      };
-    });
-  }, [offered, visible, pagesFirst, editorConfig.projectNamespace, editorConfig.libraries]);
-
-  // The tile the offering's commands act on: the marked one.
-  const anchorTileIndex = target?.anchorTileIndex;
-  const anchorTileDef =
-    target !== null && anchorTileIndex !== undefined
-      ? ruleDef.side(target.side).tiles().at(anchorTileIndex)
-      : undefined;
-  const anchorEditor = useMemo(
+  const sections = useMemo(
     () =>
-      anchorTileDef === undefined
+      groupStripCandidates(ranked, pagesFirst).map(({ key, group, candidates: held }) => ({
+        key,
+        group,
+        entries: arrangeCandidateSubcategories(toCandidateEntries(held), { projectNamespace }, libraries).flatMap(
+          (cluster) => cluster.entries
+        ),
+      })),
+    [ranked, pagesFirst, projectNamespace, libraries]
+  );
+  const matches = useMemo(
+    () =>
+      search === undefined || search.trim() === ""
         ? undefined
-        : literalValueEditor(
-            anchorTileDef,
-            editorConfig.customLiteralTypes,
-            brainServices?.edit.tiles,
-            ruleDef.brain()?.catalog()
-          ),
-    [anchorTileDef, editorConfig.customLiteralTypes, brainServices, ruleDef]
-  );
-  const commands = useMemo(() => {
-    if (target === null) return [];
-    return stripCommands({
-      mode: target.mode,
-      standsOnLiteral: anchorEditor !== undefined,
-      literalIsEditable: anchorEditor?.editable === true,
-      positionTakesType:
-        anchorEditor !== undefined && positionTakesLiteralOfType(candidates, anchorEditor.literalDef.valueType),
-    });
-  }, [target, anchorEditor, candidates]);
-
-  const runCommand = useCallback(
-    (command: StripCommand) => {
-      if (target === null || anchorEditor === undefined || anchorTileIndex === undefined) return;
-      if (command.kind === StripCommandKinds.Edit) {
-        onEditLiteral(anchorEditor, target.side, anchorTileIndex);
-        return;
-      }
-      const taken = takenLiteralNamesAround(
-        editorConfig.tileCatalogs,
-        ruleDef.brain()?.catalog(),
-        anchorEditor.literalDef.valueType
-      );
-      target.onTileSelected(anchorEditor.factory, literalForkSeed(anchorEditor.literalDef, taken));
-    },
-    [target, anchorEditor, anchorTileIndex, onEditLiteral, editorConfig.tileCatalogs, ruleDef]
+        : toCandidateEntries(resolveStripOffering(ranked, search, foldText).visible),
+    [ranked, search, foldText]
   );
 
-  const commit = useCallback(
-    (candidate: StripCandidate) => {
-      if (!target) return;
-      target.onTileSelected(candidate.tileDef);
-      setFilter("");
-    },
-    [target]
-  );
+  const markedIndex = target?.anchorTileIndex;
+  const markedTileDef =
+    target !== null && markedIndex !== undefined ? ruleDef.side(target.side).tiles().at(markedIndex) : undefined;
+  const duplicateMarked = useMemo(() => {
+    if (target === null || markedTileDef === undefined) return undefined;
+    const ownCatalog = ruleDef.brain()?.catalog();
+    const editor = literalValueEditor(
+      markedTileDef,
+      editorConfig.customLiteralTypes,
+      brainServices?.edit.tiles,
+      ownCatalog
+    );
+    if (editor === undefined) return undefined;
+    const { literalDef, factory } = editor;
+    if (target.mode !== "replace" && !positionTakesLiteralOfType(candidates, literalDef.valueType)) return undefined;
+    return () => {
+      const taken = takenLiteralNamesAround(editorConfig.tileCatalogs, ownCatalog, literalDef.valueType);
+      target.onTileSelected(factory, literalForkSeed(literalDef, taken));
+    };
+  }, [target, markedTileDef, candidates, ruleDef, brainServices, editorConfig]);
 
-  const commitByKey = useCallback(
-    (candidateKey: string) => {
-      const candidate = visible.find((entry) => entry.key === candidateKey);
-      if (candidate) commit(candidate);
-    },
-    [visible, commit]
-  );
+  const commit = useCallback((candidate: StripCandidate) => target?.onTileSelected(candidate.tileDef), [target]);
 
-  return {
-    bestNext,
-    sections,
-    commands,
-    runCommand,
-    filter,
-    positionOffersTile,
-    isUnknown: offering.isUnknown,
-    setFilter,
-    commit,
-    commitByKey,
-  };
+  return { bestNext, sections, search, matches, positionOffersTile, duplicateMarked, setSearch, commit };
 }

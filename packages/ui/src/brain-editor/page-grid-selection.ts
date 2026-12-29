@@ -60,3 +60,23 @@ export function takePageGridKeyboard(root: ParentNode): boolean {
   target.focus({ preventScroll: true });
   return true;
 }
+
+/**
+ * The dialog container the editor's rules stand in, or null while the document
+ * holds no page grid. This element takes the keyboard whenever nothing inside
+ * the dialog holds it: as the dialog opens, and whenever the element that held
+ * it is removed with nothing left to hand the keyboard back to.
+ */
+function editorDialogRoot(): Element | null {
+  return document.querySelector(`[${kPageGridCellAttribute}]`)?.closest("[role='dialog']") ?? null;
+}
+
+/**
+ * True when the keyboard has landed nowhere: on no element at all, on the
+ * document body, or on the editor's own dialog container. Every other element
+ * is holding the keyboard, and is left holding it.
+ */
+export function keyboardIsUnheld(): boolean {
+  const active = document.activeElement;
+  return active === null || active === document.body || active === editorDialogRoot();
+}

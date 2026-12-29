@@ -12,8 +12,10 @@ import {
   NIL_VALUE,
   optional,
 } from "@wendoo/core/runtime";
-import { createElement, Fragment } from "react";
-import { type CandidateStripSurfaceOptions, useCandidateStripSurface } from "./BrainCandidateStrip";
+import { createElement } from "react";
+import type { ArmedTileTarget } from "./ArmedTargetContext";
+import type { CandidateStripState } from "./hooks/useCandidateStrip";
+import { TilePicker } from "./TilePicker";
 
 /** Tile id of the object modifier a fixture sensor's object slot accepts. */
 const kObjectModifierId = "fixture-mod-object";
@@ -85,13 +87,27 @@ export function makeAsyncActuator(services: BrainServices, actuatorId: string): 
   });
 }
 
-/**
- * The candidate strip's offering panel as a rule card renders it. The offering
- * comes from `options.state`, so a spec can supply it directly.
- */
-export function StripSurface(options: CandidateStripSurfaceOptions) {
-  const surface = useCandidateStripSurface(options);
-  return createElement(Fragment, null, surface.panel);
+/** What {@link PickerSurface} renders: what the picker takes, with what a spec leaves out filled in. */
+export interface PickerSurfaceOptions {
+  readonly target: ArmedTileTarget;
+  /** What the offering holds; whatever is left out is an offering of no tile. */
+  readonly state?: Partial<CandidateStripState>;
+}
+
+/** The tile picker as a rule card renders it, showing the offering it is given. */
+export function PickerSurface({ target, state }: PickerSurfaceOptions) {
+  const offering: CandidateStripState = {
+    bestNext: [],
+    sections: [],
+    search: undefined,
+    matches: undefined,
+    positionOffersTile: true,
+    duplicateMarked: undefined,
+    setSearch: () => {},
+    commit: () => {},
+    ...state,
+  };
+  return createElement(TilePicker, { id: "picker", state: offering, target, onClose: () => {} });
 }
 
 /** An empty brain whose page's first rule holds `whenTiles` and `doTiles`. */

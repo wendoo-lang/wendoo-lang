@@ -65,7 +65,6 @@ function stripStateFor(ruleDef: BrainRuleDef): CandidateStripState {
       target,
       catalogs: List.from([services.edit.tiles]),
       revision: "",
-      onEditLiteral: () => {},
     });
     return null;
   }

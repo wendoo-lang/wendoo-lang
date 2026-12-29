@@ -14,6 +14,7 @@ import {
   useState,
 } from "react";
 import { useBrainEditorConfig } from "./BrainEditorContext";
+import { kPickerWellFill } from "./brain-desk";
 import {
   type CandidateEntry,
   candidateAccessibleName,
@@ -45,8 +46,8 @@ import {
 /** One part of the dial's list: the suggestions, or a group of tiles. */
 export interface DialPart {
   readonly key: string;
-  /** Names the part in the row below the arc, and to a screen reader. */
-  readonly name: string;
+  /** Names the part in the row below the arc, and to a screen reader. The matches of a search have none. */
+  readonly name?: string;
   readonly entries: readonly CandidateEntry[];
   /** Whether the part stands on the lighter stretch of the dial. Only the first part may. */
   readonly isSuggestions?: boolean;
@@ -107,7 +108,13 @@ interface TileDialProps {
   emptyLine?: ReactNode;
   /** Stands before the group names. */
   besideNames?: ReactNode;
-  /** Called with the tile the user taps. Keep its identity stable: every tile renders again when it changes. */
+  /** Stands in place of the group names and of what is beside them. */
+  inPlaceOfNames?: ReactNode;
+  /**
+   * Called with the tile the user taps, or activates by assistive technology,
+   * which may be one out of view. Keep its identity stable: every tile renders
+   * again when it changes.
+   */
   onChoose: (candidate: StripCandidate) => void;
   /** Called when the user turns the dial by any means but the keyboard, which drops the keyboard ring. */
   onTurnedByHand: () => void;
@@ -129,9 +136,6 @@ const kSmallestValueScale = 0.42;
 /** How far to either side of the top the lighter stretch may reach: past every frame's edge. */
 const kShelfReach = 1.5;
 const kTrackAttribute = "data-dial-track";
-
-/** The wells below the band of tiles: the panel's color, deepened. */
-const kWellFill = "color-mix(in srgb, var(--color-brain-panel) 50%, var(--color-brain-recess))";
 
 const kGripFill = "color-mix(in srgb, var(--color-brain-ink) 88%, var(--color-brain-panel))";
 
@@ -176,7 +180,7 @@ interface DialTileProps {
   isMarked: boolean;
   isRinged: boolean;
   bind: (index: number, element: HTMLElement | null) => void;
-  onChoose: (candidate: StripCandidate) => void;
+  onChoose: (candidate: StripCandidate, index: number) => void;
 }
 
 /** One tile of the dial. The dial itself places it, through `bind`. */
@@ -212,7 +216,8 @@ const DialTile = memo(function DialTile({
     fit();
     if (face.showsValue) document.fonts.ready.then(fit);
   }, [tileDef, tileWidth, artScale]);
-  const outline = isRinged ? "outline-3 outline-brain-accent" : isMarked ? "outline-3 outline-brain-armed" : "";
+  // The keyboard ring shows while the keyboard is in the dial, and then stands over the mark.
+  const outline = `${isMarked ? "outline-3 outline-brain-armed" : ""} ${isRinged ? "group-focus-within/dial:outline-3 group-focus-within/dial:outline-brain-accent" : ""}`;
   return (
     <button
       ref={place}
@@ -224,7 +229,7 @@ const DialTile = memo(function DialTile({
       aria-label={candidateAccessibleName(candidate, editorConfig.libraries)}
       tabIndex={-1}
       data-via-conversion={candidate.viaConversion || undefined}
-      onClick={() => onChoose(candidate)}
+      onClick={() => onChoose(candidate, index)}
       style={{
         ...face.surface,
         borderStyle: candidate.viaConversion ? "dashed" : "solid",
@@ -295,6 +300,7 @@ export function TileDial({
   ringedIndex,
   emptyLine,
   besideNames,
+  inPlaceOfNames,
   onChoose,
   onTurnedByHand,
 }: TileDialProps) {
@@ -411,6 +417,15 @@ export function TileDial({
       turnToPart: (part) => glideTo(turnToPart(list, part)),
     }),
     [list, glideTo]
+  );
+
+  // A tile activated out of view shows itself as it is chosen.
+  const chooseTile = useCallback(
+    (candidate: StripCandidate, index: number) => {
+      glideTo(turnShowing(list, restingTurn.current, index));
+      onChoose(candidate);
+    },
+    [list, glideTo, onChoose]
   );
 
   const pointerAngle = (event: PointerEvent) => {
@@ -562,7 +577,7 @@ export function TileDial({
             cx={centerX}
             cy={centerY}
             r={layout.bandInnerRadius}
-            fill={kWellFill}
+            fill={kPickerWellFill}
             className="pointer-events-auto"
           />
           {list.parts.map((part, index) => (
@@ -621,7 +636,7 @@ export function TileDial({
                     isMarked={candidate.tileDef.tileId === markedTileId}
                     isRinged={index === ringedIndex}
                     bind={bindTile}
-                    onChoose={onChoose}
+                    onChoose={chooseTile}
                   />
                 );
               })}
@@ -639,32 +654,34 @@ export function TileDial({
       </div>
       <div
         className="@container pointer-events-auto absolute inset-x-0 bottom-0"
-        style={{ height: kDialNameRowHeight, background: kWellFill }}
+        style={{ height: kDialNameRowHeight, background: kPickerWellFill }}
       >
-        <div className={`mx-auto flex max-w-[860px] items-center ${besideNames ? "@2xl:pr-11" : ""}`}>
-          {besideNames}
-          <div
-            ref={namesRef}
-            className="relative flex min-w-0 flex-1 touch-pan-x justify-center-safe gap-0.5 overflow-x-auto overscroll-x-contain [scrollbar-width:none]!"
-            onScroll={(event) => fadeOverflowingEnds(event.currentTarget)}
-          >
-            {parts.map((part, index) => (
-              <button
-                key={part.key}
-                type="button"
-                data-in-view={shownParts.includes(index) || undefined}
-                onClick={() => {
-                  if (list.fits) return;
-                  onTurnedByHand();
-                  glideTo(turnToPart(list, index));
-                }}
-                className="min-h-11 shrink-0 cursor-pointer rounded-lg px-2 text-sm whitespace-nowrap text-brain-ink/60 -outline-offset-2 hover:text-brain-ink data-in-view:font-medium data-in-view:text-brain-ink"
-              >
-                {part.name}
-              </button>
-            ))}
+        {inPlaceOfNames ?? (
+          <div className={`mx-auto flex max-w-[860px] items-center ${besideNames ? "@2xl:pr-11" : ""}`}>
+            {besideNames}
+            <div
+              ref={namesRef}
+              className="relative flex min-w-0 flex-1 touch-pan-x justify-center-safe gap-0.5 overflow-x-auto overscroll-x-contain [scrollbar-width:none]!"
+              onScroll={(event) => fadeOverflowingEnds(event.currentTarget)}
+            >
+              {parts.map((part, index) => (
+                <button
+                  key={part.key}
+                  type="button"
+                  data-in-view={shownParts.includes(index) || undefined}
+                  onClick={() => {
+                    if (list.fits) return;
+                    onTurnedByHand();
+                    glideTo(turnToPart(list, index));
+                  }}
+                  className="min-h-11 shrink-0 cursor-pointer rounded-lg px-2 text-sm whitespace-nowrap text-brain-ink/60 -outline-offset-2 hover:text-brain-ink data-in-view:font-medium data-in-view:text-brain-ink"
+                >
+                  {part.name}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );
