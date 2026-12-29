@@ -211,8 +211,6 @@ describe("pew", () => {
       stage.tick();
       if (stage.played.length > before) pews.push(stage.engine.tickCount);
     }
-    // Blips in flight are released while their sprites still have a body, which they lose when the game is destroyed.
-    stage.engine.shutdown();
     assert.ok(shots.length >= 18, `${shots.length} shots in 4 seconds`);
     assert.deepEqual(pews, shots);
   });

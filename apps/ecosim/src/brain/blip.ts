@@ -119,17 +119,13 @@ export class BlipPool {
     if (idx >= 0) this.freeList.push(idx);
   }
 
-  /** Release every active blip (used during shutdown). */
-  releaseAll(): void {
-    for (const blip of this.activeById.values()) {
-      this.release(blip);
-    }
-  }
-
-  /** Destroy every sprite in the pool (scene shutdown). */
+  /**
+   * End every live blip, destroy every sprite and empty the pool. Works
+   * whether or not the scene has already destroyed the sprites.
+   */
   destroyAll(): void {
-    this.releaseAll();
     for (const blip of this.pool) {
+      blip.alive = false;
       if (blip.sprite) {
         blip.sprite.destroy();
         blip.sprite = null!;

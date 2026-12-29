@@ -3,10 +3,13 @@ import { describe, test } from "node:test";
 import { BrainDef, coreModule, createWendooEnvironment, type WendooEnvironment } from "@wendoo/core/app";
 import type { EnergyGauge } from "../game/energy-gauge";
 import type { Playground } from "../game/scenes/Playground";
+import { startHeadlessGame } from "../game/test-only-headless-game";
 import type { EcosimEnvironmentStore } from "../services/ecosim-environment-store";
 import type { Actor, Archetype } from "./actor";
 import { Engine } from "./engine";
 import { createEcosimModule } from "./index";
+
+const ARCHETYPE_NAMES: readonly Archetype[] = ["carnivore", "herbivore", "plant"];
 
 /** A graphics stand-in that records whether it was destroyed. */
 interface StubGraphics {
@@ -157,6 +160,23 @@ describe("engine shutdown", () => {
     );
     assert.equal(blip.alive, false, "in-flight blips are released");
     assert.equal(blip.sprite, null, "blip sprites are destroyed");
+  });
+
+  // Phaser destroys the scene's sprites and their physics bodies before the scene shuts its engine down.
+  test("completes when the game is destroyed with a blip in flight", async () => {
+    const game = await startHeadlessGame({ brains: () => ({}), counts: { carnivore: 1, herbivore: 1, plant: 1 } });
+    const engine = game.engine();
+    const creatures = () => ARCHETYPE_NAMES.flatMap((archetype) => engine.getActorsByArchetype(archetype));
+    while (creatures().length < ARCHETYPE_NAMES.length) game.refresh(60, 1);
+    const actors = creatures();
+    const blip = engine.spawnBlip(actors[0]!.actorId, 500, 384, 1, 0);
+    assert.ok(blip?.alive, "a blip is in flight");
+
+    game.destroy();
+
+    assert.equal(blip.alive, false, "the blip is over");
+    for (const actor of actors) assert.equal(actor.brain.status, "disposed", actor.archetype);
+    assert.deepEqual(creatures(), []);
   });
 
   test("releases the loaded brains", async () => {
