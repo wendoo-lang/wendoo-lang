@@ -1,4 +1,14 @@
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, type LucideIcon, MoreHorizontal, Trash2, X } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  type LucideIcon,
+  MoreHorizontal,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-react";
 import { type KeyboardEvent, useLayoutEffect, useRef } from "react";
 import { BarButton, kBarShadow } from "./BarButton";
 import { useTr } from "./BrainEditorContext";
@@ -43,10 +53,10 @@ export interface RuleBarProps {
 
 /**
  * The bar that acts on the marked rule, docked at the bottom of the rules in the
- * picker's place: Delete, the four steps, the rule's menu and Close. A control
- * with nothing to do keeps the keyboard and says that it is disabled. The keys of
- * the marked rule work here as on its number, but for Enter and Space, which
- * press the control.
+ * picker's place: Delete, the four steps, New rule above where the bar is wide
+ * enough for it, the rule's menu and Close. A control with nothing to do keeps the
+ * keyboard and says that it is disabled. The keys of the marked rule work here as
+ * on its number, but for Enter and Space, which press the control.
  */
 export function RuleBar(props: RuleBarProps) {
   const { lineNumber, directions, isBusy, dropHeight = 0, onStep, onOperate, onClose, onKeyEffect } = props;
@@ -76,7 +86,7 @@ export function RuleBar(props: RuleBarProps) {
       ref={barRef}
       {...{ [kRuleBarAttribute]: "" }}
       aria-label={tr("Rule bar")}
-      className="pointer-events-none flex items-start justify-center gap-1 px-1 pt-1 sm:gap-2.5"
+      className="@container pointer-events-none flex items-start justify-center gap-1 px-1 pt-1 sm:gap-2.5"
       style={{ height: kRuleBarHeight }}
       onKeyDown={handleKeyDown}
     >
@@ -115,6 +125,19 @@ export function RuleBar(props: RuleBarProps) {
             </button>
           );
         })}
+      </div>
+      {/* Laid out from the width, inside the bar's padding, at which every control is 44 px wide: with the
+          narrow gap of a small window, and with the wide gap. */}
+      <div className="hidden max-sm:@min-[23.25rem]:flex @min-[24.75rem]:flex">
+        <BarButton
+          icon={Plus}
+          name={tr("Add a rule above rule {number}")}
+          data-rule-operation="insert-above"
+          aria-disabled={isBusy}
+          onClick={() => {
+            if (!isBusy) onOperate("insert-above");
+          }}
+        />
       </div>
       <RuleMenu isBusy={isBusy} onOperate={onOperate}>
         <BarButton icon={MoreHorizontal} name={tr("Actions for rule {number}")} data-rule-menu="" />

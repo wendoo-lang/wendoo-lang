@@ -42,7 +42,27 @@ function usableSteps(markup: string): (string | undefined)[] {
     .map((tag) => /data-rule-step="([a-z]+)"/.exec(tag)?.[1]);
 }
 
+/** What each control asks for, from left to right: a step, an operation, the menu or to close. */
+function controlsInOrder(markup: string): (string | undefined)[] {
+  return buttons(markup).map(
+    (tag) => /data-rule-(?:step|operation)="([a-z-]+)"/.exec(tag)?.[1] ?? /data-rule-(menu|bar-close)=/.exec(tag)?.[1]
+  );
+}
+
 describe("the rule bar", () => {
+  test("holds a new rule above between the arrows and the menu", () => {
+    assert.deepEqual(controlsInOrder(render([])), [
+      "delete",
+      "up",
+      "down",
+      "outdent",
+      "indent",
+      "insert-above",
+      "menu",
+      "bar-close",
+    ]);
+  });
+
   test("offers the steps the rule can take and no other", () => {
     assert.deepEqual(usableSteps(render(["up", "down", "indent"])), ["up", "down", "indent"]);
     assert.deepEqual(usableSteps(render(["outdent"])), ["outdent"]);
@@ -55,15 +75,17 @@ describe("the rule bar", () => {
 
   test("names the rule by its number on every control", () => {
     const controls = buttons(render(["up"])).filter((tag) => !tag.includes("data-rule-step="));
-    assert.equal(controls.length, 3);
+    assert.equal(controls.length, 4);
     for (const tag of buttons(render(["up"]))) assert.match(tag, /aria-label="[^"]*\b7\b/);
   });
 
-  test("deletes nothing while a tool is part way through an edit", () => {
-    const deleteTag = (isBusy: boolean) =>
-      buttons(render([], isBusy)).find((tag) => tag.includes('data-rule-operation="delete"'));
-    assert.match(deleteTag(true) ?? "", /aria-disabled="true"/);
-    assert.doesNotMatch(deleteTag(false) ?? "", /aria-disabled="true"/);
+  test("deletes and adds nothing while a tool is part way through an edit", () => {
+    for (const operation of ["delete", "insert-above"]) {
+      const tagOf = (isBusy: boolean) =>
+        buttons(render([], isBusy)).find((tag) => tag.includes(`data-rule-operation="${operation}"`));
+      assert.match(tagOf(true) ?? "", /aria-disabled="true"/);
+      assert.match(tagOf(false) ?? "", /aria-disabled="false"/);
+    }
   });
 });
 

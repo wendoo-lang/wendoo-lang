@@ -209,6 +209,10 @@ The bar's controls are never `disabled`. One with nothing to do carries
 `aria-disabled` and ignores its press, so the keyboard stays on an arrow that has
 taken the rule as far as it goes. The editor's Undo and Redo do the same.
 
+The bar is a size container, and New rule above is laid out by a container query on
+it, from the width at which every control keeps 44 px. The menu holds the same
+operation at every width.
+
 ### The Steps on the History
 
 `MarkedRuleSteps` runs each step through `BrainCommandHistory.executeInEntry`,

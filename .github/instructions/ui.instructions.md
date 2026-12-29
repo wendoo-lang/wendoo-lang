@@ -71,7 +71,7 @@ src/
     BrainTileEditor.tsx      Placed tile: tap arms the edit point, right-click/long-press opens its menu
     TilePicker.tsx           The tile picker docked at the bottom of the rules: its bar, the dial, the search box, its keyboard and announcements
     BarButton.tsx            One round icon button of the tile picker's bar and of the rule bar
-    RuleBar.tsx              The rule bar docked in the picker's place while a rule is marked: Delete, the four steps, the menu, Close
+    RuleBar.tsx              The rule bar docked in the picker's place while a rule is marked: Delete, the four steps, New rule above where there is room, the menu, Close
     RuleMenu.tsx             The marked rule's menu, opened from the bar or from a rule's number
     RuleNumber.tsx           The round handle at the head of a rule: tap, drag, long press and right-click
     MarkedRuleContext.tsx    Which rule is marked, for the dialog and the page

@@ -329,18 +329,26 @@ Each control stands where its counterpart for a tile does, from left to right:
 | Move up, Move down | trades places with the rule before or after it at its own level |
 | Bring out | moves the rule out of its parent, to stand just after it |
 | Tuck under | nests the rule under the rule above it at its own level |
+| New rule above | adds an empty rule just above the rule; there only where the bar has room for it |
 | "..." | opens the rule's menu |
 | Close | lets the rule go |
 
 The four arrows take the place of Before / Replace / After. Each is disabled
 where the rule cannot take that step.
 
-The menu holds New rule above, New rule below, Copy, Cut, Paste above and Paste
-below. The two pastes are there only while a rule is on the clipboard. A
-right-click, or a long press that does not move, on any rule's number marks that
-rule and opens the same menu.
+New rule above is a plus alone. It is there where the bar is wide enough for every
+control, each arrow too, to have a finger's 44 px: from 380 px in a window less than
+640 px wide, where the controls stand closer together, and from 404 px in a wider
+one. The width is that of the bar's own place, so a side panel or the documentation
+beside the rules counts.
 
-The rule bar is the same on a phone. There it is the only visible way to delete,
+The menu holds New rule above, New rule below, Copy, Cut, Paste above and Paste
+below, at every width. The two pastes are there only while a rule is on the
+clipboard. A right-click, or a long press that does not move, on any rule's number
+marks that rule and opens the same menu.
+
+The rule bar is the same on a phone, but for New rule above, which a narrow one
+has in the menu alone. On a phone the bar is the only visible way to delete,
 copy, paste, insert and move a rule without dragging.
 
 ### What each action leaves marked
