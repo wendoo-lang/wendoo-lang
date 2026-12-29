@@ -272,8 +272,13 @@ Delete, Before / Replace / After and the menu always act on the marked tile.
 ### The tile's menu
 
 The menu holds the entries a placed tile's menu has: Edit Format, Edit Value,
-Duplicate, Rename and Docs, each where it applies to the tile. A right-click or
-a long press on a placed tile opens the same menu.
+Duplicate, Rename and Docs, each where it applies to the tile. Below a line it
+holds New rule above and New rule below. A right-click or a long press on a placed
+tile opens the same menu.
+
+New rule above and New rule below act on the rule holding the tile, and do what the
+entries of the same name in the rule's menu do: an empty rule goes beside it at its
+own level, and the new rule's WHEN side is armed.
 
 Duplicate follows Before / Replace / After: the copy goes where the next tile
 would go. At Before and After it is offered only where the position takes a
@@ -490,7 +495,7 @@ unless they start with `packages/`.
 | What a placement, an undo or another edit leaves armed | `rule-arming.ts` |
 | Before / Replace / After as armings | `edit-point.ts` |
 | The create dialogs | `hooks/useTileSelection.ts` |
-| The tile's menu | `BrainTileMenu.tsx`, `tile-menu-model.ts` |
+| The tile's menu | `BrainTileMenu.tsx`, `tile-menu-model.ts`; its new-rule entries, which the rule's menu shares, in `page-grid-model.ts` |
 | The lit ground of a tile | `TileFace.tsx` |
 | The white line around a tile, the caret, and the line around a number | `BrainTileEditor.tsx`, `SideTiles.tsx`, `RuleNumber.tsx` |
 | The keyboard ring, and the flash of an edit | `packages/ui/src/ui.css`, with `hooks/useKeyboardUse.ts` |

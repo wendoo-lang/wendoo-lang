@@ -6,6 +6,7 @@ import type { BrainTileFactoryDef, BrainTileLiteralDef } from "@wendoo/core/brai
 import { manufactureLiteralTile } from "@wendoo/core/brain/tiles";
 import { CoreTypeIds } from "@wendoo/core/runtime";
 import { type CustomLiteralType, type DialogLiteralType, dialogLiteralType } from "./BrainEditorContext";
+import { kNewRuleEntries, type RuleOperation } from "./page-grid-model";
 
 /** Keys naming the entries a placed tile's menu can offer. */
 export const TileMenuEntryKeys = {
@@ -23,8 +24,10 @@ export const TileMenuEntryKeys = {
 
 /** One thing the menu offers to do to the tile it stands on. */
 export interface TileMenuEntry {
-  /** Identifies the entry among the ones the tile offers; one of {@link TileMenuEntryKeys}. */
+  /** Identifies the entry among the ones the tile offers; one of {@link TileMenuEntryKeys}, or a {@link RuleOperation}. */
   readonly key: string;
+  /** What the entry acts on: the tile, or the rule holding it. The menu parts the two groups. */
+  readonly subject: "tile" | "rule";
   /** How the entry reads. */
   readonly label: string;
   /** What choosing it does. */
@@ -43,6 +46,8 @@ export interface TileMenuActions {
   renameVariable: () => void;
   /** Opens the tile's documentation, and is left out where the host wires none up. */
   openDocs?: () => void;
+  /** Carries out an operation on the rule holding the tile, and is left out where no page serves one. */
+  operateRule?: (operation: RuleOperation) => void;
 }
 
 /** What editing a placed literal's value runs through. */
@@ -94,9 +99,9 @@ export function literalValueEditor(
 }
 
 /**
- * The entries the menu of `tileDef` offers, in the order they are shown. A tile
- * whose kind offers nothing, standing where no documentation is wired up,
- * yields none.
+ * The entries the menu of `tileDef` offers, in the order they are shown: the
+ * tile's own, then those that put a new rule beside its rule. An entry whose
+ * action is left out of `actions` is not offered.
  *
  * @param tileDef the placed tile the menu stands on
  * @param valueEditor the value editor that tile offers, from {@link literalValueEditor}
@@ -109,19 +114,30 @@ export function buildTileMenuEntries(
 ): TileMenuEntry[] {
   const entries: TileMenuEntry[] = [];
   if (tileDef.kind === "literal" && (tileDef as BrainTileLiteralDef).valueType === CoreTypeIds.Number) {
-    entries.push({ key: TileMenuEntryKeys.Format, label: "Edit Format", run: actions.editFormat });
+    entries.push({ key: TileMenuEntryKeys.Format, subject: "tile", label: "Edit Format", run: actions.editFormat });
   }
   if (valueEditor?.editable) {
-    entries.push({ key: TileMenuEntryKeys.Value, label: "Edit Value...", run: actions.editValue });
+    entries.push({ key: TileMenuEntryKeys.Value, subject: "tile", label: "Edit Value...", run: actions.editValue });
   }
   if (valueEditor && actions.duplicateValue) {
-    entries.push({ key: TileMenuEntryKeys.Duplicate, label: "Duplicate...", run: actions.duplicateValue });
+    entries.push({
+      key: TileMenuEntryKeys.Duplicate,
+      subject: "tile",
+      label: "Duplicate...",
+      run: actions.duplicateValue,
+    });
   }
   if (tileDef.kind === "variable") {
-    entries.push({ key: TileMenuEntryKeys.Rename, label: "Rename...", run: actions.renameVariable });
+    entries.push({ key: TileMenuEntryKeys.Rename, subject: "tile", label: "Rename...", run: actions.renameVariable });
   }
   if (actions.openDocs) {
-    entries.push({ key: TileMenuEntryKeys.Docs, label: "Docs", run: actions.openDocs });
+    entries.push({ key: TileMenuEntryKeys.Docs, subject: "tile", label: "Docs", run: actions.openDocs });
+  }
+  const { operateRule } = actions;
+  if (operateRule) {
+    for (const { operation, label } of kNewRuleEntries) {
+      entries.push({ key: operation, subject: "rule", label, run: () => operateRule(operation) });
+    }
   }
   return entries;
 }

@@ -30,6 +30,7 @@ export const SOUNDS: readonly SoundDef[] = [
   { name: "zoom", ms: 680 },
   { name: "soar", ms: 1200 },
   { name: "sparkle", ms: 680 },
+  { name: "pew", ms: 188 },
 ];
 
 /**

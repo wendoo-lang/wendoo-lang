@@ -14,7 +14,7 @@ are built. The design, with its sizes and its keys, is
 | Ranking, suggestion order, grouping, matching | `tile-offering-model.ts` |
 | What a key does | `pickerKeyEffect` in `picker-keys.ts` |
 | Every arming, and what a placement or another edit leaves armed | `rule-arming.ts` |
-| The marked tile's menu | `BrainTileMenu.tsx` |
+| The marked tile's menu | `BrainTileMenu.tsx`, its entries in `tile-menu-model.ts` |
 | The rule bar, and the marked rule's menu | `RuleBar.tsx`, `RuleMenu.tsx` |
 | A round button of either bar | `BarButton.tsx` |
 | Which rule is marked, and the steps it has taken | `MarkedRuleContext.tsx`, `marked-rule-steps.ts` |
@@ -67,6 +67,11 @@ position and no marked tile.
 `armRuleSide` builds every target, and each target's placement arms the next one,
 so a tile chosen on the dial and one made in a create dialog leave the picker in
 the same place.
+
+The tile's menu ends with the entries that put a new rule above or below the tile's
+rule. `kNewRuleEntries` (`page-grid-model.ts`) defines them for this menu and the
+rule's own, and both run them through the page's `operateRule`. The menu then leaves
+the keyboard to the picker, which opens on the new rule.
 
 ## How Selection Is Drawn
 

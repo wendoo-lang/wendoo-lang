@@ -21,7 +21,7 @@ Place `tile:tile.actuator->actuator.shoot` on the **DO** side of a rule, with th
 
 ## Output
 
-Each time it is evaluated, shoot sets `tile:tile.out->boolean:<boolean>.shot fired`, a true/false value that the child rules below the shooting rule can read. It is true when this shoot put a blip into flight on that frame, and false when it did not. The page for `tile:tile.out->boolean:<boolean>.shot fired` lists every case where it is false.
+Each time it is evaluated, shoot sets `tile:tile.out->boolean:<boolean>.shot fired`, a true/false value that the child rules below the shooting rule can read. It is true when this shoot put a blip into flight on that frame, and false when it did not. The page for `tile:tile.out->boolean:<boolean>.shot fired` lists every case where it is false. The second example below uses it.
 
 ## Behavior
 
@@ -70,9 +70,45 @@ Each time it is evaluated, shoot sets `tile:tile.out->boolean:<boolean>.shot fir
 }
 ```
 
+To hear each shot, play `tile:tile.literal->struct:<Sound>->pew` in a child rule. It plays only for the shots that really went out:
+
+```brain
+{
+  "ruleJsons": [
+    {
+      "version": 1,
+      "when": [
+        "tile.sensor->sensor.see",
+        "tile.modifier->modifier.actor_kind.carnivore"
+      ],
+      "do": [
+        "tile.actuator->actuator.shoot"
+      ],
+      "children": [
+        {
+          "version": 1,
+          "when": [
+            "tile.out->boolean:<boolean>.shot fired"
+          ],
+          "do": [
+            "tile.actuator->actuator.play_sound",
+            "tile.literal->struct:<Sound>->pew"
+          ],
+          "children": [],
+          "comment": "On the frames a blip was put into flight, plays pew."
+        }
+      ],
+      "comment": "When a carnivore is in sight, shoots at the nearest one, up to 2 times per second."
+    }
+  ],
+  "catalog": []
+}
+```
+
 ## See Also
 
 `tile:tile.out->boolean:<boolean>.shot fired`
+`tile:tile.literal->struct:<Sound>->pew`
 `tile:tile.parameter->parameter.rate`
 `tile:tile.sensor->sensor.see`
 `tile:tile.actuator->actuator.turn`

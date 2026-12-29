@@ -135,7 +135,7 @@ Take care when an actor answers a sound with the same sound. Actors of one kind 
 `concept:rule-evaluation`
 
 ```assistant
-- True for the whole length of the sound, 0.275 to 1.2 seconds, not on one think. Steer with it as it is; add once for a single answer.
+- True for the whole length of the sound, 0.188 to 1.2 seconds, not on one think. Steer with it as it is; add once for a single answer.
 - It needs no line of sight and has no side filter: a creature hears behind itself and through obstacles, which see cannot do.
 - Every creature of a kind runs the same brain, so a rule that hears a sound and plays that same sound makes the kind answer itself for ever unless once is placed.
 ```

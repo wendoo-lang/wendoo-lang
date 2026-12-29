@@ -8,7 +8,7 @@ Expresses a short pain. The sound lasts 0.275 seconds.
 
 ---
 
-Use it when a creature runs into something or is bitten. It is the shortest of the sounds.
+Use it when a creature runs into something or is bitten.
 
 Place `tile:tile.literal->struct:<Sound>->ouch` after `tile:tile.actuator->actuator.play_sound` to play it, or after `tile:tile.sensor->sensor.hear` to listen for it. The length is in seconds of simulation time.
 

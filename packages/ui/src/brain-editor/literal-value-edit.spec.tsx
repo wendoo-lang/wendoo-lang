@@ -37,6 +37,7 @@ import {
   literalTypeTakesName,
   submittedLiteralName,
 } from "./CreateLiteralDialog";
+import type { RuleOperation } from "./page-grid-model";
 import {
   buildTileMenuEntries,
   duplicateLiteralValue,
@@ -246,6 +247,31 @@ describe("the entries a placed tile's menu offers", () => {
       entries.map((entry) => entry.key),
       [TileMenuEntryKeys.Value]
     );
+  });
+
+  test("a tile on a page offers a new rule above and below its rule, after the tile's own entries", () => {
+    const { brainDef, placed } = placedLiteral(kPointFactoryId, point(1, 2));
+    const editor = literalValueEditor(placed, [pointLiteralType()], services.edit.tiles, brainDef.catalog());
+    const asked: RuleOperation[] = [];
+    const entries = buildTileMenuEntries(placed, editor, {
+      editFormat: () => {},
+      editValue: () => {},
+      renameVariable: () => {},
+      openDocs: () => {},
+      operateRule: (operation) => asked.push(operation),
+    });
+
+    assert.deepEqual(
+      entries.map((entry) => [entry.subject, entry.key]),
+      [
+        ["tile", TileMenuEntryKeys.Value],
+        ["tile", TileMenuEntryKeys.Docs],
+        ["rule", "insert-above"],
+        ["rule", "insert-below"],
+      ]
+    );
+    for (const entry of entries.filter((candidate) => candidate.subject === "rule")) entry.run();
+    assert.deepEqual(asked, ["insert-above", "insert-below"]);
   });
 
   test("a literal an environment catalog provides offers duplicating it alone", () => {

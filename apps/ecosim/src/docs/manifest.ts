@@ -351,6 +351,12 @@ export const appTileDocs: readonly AppTileDocMeta[] = [
     category: "Literals",
     contentKey: "literal-sound-sparkle",
   },
+  {
+    tileId: "tile.literal->struct:<Sound>->pew",
+    tags: ["sound", "shoot", "shot", "blip"],
+    category: "Literals",
+    contentKey: "literal-sound-pew",
+  },
 ] as const;
 
 // ---------------------------------------------------------------------------

@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 import { List, type ReadonlyList } from "@wendoo/core";
 import type { BrainServices, IBrainTileDef, ITileCatalog } from "@wendoo/core/brain";
-import { RuleSide } from "@wendoo/core/brain";
+import { RuleSide, RuleTriggerMode } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import { availableTriggerModes } from "@wendoo/core/brain/language-service";
 import {
@@ -23,6 +23,7 @@ import {
   BrainDef,
   type BrainPageDef,
   type BrainRuleDef,
+  InsertRuleCommand,
 } from "@wendoo/core/brain/model";
 import { CoreHostActions, mkActuatorTileId } from "@wendoo/core/runtime";
 import { insertedRuleArmingSide } from "./PageGridContext";
@@ -205,6 +206,36 @@ describe("the rule an insertion makes", () => {
     assert.equal(insertedRuleArmingSide("r2", "r1"), undefined);
     assert.equal(insertedRuleArmingSide(undefined, "r1"), undefined);
   });
+});
+
+describe("a new rule beside a THEN rule", () => {
+  for (const { placement, place } of [
+    { placement: "before", place: 1 },
+    { placement: "after", place: 2 },
+  ] as const) {
+    test(`${placement} it is an empty WHEN rule at its level, and leaves it a THEN rule`, () => {
+      const { pageDef } = makeBrain(services, [whenSideTile()], [doSideTile()]);
+      const thenRule = pageDef.appendNewRule() as BrainRuleDef;
+      thenRule.setTrigger(RuleTriggerMode.Then);
+      const history = new BrainCommandHistory();
+
+      const command = new InsertRuleCommand(thenRule, placement);
+      history.executeCommand(command);
+
+      const inserted = command.insertedRule();
+      assert.ok(inserted);
+      assert.equal(pageDef.children().size(), 3);
+      assert.equal(pageDef.children().get(place), inserted);
+      assert.equal(inserted.trigger(), RuleTriggerMode.When);
+      assert.equal(inserted.when().tiles().size() + inserted.do().tiles().size(), 0);
+      assert.equal(thenRule.trigger(), RuleTriggerMode.Then);
+      assert.ok(availableTriggerModes(thenRule).toArray().includes(RuleTriggerMode.Then));
+
+      history.undo();
+      assert.equal(pageDef.children().size(), 2);
+      assert.equal(pageDef.children().get(1), thenRule);
+    });
+  }
 });
 
 describe("what the keyboard resting inside a cell keeps", () => {

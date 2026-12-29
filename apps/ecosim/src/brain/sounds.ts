@@ -123,6 +123,8 @@ export const SOUNDS: readonly SoundDef[] = [
     note("sine", 2093, 2093, 70, 0.6),
     note("sine", 3136, 3136, 330, 0.6, 0.004, 10)
   ),
+  // Shooting
+  sound("pew", note("noise", 1400, 700, 18, 0.5), note("triangle", 2100, 320, 170, 0.9)),
 ];
 
 /** The sound called `name`, or undefined when there is none. */

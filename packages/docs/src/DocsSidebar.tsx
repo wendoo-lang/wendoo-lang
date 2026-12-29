@@ -302,15 +302,14 @@ function TabBar({ activeTab, setTab, itemClassName = "py-2 text-xs" }: TabBarPro
 }
 
 // ---------------------------------------------------------------------------
-// Canonical section order -- mirrors the tile picker's groupOrder so that
-// the sidebar sections always appear in the same sequence as the picker.
-// Categories not in this list are appended after in their registration order.
+// Canonical section order -- the order a rule is read in: what its WHEN side
+// senses, then what its DO side does, then what either side is made of.
 // ---------------------------------------------------------------------------
 
 const TILES_CATEGORY_ORDER: readonly string[] = [
-  "Actuators",
-  "Control Flow", // switch-page / restart-page (actuator kind, shown separately for clarity)
   "Sensors",
+  "Actuators",
+  "Control Flow", // switch-page (actuator kind, shown separately for clarity)
   "Shapers",
   "Parameters & Modifiers",
   "Variables",
@@ -319,6 +318,18 @@ const TILES_CATEGORY_ORDER: readonly string[] = [
   "Pages",
   "Operators",
 ];
+
+/**
+ * `categories` in the order the tile list shows them, sensors before actuators.
+ * A category the list has no place for comes after the others, in the order given.
+ */
+export function tileCategoriesInOrder(categories: Iterable<string>): string[] {
+  const given = [...categories];
+  return [
+    ...TILES_CATEGORY_ORDER.filter((category) => given.includes(category)),
+    ...given.filter((category) => !TILES_CATEGORY_ORDER.includes(category)),
+  ];
+}
 
 // ---------------------------------------------------------------------------
 // Category section with collapsible groups
@@ -470,9 +481,9 @@ export function DocsPanelContent({ tabBarClassName, scrollClassName = "p-3", sea
     return concepts.filter((c) => matchesSearch(search, c.title, c.tags, c.content));
   }, [registry, search]);
 
-  // Group tiles by category, sorted by the canonical tile picker section
-  // order, then subgroup each category by source library (unattributed
-  // entries first, one cluster per library) to mirror the tile picker.
+  // Group tiles by category, in the canonical section order, then subgroup
+  // each category by source library (unattributed entries first, one cluster
+  // per library) to mirror the tile picker.
   const tilesByCategory = useMemo(() => {
     const groups = new Map<string, DocsTileEntry[]>();
     for (const tile of filteredTiles) {
@@ -483,17 +494,11 @@ export function DocsPanelContent({ tabBarClassName, scrollClassName = "p-3", sea
         groups.set(tile.category, [tile]);
       }
     }
-    // Reorder groups to match the tile picker's section order.
     const ordered = new Map<string, LibraryTileGroups<DocsTileEntry>>();
     const subgroup = (entries: DocsTileEntry[]) =>
       groupTilesByLibrary(entries, (entry) => tileCatalog?.get(entry.tileId), libraries);
-    for (const cat of TILES_CATEGORY_ORDER) {
-      const entries = groups.get(cat);
-      if (entries) ordered.set(cat, subgroup(entries));
-    }
-    // Append remaining categories not covered by the order list.
-    for (const [cat, entries] of groups) {
-      if (!ordered.has(cat)) ordered.set(cat, subgroup(entries));
+    for (const category of tileCategoriesInOrder(groups.keys())) {
+      ordered.set(category, subgroup(groups.get(category) ?? []));
     }
     return ordered;
   }, [filteredTiles, tileCatalog, libraries]);

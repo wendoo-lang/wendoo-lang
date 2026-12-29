@@ -257,10 +257,10 @@ const target = getRuleTarget(ctx);
   lies on one side; a barrier on every side its shape reaches. `nearestPointOn` in `brain/barrier.ts` asks it
   for user code
 - Sounds: `brain/sounds.ts` is the one place a sound's notes and length are stated; add a sound at its end, with an
-  icon `sound_<name>.svg`, and never rename or remove one. The drawing is centered in its square and fits a circle
-  about as wide as the square, since the sound bubble shows it in one. `Engine.playSound` and
-  `Engine.audibleVoices` keep who is making which in simulation time, and nothing a brain does depends on whether a
-  sound is audible
+  icon `sound_<name>.svg`, and never rename or remove one. The drawing is centered in its view box, which is
+  square or wider than high, and fits a circle about as wide as that box, since the sound bubble shows it in one.
+  `Engine.playSound` and `Engine.audibleVoices` keep who is making which in simulation time, and nothing a brain does
+  depends on whether a sound is audible
 - Audible sounds: `game/sound-player.ts` follows the engine's sounds once a frame and plays them on a `SoundOutput`,
   whose one real implementation is `openSpeakers` (`game/sound-output.ts`). `StartGame` puts it in the game's registry;
   a game without one is silent, as the headless game and the home screen's world are. Play no audio past it, and

@@ -1,7 +1,7 @@
 /**
  * Pins the desktop panel's resize arithmetic, where its footprint is
- * published, which tile entries the Tiles tab lists, and the label and icon
- * it shows for one.
+ * published, which tile entries the Tiles tab lists and in what order their
+ * categories stand, and the label and icon it shows for one.
  *
  * The panel publishes its footprint through the shared inset seam in
  * `packages/ui`. The source pin below asserts the panel writes no custom
@@ -15,7 +15,13 @@ import { fileURLToPath } from "node:url";
 import type { IBrainTileDef, ITileCatalog } from "@wendoo/core/brain";
 import type { TileVisual } from "@wendoo/ui/brain-editor/types";
 import { DocsRegistry, type DocsTileEntry } from "./DocsRegistry";
-import { listedTileEntries, panelWidthPctAtPointer, separatorMoveAction, tileEntryVisual } from "./DocsSidebar";
+import {
+  listedTileEntries,
+  panelWidthPctAtPointer,
+  separatorMoveAction,
+  tileCategoriesInOrder,
+  tileEntryVisual,
+} from "./DocsSidebar";
 
 const sidebarSource = readFileSync(fileURLToPath(new URL("./DocsSidebar.tsx", import.meta.url)), "utf8");
 
@@ -98,6 +104,17 @@ describe("listedTileEntries", () => {
   test("lists no entry carrying no category among search results, by content or by tile id", () => {
     assert.deepEqual(listedIds(kSharedContent), [kListedTileId]);
     assert.deepEqual(listedIds(kUnlistedTileId), []);
+  });
+});
+
+describe("tileCategoriesInOrder", () => {
+  test("puts sensors before actuators, and a category it has no place for last", () => {
+    assert.deepEqual(tileCategoriesInOrder(["Unplaced", "Operators", "Actuators", "Sensors"]), [
+      "Sensors",
+      "Actuators",
+      "Operators",
+      "Unplaced",
+    ]);
   });
 });
 

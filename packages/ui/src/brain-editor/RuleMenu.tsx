@@ -1,7 +1,7 @@
 import { type ReactNode, useRef, useSyncExternalStore } from "react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
 import { useTr } from "./BrainEditorContext";
-import type { RuleOperation } from "./page-grid-model";
+import { kNewRuleEntries, type RuleMenuEntry, type RuleOperation } from "./page-grid-model";
 import { hasRuleInClipboard, onClipboardChanged } from "./rule-clipboard";
 import { kEditorPopupAttribute } from "./rule-elements";
 
@@ -9,9 +9,8 @@ import { kEditorPopupAttribute } from "./rule-elements";
 export const kRuleBarPhraseContext = "rule-bar";
 
 /** The entries of a rule's menu, in order. */
-const kEntries: readonly { readonly operation: RuleOperation; readonly label: string }[] = [
-  { operation: "insert-above", label: "New rule above" },
-  { operation: "insert-below", label: "New rule below" },
+const kEntries: readonly RuleMenuEntry[] = [
+  ...kNewRuleEntries,
   { operation: "copy", label: "Copy" },
   { operation: "cut", label: "Cut" },
   { operation: "paste-above", label: "Paste above" },

@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, test } from "node:test";
 import { RuleTriggerMode } from "@wendoo/core/brain";
-import { mkStringValue } from "@wendoo/core/runtime";
+import { mkNumberValue, mkStringValue } from "@wendoo/core/runtime";
 import type { Actor } from "../actor";
 import { endStages, type SoundRule, type SoundStage, soundTile, stageSounds, word } from "../test-only-sound-stage";
 
@@ -186,6 +186,35 @@ describe("play sound immediately", () => {
       const late = stage.played[2]!.at - stage.played[1]!.at - lengthOf("happy");
       assert.ok(late > -1e-6 && late < 2 * TICK + 1e-6, `${late} ms after the end`);
     }
+  });
+});
+
+describe("pew", () => {
+  // Pew is shorter than the wait between two shots at the highest rate, so none of them finds the last pew playing.
+  test("is heard with every shot of a creature that shoots at the highest rate", async () => {
+    const creature = await oneCreature({
+      do: [word.shoot, word.rate, "$number"],
+      children: [{ when: [word.shotFired], do: [playSound, soundTile("pew")] }],
+    });
+    creature.brain.setVariable("number", mkNumberValue(5));
+    const shots: number[] = [];
+    const spawnBlip = stage.engine.spawnBlip.bind(stage.engine);
+    stage.engine.spawnBlip = (...args) => {
+      const blip = spawnBlip(...args);
+      if (blip) shots.push(stage.engine.tickCount);
+      return blip;
+    };
+    const pews: number[] = [];
+    for (let i = 0; i < 240; i++) {
+      creature.energy = 100;
+      const before = stage.played.length;
+      stage.tick();
+      if (stage.played.length > before) pews.push(stage.engine.tickCount);
+    }
+    // Blips in flight are released while their sprites still have a body, which they lose when the game is destroyed.
+    stage.engine.shutdown();
+    assert.ok(shots.length >= 18, `${shots.length} shots in 4 seconds`);
+    assert.deepEqual(pews, shots);
   });
 });
 

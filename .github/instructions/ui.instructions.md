@@ -286,7 +286,9 @@ The marked tile's menu offers Duplicate through `duplicateMarked`: at Replace
 always, and at Before and After only where the position takes a literal of that
 value type as it stands. It hands the type's factory and a `LiteralCreationSeed`
 to the target's `onTileSelected`, so nothing is minted, placed or recorded until
-the create dialog is submitted.
+the create dialog is submitted. A new-rule entry is defined once, in
+`kNewRuleEntries` (`brain-editor/page-grid-model.ts`), for this menu and the
+rule's.
 
 In a low editor the header and the footer are not laid out while the picker is open,
 nor the picker's bar while it searches (`put-away.ts`). Measure what is there rather

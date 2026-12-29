@@ -28,8 +28,9 @@ You hear the sound from your computer. `concept:world-details` has the details, 
 - **Talking:** `tile:tile.literal->struct:<Sound>->hello`, `tile:tile.literal->struct:<Sound>->goodbye`, `tile:tile.literal->struct:<Sound>->laugh`
 - **Events:** `tile:tile.literal->struct:<Sound>->win`, `tile:tile.literal->struct:<Sound>->lose`, `tile:tile.literal->struct:<Sound>->yum`, `tile:tile.literal->struct:<Sound>->ouch`
 - **Motion:** `tile:tile.literal->struct:<Sound>->zoom`, `tile:tile.literal->struct:<Sound>->soar`, `tile:tile.literal->struct:<Sound>->sparkle`
+- **Shooting:** `tile:tile.literal->struct:<Sound>->pew`
 
-They last from 0.275 to 1.2 seconds of simulation time. The page of each sound states how long it lasts.
+They last from 0.188 to 1.2 seconds of simulation time. The page of each sound states how long it lasts.
 
 ## One Sound at a Time
 

@@ -13,14 +13,15 @@
 
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
-import type { BrainServices } from "@wendoo/core/brain";
+import { type BrainServices, RuleSide } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import { BrainCommandHistory, BrainDef, type BrainPageDef, type BrainRuleDef } from "@wendoo/core/brain/model";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { type BrainEditorConfig, BrainEditorProvider } from "./BrainEditorContext";
 import { BrainPageEditor } from "./BrainPageEditor";
-import { makeActuator, makeSensor } from "./test-only-rule-fixtures";
+import { BrainTileEditor } from "./BrainTileEditor";
+import { makeActuator, makeBrain, makeSensor } from "./test-only-rule-fixtures";
 
 /**
  * The most elements one more placed tile may add to a page. A ratchet: lower it
@@ -68,6 +69,27 @@ function renderPage(pageDef: BrainPageDef, config: BrainEditorConfig): string {
       BrainEditorProvider,
       { config },
       createElement(BrainPageEditor, { pageDef, commandHistory: new BrainCommandHistory() })
+    )
+  );
+}
+
+/** The markup `config` renders one placed tile to outside a page, where no entry on its rule is offered. */
+function renderLoneTile(config: BrainEditorConfig): string {
+  const tileDef = makeSensor(services, "budget-lone-sensor");
+  const { ruleDef } = makeBrain(services, [tileDef], []);
+  return renderToStaticMarkup(
+    createElement(
+      BrainEditorProvider,
+      { config },
+      createElement(BrainTileEditor, {
+        tileDef,
+        tileIndex: 0,
+        side: RuleSide.When,
+        ruleDef,
+        commandHistory: new BrainCommandHistory(),
+        targetOnRule: null,
+        armEditPoint: () => {},
+      })
     )
   );
 }
@@ -133,10 +155,20 @@ describe("rendered size per placed tile", () => {
     }
   });
 
-  test("every placed tile whose menu offers an entry stands one trigger, and no other tile stands any", () => {
-    const withMenus = renderPage(makeFlatPage(10, 3), documentingConfig);
-    assert.equal(tileCellCount(withMenus), 60);
-    assert.equal(menuTriggerCount(withMenus), tileCellCount(withMenus));
-    assert.equal(menuTriggerCount(renderPage(makeFlatPage(10, 3), plainConfig)), 0);
+  // A page offers the entries on a tile's rule whatever the host wires up.
+  test("every tile of a page stands one menu trigger, with tile documentation wired up and without", () => {
+    for (const config of [documentingConfig, plainConfig]) {
+      const markup = renderPage(makeFlatPage(10, 3), config);
+      assert.equal(tileCellCount(markup), 60);
+      assert.equal(menuTriggerCount(markup), 60);
+    }
+  });
+
+  test("a tile whose menu offers no entry stands no trigger, and one that does stands it at no element's cost", () => {
+    const withMenu = renderLoneTile(documentingConfig);
+    const withoutMenu = renderLoneTile(plainConfig);
+    assert.equal(menuTriggerCount(withMenu), 1);
+    assert.equal(menuTriggerCount(withoutMenu), 0);
+    assert.equal(elementCount(withMenu), elementCount(withoutMenu));
   });
 });

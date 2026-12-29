@@ -603,7 +603,7 @@ Blips are fast, pooled projectiles fired by the Shoot actuator.
 
 ### Sounds
 
-A creature can make one of 16 sounds: happy, sad, angry, scared, surprise, bored, hello, goodbye, laugh, win, lose, yum, ouch, zoom, soar and sparkle. `sounds.ts` holds the notes of each: shape of the wave, pitch at the start and at the end, length, loudness and wobble. A sound is as long as its notes together, 0.3 to 1.2 seconds. The set is only ever added to, since a sound's tile id is made from its name.
+A creature can make one of 17 sounds: happy, sad, angry, scared, surprise, bored, hello, goodbye, laugh, win, lose, yum, ouch, zoom, soar, sparkle and pew. `sounds.ts` holds the notes of each: shape of the wave, pitch at the start and at the end, length, loudness and wobble. A sound is as long as its notes together, 0.2 to 1.2 seconds. The set is only ever added to, since a sound's tile id is made from its name.
 
 - **One at a time**: `Engine.playSound` starts a sound for a creature that is silent and refuses one for a creature that is making a sound. In a tick, the highest rule that fires so has the choice.
 - **Cutting off**: a sound started with `immediately` cuts off the one its creature is making, and starts in the same tick. It cuts off only a sound started without `immediately`; one started with it plays to its end, and a further call is refused, with `immediately` too. Two rules that fire on every tick so never cut each other off.
@@ -781,11 +781,11 @@ Bump, See, Hear
 
 AnonymousActorRef (hidden), AnonymousSound (hidden), DelayMs, Duration, Priority, Rate
 
-### Literal Tiles (18)
+### Literal Tiles (19)
 
 - `me` -- returns the executing actor as ActorRef
 - `it` -- returns the rule's target, an actor or a barrier (requires TargetActor capability from Bump/See/Hear sensor)
-- One for each of the 16 sounds, by its name
+- One for each of the 17 sounds, by its name
 
 ### Variable Factory Tiles (3)
 

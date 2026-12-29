@@ -81,6 +81,18 @@ type PageGridVerb = "delete" | "copy" | "cut" | "paste" | "insert-rule";
  */
 export type RuleOperation = "delete" | "copy" | "cut" | "paste-above" | "paste-below" | "insert-above" | "insert-below";
 
+/** An operation on a rule as a menu offers it. `label` is translated in the rule bar's phrase context. */
+export interface RuleMenuEntry {
+  readonly operation: RuleOperation;
+  readonly label: string;
+}
+
+/** The entries that put an empty rule beside a rule, which the rule's menu and the menu of each of its tiles hold. */
+export const kNewRuleEntries: readonly RuleMenuEntry[] = [
+  { operation: "insert-above", label: "New rule above" },
+  { operation: "insert-below", label: "New rule below" },
+];
+
 /**
  * A step a rule takes: `up` and `down` reorder it
  * among its siblings, `indent` makes it a child of the sibling above it, and

@@ -3,15 +3,29 @@ import type { BrainCommandHistory, BrainRuleDef } from "@wendoo/core/brain/model
 import { RenameVariableCommand } from "@wendoo/core/brain/model";
 import { BrainTileLiteralDef, type BrainTileVariableDef } from "@wendoo/core/brain/tiles";
 import { MoreHorizontal } from "lucide-react";
-import { type ButtonHTMLAttributes, forwardRef, type ReactNode, useRef, useState } from "react";
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../ui/context-menu";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
+import { type ButtonHTMLAttributes, Fragment, forwardRef, type ReactNode, useRef, useState } from "react";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "../ui/context-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "../ui/dropdown-menu";
 import { BarButton } from "./BarButton";
-import { useBrainEditorConfig } from "./BrainEditorContext";
+import { useBrainEditorConfig, useTr } from "./BrainEditorContext";
 import { CreateLiteralDialog } from "./CreateLiteralDialog";
 import { EditLiteralFormatDialog } from "./EditLiteralFormatDialog";
 import { literalForkSeed, literalWord, takenLiteralNamesAround } from "./literal-naming";
+import { usePageGrid } from "./PageGridContext";
 import { RenameVariableDialog } from "./RenameVariableDialog";
+import { kRuleBarPhraseContext } from "./RuleMenu";
 import { kEditorPopupAttribute } from "./rule-elements";
 import {
   buildTileMenuEntries,
@@ -55,19 +69,21 @@ interface BrainTileMenuProps {
 
 /**
  * The entries `props` names, the dialogs those entries open, and the state
- * holding each dialog open. A tile whose kind offers nothing and a host wiring
- * up no tile documentation together yield no entries, which both menu shapes
- * read as nothing to open.
+ * holding each dialog open. No entries is what both menu shapes read as nothing
+ * to open.
  *
  * @param props the tile the menu acts on and where in the rule it stands
  * @param menuTrigger the control the menu opens from, which the keyboard is
  * handed back to as a dialog closes; a control no longer rendering leaves the
  * keyboard wherever the dialog's own restoration put it
+ * @returns `handleMenuCloseFocus` with them, for the panel's `onCloseAutoFocus`:
+ * after an entry on the rule it leaves the keyboard to the picker that opens on
+ * the new rule
  */
 function useTileMenu(
   props: BrainTileMenuProps,
   menuTrigger: () => HTMLElement | null
-): { entries: TileMenuEntry[]; dialogs: ReactNode } {
+): { entries: TileMenuEntry[]; dialogs: ReactNode; handleMenuCloseFocus: (event: Event) => void } {
   const { tileDef, side, tileIndex, ruleDef, commandHistory, markedDuplication } = props;
   const [showEditFormatDialog, setShowEditFormatDialog] = useState(false);
   const [showEditValueDialog, setShowEditValueDialog] = useState(false);
@@ -75,6 +91,8 @@ function useTileMenu(
   const [showRenameVariableDialog, setShowRenameVariableDialog] = useState(false);
   const editorConfig = useBrainEditorConfig();
   const { onTileDocs, brainServices, customLiteralTypes, tileCatalogs } = editorConfig;
+  const pageGrid = usePageGrid();
+  const keyboardIsPlaced = useRef(false);
 
   const literalDef = tileDef.kind === "literal" ? (tileDef as BrainTileLiteralDef) : undefined;
   const variableDef = tileDef.kind === "variable" ? (tileDef as BrainTileVariableDef) : undefined;
@@ -153,7 +171,18 @@ function useTileMenu(
     duplicateValue: markedDuplication ? markedDuplication.run : () => setShowDuplicateValueDialog(true),
     renameVariable: () => setShowRenameVariableDialog(true),
     openDocs: onTileDocs ? () => onTileDocs(tileDef) : undefined,
+    operateRule:
+      pageGrid &&
+      ((operation) => {
+        keyboardIsPlaced.current = true;
+        pageGrid.operateRule(ruleDef.ruleId(), operation);
+      }),
   });
+
+  const handleMenuCloseFocus = (event: Event) => {
+    if (keyboardIsPlaced.current) event.preventDefault();
+    keyboardIsPlaced.current = false;
+  };
 
   // The dialog restores the keyboard to the menu item it was opened from, which
   // stopped rendering with the menu; the trigger the menu itself opened from
@@ -221,7 +250,35 @@ function useTileMenu(
     </>
   );
 
-  return { entries, dialogs };
+  return { entries, dialogs, handleMenuCloseFocus };
+}
+
+/** The entries as the items of an open menu, with a line between those of the tile and those of its rule. */
+function TileMenuItems({
+  entries,
+  commandHistory,
+  Item,
+  Separator,
+}: {
+  entries: readonly TileMenuEntry[];
+  commandHistory: BrainCommandHistory;
+  Item: typeof ContextMenuItem | typeof DropdownMenuItem;
+  Separator: typeof ContextMenuSeparator | typeof DropdownMenuSeparator;
+}) {
+  const tr = useTr();
+  // While a batch stands open a tool is part way through an edit, and the page takes no new rule.
+  const isBusy = commandHistory.isBatchOpen();
+  return entries.map((entry, index) => {
+    const isOnRule = entry.subject === "rule";
+    return (
+      <Fragment key={entry.key}>
+        {index > 0 && entries[index - 1].subject !== entry.subject && <Separator />}
+        <Item data-tile-menu-entry={entry.key} disabled={isOnRule && isBusy} onClick={entry.run}>
+          {isOnRule ? tr(entry.label, undefined, kRuleBarPhraseContext) : entry.label}
+        </Item>
+      </Fragment>
+    );
+  });
 }
 
 /**
@@ -244,7 +301,7 @@ export function BrainTileMenu({
   const tileRef = useRef<HTMLSpanElement>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [isBuilt, setIsBuilt] = useState(false);
-  const { entries, dialogs } = useTileMenu(props, () => tileRef.current);
+  const { entries, dialogs, handleMenuCloseFocus } = useTileMenu(props, () => tileRef.current);
   if (entries.length === 0) return <>{children}</>;
 
   const handleOpenChange = (open: boolean) => {
@@ -269,12 +326,13 @@ export function BrainTileMenu({
           {children}
         </ContextMenuTrigger>
         {isBuilt && (
-          <ContextMenuContent {...{ [kEditorPopupAttribute]: "" }}>
-            {entries.map((entry) => (
-              <ContextMenuItem key={entry.key} onClick={entry.run}>
-                {entry.label}
-              </ContextMenuItem>
-            ))}
+          <ContextMenuContent {...{ [kEditorPopupAttribute]: "" }} onCloseAutoFocus={handleMenuCloseFocus}>
+            <TileMenuItems
+              entries={entries}
+              commandHistory={props.commandHistory}
+              Item={ContextMenuItem}
+              Separator={ContextMenuSeparator}
+            />
           </ContextMenuContent>
         )}
       </ContextMenu>
@@ -309,7 +367,7 @@ MenuControl.displayName = "MenuControl";
 function MarkedTileMenu(props: BrainTileMenuProps) {
   const editorConfig = useBrainEditorConfig();
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const { entries, dialogs } = useTileMenu(props, () => triggerRef.current);
+  const { entries, dialogs, handleMenuCloseFocus } = useTileMenu(props, () => triggerRef.current);
   return (
     <>
       {/* The open menu takes no pointer events from the rest of the page, so the rules keep scrolling under it. */}
@@ -317,12 +375,13 @@ function MarkedTileMenu(props: BrainTileMenuProps) {
         <DropdownMenuTrigger asChild disabled={entries.length === 0}>
           <MenuControl ref={triggerRef} name={menuName(resolveTileVisual(editorConfig, props.tileDef).label)} />
         </DropdownMenuTrigger>
-        <DropdownMenuContent {...{ [kEditorPopupAttribute]: "" }}>
-          {entries.map((entry) => (
-            <DropdownMenuItem key={entry.key} onClick={entry.run}>
-              {entry.label}
-            </DropdownMenuItem>
-          ))}
+        <DropdownMenuContent {...{ [kEditorPopupAttribute]: "" }} onCloseAutoFocus={handleMenuCloseFocus}>
+          <TileMenuItems
+            entries={entries}
+            commandHistory={props.commandHistory}
+            Item={DropdownMenuItem}
+            Separator={DropdownMenuSeparator}
+          />
         </DropdownMenuContent>
       </DropdownMenu>
       {dialogs}

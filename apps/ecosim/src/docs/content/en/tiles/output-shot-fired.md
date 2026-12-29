@@ -27,7 +27,7 @@ True or false: the result of the `tile:tile.actuator->actuator.shoot` above it, 
 
 A child rule is evaluated only on frames where its parent rule fires, and after the parent's **DO** side, so on those frames it reads the result of the shoot that has just been evaluated.
 
-Use it to count the blips an actor really fired, rather than the frames its rule fired.
+Use it to count the blips an actor really fired, rather than the frames its rule fired, or to play `tile:tile.literal->struct:<Sound>->pew` with each shot.
 
 ## Example
 
@@ -89,4 +89,5 @@ Use it to count the blips an actor really fired, rather than the frames its rule
 
 `tile:tile.actuator->actuator.shoot`
 `tile:tile.parameter->parameter.rate`
+`tile:tile.literal->struct:<Sound>->pew`
 `concept:rule-evaluation`

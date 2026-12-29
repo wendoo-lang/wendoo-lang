@@ -10,7 +10,14 @@ import { mkLiteralTileId, mkModifierTileId, mkOperatorTileId, type RuleTriggerMo
 import type { BrainPageDef, BrainRuleDef } from "@wendoo/core/brain/model";
 import { BrainDef } from "@wendoo/core/brain/model";
 import { BrainTileVariableDef } from "@wendoo/core/brain/tiles";
-import { CoreOpId, CoreTypeIds, mkActuatorTileId, mkSensorTileId } from "@wendoo/core/runtime";
+import {
+  CoreOpId,
+  CoreTypeIds,
+  mkActuatorTileId,
+  mkOutputTileId,
+  mkParameterTileId,
+  mkSensorTileId,
+} from "@wendoo/core/runtime";
 import { type HeadlessGame, startHeadlessGame } from "@/game/test-only-headless-game";
 import { EcosimHostActions } from "./abi-ids";
 import type { Actor, Archetype } from "./actor";
@@ -28,6 +35,9 @@ export const word = {
   untilDone: mkModifierTileId(Modifier.UntilDone),
   immediately: mkModifierTileId(Modifier.Immediately),
   move: mkActuatorTileId(EcosimHostActions.Move.key),
+  shoot: mkActuatorTileId(EcosimHostActions.Shoot.key),
+  rate: mkParameterTileId(TileIds.Parameter.Rate),
+  shotFired: mkOutputTileId(CoreTypeIds.Boolean, "shot fired"),
   hear: mkSensorTileId(EcosimHostActions.Hear.key),
   carnivore: mkModifierTileId(Modifier.ActorKindCarnivore),
   herbivore: mkModifierTileId(Modifier.ActorKindHerbivore),
@@ -46,14 +56,15 @@ export const soundTile = (name: string): string => mkLiteralTileId(EcosimTypeIds
 /** The type each variable a staged rule may use has, by the first letter of its name. */
 const VARIABLE_TYPES: Readonly<Record<string, string>> = {
   a: EcosimTypeIds.ActorRef,
+  n: CoreTypeIds.Number,
   s: EcosimTypeIds.Sound,
   t: CoreTypeIds.String,
 };
 
 /**
  * One rule: its sides as tile ids, and the rules under it. `$` begins the name
- * of a brain variable, whose first letter is its type: `$a...` an actor, `$s...`
- * a sound, `$t...` a text.
+ * of a brain variable, whose first letter is its type: `$a...` an actor, `$n...`
+ * a number, `$s...` a sound, `$t...` a text.
  */
 export interface SoundRule {
   readonly trigger?: RuleTriggerMode;
