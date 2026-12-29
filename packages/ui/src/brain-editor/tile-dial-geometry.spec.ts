@@ -16,6 +16,7 @@ import {
   dialList,
   firstWholeTile,
   flickedTurn,
+  kLeastRoomAboveDial,
   kMostFlickTiles,
   kRoomAboveDial,
   partsInView,
@@ -29,7 +30,7 @@ import {
 } from "./tile-dial-geometry";
 
 const kWidths = [320, 360, 390, 430, 431, 500, 600, 700, 800, 899, 900, 920, 1000, 1280, 1920];
-const kHeights = [400, 548, 600, 760, 1100];
+const kHeights = [160, 352, 367, 400, 548, 600, 760, 1100];
 const kSizes = kWidths.flatMap((width) =>
   kHeights.map((height) => ({ width, height, layout: dialLayout(width, height) }))
 );
@@ -116,6 +117,14 @@ describe("the size of the dial", () => {
 
   test("two rules and the bar stay clear above the dial in an area 548 px high", () => {
     for (const width of kWidths) assert.ok(dialLayout(width, 548).height <= 548 - kRoomAboveDial);
+  });
+
+  test("one rule and the bar stay clear above the dial from an area 352 px high on, which a phone held sideways has", () => {
+    for (const width of kWidths) {
+      for (const height of [352, 367, 382, 422]) {
+        assert.ok(dialLayout(width, height).height <= height - kLeastRoomAboveDial, `${width}x${height}`);
+      }
+    }
   });
 
   test("a pixel of width or height never makes a tile jump in size", () => {

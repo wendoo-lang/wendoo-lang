@@ -76,7 +76,8 @@ what is lit.
 - The rules list gets room below its last rule equal to the picker's height, so
   the last rule can scroll clear of it. The list scrolls only as far as needed
   to show the armed position.
-- Nothing in the rules changes size or position because the picker is open.
+- Nothing in the rules changes size or position because the picker is open, but in
+  a low space, where the editor's header makes room (see Low spaces).
 - The dial carries real tiles, drawn as placed tiles are and smaller than in a
   rule: art above, label below, never both on one line. A literal shows its
   framed value, so ecosim's `me` looks as it does in a rule.
@@ -106,6 +107,9 @@ any width or height but the whole number of tiles in view:
 - Tiles stand 3 px apart at their closest corners. Where the width allows more,
   the space grows to 7 px, and past that the dial stays as it is, in the middle.
 - The name row, 46 px, is part of the dial's height.
+- Where even tiles of 50 px leave less than the bar and one rule (194 px) clear
+  above the dial, the arc is flatter: its edge tile leans less, down to 4 degrees,
+  until they are clear. Tiles are never smaller than 50 px.
 
 | Rules area | Tiles in view | Tile width | Edge lean | Dial height | Picker height, with the bar |
 | --- | --- | --- | --- | --- | --- |
@@ -116,8 +120,51 @@ any width or height but the whole number of tiles in view:
 | 920 x 760 | 10 | 82 px | 21 degrees | 246 px | 298 px |
 | 1280 x 760 | 10 | 86 px | 21 degrees | 258 px | 310 px |
 | 920 x 548 | 10 | 67 px | 21 degrees | 220 px | 272 px |
+| 667 x 367 | 8 | 50 px | 16 degrees | 173 px | 225 px |
+| 740 x 352 | 8 | 50 px | 5 degrees | 158 px | 210 px |
 
-An editor in a 1280x800 window has a rules area about 548 px high.
+An editor in a 1280x800 window has a rules area about 548 px high. The last two
+rows are phones held sideways.
+
+### Low spaces
+
+- In a window less than 640 px wide or 560 px high the editor fills the window. In
+  any other it is a dialog, 90% of the height in sight and at least 640 px while
+  there is as much.
+- The editor counts as LOW while it is less than 520 px high inside its border and
+  padding. About that much holds its header and footer, the bar, the dial and one
+  whole rule. A phone with its keyboard up is low, and so is one held sideways; a
+  tablet, a desktop window and an upright phone without its keyboard normally are
+  not.
+- In a low editor the header and the footer are put away while the picker is open,
+  and return as it closes. The picker's bar is put away too while a search is open.
+- The height alone decides, whatever the device. It follows from the window and the
+  keyboard and not from what is put away, so putting something away never brings it
+  back.
+- What is put away keeps its state and is out of reach of Tab and of a screen
+  reader. What holds the keyboard, such as a name being edited, stays until it lets
+  go. The search box keeps the keyboard throughout.
+- The rule bar takes little room, so a marked rule puts nothing away.
+
+The armed rule is then wholly in view above the picker, without a keyboard from 320
+px of width and 352 px of rules area on. The space for the rules above the picker,
+where a rule needs 126 px on a phone held upright and 134 px elsewhere:
+
+| Window | Picker open | Searching, with a keyboard of |
+| --- | --- | --- |
+| 320 x 568 | 241 px | 145 px (250 px) |
+| 360 x 640 | 311 px | 167 px (300 px) |
+| 375 x 667 | 336 px | 194 px (300 px) |
+| 360 x 740 | 411 px | 219 px (340 px) |
+| 390 x 844 | 510 px | 322 px (340 px) |
+| 667 x 375 | 142 px | 12 px (200 px) |
+| 740 x 360 | 142 px | none (200 px) |
+| 844 x 390 | 145 px | 25 px (200 px) |
+| 1014 x 620 | 250 px | |
+| 1280 x 720 | 238 px | |
+
+A phone held sideways has no room for a rule beside its keyboard. The box and the
+row of tiles stay usable there, and the rule is back as the keyboard goes.
 
 ## The list
 
@@ -396,11 +443,15 @@ Down do nothing, since the matches stand in no groups.
 
 ## Phone
 
-The editor dialog gives up the height of the on-screen keyboard, read from
-`--keyboard-inset`, so the picker stands above the keyboard. With the editor's
-header and footer, the keyboard and the dial all up, roughly 25 px would stay
-for the rule. While searching on a phone, the editor's header and footer and
-the picker's bar are therefore put away; they return when the search ends.
+The editor stands exactly in what is in sight. It gives up the height of the
+on-screen keyboard, read from `--keyboard-inset`, so the picker stands above the
+keyboard. Where the browser pans the page to show the search box, the editor starts
+that much lower, read from `--viewport-pan`, so that its top stays in sight. A
+pinch-zoom moves nothing. What makes room for the rule is under Low spaces.
+
+The search box takes no autocorrection, capitals or spelling marks. Its text is 16
+px, so that the browser does not zoom in on it, and the keyboard's Enter key reads as
+one that acts. The keyboard may be put away while the search stays open.
 
 Arming a position or marking a rule by touch raises no on-screen keyboard.
 Opening search does.
@@ -429,6 +480,8 @@ unless they start with `packages/`.
 | The lit ground of a tile | `TileFace.tsx` |
 | The white line around a tile, the caret, and the line around a number | `BrainTileEditor.tsx`, `SideTiles.tsx`, `RuleNumber.tsx` |
 | The keyboard ring, and the flash of an edit | `packages/ui/src/ui.css`, with `hooks/useKeyboardUse.ts` |
+| What is put away in a low editor | `put-away.ts`, with the container query in `packages/ui/src/ui.css` |
+| The edges of what is in sight | `packages/ui/src/ui/keyboard-inset.ts` |
 | Room below the last rule, the dock, scrolling to the armed position | `BrainPageEditor.tsx` |
 | The arc's geometry | `tile-dial-geometry.ts` |
 | The arc, the track and the group names | `TileDial.tsx` |
@@ -482,7 +535,7 @@ separate surface with its own spec (`docs/specs/assistant.md`).
 ## Testing
 
 - GEOMETRY, as pure functions: tile spacing, no two tiles overlapping, the lean
-  of the edge tile, clamping at both ends, settling on a whole tile, mapping
+  of the edge tile, the room left above the dial in a low area, clamping at both ends, settling on a whole tile, mapping
   between the track and the list, and which groups are in view.
 - BEHAVIOR: a tile is offered or not offered; what a placement, a Replace, a
   Delete, a Duplicate and an abandoned dialog leave marked and armed; a drag
@@ -502,6 +555,8 @@ All 2026-12-28.
   72 to 92 px of height.
 - SUGGESTIONS FIRST: the list opens with the suggestions, then the groups.
 - TILTED TILES, with the phone's arc made flatter to limit the lean.
+- IN A LOW SPACE the editor's header and footer make room for the armed rule, on a
+  phone held sideways as well.
 - GROUP NAMES scroll sideways on overflow.
 - REGROUPING the tiles is deferred.
 - This spec replaces the lens picker (`docs/specs/lens-picker.md`).

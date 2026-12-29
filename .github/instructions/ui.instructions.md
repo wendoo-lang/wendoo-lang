@@ -51,7 +51,9 @@ src/
     types.ts                TileVisual, TileColorDef
     ArmedTargetContext.tsx   Armed tile-picker target (arm/disarm state + matching predicates)
     BrainEditorContext.tsx   BrainEditorConfig interface, BrainEditorProvider, useBrainEditorConfig
-    BrainEditorDialog.tsx    Full editor (page nav, toolbar, undo/redo, save/load)
+    BrainEditorDialog.tsx    Full editor: the dialog, its session, its history and its footer
+    BrainEditorHeader.tsx    The editor's header in both its shapes: pages, names, undo/redo, the host's panels, the menu
+    put-away.ts              The attribute on what the editor puts away while the tile picker is open in a low space
     editor-session.ts        What a host sees of a session: edit reporting, the brain it is handed, whole-brain loads, footer chrome
     discard-guard.ts         Whether closing a modal session would lose user work
     edit-telemetry.ts        createEditTelemetryBatcher(): the history's edits counted into brain.edits bursts
@@ -100,6 +102,7 @@ src/
     hooks/
       useKeyboardUse.ts        Whether the last input was a key, for the keyboard ring
       useTileSelection.ts      Tile selection flow + factory tile handoff
+      useEditorShape.ts        How the window holds the editor, and whether its header and footer are slim
       useCandidateStrip.ts     Oracle query, offering, search and placement for the picker
 ```
 
@@ -274,6 +277,10 @@ value type as it stands. It hands the type's factory and a `LiteralCreationSeed`
 to the target's `onTileSelected`, so nothing is minted, placed or recorded until
 the create dialog is submitted.
 
+In a low editor the header and the footer are not laid out while the picker is open,
+nor the picker's bar while it searches (`put-away.ts`). Measure what is there rather
+than assume a height for them.
+
 The picker's keys, search and announcements are described in
 `docs/devs/dial-picker.md`.
 
@@ -413,7 +420,7 @@ its mobile full-screen shape.
 
 `DialogContent`'s `left` and `max-width` subtract it, so a dialog centres
 itself in the width the panel leaves free. `BrainEditorDialog` repeats the same
-subtraction in its own `sm:` overrides, because it replaces both properties.
+subtraction in its own classes, because it replaces both properties.
 
 - Read it with a `0%` fallback (`var(--docs-panel-inset,0%)`), matching the
   registered initial value.
@@ -427,25 +434,30 @@ subtraction in its own `sm:` overrides, because it replaces both properties.
 - Nothing in the type system checks this. A change on either side has to be
   matched by hand; `language-docs.instructions.md` carries the publisher's half.
 
-### `--keyboard-inset`
+### `--keyboard-inset` and `--viewport-pan`
 
-`src/ui/keyboard-inset.ts` publishes, through the same seam,
-`--keyboard-inset`: the height of the layout viewport's bottom edge that the
-soft keyboard covers, written in CSS pixels. It reads `0px` whenever the whole
-layout viewport is reachable.
+`src/ui/keyboard-inset.ts` publishes, through the same seam, the two edges of what
+is in sight, both in CSS pixels:
 
-`DialogContent` (`src/ui/dialog.tsx`) consumes it. Its `top` subtracts half the
-inset, so a dialog centres itself in the height the keyboard leaves free
-instead of sitting behind it. Every dialog that replaces `top` in its own
-`sm:` overrides has to repeat the subtraction, and every one that pins a
-height has to give up the covered height as well, or its lower half stays
-behind the keyboard. Two do: `BrainEditorDialog` (its rules and tile
-picker) and `ExtensionBrowserDialog` (its search field).
+- `--keyboard-inset`: the height of the layout viewport's bottom edge that the
+  soft keyboard covers.
+- `--viewport-pan`: the height at its top that the browser has panned out of sight
+  to show a field above the keyboard, as Safari does on an iPhone.
+
+Both read `0px` whenever the whole layout viewport is reachable. What they leave of
+the layout viewport is the visual viewport's height.
+
+`DialogContent` (`src/ui/dialog.tsx`) consumes both. Its `top` subtracts half the
+inset and adds half the pan, so a dialog centres itself in the height in sight.
+Every dialog that replaces `top` has to repeat that, or start at the pan where it
+fills the screen, and every one that sets or limits its height has to give up both.
+Four do: `BrainEditorDialog`, `ExtensionBrowserDialog`, `ProvidersDialog` in
+`packages/assistant-panel` and `SettingsDialog` in `apps/ecosim`.
 
 Rules for this contract:
 
-- Read it with a `0px` fallback (`var(--keyboard-inset,0px)`), matching the
-  registered initial value. It is withdrawn whenever no dialog is open, and
+- Read each with a `0px` fallback (`var(--keyboard-inset,0px)`), matching the
+  registered initial value. Both are withdrawn whenever no dialog is open, and
   never published in an environment with no `visualViewport`.
 - Keep it a length, not a percentage. Keyboard height has no relation to
   viewport height, and the publisher re-writes the property on every visual
@@ -470,6 +482,48 @@ Rules for this contract:
   rather than assuming a dialog is up.
 - Nothing in the type system checks this. A change on either side has to be
   matched by hand.
+- The pan is never more than the height the keyboard hides, which `viewportPanPx`
+  clamps it to. A pan within a pinch-zoom alone therefore reads `0`, and so does an
+  offset a browser still reports after the keyboard has gone.
+
+## The Editor's Shapes
+
+`useEditorShape` (`brain-editor/hooks/useEditorShape.ts`) is the one place that
+decides how the brain editor stands. Nothing it reads depends on its answer, so a
+shape cannot undo the condition it was chosen for: it reads the window, never the
+soft keyboard, and the width of the dialog, which follows from the window and the
+documentation panel. The side panel stands below the header and takes none of its
+width.
+
+- THE WINDOW. In a `roomy` window the editor is a dialog with a margin. In a
+  `narrow` one (below `sm`) and a `low` one (less than 560 px high) it fills all that
+  is in sight, less the documentation panel; a low one drops the border and most of
+  the padding.
+- SLIM OR FULL. The header and the footer are slim in every narrow or low window, and
+  in a dialog too narrow for the full toolbar on one row: 916 px, or 1024 px under a
+  coarse pointer, whose buttons are wider. The header is one row in both shapes, and
+  the full toolbar cuts long names with an ellipsis.
+
+The full header holds the page's name, the brain's name, the panels with undo and
+redo, and the page controls with the menu. The slim header is a row 40 px high: one
+button with the page's name and number, which opens the list of pages; Undo and Redo;
+the side panel's button where the host has one; and the menu. The menu then also
+holds the brain's name with Rename, Documentation where the host has it, and Rename
+Page. The slim footer is a row of the same height with the zoom and the session's
+closing controls.
+
+`BrainEditorHeader` builds each control once and lays it out for the shape, so only
+one shape stands at a time. Add an entry of the menu to `brainActions` in
+`BrainEditorDialog.tsx`, which both shapes read.
+
+A name is edited in a field: in the place of the name in the full toolbar, across the
+whole row in the slim one. Enter and leaving the field save, and Escape takes the edit
+back. In the slim row the menu gives the keyboard straight to the field, in the same
+press, since a phone shows its keyboard for nothing later; afterwards the keyboard
+goes to the menu's button unless something else took it.
+
+While the tile picker is open in a low editor the header and the footer are put away.
+See `docs/specs/dial-picker.md`, "Low spaces".
 
 ## The Editor's Host Contract
 

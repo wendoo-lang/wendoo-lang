@@ -123,10 +123,12 @@ describe("the inset custom properties registered in ui.css", () => {
     assert.match(registration, /syntax: "<percentage>";/);
   });
 
-  test("the soft keyboard's inset does not inherit and starts at zero pixels", () => {
-    const registration = registrationOf("--keyboard-inset");
-    assert.match(registration, /inherits: false;/);
-    assert.match(registration, /initial-value: 0px;/);
-    assert.match(registration, /syntax: "<length>";/);
-  });
+  for (const name of ["--keyboard-inset", "--viewport-pan"]) {
+    test(`${name} does not inherit and starts at zero pixels`, () => {
+      const registration = registrationOf(name);
+      assert.match(registration, /inherits: false;/);
+      assert.match(registration, /initial-value: 0px;/);
+      assert.match(registration, /syntax: "<length>";/);
+    });
+  }
 });

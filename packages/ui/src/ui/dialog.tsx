@@ -35,7 +35,7 @@ const DialogOverlay = React.forwardRef<
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
 /**
- * Renders nothing, and publishes the soft-keyboard inset for as long as it is
+ * Renders nothing, and publishes the edges of what is in sight for as long as it is
  * mounted. It sits inside the portaled content, which mounts only while the
  * dialog is on screen, so nothing listens when no dialog is open.
  */
@@ -72,8 +72,9 @@ function useInsetSurfaceRef<T extends HTMLElement>(forwarded: React.ForwardedRef
  * by the documentation panel, read from the `--docs-panel-inset` custom
  * property that panel publishes onto it; the property reads `0%` when no panel
  * is covering anything, which centres the dialog in the whole viewport. It
- * centres itself vertically in the height the soft keyboard leaves free, read
- * the same way from `--keyboard-inset`, which reads `0px` with no keyboard up.
+ * centres itself vertically in the height in sight, read the same way from
+ * `--keyboard-inset` at the bottom and `--viewport-pan` at the top, which both
+ * read `0px` with no keyboard up.
  */
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
@@ -88,7 +89,7 @@ const DialogContent = React.forwardRef<
       <DialogPrimitive.Content
         ref={insetSurfaceRef}
         className={cn(
-          "fixed left-[calc(50%-var(--docs-panel-inset,0%)*0.5)] top-[calc(50%-var(--keyboard-inset,0)*0.5)] z-50 grid w-full max-w-[min(32rem,100%-var(--docs-panel-inset,0%))] translate-x-[-50%] translate-y-[-50%] gap-4 border bg-popover p-6 shadow-lg transition-none duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] sm:rounded-lg",
+          "fixed left-[calc(50%-var(--docs-panel-inset,0%)*0.5)] top-[calc(50%-var(--keyboard-inset,0px)*0.5+var(--viewport-pan,0px)*0.5)] z-50 grid w-full max-w-[min(32rem,100%-var(--docs-panel-inset,0%))] translate-x-[-50%] translate-y-[-50%] gap-4 border bg-popover p-6 shadow-lg transition-none duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] sm:rounded-lg",
           className
         )}
         {...props}

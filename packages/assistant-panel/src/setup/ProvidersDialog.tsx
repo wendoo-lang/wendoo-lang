@@ -43,7 +43,7 @@ export function ProvidersDialog({ isOpen, onOpenChange, onReturnKeyboard, ...bod
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
       <DialogContent
         data-assistant-providers-dialog
-        className="flex max-h-[calc(100dvh-var(--keyboard-inset,0px)-1rem)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-xl"
+        className="flex max-h-[calc(100dvh-var(--keyboard-inset,0px)-var(--viewport-pan,0px)-1rem)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-xl"
         onEscapeKeyDown={(event) => {
           if (leaveView.current?.()) event.preventDefault();
         }}

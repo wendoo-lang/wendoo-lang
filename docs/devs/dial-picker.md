@@ -31,6 +31,22 @@ While it is open the picker keeps room for itself through the page
 clear of. At each new position it has the page show the armed rule and the
 position in it (`showCell`), by the least scrolling that takes.
 
+## Low Spaces
+
+`dialLayout` sizes the dial from the rules' frame. It makes tiles smaller to keep two
+rules clear, down to 50 px, and then the arc flatter to keep one clear.
+
+`kPutAwayAttribute` (`put-away.ts`) marks the header and the footer, with `picker`,
+and the picker's bar, with `search`. The editor's dialog is a size container named
+`brain-editor`, and one container query in `ui.css` leaves the marked elements out of
+the layout while the container is less than 520 px high and the picker, or its search
+box, stands in it. No component holds a state for this. `:focus-within` keeps what
+holds the keyboard.
+
+The picker measures its own height, since its bar may be away, and shows the armed
+rule again whenever that height or the frame's changes. The frame changes as a
+keyboard slides in.
+
 ## The Marked Tile
 
 On a side that holds tiles, every armed position is an edit point on one placed
@@ -151,8 +167,9 @@ while the person is using the keyboard.
 `pickerKeyEffect` reads one press and the facts of that moment, and answers with
 one effect, or with undefined for a key that is not the picker's. The picker
 keeps every key it answers from the browser, except the one that opens a search.
-A press inside a menu or a dialog the picker opened is that popup's, and the
-undo and redo chords are left to rise to the editor.
+A press inside a menu or a dialog the picker opened is that popup's. The undo and
+redo chords are left to rise to the editor, and so is Tab, which the dialog's focus
+trap has to see where the picker holds the last stop.
 
 Arming takes the keyboard from the rules and from nothing else, so a step along
 the history taken from the toolbar leaves it on the toolbar's button.

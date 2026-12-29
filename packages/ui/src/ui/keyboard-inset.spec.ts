@@ -1,6 +1,7 @@
 /**
- * Pins the inset a dialog subtracts to stay clear of the soft keyboard, and
- * where the publisher writes it.
+ * Pins the two edges of what is in sight, which a dialog keeps inside: the height
+ * the soft keyboard covers at the bottom, and the height panned out of sight at
+ * the top. Pins also where the publisher writes them.
  *
  * The viewport reports its metrics for far more than a keyboard, so the cases
  * here cover the movements that must read as no occlusion at all: a pinch-zoom,
@@ -10,7 +11,13 @@
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { attachKeyboardInsetPublisher, keyboardInsetPx, kKeyboardInsetVar } from "./keyboard-inset";
+import {
+  attachKeyboardInsetPublisher,
+  keyboardInsetPx,
+  kKeyboardInsetVar,
+  kViewportPanVar,
+  viewportPanPx,
+} from "./keyboard-inset";
 import { attachInsetSurface, type InsetSurface } from "./surface-insets";
 
 /** A 768px-tall layout viewport with nothing covering it and no zoom. */
@@ -42,6 +49,31 @@ describe("keyboardInsetPx", () => {
   });
 });
 
+describe("viewportPanPx", () => {
+  const keyboardUp = { ...unoccluded, visualHeight: 768 - 336 };
+
+  test("reads zero while nothing is panned, with and without a keyboard", () => {
+    assert.equal(viewportPanPx(unoccluded), 0);
+    assert.equal(viewportPanPx(keyboardUp), 0);
+  });
+
+  test("reads the pan of a viewport the keyboard shortened, and with the inset leaves the visible height", () => {
+    for (const offsetTop of [250, 336]) {
+      const metrics = { ...keyboardUp, offsetTop };
+      assert.equal(viewportPanPx(metrics), offsetTop);
+      assert.equal(768 - keyboardInsetPx(metrics) - viewportPanPx(metrics), 768 - 336);
+    }
+  });
+
+  test("reads zero for a pan within a pinch-zoom, which no keyboard caused", () => {
+    assert.equal(viewportPanPx({ layoutHeight: 768, visualHeight: 384, offsetTop: 200, scale: 2 }), 0);
+  });
+
+  test("reads zero for an offset still reported once the whole height is back in sight", () => {
+    assert.equal(viewportPanPx({ ...unoccluded, offsetTop: 24 }), 0);
+  });
+});
+
 /** A surface recording the inset writes it receives. */
 function recordingSurface(): InsetSurface & { readonly written: Map<string, string> } {
   const written = new Map<string, string>();
@@ -59,8 +91,8 @@ function recordingSurface(): InsetSurface & { readonly written: Map<string, stri
 }
 
 /**
- * Runs `body` with a window reporting a keyboard covering 336px of a 768px
- * layout viewport, and a document root that records any write reaching it.
+ * Runs `body` with a window reporting a keyboard hiding 336px of a 768px
+ * layout viewport panned by 100px, and a document root that records any write reaching it.
  */
 function withStubbedViewport(body: (documentRootWrites: string[]) => void): void {
   const documentRootWrites: string[] = [];
@@ -69,7 +101,13 @@ function withStubbedViewport(body: (documentRootWrites: string[]) => void): void
   const priorDocument = globals.document;
   globals.window = {
     innerHeight: 768,
-    visualViewport: { height: 432, offsetTop: 0, scale: 1, addEventListener: () => {}, removeEventListener: () => {} },
+    visualViewport: {
+      height: 432,
+      offsetTop: 100,
+      scale: 1,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    },
   };
   globals.document = {
     documentElement: {
@@ -88,17 +126,19 @@ function withStubbedViewport(body: (documentRootWrites: string[]) => void): void
 }
 
 describe("the soft keyboard inset publisher", () => {
-  test("writes the inset onto attached surfaces and nothing onto the document root", () => {
+  test("writes both edges onto attached surfaces and nothing onto the document root", () => {
     withStubbedViewport((documentRootWrites) => {
       const surface = recordingSurface();
       const releaseSurface = attachInsetSurface(surface);
 
       const releasePublisher = attachKeyboardInsetPublisher();
-      assert.equal(surface.written.get(kKeyboardInsetVar), "336px");
+      assert.equal(surface.written.get(kKeyboardInsetVar), "236px");
+      assert.equal(surface.written.get(kViewportPanVar), "100px");
       assert.deepEqual(documentRootWrites, []);
 
       releasePublisher();
       assert.equal(surface.written.get(kKeyboardInsetVar), undefined);
+      assert.equal(surface.written.get(kViewportPanVar), undefined);
       assert.deepEqual(documentRootWrites, []);
 
       releaseSurface();

@@ -10,7 +10,15 @@ import { publishInset, withdrawInset } from "./surface-insets";
 export const kKeyboardInsetVar = "--keyboard-inset";
 
 /**
- * The viewport measurements the inset is derived from, all in CSS pixels
+ * Custom property published beside {@link kKeyboardInsetVar}: how far down the
+ * layout viewport the browser has panned to show a field above the soft
+ * keyboard, in CSS pixels (`0px` when nothing is panned). That height is out of
+ * sight at the top, so a surface that fills what is visible starts below it.
+ */
+export const kViewportPanVar = "--viewport-pan";
+
+/**
+ * The viewport measurements the published values are derived from, all in CSS pixels
  * except `scale`.
  */
 export interface ViewportOcclusionMetrics {
@@ -39,45 +47,58 @@ export function keyboardInsetPx(metrics: ViewportOcclusionMetrics): number {
   return covered > 0 ? covered : 0;
 }
 
+/**
+ * How much of the layout viewport's top edge is panned out of sight because a
+ * soft keyboard is up. Never more than the height the keyboard hides, so a pan
+ * within a pinch-zoom alone reads `0`, as does an offset the browser still
+ * reports once the keyboard is gone. What this and {@link keyboardInsetPx} leave
+ * of the layout viewport is the height in sight.
+ */
+export function viewportPanPx(metrics: ViewportOcclusionMetrics): number {
+  const hidden = metrics.layoutHeight - metrics.visualHeight * metrics.scale;
+  return Math.max(0, Math.min(metrics.offsetTop, hidden));
+}
+
 /** Number of live subscriptions; the listeners are attached for the first and detached with the last. */
 let subscriberCount = 0;
 
 /** Removes the listeners attached for the first subscriber, or `null` when none are attached. */
 let stopListening: (() => void) | null = null;
 
-/** Writes the current inset onto every attached inset surface. */
-function publishKeyboardInset(): void {
+/** Writes the current values onto every attached inset surface. */
+function publishVisibleEdges(): void {
   const viewport = window.visualViewport;
   if (!viewport) return;
-  const inset = keyboardInsetPx({
+  const metrics = {
     layoutHeight: window.innerHeight,
     visualHeight: viewport.height,
     offsetTop: viewport.offsetTop,
     scale: viewport.scale,
-  });
-  publishInset(kKeyboardInsetVar, `${inset}px`);
+  };
+  publishInset(kKeyboardInsetVar, `${keyboardInsetPx(metrics)}px`);
+  publishInset(kViewportPanVar, `${viewportPanPx(metrics)}px`);
 }
 
 /**
- * Publishes {@link kKeyboardInsetVar} and keeps it current from the visual
- * viewport's own `resize` and `scroll` events. Returns the release function
+ * Publishes {@link kKeyboardInsetVar} and {@link kViewportPanVar} and keeps them
+ * current from the visual viewport's own `resize` and `scroll` events. Returns the release function
  * for this subscription; the last release outstanding detaches the listeners
- * and removes the property. Subscriptions nest, so a dialog opened over
- * another leaves the property published until both have released.
+ * and removes the properties. Subscriptions nest, so a dialog opened over
+ * another leaves them published until both have released.
  *
- * Does nothing in an environment with no `visualViewport`, where the property
- * stays unset and every consumer falls back to `0px`.
+ * Does nothing in an environment with no `visualViewport`, where the properties
+ * stay unset and every consumer falls back to `0px`.
  */
 export function attachKeyboardInsetPublisher(): () => void {
   subscriberCount += 1;
   if (subscriberCount === 1) {
     const viewport = window.visualViewport;
-    publishKeyboardInset();
-    viewport?.addEventListener("resize", publishKeyboardInset);
-    viewport?.addEventListener("scroll", publishKeyboardInset);
+    publishVisibleEdges();
+    viewport?.addEventListener("resize", publishVisibleEdges);
+    viewport?.addEventListener("scroll", publishVisibleEdges);
     stopListening = () => {
-      viewport?.removeEventListener("resize", publishKeyboardInset);
-      viewport?.removeEventListener("scroll", publishKeyboardInset);
+      viewport?.removeEventListener("resize", publishVisibleEdges);
+      viewport?.removeEventListener("scroll", publishVisibleEdges);
     };
   }
   return () => {
@@ -86,5 +107,6 @@ export function attachKeyboardInsetPublisher(): () => void {
     stopListening?.();
     stopListening = null;
     withdrawInset(kKeyboardInsetVar);
+    withdrawInset(kViewportPanVar);
   };
 }

@@ -324,10 +324,11 @@
    elements that lay themselves out around it by `src/ui/surface-insets.ts`.
    `--docs-panel-inset` carries the documentation panel's width as a
    percentage of the viewport; `--keyboard-inset` carries the height the soft
-   keyboard covers, in CSS pixels.
+   keyboard covers at the viewport's bottom, and `--viewport-pan` the height
+   the browser has panned out of sight at its top, both in CSS pixels.
 
    Publish them only onto elements that read them, never onto a shared
-   ancestor: both are registered below as NOT inheriting, so a value set on an
+   ancestor: all are registered below as NOT inheriting, so a value set on an
    ancestor does not reach its descendants.
 
    The initial values are the geometry a consumer lays out at while nothing is
@@ -342,6 +343,12 @@
 }
 
 @property --keyboard-inset {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --viewport-pan {
   syntax: "<length>";
   inherits: false;
   initial-value: 0px;
@@ -435,6 +442,26 @@
 
   .brain-page-frame :is([data-lit]:not([data-rule-id], [data-rule-handle]), [data-rule-mark="marked"]) {
     outline: 3px solid Highlight;
+  }
+}
+
+/* ==========================================================================
+   The tile picker in a low space
+
+   In an editor less than 520 px high inside its border and padding, the header,
+   the footer, the picker's bar, its dial and one whole rule do not all fit. The
+   header and the footer are then not laid out while the picker is open, nor the
+   bar while its search box stands. The editor's height follows from the window
+   and the soft keyboard and from nothing inside the editor, so putting these away
+   cannot bring them back. See src/brain-editor/put-away.ts.
+   ========================================================================== */
+
+@layer utilities {
+  @container brain-editor (height < 520px) {
+    [data-brain-editor-content]:has([data-tile-picker]) [data-put-away="picker"]:not(:focus-within),
+    [data-brain-editor-content]:has([data-strip-filter]) [data-put-away="search"]:not(:focus-within) {
+      display: none;
+    }
   }
 }
 

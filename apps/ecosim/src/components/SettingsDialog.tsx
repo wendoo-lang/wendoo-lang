@@ -53,7 +53,7 @@ export function SettingsDialog({ open, onOpenChange, onReturnKeyboard, assistant
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="flex max-h-[calc(100dvh-var(--keyboard-inset,0px)-1rem)] flex-col sm:max-w-md rounded-2xl"
+        className="flex max-h-[calc(100dvh-var(--keyboard-inset,0px)-var(--viewport-pan,0px)-1rem)] flex-col sm:max-w-md rounded-2xl"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           onReturnKeyboard();

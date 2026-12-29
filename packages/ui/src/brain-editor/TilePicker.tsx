@@ -26,6 +26,7 @@ import type { CandidateStripState } from "./hooks/useCandidateStrip";
 import { usePageGrid } from "./PageGridContext";
 import { kPageGridCellAttribute, pageGridCellKey, type RuleMoveDirection } from "./page-grid-model";
 import { keyboardIsUnheld } from "./page-grid-selection";
+import { kPutAwayAttribute } from "./put-away";
 import { kBrainRulesAttribute } from "./rules-region";
 import { kBarShadow, StripBarButton } from "./StripBarButton";
 import { pickerKeyEffect } from "./strip-input-model";
@@ -43,6 +44,9 @@ const kBarHeight = 52;
 
 /** The rules area the dial is laid out for until the real one is measured, in CSS pixels. */
 const kUnmeasuredArea = { width: 920, height: 760 };
+
+/** The size of the picker until it is measured. */
+const kNoSize = { width: 0, height: 0 };
 
 /** Context tag the picker's own prose is looked up under. */
 const kPickerPhraseContext = "tile-offering";
@@ -115,9 +119,14 @@ const positionNames: Record<EditPointPosition, string> = {
   after: "Insert after {word}",
 };
 
-/** The size of `element`, measured before the first paint and whenever it changes. */
-function useSizeOf(element: HTMLElement | null | undefined): { readonly width: number; readonly height: number } {
-  const [size, setSize] = useState(kUnmeasuredArea);
+interface Size {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The size of `element`, measured before the first paint and whenever it changes; `unmeasured` until then. */
+function useSizeOf(element: HTMLElement | null | undefined, unmeasured: Size): Size {
+  const [size, setSize] = useState(unmeasured);
   useLayoutEffect(() => {
     if (!element) return;
     const measure = () => {
@@ -214,7 +223,7 @@ export function TilePicker({
 
   const pageGrid = usePageGrid();
   const dock = pageGrid?.pickerDock ?? null;
-  const { width, height } = useSizeOf(dock?.parentElement);
+  const { width, height } = useSizeOf(dock?.parentElement, kUnmeasuredArea);
   const layout = useMemo(() => dialLayout(width, height), [width, height]);
 
   const fullParts = useMemo(() => dialParts(bestNext, sections, layout), [bestNext, sections, layout]);
@@ -252,19 +261,21 @@ export function TilePicker({
     return () => cancelAnimationFrame(frame);
   }, [target, id]);
 
-  // The rules keep room for the picker, and show the armed position above it.
+  // The rules keep room for the picker, and show the armed position above it. Its
+  // bar is put away while it searches in a short space, so its height is measured.
   const keepRoom = pageGrid?.keepRoomForPicker;
   const showCell = pageGrid?.showCell;
-  const pickerHeight = kBarHeight + layout.height;
+  const [section, setSection] = useState<HTMLElement | null>(null);
+  const { height: pickerHeight } = useSizeOf(section, kNoSize);
   useLayoutEffect(() => {
     keepRoom?.(pickerHeight);
     return () => keepRoom?.(0);
   }, [keepRoom, pickerHeight]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: pickerHeight is an intentional trigger signal
+  // biome-ignore lint/correctness/useExhaustiveDependencies: pickerHeight and the area's height are intentional trigger signals
   useEffect(() => {
     const frame = requestAnimationFrame(() => showCell?.(target.ruleDef.ruleId(), armedCellKeys(target)));
     return () => cancelAnimationFrame(frame);
-  }, [target, pickerHeight, showCell]);
+  }, [target, pickerHeight, height, showCell]);
 
   // The keyboard comes back as the picker closes, unless something else holds
   // it: to the cell the selection rests on, else to what held it before, else to
@@ -310,6 +321,8 @@ export function TilePicker({
     };
     // A step along the history is the whole editor's, and is left to rise.
     if (decideHistoryShortcut({ ...press, withShift: event.shiftKey }) !== undefined) return;
+    // Tab is the browser's, and at either end of the editor its focus trap's.
+    if (event.key === "Tab") return;
     event.stopPropagation();
     // Every key belongs to the text being composed until that is done.
     if (event.nativeEvent.isComposing) return;
@@ -392,7 +405,7 @@ export function TilePicker({
   useEffect(() => setStatus((told) => (told === report ? `${report}\u00A0` : report)), [report, target]);
 
   const searchBox = searchIsOpen && (
-    <div className="mx-auto flex h-full max-w-[480px] items-center gap-1 px-2">
+    <div className="mx-auto flex h-full max-w-120 items-center gap-1 px-2">
       <input
         {...{ [kSearchBoxAttribute]: "" }}
         type="text"
@@ -426,6 +439,7 @@ export function TilePicker({
 
   const picker = (
     <section
+      ref={setSection}
       id={id}
       {...{ [kTilePickerAttribute]: "" }}
       aria-label={tr("Tile picker")}
@@ -437,6 +451,7 @@ export function TilePicker({
     >
       <div
         data-strip-position-row=""
+        {...{ [kPutAwayAttribute]: "search" }}
         className="flex items-center justify-center gap-1.5 px-2 sm:gap-2.5"
         style={{ height: kBarHeight }}
       >

@@ -10,48 +10,31 @@ import {
   deserializePersistedBrainJson,
   encodePersistedBrainJson,
   RemovePageCommand,
-  RenameBrainCommand,
-  RenamePageCommand,
   ReplaceBrainCommand,
   ReplaceLastPageCommand,
 } from "@wendoo/core/brain/model";
 import {
-  BookOpen,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ClipboardPaste,
   Copy,
   Download,
   Minus,
-  MoreVertical,
-  PanelLeft,
-  Pencil,
   Plus,
   Printer,
-  Redo,
   RotateCcw,
-  Save,
-  Undo,
   Upload,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { staticAssetUrl } from "../asset-url";
 import { downloadTextFile, pickFile } from "../lib/file-transfer";
+import { cn } from "../lib/utils";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "../ui/dropdown-menu";
-import { Input } from "../ui/input";
 import { Slider } from "../ui/slider";
 import { ArmedTargetProvider, type ArmedTileTarget, useArmedTargetState } from "./ArmedTargetContext";
 import { useBrainEditorConfig } from "./BrainEditorContext";
+import { BrainEditorHeader, type BrainMenuAction, nameFieldHoldsKeyboard } from "./BrainEditorHeader";
 import { BrainEditorSidePanel } from "./BrainEditorSidePanel";
 import { BrainPageEditor } from "./BrainPageEditor";
 import { BrainPrintDialog } from "./BrainPrintDialog";
@@ -82,11 +65,13 @@ import {
   replaceBrainContent,
   watchBrainEdits,
 } from "./editor-session";
-import { decideHistoryShortcut, kHistoryStepAttribute } from "./history-shortcut";
+import { decideHistoryShortcut } from "./history-shortcut";
+import { useEditorShape } from "./hooks/useEditorShape";
 import { MarkedRuleProvider, useMarkedRuleState } from "./MarkedRuleContext";
 import { takePageGridKeyboard } from "./page-grid-selection";
+import { kPutAwayAttribute } from "./put-away";
 import type { RuleReveal } from "./rule-reveal";
-import { kSidePanelLayoutClasses, kSidePanelRegionId, sidePanelToggleLabel } from "./side-panel";
+import { kSidePanelLayoutClasses } from "./side-panel";
 import { keyboardIsInTilePicker } from "./TilePicker";
 
 // Top-edge brand accent. Uses each app's signature strip tokens when defined
@@ -94,6 +79,19 @@ import { keyboardIsInTilePicker } from "./TilePicker";
 // so single-brand apps (apps/ecosim) still get a branded accent line.
 const brandStripBackground =
   "linear-gradient(90deg, var(--strip-blue, var(--color-primary)) 0%, var(--strip-green, var(--color-ring)) 50%, var(--strip-teal, var(--color-primary)) 100%)";
+
+/**
+ * The editor as a dialog with a margin around it. It is centred in the viewport
+ * width the documentation panel leaves free, read from --docs-panel-inset, and in
+ * the height in sight, which --keyboard-inset and --viewport-pan are taken off. It
+ * takes 90% of that height, and never less than 640 px while there is as much.
+ */
+const kRoomyDialogClasses =
+  "left-[calc(50%-var(--docs-panel-inset,0%)*0.5)] top-[calc(50%-var(--keyboard-inset,0px)*0.5+var(--viewport-pan,0px)*0.5)] translate-x-[-50%] translate-y-[-50%] max-w-[min(75%,100%-var(--docs-panel-inset,0%)-2rem)] h-[min(100%-var(--keyboard-inset,0px)-var(--viewport-pan,0px),max((100%-var(--keyboard-inset,0px)-var(--viewport-pan,0px))*0.9,640px))] p-4 gap-3 border-2 border-border sm:rounded-2xl";
+
+/** The editor filling all that is in sight and that the documentation panel leaves free. */
+const kFillingDialogClasses =
+  "left-0 top-(--viewport-pan,0px) translate-x-0 translate-y-0 h-[calc(100dvh-var(--keyboard-inset,0px)-var(--viewport-pan,0px))] max-w-[calc(100%-var(--docs-panel-inset,0%))] p-2 gap-2 border-2 border-border rounded-none sm:rounded-none";
 
 /** True when no page of `brainDef` holds a rule. */
 function brainHoldsNoRule(brainDef: BrainDef): boolean {
@@ -159,6 +157,9 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
   const { isOpen, onOpenChange, srcBrainDef, onChange } = props;
   const onSubmit = props.continuous === true ? undefined : props.onSubmit;
   const chrome = brainEditorChrome(props);
+  const [content, setContent] = useState<HTMLElement | null>(null);
+  const shape = useEditorShape(content);
+  const { isSlim } = shape;
   const { getDefaultBrain, docsIntegration, sidePanel, brainServices, tileCatalogs, projectNamespace, telemetry } =
     useBrainEditorConfig();
   const isDocsOpen = docsIntegration?.isOpen ?? false;
@@ -246,10 +247,6 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
   const [canUndo, setCanUndo] = useState(false);
   const [hasBrainClipboard, setHasBrainClipboard] = useState(hasBrainInClipboard);
   const [canRedo, setCanRedo] = useState(false);
-  const [isEditingBrainName, setIsEditingBrainName] = useState(false);
-  const [brainNameValue, setBrainNameValue] = useState("");
-  const [isEditingPageName, setIsEditingPageName] = useState(false);
-  const [pageNameValue, setPageNameValue] = useState("");
   const [zoom, setZoom] = useState(1);
   const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
   const [undoDepth, setUndoDepth] = useState(0);
@@ -458,13 +455,15 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
     setIsConfirmingDiscard(true);
   }, [holdsDiscardableEdits, onOpenChange]);
 
+  const footerButtonClasses = cn("rounded-lg", isSlim && "pointer-coarse:min-h-10");
+
   // Every control the footer can stand; the session's chrome picks which stand, and in what order.
   const footerControls: Record<BrainEditorFooterControl, ReactNode> = {
     cancel: (
       <Button
         key="cancel"
         variant="cancel"
-        className="rounded-lg"
+        className={footerButtonClasses}
         onClick={requestDiscardingClose}
         title="Discard Changes"
       >
@@ -476,7 +475,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
         key="submit"
         title="Save Changes"
         aria-label="Save changes"
-        className="rounded-lg"
+        className={footerButtonClasses}
         onClick={handleSubmit}
         disabled={!brainDef}
       >
@@ -488,7 +487,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
         key="close"
         title="Close"
         aria-label="Close the brain editor"
-        className="rounded-lg"
+        className={footerButtonClasses}
         onClick={() => onOpenChange(false)}
       >
         Close
@@ -554,12 +553,6 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
     }
   };
 
-  const handleNextPageClick = () => {
-    if (currentPageNumber < totalPageCount) {
-      setCurrentPageNumber(currentPageNumber + 1);
-    }
-  };
-
   /**
    * Move to page `pageNumber` from a menu, which the menu's close then leaves
    * the keyboard alone for: the page opening takes it onto its own selection.
@@ -567,12 +560,6 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
   const goToPageFromMenu = (pageNumber: number) => {
     landsOnNewPageRef.current = true;
     setCurrentPageNumber(pageNumber);
-  };
-
-  const handlePrevPageClick = () => {
-    if (currentPageNumber > 1) {
-      setCurrentPageNumber(currentPageNumber - 1);
-    }
   };
 
   /**
@@ -667,67 +654,68 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
     replaceBrainContent(commandHistory, brainDef, cloned, extraCatalogs);
   }, [brainDef, getDefaultBrain, commandHistory, tileCatalogs]);
 
-  const handleBrainNameClick = () => {
-    if (brainDef) {
-      setBrainNameValue(brainDef.name());
-      setIsEditingBrainName(true);
-    }
-  };
-
-  const handleBrainNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setBrainNameValue(e.target.value);
-  };
-
-  const handleBrainNameBlur = () => {
-    const trimmedValue = brainNameValue.trim();
-    if (brainDef && trimmedValue && trimmedValue !== brainDef.name()) {
-      const command = new RenameBrainCommand(brainDef, trimmedValue);
-      commandHistory.executeCommand(command);
-    }
-    setIsEditingBrainName(false);
-  };
-
-  const handleBrainNameKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    // Stop propagation to prevent dialog shortcuts from interfering
-    e.stopPropagation();
-
-    if (e.key === "Enter") {
-      e.currentTarget.blur();
-    } else if (e.key === "Escape") {
-      setIsEditingBrainName(false);
-    }
-  };
-
-  const handlePageNameClick = () => {
-    if (currentPageDef) {
-      setPageNameValue(currentPageDef.name());
-      setIsEditingPageName(true);
-    }
-  };
-
-  const handlePageNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setPageNameValue(e.target.value);
-  };
-
-  const handlePageNameBlur = () => {
-    const trimmedValue = pageNameValue.trim();
-    if (currentPageDef && trimmedValue && trimmedValue !== currentPageDef.name()) {
-      const command = new RenamePageCommand(currentPageDef as BrainPageDef, trimmedValue);
-      commandHistory.executeCommand(command);
-    }
-    setIsEditingPageName(false);
-  };
-
-  const handlePageNameKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    // Stop propagation to prevent parent handlers from interfering
-    e.stopPropagation();
-
-    if (e.key === "Enter") {
-      e.currentTarget.blur();
-    } else if (e.key === "Escape") {
-      setIsEditingPageName(false);
-    }
-  };
+  // What the editor's menu holds, in the groups it stands in.
+  const brainActions: readonly (readonly BrainMenuAction[])[] = [
+    [
+      {
+        key: "load-default",
+        label: "Load Default Brain",
+        icon: <RotateCcw />,
+        isDisabled: !getDefaultBrain,
+        run: handleLoadDefault,
+      },
+      { key: "load-file", label: "Load Brain from File", icon: <Upload />, run: handleLoadFromFile },
+      {
+        key: "save-file",
+        label: "Save Brain to File",
+        icon: <Download />,
+        isDisabled: !brainDef,
+        run: handleSaveToFile,
+      },
+      {
+        key: "print",
+        label: "Print Brain",
+        icon: <Printer />,
+        isDisabled: !brainDef,
+        run: () => setIsPrintDialogOpen(true),
+      },
+    ],
+    [
+      { key: "copy", label: "Copy Brain", icon: <Copy />, isDisabled: !brainDef, run: handleCopyBrain },
+      {
+        key: "paste",
+        label: "Paste Brain",
+        icon: <ClipboardPaste />,
+        isDisabled: !brainDef || !hasBrainClipboard,
+        run: handlePasteBrain,
+      },
+    ],
+    [
+      {
+        key: "add-page-before",
+        label: "Add Page Before",
+        icon: (
+          <>
+            <ChevronLeft />
+            <Plus />
+          </>
+        ),
+        run: handleInsertPageBeforeCurrentClick,
+      },
+      {
+        key: "add-page-after",
+        label: "Add Page After",
+        icon: (
+          <>
+            <Plus />
+            <ChevronRight />
+          </>
+        ),
+        run: handleInsertPageAfterCurrentClick,
+      },
+    ],
+    [{ key: "delete-page", label: "Delete Page", icon: <Minus />, isDestructive: true, run: handleRemovePageClick }],
+  ];
 
   // The history chord, wherever in the editor it is pressed. A press whose
   // default a surface below has already prevented takes no step.
@@ -767,14 +755,13 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
       <Dialog open={isOpen} onOpenChange={onOpenChange} modal={!isDocsOpen}>
         <DialogContent
           {...{ [kEditorContentAttribute]: "" }}
-          // The editor centres itself in the viewport width the documentation
-          // panel leaves free, read from the --docs-panel-inset custom property
-          // the panel publishes (0% when it covers nothing), and in the height
-          // the soft keyboard leaves free, read the same way from
-          // --keyboard-inset (0px with no keyboard up). Both shapes give up the
-          // covered height, so the rules and the tile picker stay on screen
-          // alongside the keyboard.
-          className="left-0 top-0 translate-x-0 translate-y-0 h-[calc(100dvh-var(--keyboard-inset,0))] max-w-full p-2 gap-2 sm:left-[calc(50%-var(--docs-panel-inset,0%)*0.5)] sm:top-[calc(50%-var(--keyboard-inset,0)*0.5)] sm:translate-x-[-50%] sm:translate-y-[-50%] sm:max-w-[min(75%,100%-var(--docs-panel-inset,0%)-2rem)] sm:h-[calc(90%-var(--keyboard-inset,0)*0.9)] sm:p-4 sm:gap-3 flex flex-col bg-card border-2 border-border rounded-none sm:rounded-2xl overflow-hidden"
+          ref={setContent}
+          className={cn(
+            // What `kPutAwayAttribute` puts away is decided by the editor's own height.
+            "[container:brain-editor/size] flex flex-col bg-card overflow-hidden",
+            shape.window === "roomy" ? kRoomyDialogClasses : kFillingDialogClasses,
+            shape.window === "low" && "gap-1 border-0 p-1"
+          )}
           onInteractOutside={(e) => e.preventDefault()}
           onPointerDownOutside={(e) => e.preventDefault()}
           onFocusOutside={(e) => e.preventDefault()}
@@ -809,6 +796,11 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
           // through the discard confirmation when a modal session holds user
           // work.
           onEscapeKeyDown={(e) => {
+            // In a name being edited it takes the edit back, and closes nothing.
+            if (nameFieldHoldsKeyboard()) {
+              e.preventDefault();
+              return;
+            }
             const isInDocs = isDocsOpen && !document.activeElement?.closest(`[${kEditorContentAttribute}]`);
             if ((ruleIsMarked || armedTarget.target) && !isInDocs) {
               e.preventDefault();
@@ -832,361 +824,29 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
             className={`pointer-events-none absolute inset-x-0 top-0 ${kDialogChromeLayer} h-0.75`}
             style={{ background: brandStripBackground }}
           />
-          <DialogHeader className="border-b border-border pb-2 sm:pb-3">
-            <DialogDescription className="sr-only">
-              Edit brain pages, rules, and tiles. Use the toolbar to navigate pages, undo/redo, and manage the brain.
-            </DialogDescription>
-            <DialogTitle>
-              <div className="flex flex-wrap justify-center items-center gap-1.5 sm:gap-3">
-                {/* biome-ignore lint/a11y/useSemanticElements: refactoring to fieldset would require restructuring large JSX blocks */}
-                <div
-                  className="flex bg-muted rounded-lg p-1 border border-border"
-                  role="group"
-                  aria-label="Page name controls"
-                >
-                  <img
-                    src={staticAssetUrl("assets/brain/icons/page.svg")}
-                    alt="Page icon"
-                    className="h-8 w-8 bg-muted rounded-sm"
-                    aria-hidden="true"
-                  />
-                  <div className="flex items-center gap-1">
-                    {isEditingPageName ? (
-                      <>
-                        <Input
-                          value={pageNameValue}
-                          onChange={handlePageNameChange}
-                          onBlur={handlePageNameBlur}
-                          onKeyDown={handlePageNameKeyDown}
-                          autoFocus
-                          className="text-foreground font-semibold h-8 px-2 py-1 max-w-xs bg-background border-input"
-                        />
-                        <Button
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            handlePageNameBlur();
-                          }}
-                          className="h-8 w-8 min-w-8 p-0 rounded-sm"
-                          title="Save page name"
-                          aria-label="Save page name"
-                        >
-                          <Save className="h-4 w-4" aria-hidden="true" />
-                        </Button>
-                      </>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          className="text-foreground font-semibold cursor-pointer hover:bg-accent px-2 py-1 rounded bg-transparent"
-                          onClick={handlePageNameClick}
-                          title="Click to edit page name"
-                          aria-label={`Page name: ${currentPageDef ? currentPageDef.name() : "Page"}. Click to edit.`}
-                        >
-                          {currentPageDef ? currentPageDef.name() : "Page"}
-                        </button>
-                        <Button
-                          onClick={handlePageNameClick}
-                          className="h-8 w-8 bg-background hover:bg-muted text-muted-foreground hover:text-foreground rounded-md border border-border"
-                          title="Edit page name"
-                          aria-label="Edit page name"
-                        >
-                          <Pencil className="h-4 w-4" aria-hidden="true" />
-                        </Button>
-                      </>
-                    )}
-                  </div>
-                </div>
-                <div className="hidden sm:block grow" />
-                {/* biome-ignore lint/a11y/useSemanticElements: refactoring to fieldset would require restructuring large JSX blocks */}
-                <div
-                  className="flex bg-muted rounded-lg p-1 border border-border"
-                  role="group"
-                  aria-label="Brain name controls"
-                >
-                  <img
-                    src={staticAssetUrl("assets/brain/icons/brain2.svg")}
-                    alt="Brain icon"
-                    className="h-8 w-8 bg-muted rounded-sm"
-                    aria-hidden="true"
-                  />
-                  <div className="flex items-center gap-1">
-                    {isEditingBrainName ? (
-                      <>
-                        <Input
-                          value={brainNameValue}
-                          onChange={handleBrainNameChange}
-                          onBlur={handleBrainNameBlur}
-                          onKeyDown={handleBrainNameKeyDown}
-                          autoFocus
-                          className="text-foreground font-semibold h-8 px-2 py-1 max-w-xs bg-background border-input"
-                        />
-                        <Button
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            handleBrainNameBlur();
-                          }}
-                          className="h-8 w-8 min-w-8 p-0 rounded-sm"
-                          title="Save brain name"
-                          aria-label="Save brain name"
-                        >
-                          <Save className="h-4 w-4" aria-hidden="true" />
-                        </Button>
-                      </>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          className="text-foreground font-semibold cursor-pointer hover:bg-accent px-2 py-1 rounded bg-transparent"
-                          onClick={handleBrainNameClick}
-                          title="Click to edit brain name"
-                          aria-label={`Brain name: ${brainDef ? brainDef.name() : "Brain Editor"}. Click to edit.`}
-                        >
-                          {brainDef ? brainDef.name() : "Brain Editor"}
-                        </button>
-                        <Button
-                          onClick={handleBrainNameClick}
-                          className="h-8 w-8 bg-background hover:bg-muted text-muted-foreground hover:text-foreground rounded-md border border-border"
-                          title="Edit brain name"
-                          aria-label="Edit brain name"
-                        >
-                          <Pencil className="h-4 w-4" aria-hidden="true" />
-                        </Button>
-                      </>
-                    )}
-                  </div>
-                </div>
-                <div className="hidden sm:block grow" />
-                {/* biome-ignore lint/a11y/useSemanticElements: refactoring to fieldset would require restructuring large JSX blocks */}
-                <div
-                  className="flex items-center gap-2 bg-muted rounded-lg p-1 border border-border sm:mr-2"
-                  role="group"
-                  aria-label="Undo, redo, and panel controls"
-                >
-                  {toggleSidePanel && (
-                    <>
-                      <Button
-                        className="h-8 w-8 px-3 bg-secondary hover:bg-secondary/80 text-secondary-foreground rounded-md"
-                        onClick={toggleSidePanel}
-                        title={sidePanel?.label ?? "Side panel"}
-                        aria-label={sidePanelToggleLabel(sidePanel?.label)}
-                        aria-expanded={isSidePanelOpen}
-                        aria-controls={kSidePanelRegionId}
-                      >
-                        {sidePanel?.icon ?? <PanelLeft className="h-4 w-4" aria-hidden="true" />}
-                      </Button>
-                      <span className="w-px h-5 bg-border" aria-hidden="true" />
-                    </>
-                  )}
-                  {/* Undo and Redo keep the keyboard where the last step leaves them nothing to do. */}
-                  <Button
-                    className="h-8 w-8 px-3 bg-secondary hover:bg-secondary/80 text-secondary-foreground rounded-md aria-disabled:cursor-default aria-disabled:opacity-50"
-                    {...{ [kHistoryStepAttribute]: "undo" }}
-                    onClick={handleUndo}
-                    aria-disabled={!canUndo}
-                    title="Undo (Ctrl/Cmd+Z)"
-                    aria-label="Undo last action"
-                  >
-                    <Undo className="h-4 w-4" aria-hidden="true" />
-                  </Button>
-                  <Button
-                    className="h-8 w-8 px-3 bg-secondary hover:bg-secondary/80 text-secondary-foreground rounded-md aria-disabled:cursor-default aria-disabled:opacity-50"
-                    {...{ [kHistoryStepAttribute]: "redo" }}
-                    onClick={handleRedo}
-                    aria-disabled={!canRedo}
-                    title="Redo (Ctrl/Cmd+Shift+Z)"
-                    aria-label="Redo last undone action"
-                  >
-                    <Redo className="h-4 w-4" aria-hidden="true" />
-                  </Button>
-                  {toggleDocs && (
-                    <>
-                      <span className="w-px h-5 bg-border" aria-hidden="true" />
-                      <Button
-                        className="h-8 w-8 px-3 bg-secondary hover:bg-secondary/80 text-secondary-foreground rounded-md"
-                        onClick={toggleDocs}
-                        title="Documentation"
-                        aria-label="Toggle documentation panel"
-                        aria-expanded={isDocsOpen}
-                        aria-controls="docs-sidebar"
-                      >
-                        <BookOpen className="h-4 w-4" aria-hidden="true" />
-                      </Button>
-                    </>
-                  )}
-                </div>
-                {/* biome-ignore lint/a11y/useSemanticElements: refactoring to fieldset would require restructuring large JSX blocks */}
-                <div
-                  className="flex items-center gap-1 sm:gap-2 bg-muted rounded-lg p-1 border border-border"
-                  role="group"
-                  aria-label="Page navigation controls"
-                >
-                  <Button
-                    title="Previous Page"
-                    className="h-8 w-8 bg-background hover:bg-muted text-muted-foreground hover:text-foreground rounded-md border border-border"
-                    onClick={handlePrevPageClick}
-                    aria-label="Go to previous page"
-                    disabled={currentPageNumber <= 1}
-                  >
-                    <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-                  </Button>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <button
-                        type="button"
-                        className="flex items-center gap-1 px-3 h-8 text-sm font-medium text-muted-foreground hover:text-foreground whitespace-nowrap bg-background hover:bg-muted rounded-md border border-border cursor-pointer"
-                        aria-live="polite"
-                        aria-atomic="true"
-                        aria-label={`Page ${currentPageNumber} of ${totalPageCount}. Click to select a page.`}
-                      >
-                        {`Page ${currentPageNumber} of ${totalPageCount}`}
-                        <ChevronDown className="h-3 w-3 ml-1 text-muted-foreground" aria-hidden="true" />
-                      </button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent
-                      align="center"
-                      onCloseAutoFocus={handlePageMenuCloseAutoFocus}
-                      className="bg-popover border-border text-popover-foreground max-h-64 overflow-y-auto"
-                    >
-                      {brainDef
-                        ?.pages()
-                        .toArray()
-                        .map((page, index) => (
-                          <DropdownMenuItem
-                            key={`page-${page.name()}-${index}`}
-                            onClick={() => goToPageFromMenu(index + 1)}
-                            className={`cursor-pointer focus:bg-accent focus:text-accent-foreground ${
-                              index + 1 === currentPageNumber ? "bg-accent font-semibold" : ""
-                            }`}
-                          >
-                            <span className="text-muted-foreground text-xs w-6 text-right mr-2">{index + 1}</span>
-                            {page.name()}
-                          </DropdownMenuItem>
-                        ))}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                  <Button
-                    title="Next Page"
-                    className="h-8 w-8 bg-background hover:bg-muted text-muted-foreground hover:text-foreground rounded-md border border-border"
-                    onClick={handleNextPageClick}
-                    aria-label="Go to next page"
-                    disabled={currentPageNumber >= totalPageCount}
-                  >
-                    <ChevronRight className="h-4 w-4" aria-hidden="true" />
-                  </Button>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        title="Page Actions"
-                        className="h-8 w-8 bg-background hover:bg-muted text-muted-foreground hover:text-foreground rounded-md border border-border"
-                        variant="default"
-                        aria-label="Open page actions menu"
-                        aria-haspopup="menu"
-                      >
-                        <MoreVertical className="h-4 w-4" aria-hidden="true" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent
-                      align="end"
-                      onCloseAutoFocus={handlePageMenuCloseAutoFocus}
-                      className="bg-popover border-border text-popover-foreground"
-                    >
-                      <DropdownMenuItem
-                        onClick={handleLoadDefault}
-                        disabled={!getDefaultBrain}
-                        className="cursor-pointer focus:bg-accent focus:text-accent-foreground"
-                      >
-                        <div className="flex text-center items-center border rounded-md h-8 min-w-8 border-border">
-                          <RotateCcw className="h-4 grow mx-1" />
-                        </div>
-                        <span className="w-full">Load Default Brain</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onClick={handleLoadFromFile}
-                        className="cursor-pointer focus:bg-accent focus:text-accent-foreground"
-                      >
-                        <div className="flex text-center items-center border rounded-md h-8 min-w-8 border-border">
-                          <Upload className="h-4 grow mx-1" />
-                        </div>
-                        <span className="w-full">Load Brain from File</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onClick={handleSaveToFile}
-                        disabled={!brainDef}
-                        className="cursor-pointer focus:bg-accent focus:text-accent-foreground"
-                      >
-                        <div className="flex text-center items-center border rounded-md h-8 min-w-8 border-border">
-                          <Download className="h-4 grow mx-1" />
-                        </div>
-                        <span className="w-full">Save Brain to File</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onClick={() => setIsPrintDialogOpen(true)}
-                        disabled={!brainDef}
-                        className="cursor-pointer focus:bg-accent focus:text-accent-foreground"
-                      >
-                        <div className="flex text-center items-center border rounded-md h-8 min-w-8 border-border">
-                          <Printer className="h-4 grow mx-1" />
-                        </div>
-                        <span className="w-full">Print Brain</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator className="bg-border" />
-                      <DropdownMenuItem
-                        onClick={handleCopyBrain}
-                        disabled={!brainDef}
-                        className="cursor-pointer focus:bg-accent focus:text-accent-foreground"
-                      >
-                        <div className="flex text-center items-center border rounded-md h-8 min-w-8 border-border">
-                          <Copy className="h-4 grow mx-1" />
-                        </div>
-                        <span className="w-full">Copy Brain</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onClick={handlePasteBrain}
-                        disabled={!brainDef || !hasBrainClipboard}
-                        className="cursor-pointer focus:bg-accent focus:text-accent-foreground"
-                      >
-                        <div className="flex text-center items-center border rounded-md h-8 min-w-8 border-border">
-                          <ClipboardPaste className="h-4 grow mx-1" />
-                        </div>
-                        <span className="w-full">Paste Brain</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator className="bg-border" />
-                      <DropdownMenuItem
-                        onClick={handleInsertPageBeforeCurrentClick}
-                        className="cursor-pointer focus:bg-accent focus:text-accent-foreground"
-                      >
-                        <div className="flex text-center items-center border rounded-md h-8 border-border">
-                          <ChevronLeft className="h-4 w-4 ml-1" />
-                          <Plus className="h-4 w-4 mr-1" />
-                        </div>
-                        <span className="w-full">Add Page Before</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onClick={handleInsertPageAfterCurrentClick}
-                        className="cursor-pointer focus:bg-accent focus:text-accent-foreground"
-                      >
-                        <div className="flex text-center items-center border rounded-md h-8 border-border">
-                          <Plus className="h-4 w-4 ml-1" />
-                          <ChevronRight className="h-4 w-4 mr-1" />
-                        </div>
-                        <span className="w-full">Add Page After</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator className="bg-border" />
-                      <DropdownMenuItem
-                        onClick={handleRemovePageClick}
-                        className="cursor-pointer text-destructive focus:bg-destructive/10 focus:text-destructive"
-                      >
-                        <div className="flex text-center items-center border rounded-md h-8 min-w-8 border-border">
-                          <Minus className="h-4 grow mx-1" />
-                        </div>
-                        <span className="w-full">Delete Page</span>
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
-              </div>
-            </DialogTitle>
-          </DialogHeader>
+          <BrainEditorHeader
+            isSlim={isSlim}
+            brainDef={brainDef}
+            pageDef={currentPageDef as BrainPageDef | undefined}
+            pageNumber={currentPageNumber}
+            pageCount={totalPageCount}
+            commandHistory={commandHistory}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            docs={toggleDocs && { isOpen: isDocsOpen, toggle: toggleDocs }}
+            sidePanel={
+              toggleSidePanel && {
+                isOpen: isSidePanelOpen,
+                toggle: toggleSidePanel,
+                label: sidePanel?.label,
+                icon: sidePanel?.icon,
+              }
+            }
+            actions={brainActions}
+            onStepToPage={setCurrentPageNumber}
+            onChoosePage={goToPageFromMenu}
+            onPageMenuCloseAutoFocus={handlePageMenuCloseAutoFocus}
+          />
           {sidePanel ? (
             <div className={kSidePanelLayoutClasses}>
               {rulesRegion}
@@ -1197,11 +857,18 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
           ) : (
             rulesRegion
           )}
-          <DialogFooter className="pt-2 sm:pt-3 border-t border-border flex flex-row flex-wrap items-center gap-2 sm:justify-between">
+          <DialogFooter
+            {...{ [kPutAwayAttribute]: "picker" }}
+            className={
+              isSlim
+                ? "flex-row items-center justify-between gap-2 sm:justify-between"
+                : "pt-3 border-t border-border flex-row flex-wrap items-center gap-2 sm:justify-between"
+            }
+          >
             <div className="flex items-center gap-2 min-w-0">
               <span className="text-xs text-muted-foreground whitespace-nowrap">{Math.round(zoom * 100)}%</span>
               <Slider
-                className="w-32"
+                className={isSlim ? "h-10 w-24" : "w-32"}
                 min={0.5}
                 max={3}
                 step={0.1}
