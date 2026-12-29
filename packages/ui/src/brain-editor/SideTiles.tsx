@@ -19,8 +19,9 @@ interface SideTilesProps {
  * The tiles of one side of a rule on a common baseline, with a panel behind each
  * group of them that belongs together; nothing for a side holding no tile. The
  * box is as tall as the largest tile whatever it holds, and the panels reach 7px
- * past it above and below. Each tile stands in a grid column of its own, and a
- * panel, laid out of flow, spans the columns of its tiles.
+ * past it above and below. Each tile stands in a grid column of its own, as wide
+ * as the tile whatever room there is, so a box around the side is never narrower
+ * than its tiles. A panel, laid out of flow, spans the columns of its tiles.
  */
 export function SideTiles({ side, tileCount, associations, children }: SideTilesProps) {
   if (tileCount === 0) return null;
@@ -28,7 +29,7 @@ export function SideTiles({ side, tileCount, associations, children }: SideTiles
   return (
     <div
       className={`relative mx-1 grid ${kTileRowHeight} shrink-0 items-end gap-x-2`}
-      style={{ gridTemplateColumns: `repeat(${tileCount}, auto)` }}
+      style={{ gridTemplateColumns: `repeat(${tileCount}, max-content)` }}
     >
       {associations.map(({ from, to }) => (
         <div
