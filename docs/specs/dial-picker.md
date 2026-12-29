@@ -15,6 +15,9 @@ fits the armed position and taps one to place it. A bar above the arc holds the
 controls that act on a placed tile. The dial picker replaces the candidate
 strip. How it is built is described in `docs/devs/dial-picker.md`.
 
+A whole rule has a bar as well, in the same place and without the dial: the RULE
+BAR. It is agreed design and is not built yet.
+
 Terms:
 
 - ARMED POSITION: the place in a rule the next chosen tile goes, with its side
@@ -22,6 +25,10 @@ Terms:
   tile arms Replace on it; a rule the user inserts is armed at the end of its
   WHEN side.
 - MARKED TILE: the placed tile the bar acts on, ringed in its rule.
+- MARKED RULE: the rule the rule bar acts on, ringed among the rules. One thing
+  is marked at a time, a tile or a rule.
+- A RULE'S NUMBER: the round handle at the head of a rule, which shows its
+  number.
 - KEYBOARD RING: the ring on the one dial tile that Enter places.
 
 Every measurement below is a starting value, to be tuned in the running editor.
@@ -190,14 +197,104 @@ tile's place, as at Replace.
 ### Closing
 
 Close, Escape, or a tap on the empty desk closes the picker. A page switch and
-the removal of the armed rule close it too. The keyboard moving elsewhere in the
-editor leaves the picker open.
+the removal of the armed rule close it too. Marking a rule puts the rule bar in
+its place. The keyboard moving elsewhere in the editor leaves the picker open.
 
 Undo and redo leave the picker open. After the step the end of the same side is
 armed, with its last tile marked at After. Where the step takes the armed rule
 away or shows another page, the picker closes. Any other edit that adds a tile to
 the armed side or takes one out, made past the picker, arms the end of the side
 as well.
+
+## The rule bar
+
+The rule bar acts on the marked rule. Marking a rule is picking it up: the two
+are one state, in which the rule can be moved step by step.
+
+- A tap on a rule's number, or Enter or Space on it, marks the rule and opens
+  the rule bar, whether or not the picker is open. A tap on the number of the
+  marked rule lets it go.
+- Marking a rule ends the arming of a position, and arming a position lets the
+  marked rule go.
+- Dragging a number moves its rule by hand, as an undo step of its own. The
+  marked rule stays marked, with its open steps closed before the drag. Dragging
+  any other rule marks nothing and lets the marked rule go.
+- The trigger word (WHEN, ELSE or THEN) keeps its own switch in the rule. It is
+  not in the rule bar.
+
+### Look
+
+- The dial slides away and the bar drops to the bottom of the rules area, so the
+  rules around the marked one stay in view.
+- The marked rule is ringed. Its number wears the movement markers, one for each
+  step the rule can take. The rules nested under it wear a fainter ring, since
+  they move with it.
+- The rules list keeps room for the bar below its last rule, and shows the marked
+  rule after every step.
+- Moved rules glide to their places. Under reduced motion they jump.
+
+### Controls
+
+Each control stands where its counterpart for a tile does, from left to right:
+
+| Control | Effect |
+| --- | --- |
+| Delete | takes out the rule, with its nested rules |
+| Move up, Move down | trades places with the rule before or after it at its own level |
+| Bring out | moves the rule out of its parent, to stand just after it |
+| Tuck under | nests the rule under the rule above it at its own level |
+| "..." | opens the rule's menu |
+| Close | lets the rule go |
+
+The four arrows take the place of Before / Replace / After. Each is disabled
+where the rule cannot take that step.
+
+The menu holds New rule above, New rule below, Copy, Cut, Paste above and Paste
+below. The two pastes are there only while a rule is on the clipboard. A
+right-click, or a long press that does not move, on any rule's number marks that
+rule and opens the same menu.
+
+The rule bar is the same on a phone. There it is the only visible way to delete,
+copy, paste, insert and move a rule without dragging.
+
+### What each action leaves marked
+
+- A step leaves the rule marked, and so does Copy.
+- Delete and Cut mark the rule that now has the number of the one taken out, or
+  the last rule where none has. With no rule left, the bar closes.
+- Paste marks the pasted rule, the first one where the clipboard holds several.
+- New rule arms the new rule's WHEN side, which brings the dial back.
+
+### Letting go and undo
+
+- All steps taken while a rule is marked are one undo step. It is closed when the
+  rule is let go or any other edit is made.
+- Enter, Close, a tap elsewhere, marking something else and a page switch let the
+  rule go where it stands. They keep its steps.
+- The keyboard moving elsewhere in the editor leaves the rule marked.
+- Escape takes back the steps still open, which puts the rule back where it was
+  marked, and closes the bar.
+- Undo while steps are open puts the rule back and leaves it marked. Redo then
+  takes the steps again.
+- Any other undo or redo leaves the rule marked where it still stands, and closes
+  the bar where it is gone. The toolbar's buttons and the keys do the same.
+
+### Keys
+
+Marking a rule puts the keyboard on its number. Tab reaches the bar's controls,
+where Enter and Space press the control.
+
+| Key | Effect |
+| --- | --- |
+| Up, Down | move the rule up or down |
+| Left, Right | bring the rule out, or tuck it under the rule above |
+| Enter | lets the rule go |
+| Escape | puts the rule back and closes the bar |
+| Delete, Backspace | delete the rule |
+| Cmd/Ctrl+C, Cmd/Ctrl+X | copy or cut the rule |
+| Cmd/Ctrl+V | pastes below the rule |
+| Cmd/Ctrl+Enter | puts a new rule below the rule |
+| Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z, Cmd/Ctrl+Y | undo and redo |
 
 ## Search
 
@@ -226,7 +323,8 @@ leaves the picker open at the same position.
 ## Keyboard
 
 The picker's keys act only while the keyboard is in the picker. Tab goes through
-the bar, the dial (one stop), the search button and the group names.
+the bar, the dial (one stop), the search button and the group names. The keys of
+a marked rule are listed under The rule bar.
 
 The keyboard ring stands on the first tile whenever the dial returns to the
 start of the list. Turning the dial by hand drops the ring. The next Left, Right
@@ -256,6 +354,8 @@ Down do nothing, since the matches stand in no groups.
 - The status region reads the number of tiles offered or matched, each
   placement, and the line shown where no tile fits.
 - Delete, Before / Replace / After and the menu name the tile they act on.
+- The rule bar's controls name the rule they act on by its number. The page
+  announces where the rule stands as it is marked and after each step.
 
 ## Phone
 
@@ -265,7 +365,8 @@ header and footer, the keyboard and the dial all up, roughly 25 px would stay
 for the rule. While searching on a phone, the editor's header and footer and
 the picker's bar are therefore put away; they return when the search ends.
 
-Arming a position by touch raises no on-screen keyboard. Opening search does.
+Arming a position or marking a rule by touch raises no on-screen keyboard.
+Opening search does.
 
 Whether the dial serves phones at all is decided on a real phone. If it does
 not, phones get a control of their own over the same logic.
@@ -295,6 +396,22 @@ unless they start with `packages/`.
 | A tile's face, shared by a placed tile and the dial | `TileFace.tsx` |
 | The bar, the search box and the dial in the editor | `TilePicker.tsx` |
 
+The rule bar is a component of its own in the same dock. It stands on what the
+editor has for a rule:
+
+| Concern | Home |
+| --- | --- |
+| The marked rule and the steps it can take | `RulePickupContext.tsx` |
+| Taking a step, gathering steps into one undo step, letting go, announcing | `BrainPageEditor.tsx` |
+| Letting go as the page goes away | `rule-pickup-release.ts` |
+| Keys to steps and operations | `page-grid-model.ts` |
+| Undo and redo keys | `history-shortcut.ts` |
+| The number, its tap and its menu, and delete, copy, cut, paste and insert | `BrainRuleEditor.tsx` |
+| The movement markers | `rule-move-marker.ts` |
+| Dragging a number | `hooks/useRuleDrag.ts` |
+| The rule clipboard | `rule-clipboard.ts` |
+| The bar's round buttons | `StripBarButton.tsx` |
+
 ## Where each piece of the candidate strip goes
 
 | Candidate strip | Dial picker |
@@ -315,7 +432,8 @@ Dragging placed tiles is unaffected.
 
 ## Scope
 
-The picker offers tiles and acts on the marked tile. The assistant is a
+The picker offers tiles and acts on the marked tile, and the rule bar acts on the
+marked rule. The assistant is a
 separate surface with its own spec (`docs/specs/assistant.md`).
 
 ## Testing
@@ -328,6 +446,9 @@ separate surface with its own spec (`docs/specs/assistant.md`).
   never places; what each key does, and that Enter after a turn by hand rings
   before it places; what opens, narrows and ends a search; what closes the
   picker and what leaves it open.
+- RULE BAR: which steps are offered where a rule stands; what each action leaves
+  marked; that the steps of one marking undo as one; that Escape puts the rule
+  back, and that letting it go any other way keeps its steps.
 - No test pins a list of suggestions, a label, or any other display prose.
 
 ## Rulings
@@ -343,6 +464,10 @@ All 2026-12-28.
 - This spec replaces the lens picker (`docs/specs/lens-picker.md`).
 - UNDO AND REDO leave the picker open, at the end of the same side.
 - The picker does not absorb the assistant.
+- A RULE'S NUMBER MARKS THE RULE, and the bar switches to it. Marking is the
+  pickup, not a second state beside it.
+- THE RULE'S FURTHER ACTIONS are in "...", not on the dial. A dial would cover
+  the rules a rule moves past.
 
 ## Deferred
 
