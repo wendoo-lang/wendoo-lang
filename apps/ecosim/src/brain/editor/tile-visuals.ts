@@ -48,7 +48,7 @@ export const tileVisuals = new Map<string, Partial<TileVisual>>([
   [mkControlFlowTileId(CoreControlFlowId.OpenParen), { iconUrl: `${ICON_BASE}/open-paren.svg` }],
   [mkControlFlowTileId(CoreControlFlowId.CloseParen), { iconUrl: `${ICON_BASE}/close-paren.svg` }],
   // Variable Factories
-  [mkVariableFactoryTileId(CoreVariableFactoryId.Boolean), { iconUrl: `${ICON_BASE}/switch.svg` }],
+  [mkVariableFactoryTileId(CoreVariableFactoryId.Boolean), { iconUrl: `${ICON_BASE}/boolean.svg` }],
   [mkVariableFactoryTileId(CoreVariableFactoryId.Number), { iconUrl: `${ICON_BASE}/number.svg` }],
   [mkVariableFactoryTileId(CoreVariableFactoryId.String), { iconUrl: `${ICON_BASE}/text.svg` }],
   [mkVariableFactoryTileId(EcosimTypeIds.Vector2), { label: "create a vector2 variable", iconUrl: `${ICON_BASE}/vector2.svg` }],
@@ -57,8 +57,8 @@ export const tileVisuals = new Map<string, Partial<TileVisual>>([
   [mkLiteralFactoryTileId(CoreLiteralFactoryId.Number), { iconUrl: `${ICON_BASE}/number.svg` }],
   [mkLiteralFactoryTileId(CoreLiteralFactoryId.String), { iconUrl: `${ICON_BASE}/text.svg` }],
   // Well-known Literals
-  [mkLiteralTileId(CoreTypeIds.Boolean, "true"), { iconUrl: `${ICON_BASE}/switch_on.svg` }],
-  [mkLiteralTileId(CoreTypeIds.Boolean, "false"), { iconUrl: `${ICON_BASE}/switch_off.svg` }],
+  [mkLiteralTileId(CoreTypeIds.Boolean, "true"), { iconUrl: `${ICON_BASE}/true.svg` }],
+  [mkLiteralTileId(CoreTypeIds.Boolean, "false"), { iconUrl: `${ICON_BASE}/false.svg` }],
   [mkLiteralTileId(CoreTypeIds.Nil, "nil"), { iconUrl: `${ICON_BASE}/nil.svg` }],
   // Modifiers
   // Parameters
@@ -96,4 +96,6 @@ export const tileVisuals = new Map<string, Partial<TileVisual>>([
   // Field Accessors
   [mkAccessorTileId(EcosimTypeIds.Vector2, "x"), { iconUrl: `${ICON_BASE}/vector2_x.svg` }],
   [mkAccessorTileId(EcosimTypeIds.Vector2, "y"), { iconUrl: `${ICON_BASE}/vector2_y.svg` }],
+  [mkAccessorTileId(EcosimTypeIds.ActorRef, "energy pct"), { iconUrl: `${ICON_BASE}/energy_pct.svg` }],
+  [mkAccessorTileId(EcosimTypeIds.ActorRef, "id"), { iconUrl: `${ICON_BASE}/id.svg` }],
 ]);

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M10.1 56.1A43 43 0 0 0 89.9 56.1" stroke="#fff" stroke-width="22.2"/>
+  <circle cx="50" cy="35" r="26" fill="#fff" stroke="#fff" stroke-width="10.2"/>
+  <path d="M10.1 56.1A43 43 0 0 0 89.9 56.1" stroke="#393939" stroke-width="15.4"/>
+  <path d="M10.1 56.1A43 43 0 0 0 89.9 56.1" stroke="#1f2747" stroke-width="12"/>
+  <circle cx="50" cy="35" r="26" fill="#5b606e" stroke="#393939" stroke-width="3.4"/>
+  <path d="M31.28 46.7A22.36 22.36 0 0 0 64.3 52.16A27.3 27.3 0 0 1 31.28 46.7Z" fill="#000" opacity=".22"/>
+  <ellipse cx="58.32" cy="18.88" rx="7.8" ry="3.38" fill="#fff" opacity=".45" transform="rotate(24 58.32 18.88)"/>
+  <ellipse cx="41.18" cy="32" rx="7.84" ry="9.31" fill="#fff" stroke="#393939" stroke-width="1.96"/>
+  <circle cx="43.14" cy="33.47" r="3.234" fill="#393939"/>
+  <ellipse cx="58.82" cy="32" rx="7.84" ry="9.31" fill="#fff" stroke="#393939" stroke-width="1.96"/>
+  <circle cx="56.86" cy="33.47" r="3.234" fill="#393939"/>
+  <path d="M10.1 56.1A43 43 0 0 0 63.3 80.9" stroke="#5ee078" stroke-width="12"/>
+</svg>

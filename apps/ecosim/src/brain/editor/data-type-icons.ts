@@ -3,7 +3,7 @@ import { ICON_BASE } from "@/brain/icon-base";
 import { EcosimTypeIds } from "@/brain/type-system";
 
 export const dataTypeIconMap = new Map<string, string>([
-  [CoreTypeIds.Boolean, `${ICON_BASE}/switch.svg`],
+  [CoreTypeIds.Boolean, `${ICON_BASE}/boolean.svg`],
   [CoreTypeIds.Number, `${ICON_BASE}/number.svg`],
   [CoreTypeIds.String, `${ICON_BASE}/text.svg`],
   [EcosimTypeIds.Vector2, `${ICON_BASE}/vector2.svg`],
