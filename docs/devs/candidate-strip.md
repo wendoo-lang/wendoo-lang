@@ -33,6 +33,29 @@ in `.github/instructions/ui.instructions.md` ("When the candidate strip's panel
 stands"). A position whose panel closes holds nothing of the strip, so the
 arming ends.
 
+## The Best-Next Row
+
+The best-next row holds the six leading tiles of the offering. The offering is
+ranked by tile kind, then by the layer a tile is defined at
+(`categoryPriorityCandidateRanker`), and the groups below the row keep that
+order. On a WHEN side, while nothing is typed, the row takes its six after
+`orderBestNext` applies these rules:
+
+- Comparisons come before arithmetic operators.
+- AND and OR come before comparisons, except where an ordering comparison (less
+  than, greater than and their or-equal forms) fits directly. The value so far
+  is then not yet true or false, so comparing it is the likely next step, and
+  comparisons lead.
+- Where a boolean literal fits directly, the literals and variables read
+  through their fields come before the other literals and variables and before
+  every tile that fits by conversion. A value is read through its fields when a
+  catalog holds an accessor tile for its type. Such a value cannot be the answer
+  itself, so it begins a condition. On an empty WHEN side sensors still lead.
+
+Operators that fit directly stay ahead of operators that fit by conversion. The
+DO side takes the first six of the ranking as it stands, and typed text takes
+the six best matches.
+
 ## Choosing a Tile
 
 A tap on a chip places its tile, and so does a chip dragged onto the armed rule.

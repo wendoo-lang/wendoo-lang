@@ -1,7 +1,8 @@
 /**
  * Pins the candidate strip's decision logic: what the oracle's suggestions
  * flatten into, how filter text ranks the offering, how the default ranker
- * orders the offering by category priority and then by provenance, which
+ * orders the offering by category priority and then by provenance, how the
+ * best-next row orders operators and values on a WHEN side, which
  * candidate leads the offering, that typed digits, a `$name` and an unknown
  * word offer no chip, that a later word of a label reaches its tile, that an
  * operator symbol reaches its operator, and that matching folds the query and
@@ -27,7 +28,7 @@ import {
   percentFormat,
   RuleSide,
 } from "@wendoo/core/brain";
-import { __test__createBrainServices, __test__mkShaperTileDef } from "@wendoo/core/brain/__test__";
+import { __test__appendTile, __test__createBrainServices, __test__mkShaperTileDef } from "@wendoo/core/brain/__test__";
 import {
   buildInsertionContext,
   suggestTiles,
@@ -39,12 +40,15 @@ import { BrainDef, type BrainRuleDef } from "@wendoo/core/brain/model";
 import {
   BrainTileActuatorDef,
   type BrainTileFactoryDef,
+  BrainTileLiteralDef,
   BrainTileModifierDef,
   BrainTileSensorDef,
   BrainTileShaperDef,
-  type BrainTileVariableDef,
+  BrainTileVariableDef,
+  createAccessorTileDef,
   manufactureLiteralTile,
   manufactureVariableTile,
+  TileCatalog,
 } from "@wendoo/core/brain/tiles";
 import {
   bag,
@@ -79,11 +83,13 @@ import {
   kBestNextBandKey,
   leadStripCandidate,
   leadStripCursor,
+  orderBestNext,
   resolveStripOffering,
   type StripCandidate,
   stripOptionId,
   tileCandidateGroup,
   toCandidateEntries,
+  typesReadThroughFields,
   visibleStripOptions,
 } from "./candidate-strip-model";
 import { kBestNextCandidateCount } from "./hooks/useCandidateStrip";
@@ -902,6 +908,138 @@ describe("categoryPriorityCandidateRanker provenance", () => {
     assert.equal(candidateProvenanceBand(coreTile(seeTileIds.exact), provenanceContext), "application");
     assert.equal(candidateProvenanceBand(coreTile(provenanceSensorTileIds.project), provenanceContext), "application");
     assert.equal(candidateProvenanceBand(coreTile(provenanceSensorTileIds.library), provenanceContext), "library");
+  });
+});
+
+describe("orderBestNext", () => {
+  /** The operators and values the order assertions compare, by tile id. */
+  const operatorIds = {
+    and: mkOperatorTileId(CoreOpId.And),
+    equal: mkOperatorTileId(CoreOpId.EqualTo),
+    less: mkOperatorTileId(CoreOpId.LessThan),
+    greater: mkOperatorTileId(CoreOpId.GreaterThan),
+    add: mkOperatorTileId(CoreOpId.Add),
+  };
+  let one: BrainTileLiteralDef;
+  let yes: BrainTileLiteralDef;
+  /** A literal and a variable of a struct type an accessor tile reads a number field of. */
+  let animalLiteral: BrainTileLiteralDef;
+  let animalVariable: BrainTileVariableDef;
+  /** A variable of a struct type no accessor tile reads. */
+  let opaqueVariable: BrainTileVariableDef;
+  let accessorCatalog: ITileCatalog;
+
+  before(() => {
+    const animalType = services.runtime.types.addStructType("StripAnimal", {
+      atomId: 4920,
+      fields: List.from([{ name: "energy", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
+    });
+    const opaqueType = services.runtime.types.addStructType("StripOpaque", { atomId: 4921, fields: List.empty() });
+    one = new BrainTileLiteralDef(CoreTypeIds.Number, 1, {}, services);
+    yes = new BrainTileLiteralDef(CoreTypeIds.Boolean, true, {}, services);
+    animalLiteral = new BrainTileLiteralDef(animalType, null, { valueLabel: "strip-animal" }, services);
+    animalVariable = new BrainTileVariableDef("strip.pet", "pet", animalType, "strip-pet");
+    opaqueVariable = new BrainTileVariableDef("strip.box", "box", opaqueType, "strip-box");
+    accessorCatalog = new TileCatalog();
+    accessorCatalog.registerTileDef(createAccessorTileDef(animalType, "energy", CoreTypeIds.Number));
+  });
+
+  /** The ranked offering after `tiles` on `side`, in a brain holding the values above, and the row's order of it. */
+  function orderedAfter(side: RuleSide, tiles: readonly IBrainTileDef[], filter = "") {
+    const brain = BrainDef.emptyBrainDef(services);
+    for (const tileDef of [one, yes, animalLiteral, animalVariable, opaqueVariable]) {
+      brain.catalog().registerTileDef(tileDef);
+    }
+    const ruleDef = brain.pages().get(0).children().get(0) as BrainRuleDef;
+    for (const tileDef of tiles) __test__appendTile(ruleDef.side(side), tileDef);
+    const catalogs = List.from<ITileCatalog>([services.edit.tiles, accessorCatalog, brain.catalog()]).asReadonly();
+    const context = buildInsertionContext({ side, existingTiles: ruleDef.side(side).tiles(), ruleDef });
+    const target: ArmedTileTarget = { ruleDef, side, mode: "append", onTileSelected: () => true };
+    const ranked = categoryPriorityCandidateRanker(
+      buildStripCandidates(suggestTiles(context, catalogs, services), stripLabel),
+      target
+    );
+    const { visible } = resolveStripOffering(ranked, filter, foldText);
+    return { ranked, visible, ordered: orderBestNext(visible, filter, target, typesReadThroughFields(catalogs)) };
+  }
+
+  const idsOf = (candidates: readonly StripCandidate[]) => candidates.map((c) => c.tileDef.tileId);
+
+  /** Asserts that every one of `tileIds` is offered, in that relative order. */
+  function assertOrder(candidates: readonly StripCandidate[], ...tileIds: string[]): void {
+    assert.deepEqual(
+      idsOf(candidates).filter((tileId) => tileIds.includes(tileId)),
+      tileIds
+    );
+  }
+
+  test("after a number inside a condition, comparisons come before AND, and AND before arithmetic", () => {
+    const { ordered } = orderedAfter(RuleSide.When, [coreTile(seeTileIds.exact), coreTile(operatorIds.and), one]);
+
+    assertOrder(ordered, operatorIds.less, operatorIds.and, operatorIds.add);
+    assertOrder(ordered, operatorIds.greater, operatorIds.and, operatorIds.add);
+    assertOrder(ordered, operatorIds.equal, operatorIds.and, operatorIds.add);
+  });
+
+  test("after a finished condition, AND comes before comparisons", () => {
+    const { ordered } = orderedAfter(RuleSide.When, [coreTile(seeTileIds.exact)]);
+
+    assertOrder(ordered, operatorIds.and, operatorIds.equal);
+  });
+
+  test("where a boolean fits, values with fields come before every other value and every conversion", () => {
+    const { ordered } = orderedAfter(RuleSide.When, [coreTile(seeTileIds.exact), coreTile(operatorIds.and)]);
+
+    assertOrder(ordered, animalLiteral.tileId, yes.tileId, one.tileId);
+    assertOrder(ordered, animalVariable.tileId, yes.tileId, one.tileId);
+    const values = new Set([animalLiteral.tileId, animalVariable.tileId]);
+    const firstOtherConversion = ordered.findIndex((c) => c.viaConversion && !values.has(c.tileDef.tileId));
+    assert.ok(firstOtherConversion > idsOf(ordered).indexOf(animalVariable.tileId));
+  });
+
+  test("a struct value no accessor reads is not moved up", () => {
+    const { ordered } = orderedAfter(RuleSide.When, []);
+
+    assertOrder(ordered, yes.tileId, opaqueVariable.tileId);
+  });
+
+  test("sensors still lead an empty WHEN side, ahead of values with fields", () => {
+    const { ordered } = orderedAfter(RuleSide.When, []);
+
+    const lastSensor = ordered.reduce((last, c, index) => (c.group === "sensor" ? index : last), -1);
+    assert.ok(lastSensor >= 0);
+    assert.ok(lastSensor < idsOf(ordered).indexOf(animalLiteral.tileId));
+    assertOrder(ordered, animalLiteral.tileId, yes.tileId);
+  });
+
+  test("where no boolean fits directly, a value with fields stays behind the values that fit directly", () => {
+    const { ordered } = orderedAfter(RuleSide.When, [one, coreTile(operatorIds.less)]);
+
+    assertOrder(ordered, one.tileId, animalLiteral.tileId);
+    assertOrder(ordered, one.tileId, animalVariable.tileId);
+  });
+
+  test("the DO side keeps the ranked order", () => {
+    for (const tiles of [[], [one]]) {
+      const { ranked, ordered } = orderedAfter(RuleSide.Do, tiles);
+
+      assert.deepEqual(idsOf(ordered), idsOf(ranked));
+    }
+  });
+
+  test("typed text keeps the best match first", () => {
+    const { visible, ordered } = orderedAfter(RuleSide.When, [one], "t");
+
+    assert.ok(visible.length > 1);
+    assert.deepEqual(idsOf(ordered), idsOf(visible));
+  });
+
+  test("the row's order offers the same tiles and leaves the ranked offering the groups read as it was", () => {
+    const { ranked, visible, ordered } = orderedAfter(RuleSide.When, [one]);
+
+    assert.notDeepEqual(idsOf(ordered), idsOf(visible));
+    assert.deepEqual(idsOf(visible), idsOf(ranked));
+    assert.deepEqual(new Set(ordered), new Set(ranked));
   });
 });
 

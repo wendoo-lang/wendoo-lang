@@ -72,18 +72,25 @@ What is offered is the oracle's answer, from `suggestTiles`.
 
 ### Suggestion order
 
-The suggestions take the candidate strip's ranking with two refinements. They
-apply to the suggestions only; groups keep their order.
+The suggestions take the candidate strip's ranking with the rules below. They
+apply to the suggestions on a WHEN side; the DO side takes the ranking as it
+stands, and groups keep their order.
 
-- Comparison operators come before arithmetic operators.
-- On a WHEN side, at a position that takes a boolean, the values a condition
-  usually starts from come first. In ecosim these are `me` and `it`. Core names
-  no app's tiles, so a general fact has to pick these values out (see Open
-  decisions).
+- COMPARISONS come before arithmetic operators.
+- AND and OR come before comparisons, except where an ordering comparison (less
+  than, greater than and their or-equal forms) fits directly. The value so far
+  is then not yet true or false, so comparing it is the likely next step, and
+  comparisons lead.
+- VALUES READ THROUGH THEIR FIELDS come before the other literals and variables,
+  and before every tile that fits by conversion, where a boolean literal fits
+  directly. A value is one of these when a catalog holds an accessor tile for
+  its type. It cannot be the answer itself, so it begins a condition. In ecosim
+  these are `me`, `it`, actor variables and position values such as `origin`. On
+  an empty WHEN side sensors still lead.
 
 Replaying ecosim's shipped brains tile by tile (386 placements), the tile used
-is among the first six 89% of the time with the candidate strip's order and 96%
-with this one.
+is among the first six 89% of the time (345) with the ranking alone and 96%
+(372) with these rules.
 
 ## Turning
 
@@ -304,10 +311,6 @@ All 2026-12-28.
 
 ## Open decisions
 
-- CONDITION STARTERS: which general fact picks out the values a condition
-  usually starts from, and where it is declared. The oracle's answer also does
-  not say that a position takes a boolean, so the suggestion order needs that
-  fact from somewhere too.
 - UNDO AND REDO: in the candidate strip they end the arming, which here would
   close the picker and break "open until closed". Keeping it open means finding
   the position again in the changed rule. Lean: keep it open at the end of the

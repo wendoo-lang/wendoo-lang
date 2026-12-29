@@ -2,6 +2,7 @@ import { List, type ReadonlyList } from "@wendoo/core";
 import { type IBrainTileDef, type ITileCatalog, RuleSide } from "@wendoo/core/brain";
 import { buildInsertionContext, suggestTiles, type TileSuggestion } from "@wendoo/core/brain/language-service";
 import type { BrainRuleDef } from "@wendoo/core/brain/model";
+import type { TypeId } from "@wendoo/core/runtime";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   type ArmedTileTarget,
@@ -18,11 +19,13 @@ import {
   type CandidateSubcategory,
   categoryPriorityCandidateRanker,
   groupStripCandidates,
+  orderBestNext,
   positionTakesLiteralOfType,
   resolveStripOffering,
   type StripCandidate,
   shouldOrderPagesFirst,
   toCandidateEntries,
+  typesReadThroughFields,
 } from "../candidate-strip-model";
 import { takenLiteralNamesAround } from "../literal-naming";
 import { literalForkSeed, type StripCommand, StripCommandKinds, stripCommands } from "../strip-commands";
@@ -67,7 +70,10 @@ export interface CandidateStripSection extends Omit<CandidateSection, "candidate
 
 /** The offering at the armed position plus the filter and commit surface the strip renders. */
 export interface CandidateStripState {
-  /** The leading cross-category entries, capped at {@link kBestNextCandidateCount}. */
+  /**
+   * The leading cross-category entries, capped at {@link kBestNextCandidateCount}:
+   * in {@link orderBestNext}'s order, or best match first once text is typed.
+   */
   readonly bestNext: readonly CandidateEntry[];
   /** The filtered offering partitioned into accordion sections. */
   readonly sections: readonly CandidateStripSection[];
@@ -145,8 +151,8 @@ export function useCandidateStrip({
   const foldText = useCallback((text: string) => localizer.foldForSearch(text), [localizer]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: revision and commitCounter are intentional re-query signals
-  const { candidates, pagesFirst } = useMemo(() => {
-    if (!target) return { candidates: [] as StripCandidate[], pagesFirst: false };
+  const { candidates, pagesFirst, fieldTypes } = useMemo(() => {
+    if (!target) return { candidates: [] as StripCandidate[], pagesFirst: false, fieldTypes: new Set<TypeId>() };
     const tileSet = target.side === RuleSide.When ? ruleDef.when() : ruleDef.do();
     const existingTiles = tileSet.tiles();
     // Insert and replace targets are asked over the tiles before their index;
@@ -168,6 +174,7 @@ export function useCandidateStrip({
     return {
       candidates: buildStripCandidates(result, labelOf),
       pagesFirst: shouldOrderPagesFirst(existingTiles.toArray(), positionIndex),
+      fieldTypes: typesReadThroughFields(catalogs),
     };
   }, [ruleDef, target, catalogs, brainServices, labelOf, revision, commitCounter]);
 
@@ -185,7 +192,10 @@ export function useCandidateStrip({
   const offering = useMemo(() => resolveStripOffering(ranked, filter, foldText), [ranked, filter, foldText]);
   const { offered, visible } = offering;
 
-  const bestNext = useMemo(() => toCandidateEntries(visible.slice(0, kBestNextCandidateCount)), [visible]);
+  const bestNext = useMemo(
+    () => toCandidateEntries(orderBestNext(visible, filter, target, fieldTypes).slice(0, kBestNextCandidateCount)),
+    [visible, filter, target, fieldTypes]
+  );
   const sections = useMemo(() => {
     const matchesByGroup = new Map(
       groupStripCandidates(visible, pagesFirst).map((section) => [section.key, section.candidates])

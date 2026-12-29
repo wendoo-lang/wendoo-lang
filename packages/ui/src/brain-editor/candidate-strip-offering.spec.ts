@@ -24,12 +24,12 @@ import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 import { List } from "@wendoo/core";
 import type { BrainServices, ITileCatalog } from "@wendoo/core/brain";
-import { RuleSide } from "@wendoo/core/brain";
+import { mkOperatorTileId, RuleSide } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import { buildInsertionContext, suggestTiles } from "@wendoo/core/brain/language-service";
 import { BrainCommandHistory, type BrainPageDef, type BrainRuleDef } from "@wendoo/core/brain/model";
 import { BrainTileLiteralDef } from "@wendoo/core/brain/tiles";
-import { CoreHostActions, CoreTypeIds, mkSensorTileId } from "@wendoo/core/runtime";
+import { CoreHostActions, CoreOpId, CoreTypeIds, mkSensorTileId } from "@wendoo/core/runtime";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { type ArmedTargetController, ArmedTargetProvider, type ArmedTileTarget } from "./ArmedTargetContext";
@@ -509,6 +509,22 @@ describe("an edit point's panel at a position offering no tile", () => {
     assert.equal(offering.positionOffersTile, true);
     assert.equal(offering.panelStands, true);
     assert.ok(offeredChipCount(offering) > 0);
+  });
+
+  test("through the real picker, a comparison leads arithmetic in the best-next row and not in its group", () => {
+    const { ruleDef } = valuesInARow();
+    const state = askedStripState(ruleDef, editPointTarget(ruleDef, 1, "replace"));
+    const operators = state.sections.find((section) => section.group === "operator+controlFlow");
+    const less = mkOperatorTileId(CoreOpId.LessThan);
+    const add = mkOperatorTileId(CoreOpId.Add);
+    const idsOf = (entries: readonly CandidateEntry[]) => entries.map((entry) => entry.candidate.tileDef.tileId);
+
+    assert.ok(idsOf(state.bestNext).includes(less));
+    assert.equal(idsOf(state.bestNext).includes(add), false);
+    assert.deepEqual(
+      idsOf(operators?.entries ?? []).filter((id) => id === less || id === add),
+      [add, less]
+    );
   });
 });
 

@@ -1,17 +1,25 @@
-import { assertUnreachable } from "@wendoo/core";
+import { assertUnreachable, type ReadonlyList } from "@wendoo/core";
 import {
   CoreCapabilityBits,
   type IBrainTileDef,
+  type ITileCatalog,
   isLiteralFactoryTileId,
   isVariableFactoryTileId,
   mkOperatorTileId,
   RuleSide,
 } from "@wendoo/core/brain";
 import type { TileSuggestion, TileSuggestionResult } from "@wendoo/core/brain/language-service";
-import type { BrainTileFactoryDef, BrainTileOperatorDef } from "@wendoo/core/brain/tiles";
+import type {
+  BrainTileAccessorDef,
+  BrainTileFactoryDef,
+  BrainTileLiteralDef,
+  BrainTileOperatorDef,
+  BrainTileVariableDef,
+} from "@wendoo/core/brain/tiles";
 import {
   CoreHostActions,
   CoreOpId,
+  CoreTypeIds,
   mkActuatorTileId,
   mkSensorTileId,
   mkShaperTileId,
@@ -580,6 +588,114 @@ export const categoryPriorityCandidateRanker: CandidateRanker = (candidates, tar
   });
   return ranked.map((entry) => entry.candidate);
 };
+
+/** The struct types `catalogs` hold at least one accessor tile for: the types whose values are read through fields. */
+export function typesReadThroughFields(catalogs: ReadonlyList<ITileCatalog>): ReadonlySet<TypeId> {
+  const types = new Set<TypeId>();
+  catalogs.forEach((catalog) => {
+    catalog.getAll().forEach((tileDef) => {
+      if (tileDef.kind === "accessor") types.add((tileDef as BrainTileAccessorDef).structTypeId);
+    });
+  });
+  return types;
+}
+
+const logicalOpIds: ReadonlySet<string> = new Set([CoreOpId.And, CoreOpId.Or]);
+const orderingOpIds: ReadonlySet<string> = new Set([
+  CoreOpId.LessThan,
+  CoreOpId.LessThanOrEqualTo,
+  CoreOpId.GreaterThan,
+  CoreOpId.GreaterThanOrEqualTo,
+]);
+const comparisonOpIds: ReadonlySet<string> = new Set([CoreOpId.EqualTo, CoreOpId.NotEqualTo, ...orderingOpIds]);
+
+/** The id of the infix operator `tileDef` places, or undefined for any other tile. */
+function infixOpId(tileDef: IBrainTileDef): string | undefined {
+  if (tileDef.kind !== "operator") return undefined;
+  const { id, parse } = (tileDef as BrainTileOperatorDef).op;
+  return parse.fixity === "infix" ? id : undefined;
+}
+
+/** The type of the value a literal or variable tile places, or undefined for any other tile. */
+function placedValueType(tileDef: IBrainTileDef): TypeId | undefined {
+  if (tileDef.kind === "literal") return (tileDef as BrainTileLiteralDef).valueType;
+  if (tileDef.kind === "variable") return (tileDef as BrainTileVariableDef).varType;
+  return undefined;
+}
+
+/**
+ * Reorders the infix operators among the places they hold: AND and OR, then
+ * comparisons, then the rest. Comparisons lead AND and OR where an ordering
+ * comparison fits directly. Operators that fit directly and those that fit by
+ * conversion are ordered apart, each among its own places.
+ */
+function orderOperators(candidates: readonly StripCandidate[]): StripCandidate[] {
+  const comparesDirectly = candidates.some((c) => !c.viaConversion && orderingOpIds.has(infixOpId(c.tileDef) ?? ""));
+  const rank = (candidate: StripCandidate): number => {
+    const opId = infixOpId(candidate.tileDef) ?? "";
+    if (logicalOpIds.has(opId)) return comparesDirectly ? 1 : 0;
+    if (comparisonOpIds.has(opId)) return comparesDirectly ? 0 : 1;
+    return 2;
+  };
+  const ordered = [...candidates];
+  for (const viaConversion of [false, true]) {
+    const holdsPlace = (c: StripCandidate) => c.viaConversion === viaConversion && infixOpId(c.tileDef) !== undefined;
+    const operators = candidates.filter(holdsPlace).sort((a, b) => rank(a) - rank(b));
+    let next = 0;
+    candidates.forEach((c, index) => {
+      if (holdsPlace(c)) ordered[index] = operators[next++];
+    });
+  }
+  return ordered;
+}
+
+/**
+ * Where the position takes a boolean literal directly, moves the literals and
+ * variables of a type in `fieldTypes` ahead of the other values and of every
+ * tile that fits by conversion. The group leading the offering keeps its lead.
+ */
+function leadWithFieldValues(
+  candidates: readonly StripCandidate[],
+  leadingGroup: TileCandidateGroup | undefined,
+  fieldTypes: ReadonlySet<TypeId>
+): readonly StripCandidate[] {
+  const takesBoolean = candidates.some(
+    (c) =>
+      !c.viaConversion &&
+      c.tileDef.kind === "literal" &&
+      (c.tileDef as BrainTileLiteralDef).valueType === CoreTypeIds.Boolean
+  );
+  if (!takesBoolean) return candidates;
+  const hasFields = (c: StripCandidate): boolean => {
+    const valueType = placedValueType(c.tileDef);
+    return valueType !== undefined && fieldTypes.has(valueType);
+  };
+  const start = candidates.findIndex(
+    (c) =>
+      candidateRankTier(c, leadingGroup) !== "leading" && (c.viaConversion || placedValueType(c.tileDef) !== undefined)
+  );
+  const rest = candidates.slice(start);
+  return [...candidates.slice(0, start), ...rest.filter(hasFields), ...rest.filter((c) => !hasFields(c))];
+}
+
+/**
+ * The order the best-next row takes its tiles in, over the `visible` candidates
+ * `filter` leaves of the offering ranked for `target`. While nothing is typed, a
+ * WHEN side puts comparisons ahead of arithmetic, and values read through their
+ * fields ahead of other values where a boolean fits. Any other target, and any
+ * filter text, keeps the order of `visible`. `fieldTypes` comes from
+ * {@link typesReadThroughFields}. The rules are set out in
+ * `docs/devs/candidate-strip.md`.
+ */
+export function orderBestNext(
+  visible: readonly StripCandidate[],
+  filter: string,
+  target: ArmedTileTarget | null,
+  fieldTypes: ReadonlySet<TypeId>
+): readonly StripCandidate[] {
+  if (filter.trim().length > 0 || target?.side !== RuleSide.When) return visible;
+  return leadWithFieldValues(orderOperators(visible), leadingGroupFor(target), fieldTypes);
+}
 
 /** A candidate as one chip of the offering. */
 export interface CandidateEntry {
