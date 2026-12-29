@@ -1,13 +1,16 @@
 ---
 title: Lens picker (ghost, bloom and lens)
-status: Draft
+status: Superseded
+superseded-by: docs/specs/dial-picker.md
 # Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
 # Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
 created: 2026-10-14
-updated: 2026-12-18
+updated: 2026-12-28
 ---
 
 # Spec: Lens picker (ghost, bloom and lens)
+
+Superseded by the dial picker: `docs/specs/dial-picker.md`.
 
 The tile picker of the redesigned brain editor. Instead of a candidate strip
 laid across the rules, the rule itself shows a GHOST of the next tile; tapping
