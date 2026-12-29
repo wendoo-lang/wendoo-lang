@@ -135,7 +135,8 @@ calls the host functions user TypeScript reaches the world and the rule's target
 through. `suites/brain-sounds.luau` runs brains that play and hear sounds through the
 compiled `engine.ts`, and checks where the label of a sound stands.
 `suites/brain-variables.luau` gives living creatures an edited brain through the same
-`engine.ts`, and checks that they keep their variables, and neither page nor timers.
+`engine.ts`, and checks that they keep their variables, and neither page nor timers, and that `hasVision` follows the page
+through an edit and a rebuild.
 `suites/blips.luau` flies blips through the compiled `engine.ts`, past
 creatures and crates, turned ones and long frames included.
 

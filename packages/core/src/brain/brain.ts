@@ -39,11 +39,8 @@ export class Brain implements IBrain {
    */
   private inheritedVariables: VariableSnapshot | undefined;
 
-  /** Unsubscribe callbacks for the page-lifecycle event bridge registered in {@link initialize}. */
-  private readonly unsubs: List<() => void> = new List<() => void>();
-
-  /** Emitter returned by {@link events} before the first successful {@link initialize}, when no runtime exists yet. */
-  private uninitializedEmitter: EventEmitter<BrainEvents> | undefined;
+  /** Carries the events of every runtime this brain builds; its page bridge is the first listener. */
+  private readonly emitter: EventEmitter<BrainEvents> = new EventEmitter<BrainEvents>();
 
   constructor(
     public readonly brainDef: IBrainDef,
@@ -55,25 +52,25 @@ export class Brain implements IBrain {
       const page = new BrainPage(this, pageDef);
       this.pages.push(page);
     });
+    this.emitter.on("page_activated", ({ pageIndex }) => {
+      this.pages.at(pageIndex)?.activate();
+    });
+    this.emitter.on("page_deactivated", ({ pageIndex }) => {
+      this.pages.at(pageIndex)?.deactivate();
+    });
   }
 
   events(): EventEmitterConsumer<BrainEvents> {
-    if (this.runtime) {
-      return this.runtime.events();
-    }
-    if (!this.uninitializedEmitter) {
-      this.uninitializedEmitter = new EventEmitter<BrainEvents>();
-    }
-    return this.uninitializedEmitter;
+    return this.emitter.consumer();
   }
 
   /**
    * Compile the brain, link its actions, and initialize the VM.
    * Must be called before think() can execute rules. Called again, it replaces
-   * the running program, and each variable the new program declares keeps its
-   * value where the value fits its type; call {@link stop} first. When the
-   * build fails it throws a {@link BrainBuildError}, and the runtime and its
-   * variables stay as they are.
+   * the running program: it stops the runtime it replaces, and each variable the
+   * new program declares keeps its value where the value fits its type. When
+   * the build fails it throws a {@link BrainBuildError}, and the runtime and
+   * its variables stay as they are.
    */
   initialize(contextData?: unknown, vmEvents?: VmEvents): void {
     const result = runBrainLinkPipeline(this.brainDef, this.getLinkEnvironment(), this.services.shared.conversions);
@@ -93,6 +90,7 @@ export class Brain implements IBrain {
       shared: this.services.shared,
       app: this.services.app,
     };
+    this.runtime?.stop();
     const previousVariables = this.snapshotVariables();
     const carriedVariables =
       previousVariables &&
@@ -101,20 +99,17 @@ export class Brain implements IBrain {
         result.variableTypes ?? new Dict<string, TypeId>(),
         this.services.runtime.types
       );
-    this.dropRuntimeSubscriptions();
-    this.runtime = new BrainRuntime(program, pageMetadata, hostServices, contextData, carriedVariables, vmEvents);
+    this.runtime = new BrainRuntime(
+      program,
+      pageMetadata,
+      hostServices,
+      contextData,
+      carriedVariables,
+      vmEvents,
+      undefined,
+      this.emitter
+    );
     this.inheritedVariables = undefined;
-
-    this.unsubs.push(
-      this.runtime.events().on("page_activated", ({ pageIndex }) => {
-        this.pages.at(pageIndex)?.activate();
-      })
-    );
-    this.unsubs.push(
-      this.runtime.events().on("page_deactivated", ({ pageIndex }) => {
-        this.pages.at(pageIndex)?.deactivate();
-      })
-    );
   }
 
   /**
@@ -258,14 +253,6 @@ export class Brain implements IBrain {
   /** Halt execution as {@link shutdown} does, and keep the brain variables. */
   stop(): void {
     this.runtime?.stop();
-    this.dropRuntimeSubscriptions();
-  }
-
-  private dropRuntimeSubscriptions(): void {
-    this.unsubs.forEach((fn) => {
-      fn();
-    });
-    this.unsubs.clear();
   }
 
   think(currentTime: number): void {

@@ -10,10 +10,17 @@ import {
   List,
   type ReadonlyList,
   type TileDefinitionInput,
+  type WendooBrain,
   type WendooEnvironment,
   type WendooModule,
 } from "@wendoo/core";
-import { type BrainServices, type ITileCatalog, mkVariableFactoryTileId, mkVariableTileId } from "@wendoo/core/brain";
+import {
+  type Brain,
+  type BrainServices,
+  type ITileCatalog,
+  mkVariableFactoryTileId,
+  mkVariableTileId,
+} from "@wendoo/core/brain";
 import { BrainDef } from "@wendoo/core/brain/model";
 import {
   BrainTileParameterDef,
@@ -656,6 +663,116 @@ describe("wendoo environment", () => {
       brain.shutdown();
       assert.deepEqual(pages, [0], "it runs again, so it leaves its page when it is shut down");
     }
+  });
+
+  /**
+   * A two-page brain whose first page reads the sensor `bundle.sensor` and a
+   * number variable, in an environment that has the sensor. `uninstall` takes
+   * the sensor away, after which the brain does not build, and `install` brings
+   * it back; each rebuilds the brains it invalidates.
+   */
+  function newEventStage() {
+    const environment = createWendooEnvironment({ modules: [coreModule()] });
+    const sensor = createBundleSensor("bundle.sensor");
+    const apply = (revision: string, sensors: (typeof sensor)[]) => {
+      environment.replaceActionBundle(createActionBundle(revision, sensors));
+      environment.rebuildInvalidatedBrains();
+    };
+    const install = () => apply("bundle.rev1", [sensor]);
+    install();
+    const def = createSensorBrainDef(getEnvironmentServices(environment), "Events Brain", sensor.tile);
+    const score = new BrainTileVariableDef(mkVariableTileId("score"), "score", CoreTypeIds.Number, "score");
+    def.catalog().registerTileDef(score);
+    def.pages().get(0)!.appendNewRule()!.when().appendTile(score);
+    def.appendNewPage();
+    return { environment, def, install, uninstall: () => apply("bundle.rev2", []) };
+  }
+
+  /** The page events `brain` reports from now on, as "+0" for page 0 activated and "-0" for it deactivated. */
+  function pageLog(brain: WendooBrain): string[] {
+    const log: string[] = [];
+    brain.events().on("page_activated", ({ pageIndex }) => log.push(`+${pageIndex}`));
+    brain.events().on("page_deactivated", ({ pageIndex }) => log.push(`-${pageIndex}`));
+    return log;
+  }
+
+  test("a listener hears a brain through rebuilds: the end of each run, then the start of the next, once", () => {
+    const { environment, def } = newEventStage();
+    const brain = environment.createBrain(def);
+    const log = pageLog(brain);
+    const gates: (number | undefined)[] = [];
+    brain.events().on("rule_when_evaluated", ({ ruleFuncId }) => gates.push(ruleFuncId));
+    brain.rebuild();
+    assert.deepEqual(log, [], "a brain that is not started runs nothing");
+
+    brain.startup();
+    brain.requestPageChange(1);
+    brain.think(16);
+    brain.rebuild();
+    brain.rebuild();
+    assert.deepEqual(log, ["+0", "-0", "+1", "-1", "+0", "-0", "+0"]);
+
+    gates.length = 0;
+    brain.think(32);
+    assert.ok(gates.length > 0);
+    assert.equal(new Set(gates).size, gates.length, "each gate is reported by the one runtime there is");
+  });
+
+  test("a rebuild that fails ends the run, and the one that succeeds starts the next", () => {
+    const { environment, def, install, uninstall } = newEventStage();
+    const brain = environment.createBrain(def);
+    const log = pageLog(brain);
+    brain.startup();
+    uninstall();
+    environment.rebuildInvalidatedBrains();
+    brain.think(16);
+    assert.deepEqual(log, ["+0", "-0"]);
+    install();
+    assert.deepEqual(log, ["+0", "-0", "+0"]);
+  });
+
+  test("a listener added before the brain first builds hears it start", () => {
+    const { environment, def, install, uninstall } = newEventStage();
+    uninstall();
+    const brain = environment.createBrain(def);
+    const log = pageLog(brain);
+    brain.startup();
+    assert.deepEqual(log, []);
+    install();
+    assert.deepEqual(log, ["+0"]);
+  });
+
+  test("a brain's own pages are activated and deactivated before its listeners hear of it, after a rebuild too", () => {
+    const { environment, def } = newEventStage();
+    const brain = environment.createBrain(def);
+    const log: string[] = [];
+    const page = (brain as WendooBrain & Brain).pages.get(0)!;
+    page.activate = () => log.push("page on");
+    page.deactivate = () => log.push("page off");
+    brain.events().on("page_activated", () => log.push("told on"));
+    brain.events().on("page_deactivated", () => log.push("told off"));
+    brain.startup();
+    brain.rebuild();
+    assert.deepEqual(log, ["page on", "told on", "page off", "told off", "page on", "told on"]);
+  });
+
+  test("listeners hear the end of a disposed or replaced brain, and nothing of the brain that replaces it", () => {
+    const { environment, def } = newEventStage();
+    const disposed = environment.createBrain(def);
+    const disposedLog = pageLog(disposed);
+    disposed.startup();
+    disposed.dispose();
+    assert.deepEqual(disposedLog, ["+0", "-0"]);
+    assert.equal(disposed.events().hasListeners("page_activated"), false);
+
+    const replaced = environment.createBrain(def);
+    const replacedLog = pageLog(replaced);
+    replaced.startup();
+    const successor = environment.createBrain(def, { replaces: replaced });
+    const successorLog = pageLog(successor);
+    successor.startup();
+    assert.deepEqual(replacedLog, ["+0", "-0"]);
+    assert.deepEqual(successorLog, ["+0"]);
   });
 
   test("rebuildInvalidatedBrains without args rebuilds all brains invalidated across overlapping replacements", () => {

@@ -143,8 +143,8 @@ export class BrainRuntime implements IBrainRuntime {
 
   private nextInlineFiberId: number = -1000000;
 
-  /** Emitter backing the {@link events} consumer. */
-  private readonly emitter_: EventEmitter<BrainEvents> = new EventEmitter<BrainEvents>();
+  /** Whether {@link startup} has begun a run that {@link stop} has not ended. */
+  private started: boolean = false;
 
   // Page lifecycle FSM state
   private enabled: boolean = true;
@@ -180,6 +180,9 @@ export class BrainRuntime implements IBrainRuntime {
    *   (fiber slice budget, hook budget, fiber cap). Omitted fields fall
    *   back to {@link DEFAULT_SCHEDULER_CONFIG}. Device profiles pin these
    *   values so the reference VM and a device VM schedule identically.
+   * @param emitter_ - Emitter the runtime reports its {@link BrainEvents} to,
+   *   and {@link events} subscribes to. A {@link Brain} gives every runtime it
+   *   builds its own; omitted, the runtime has one to itself.
    */
   constructor(
     program: Program,
@@ -189,7 +192,8 @@ export class BrainRuntime implements IBrainRuntime {
     previousVariables?: VariableSnapshot,
     vmEvents?: VmEvents,
     schedulerConfig?: Partial<SchedulerConfig> &
-      Partial<Pick<VmConfig, "maxStackSize" | "maxLocalsSize" | "maxFrameDepth" | "maxHandlers" | "maxHandles">>
+      Partial<Pick<VmConfig, "maxStackSize" | "maxLocalsSize" | "maxFrameDepth" | "maxHandlers" | "maxHandles">>,
+    private readonly emitter_: EventEmitter<BrainEvents> = new EventEmitter<BrainEvents>()
   ) {
     this.program = program;
     this.pageMetadata = pageMetadata;
@@ -698,6 +702,7 @@ export class BrainRuntime implements IBrainRuntime {
    * construction and before `think`.
    */
   startup(): void {
+    this.started = true;
     this.currentPageIndex = this.desiredPageIndex = 0;
     this.previousPageIndex = -1;
     this.restartPageRequested = false;
@@ -723,9 +728,11 @@ export class BrainRuntime implements IBrainRuntime {
   /**
    * Halt execution and keep the brain variables. Runs deactivation hooks for
    * the current page, cancels all active fibers, and clears callsite state and
-   * rule variables.
+   * rule variables. Does nothing when the runtime is not started.
    */
   stop(): void {
+    if (!this.started) return;
+    this.started = false;
     this.deactivateCurrentPage();
     this.vm.shutdown();
     this.callsiteStore.clearAll();

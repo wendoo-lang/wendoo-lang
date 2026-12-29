@@ -407,7 +407,7 @@ export interface CreateBrainOptions {
    * The brain the new one takes the place of, such as the one that ran an
    * earlier edit of the same definition. It is disposed, and each variable the
    * new brain declares under the same name keeps its value where the value fits
-   * the variable's type. Nothing else carries over.
+   * the variable's type. Nothing else carries over, listeners included.
    */
   replaces?: WendooBrain;
 }
@@ -424,7 +424,10 @@ export interface WendooBrain extends IBrain {
    * and a later rebuild that succeeds starts it with those variables.
    */
   rebuild(): void;
-  /** Dispose this brain, releasing its runtime state. */
+  /**
+   * Dispose this brain, releasing its runtime state. Its listeners hear the
+   * `page_deactivated` of a brain that was running, and are then removed.
+   */
   dispose(): void;
 }
 
@@ -1448,12 +1451,9 @@ class ManagedWendooBrain extends Brain implements WendooBrain {
     this.running = this.isInitialized();
   }
 
-  /** Halt the runtime if it runs, and keep the variables. */
   override stop(): void {
-    if (this.running) {
-      super.stop();
-      this.running = false;
-    }
+    super.stop();
+    this.running = false;
   }
 
   override shutdown(): void {
@@ -1489,6 +1489,7 @@ class ManagedWendooBrain extends Brain implements WendooBrain {
     }
 
     this.shutdown();
+    this.events().removeAllListeners();
     this.linkedActionRevisions.clear();
     this.status = "disposed";
     this.environment.removeBrain(this);

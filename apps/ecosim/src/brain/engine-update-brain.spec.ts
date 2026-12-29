@@ -1,7 +1,8 @@
 /**
- * What a living creature keeps when its kind is given an edited brain, as OK in
- * the brain editor does: its variables. The page it was on and its timers start
- * over, and a creature that spawns starts with nothing of another's.
+ * What a living creature keeps when its brain is updated. An edited brain, as OK
+ * in the brain editor gives its kind, keeps its variables; the page it was on and
+ * its timers start over, and a creature that spawns starts with nothing of
+ * another's. The creature follows the pages of its brain through every update.
  */
 
 import assert from "node:assert/strict";
@@ -25,6 +26,7 @@ import {
 import { createEcosimModule } from "@/brain";
 import type { Playground } from "@/game/scenes/Playground";
 import type { EcosimEnvironmentStore } from "@/services/ecosim-environment-store";
+import { EcosimHostActions } from "./abi-ids";
 import type { Actor } from "./actor";
 import { Engine } from "./engine";
 import { EcosimTypeIds } from "./type-system";
@@ -55,15 +57,21 @@ function timedBrain(environment: WendooEnvironment): BrainDef {
 const scoreOf = (actor: Actor) => extractNumberValue(actor.brain.getVariable("score"));
 const hasRung = (actor: Actor) => extractBooleanValue(actor.brain.getVariable("rang"));
 
-test("an edited brain goes on with the variables of the creature, from its first page", async () => {
+/** An engine whose creatures all run the brain `write` makes. */
+async function newEngine(write: (environment: WendooEnvironment) => BrainDef) {
   const env = createWendooEnvironment({ modules: [coreModule(), createEcosimModule()] });
   const store = {
     env,
     getDesiredCounts: () => ({ carnivore: 0, herbivore: 0, plant: 0 }),
-    loadBrainFromProject: async () => timedBrain(env),
+    loadBrainFromProject: async () => write(env),
   } as unknown as EcosimEnvironmentStore;
   const engine = new Engine({ spawn: () => ({}) } as unknown as Playground, [], store);
   await engine.loadBrains();
+  return { env, engine };
+}
+
+test("an edited brain goes on with the variables of the creature, from its first page", async () => {
+  const { env, engine } = await newEngine(timedBrain);
   const first = engine.spawn("herbivore")!;
   const second = engine.spawn("herbivore")!;
   const thinkFrom = (from: number, to: number) => {
@@ -97,4 +105,33 @@ test("an edited brain goes on with the variables of the creature, from its first
   assert.equal(first.brain.getCurrentPageId(), edited.pages().get(0)!.pageId());
 
   assert.equal(scoreOf(engine.spawn("herbivore")!), 0, "a new creature starts with none of another's");
+});
+
+test("a creature looks around on a page that sees, after its code is updated and after its brain is edited", async () => {
+  /** Sees on its first page alone. */
+  const seeingBrain = (environment: WendooEnvironment): BrainDef => {
+    const def = BrainDef.emptyBrainDef(environment.brainServices, "Seeing Brain");
+    const see = environment.brainServices.edit.tiles.get(mkSensorTileId(EcosimHostActions.See.key))!;
+    def.pages().get(0)!.children().get(0)!.when().appendTile(see);
+    def.appendNewPage();
+    return def;
+  };
+  const { env, engine } = await newEngine(seeingBrain);
+  const creature = engine.spawn("herbivore")!;
+  const goToBlindPage = () => {
+    creature.brain.requestPageChange(1);
+    creature.brain.think(100);
+    assert.equal(creature.hasVision, false);
+  };
+  assert.equal(creature.hasVision, true);
+
+  goToBlindPage();
+  creature.brain.rebuild();
+  assert.equal(creature.hasVision, true, "a rebuilt brain is on its first page");
+  goToBlindPage();
+
+  engine.updateBrainDef("herbivore", seeingBrain(env));
+  assert.equal(creature.hasVision, true, "so is an edited one");
+  creature.brain.rebuild();
+  goToBlindPage();
 });

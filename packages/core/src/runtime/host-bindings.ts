@@ -240,7 +240,13 @@ export type BrainEvents = {
  * crossing that boundary.
  */
 export interface IBrainRuntime {
-  /** Event stream for brain lifecycle notifications (page activated / deactivated). */
+  /**
+   * Subscribe to what the brain does as it runs ({@link BrainEvents}). A
+   * listener stays subscribed for the brain's whole life: it may be added
+   * before the brain builds, and it goes on hearing the brain through a
+   * re-initialization, which reports `page_deactivated` for the run it ends and
+   * then `page_activated` for the one it starts.
+   */
   events(): EventEmitterConsumer<BrainEvents>;
   /**
    * Current value of the named variable. A variable whose type declares a
@@ -273,8 +279,9 @@ export interface IBrainRuntime {
    */
   startup(): void;
   /**
-   * Halt execution. Runs deactivation hooks for the current page, cancels
-   * all active fibers, and clears callsite and variable state.
+   * Halt execution and clear variable state. When the brain is started, also
+   * runs deactivation hooks for the current page, cancels all active fibers,
+   * and clears callsite state.
    */
   shutdown(): void;
   /**

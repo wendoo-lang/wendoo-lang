@@ -258,7 +258,6 @@ export class Actor {
    */
   replaceBrain(brainDef: IBrainDef = this.brainDef) {
     this.brainDef = brainDef;
-    this.brain.events().removeAllListeners();
     this.brain = this.createBrain(this.brain);
     this.brain.events().on("page_activated", this.pageActivated);
     this.brain.events().on("page_deactivated", this.pageDeactivated);
@@ -485,7 +484,6 @@ export class Actor {
     this.energyGauge = undefined;
     this.soundBubble?.destroy();
     this.soundBubble = undefined;
-    this.brain.events().removeAllListeners();
     this.brain.dispose();
   }
 }

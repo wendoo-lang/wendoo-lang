@@ -1,6 +1,7 @@
 --[[
 	Runs an edited brain on living creatures through the emitted engine, and
 	checks what each keeps: its variables, and neither its page nor its timers.
+	Also checks that a creature follows the pages of its brain through an update.
 ]]
 
 local roblox = require("@lune/roblox")
@@ -9,6 +10,7 @@ local Suite = {}
 
 local STEP_MS = 100
 
+local SEE = "tile.sensor->sensor.see"
 local TIMEOUT = "tile.sensor->sensor.timeout"
 local ASSIGN = "tile.op->assign"
 local TRUE = "tile.literal->boolean:<boolean>->true"
@@ -141,6 +143,32 @@ function Suite.run(world, expect)
 	expect:equal("variables: a struct too", one.brain:getVariable("spot").v:get(1).v, 2)
 
 	expect:equal("variables: a new creature starts with none", numberOf(newCreature(), "score"), 0)
+
+	-- Pages ------------------------------------------------------------
+
+	--- A brain that sees on its first page alone.
+	local function seeingBrain()
+		return environment:deserializeBrainJsonFromPlain({
+			version = 1,
+			name = "Seeing Brain",
+			catalog = {
+				{ version = 2, kind = "page", pageId = "SeeingFirst", label = "First" },
+				{ version = 2, kind = "page", pageId = "SeeingSecond", label = "Second" },
+			},
+			pages = { page("SeeingFirst", { rule({ SEE }) }), page("SeeingSecond", { rule({}) }) },
+		}, "ecosim-rbx")
+	end
+	local function goToBlindPage(when)
+		one.brain:requestPageChange(1)
+		think(2400, 2400)
+		expect:equal("pages: a creature stops looking on a page that does not see, " .. when, one.hasVision, false)
+	end
+	engine:updateBrainDef("herbivore", seeingBrain())
+	expect:equal("pages: a creature with an edited brain looks on a page that sees", one.hasVision, true)
+	goToBlindPage("edited")
+	one.brain:rebuild()
+	expect:equal("pages: so does one with a rebuilt brain", one.hasVision, true)
+	goToBlindPage("rebuilt")
 end
 
 return Suite
