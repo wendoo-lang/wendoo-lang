@@ -212,6 +212,10 @@ export class BytecodeEmitter implements IBytecodeEmitter {
     this.emit({ op: Op.HOST_CALL_ASYNC, a: hostId, b: argc, c: callSiteId });
   }
 
+  hostCallDetached(hostId: number, argc: number, callSiteId: number): void {
+    this.emit({ op: Op.HOST_CALL_DETACHED, a: hostId, b: argc, c: callSiteId });
+  }
+
   actionCall(actionSlot: number, argc: number, callSiteId: number): void {
     this.emit({ op: Op.ACTION_CALL, a: actionSlot, b: argc, c: callSiteId });
   }

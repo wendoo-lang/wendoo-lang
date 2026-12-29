@@ -263,7 +263,7 @@ export interface RuntimeLangServices {
   /** Type registry used by VM value copying and struct field access paths. */
   types: ITypeRegistry;
 
-  /** Host function registry used by HOST_CALL and HOST_CALL_ASYNC dispatch. */
+  /** Host function registry used by HOST_CALL, HOST_CALL_ASYNC and HOST_CALL_DETACHED dispatch. */
   functions: IFunctionRegistry;
 
   /** Operator dispatch table used by the VM arithmetic / comparison opcodes. */

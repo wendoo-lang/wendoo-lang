@@ -12,6 +12,12 @@ import { NativeType, type StructTypeDef, type TypeId } from "./type-defs";
 /** Opaque identifier for a pending async operation. */
 export type HandleId = number;
 
+/**
+ * The id of no handle: `HandleTable` never allocates it. An {@link AsyncHandle}
+ * carrying it, as `HOST_CALL_DETACHED` hands out, settles nothing.
+ */
+export const NO_HANDLE_ID: HandleId = 0;
+
 ///////////////////////////
 // Error codes and payloads
 ///////////////////////////
@@ -171,15 +177,16 @@ export type FunctionValue = { t: NativeType.Function; funcId: number; captures?:
 export type BufferValue = { t: NativeType.Buffer; v: IByteArray };
 
 /**
- * Settle handle for one pending async operation, bound to a single
- * {@link HandleId}. An async host function or action body retains this across
- * the async boundary and calls exactly one of {@link resolve}, {@link reject},
- * or {@link cancel} when the work completes. Settling a handle that is no longer
- * pending -- already settled, cancelled with its awaiting fiber, or collected --
- * is a no-op.
+ * Settle handle an async host function or action body is given for its call:
+ * bound to the pending handle of a call a fiber can await, or to
+ * {@link NO_HANDLE_ID} under `HOST_CALL_DETACHED`. The body retains it across the
+ * async boundary and calls exactly one of {@link resolve}, {@link reject}, or
+ * {@link cancel} when the work completes. A settle is a no-op when no handle is
+ * pending under the id: it is already settled, cancelled with its awaiting
+ * fiber, or collected, or the id is {@link NO_HANDLE_ID}.
  */
 export interface AsyncHandle {
-  /** The bound handle id, the value the dispatching opcode pushed for `AWAIT`. */
+  /** The bound handle id: that of the handle value the dispatching opcode pushed, or {@link NO_HANDLE_ID}. */
   readonly id: HandleId;
 
   /** Settles the handle as resolved, carrying `value` to the awaiting fiber. */

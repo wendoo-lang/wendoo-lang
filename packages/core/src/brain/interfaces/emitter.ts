@@ -167,6 +167,17 @@ export interface IBytecodeEmitter {
   hostCallAsync(hostId: number, argc: number, callSiteId: number): void;
 
   /**
+   * Start an asynchronous host (native) function that nothing awaits. Same arg
+   * layout as {@link hostCallAsync}; pushes nothing.
+   *
+   * @param hostId - The host function ID from FunctionRegistry
+   * @param argc - Width of the arg buffer on the stack (== `callDef.argSlots.size()`)
+   * @param callSiteId - The call-site operand `c`, unique among the program's call instructions; the VM
+   *   derives the call's call site from it
+   */
+  hostCallDetached(hostId: number, argc: number, callSiteId: number): void;
+
+  /**
    * Call an action synchronously through a program-local action slot.
    * Consumes `argc` positional values from the operand stack.
    * @param actionSlot - The action slot index in BrainProgram.actionRefs

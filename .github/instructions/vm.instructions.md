@@ -54,6 +54,16 @@ assignments is the `Op` enum in
 `packages/core/src/runtime/bytecode.ts`. When changing an opcode in
 either place, update both in the same unit.
 
+### Async host functions
+
+`HOST_CALL_ASYNC` and `HOST_CALL_DETACHED` share `execHostCallAsync` in
+`vm.ts`; check a change to it against both. Only `HOST_CALL_ASYNC` checks that
+the frame may suspend, backpressures on a full handle table, and allocates and
+pushes a handle. `HOST_CALL_DETACHED` gives the host function an `AsyncHandle`
+of id `NO_HANDLE_ID`, which settles nothing, and pushes nothing. See "Detached
+host calls" in
+[docs/specs/contracts/vm-contract.md](../../docs/specs/contracts/vm-contract.md).
+
 ### Frame and capture layout
 
 `Frame` carries:

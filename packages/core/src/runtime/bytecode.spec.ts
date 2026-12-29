@@ -71,10 +71,11 @@ describe("callSiteCount", () => {
     );
   });
 
-  test("is one more than the largest call-site operand, over all six call opcodes", () => {
+  test("is one more than the largest call-site operand, over every call opcode", () => {
     const ops = [
       Op.HOST_CALL,
       Op.HOST_CALL_ASYNC,
+      Op.HOST_CALL_DETACHED,
       Op.ACTION_CALL,
       Op.ACTION_CALL_ASYNC,
       Op.HOST_ACTION_CALL,

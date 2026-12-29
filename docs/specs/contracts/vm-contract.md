@@ -113,9 +113,9 @@ construction and consumes no other tier directly. The full
 `ExecutionContext.services`. The members the VM and the host calls it
 dispatches consume:
 
-- `runtime.functions: IFunctionRegistry` -- resolved by `HOST_CALL`
-  and `HOST_CALL_ASYNC` dispatch to obtain the host function record
-  for a given function id.
+- `runtime.functions: IFunctionRegistry` -- resolved by `HOST_CALL`,
+  `HOST_CALL_ASYNC` and `HOST_CALL_DETACHED` dispatch to obtain the
+  host function record for a given function id.
 - `runtime.types: ITypeRegistry` -- consulted by VM value copying
   and struct field access paths to look up type definitions, native
   snapshot functions, and field getters/setters.
@@ -290,8 +290,8 @@ dispatch resolves from `services.runtime.actions` by stable id.
 
 ### Callsite-id binding discipline
 
-Before dispatching `HOST_CALL`, `HOST_CALL_ASYNC`, `HOST_ACTION_CALL`,
-`HOST_ACTION_CALL_ASYNC`, or any lifecycle hook
+Before dispatching `HOST_CALL`, `HOST_CALL_ASYNC`, `HOST_CALL_DETACHED`,
+`HOST_ACTION_CALL`, `HOST_ACTION_CALL_ASYNC`, or any lifecycle hook
 (`onInitialized` / `onPageEntered` / `onPageExited`), the VM binds
 `currentCallSiteId` and `currentRuleFuncId` on `ExecutionContext`. Host
 functions reach per-callsite host state through
@@ -304,7 +304,7 @@ lifecycle hook included, it propagates to the host code that made the
 access. Host functions never dereference an authoring-graph object.
 
 The call site of a call instruction (`HOST_CALL`, `HOST_CALL_ASYNC`,
-`ACTION_CALL`, `ACTION_CALL_ASYNC`, `HOST_ACTION_CALL`,
+`HOST_CALL_DETACHED`, `ACTION_CALL`, `ACTION_CALL_ASYNC`, `HOST_ACTION_CALL`,
 `HOST_ACTION_CALL_ASYNC`) is its `callSiteId` operand `c` when the fiber runs
 no action body. Inside an action body it is `S * (p + 1) + c`, where `p` is
 the call site of the innermost action body the fiber runs and `S` is the
@@ -358,6 +358,26 @@ later settle through the handle the body was given does nothing. A body that
 returns and drops its handle leaves it pending indefinitely unless the host
 later resolves, rejects, or cancels it. `HandleTable.gc()` only reclaims
 terminal handles that have no waiters.
+
+**Detached host calls.** `HOST_CALL_DETACHED` starts an asynchronous host
+function that nothing awaits, and allocates no handle: the size and the capped
+count of the `HandleTable` are the same after the dispatch as before it, and
+the dispatch runs the same way with the table at `maxHandles`. The `AsyncHandle`
+its body receives has the id `NO_HANDLE_ID`, which is `0` and names no handle
+(see [Id-spaces](#id-spaces)). Its `resolve`, `reject` and `cancel` do nothing,
+during the call and at any time after it, so one host body serves both
+`HOST_CALL_ASYNC` and `HOST_CALL_DETACHED` and settles its handle either way.
+Every detached call carries the same id, so an id does not tell one pending
+detached call from another in a record a host keeps of them. The work the body
+starts is the host's: no fiber waits on it, and cancelling the fiber that made
+the call does not reach it.
+
+A `ctx` the body keeps past the call is the execution context of the fiber that
+made it. For a rule, an action body or a System's `init` or `think`, that is the
+context the brain's rules run on, so a later read gets the `time`, `dt` and
+`currentTick` of the think it is made in. A bytecode page hook runs on a copy of
+that context made for the hook, so a `ctx` kept from one goes on reading the
+hook's `time`, `dt` and `currentTick`.
 
 The child fiber of `ACTION_CALL_ASYNC` runs on the execution context of the
 fiber that dispatched it, the context the brain's rules run on, so the body
@@ -418,12 +438,14 @@ Rule ids and program-local bytecode action slots are compiler-assigned and
 stable for the lifetime of a compiled `Program`. `0` is a valid `RuleId`;
 `undefined` is the only "no rule" sentinel. Fiber ids are scheduler-internal;
 the contract does not specify their allocation scheme. `HandleId`s come from
-the `HandleTable`.
+the `HandleTable`, which never allocates `0`: that id is `NO_HANDLE_ID`, the id
+of no handle.
 
-Host function ids (the `funcId` operand of `HOST_CALL` / `HOST_CALL_ASYNC`)
-and host action ids (the `actionId` operand of `HOST_ACTION_CALL` /
-`HOST_ACTION_CALL_ASYNC`) are separate spaces of author-assigned stable ids,
-declared as explicitly-valued enum members and validated by the registries at
+Host function ids (the `funcId` operand of `HOST_CALL`, `HOST_CALL_ASYNC` and
+`HOST_CALL_DETACHED`) and host action ids (the `actionId` operand of
+`HOST_ACTION_CALL` / `HOST_ACTION_CALL_ASYNC`) are separate spaces of
+author-assigned stable ids, declared as explicitly-valued enum members and
+validated by the registries at
 registration: each id must be a non-negative integer, unique within its
 space, and inside its owner's reserved range. The shared funcId space is
 partitioned by owner: core owns `[0, TARGET_FUNC_ID_BASE)` and the active
@@ -801,13 +823,36 @@ quiescence, and cancellation rules.
 
 | Mnemonic          | Numeric | Operands                                          | Stack effect                                | Faults |
 | ----------------- | ------- | ------------------------------------------------- | ------------------------------------------- | ------ |
-| `HOST_CALL`       | 40      | `fnId` (`a`), `argc` (`b`), `callSiteId` (`c`)    | `[arg0, ..., arg(argc-1)] -> [result]`      | `ScriptError` if `fnId` is out of bounds; host-thrown errors propagate as `ScriptError`. |
+| `HOST_CALL`       | 40      | `fnId` (`a`), `argc` (`b`), `callSiteId` (`c`)    | `[arg0, ..., arg(argc-1)] -> [result]`      | `ScriptError` if `fnId` is out of bounds; host-thrown errors propagate as `ScriptError`. `StackUnderflow` if `argc` exceeds the operand stack height. |
 | `HOST_CALL_ASYNC` | 41      | `fnId` (`a`), `argc` (`b`), `callSiteId` (`c`)    | `[arg0, ..., arg(argc-1)] -> [handle]`      | Same as `HOST_CALL`; a full handle table backpressures (parks and retries next think), faulting `StackOverflow` only after `HANDLE_BACKPRESSURE_FAULT_ROUNDS` starved rounds. |
+| `HOST_CALL_DETACHED` | 46   | `fnId` (`a`), `argc` (`b`), `callSiteId` (`c`)    | `[arg0, ..., arg(argc-1)] -> []`            | Same as `HOST_CALL`. |
 
-Both opcodes bind `currentCallSiteId` and `currentRuleFuncId` on
+`HOST_CALL` faults `ScriptError` when `fnId` names no synchronous host
+function; `HOST_CALL_ASYNC` and `HOST_CALL_DETACHED` do when it names
+no asynchronous one.
+
+All three opcodes bind `currentCallSiteId` and `currentRuleFuncId` on
 `ExecutionContext` before dispatch; see
 [Calling convention](#host-call-layout) for the full arg-buffer
 shape, sync-vs-async lifetime contract, and the host re-entry rule.
+
+`HOST_CALL_ASYNC` faults `ScriptError` when the innermost action body
+the fiber runs is a synchronous action's, a page hook included. In a
+fiber that runs no action body -- a rule or a System's `init` or
+`think` -- it dispatches. A System function must still run to
+completion, so one that then parks on the handle, or that finds the
+handle table full, fails as one that awaits does.
+
+`HOST_CALL_DETACHED` calls the same host function body as
+`HOST_CALL_ASYNC`, with the same owned argument snapshot, and differs
+from it only in the handle: it allocates none, hands the body the
+`AsyncHandle` of id `NO_HANDLE_ID`, and pushes nothing. It checks
+neither suspendability nor handle capacity, so it is legal in every
+frame, the body of a synchronous action, a page hook and a System's
+`init` or `think` included, and it neither parks nor yields the fiber.
+See "Detached host calls" under
+[Action call state model](#action-call-state-model). `HOST_CALL_ASYNC`
+and `HOST_CALL_DETACHED` report no event for the dispatch.
 
 ### Action calls
 
@@ -1536,9 +1581,9 @@ a format version other than its own.
 ### Host-call layout
 
 Host functions registered through `IFunctionRegistry` are invoked
-via the `HOST_CALL` / `HOST_CALL_ASYNC` opcode pair (see the
-[Host calls](#host-calls) row in the opcode reference for numeric
-assignments and per-row stack effects).
+via the `HOST_CALL`, `HOST_CALL_ASYNC` and `HOST_CALL_DETACHED`
+opcodes (see the [Host calls](#host-calls) rows in the opcode
+reference for numeric assignments and per-row stack effects).
 
 Operands:
 
@@ -1597,7 +1642,8 @@ have different lifetime contracts:
   `args` is an owned snapshot allocated by the dispatcher (a fresh
   `List<Value>`). The async host may close over the wrapper and
   individual values across the async boundary, then resolve or
-  reject the handle whenever the work completes.
+  reject the handle whenever the work completes. The contract is the
+  same under `HOST_CALL_ASYNC` and `HOST_CALL_DETACHED`.
 
 The dispatcher pops the buffer (or, for async, copies it then
 pops) before the host call returns, so the buffer is no longer
@@ -2198,12 +2244,14 @@ Per cap, an embed host should weigh:
   is collected. Handles from a binding declaring `uncappedHandles`
   (the rule-trigger sensor) are excluded from the count, so a `then`
   chain's length is bounded by fibers and memory, not by this cap.
+  A `HOST_CALL_DETACHED` takes no entry.
   Pure fault gate on the TS VM (the `Dict` is lazy; lowering the
   cap saves zero bytes). On a fixed-array port that pre-allocates
   the handle slab, the cap also sizes the slab. Overflow raises
   `ErrorCode.StackOverflow` from `HandleTable.createPending`.
-  Set to `0` to forbid async actions entirely; the host then must
-  also refuse to register any async functions.
+  A cap of `0` forbids every dispatch that takes a capped handle; a
+  program for such a host starts an async host function only by
+  `HOST_CALL_DETACHED`.
 - **`maxFibers`** -- a generous runaway-spawn guard on the global fiber
   pool owned by the scheduler, not a memory-sizing knob. Fibers are
   allocated on demand, so a fixed-capacity port already faults

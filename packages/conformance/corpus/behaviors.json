@@ -162,6 +162,10 @@
       "description": "An asynchronous host function resolves its funcId in the host-function registry, receives an owned arg snapshot and a settle handle, and yields that pending handle in place of its arguments."
     },
     {
+      "id": "host-async-function-detached",
+      "description": "HOST_CALL_DETACHED calls an asynchronous host function with an owned snapshot of its arguments and its own call site bound, pushes nothing, and keeps no handle: it is legal in the body of a synchronous action, runs in the think it is reached in while the handle table is at maxHandles, takes no slot of the table, and a later settle of the handle the function was given resumes no fiber and settles no other handle."
+    },
+    {
       "id": "host-sync-action-call",
       "description": "A synchronous host-bound action receives its positional arg buffer, with an unsupplied slot filled by nil, and pushes its result."
     },

@@ -34,6 +34,7 @@ import {
   isStructValue,
   mkNativeStructValue,
   NIL_VALUE,
+  NO_HANDLE_ID,
   setAddedField,
   TRUE_VALUE,
   UNKNOWN_VALUE,
@@ -500,7 +501,8 @@ export class VM implements IVM {
         case Op.HOST_CALL:
           return this.execHostCall(fiber, ins, frame);
         case Op.HOST_CALL_ASYNC:
-          return this.execHostCallAsync(fiber, ins, frame, scheduler);
+        case Op.HOST_CALL_DETACHED:
+          return this.execHostCallAsync(fiber, ins, frame);
         case Op.ACTION_CALL:
           return this.execActionCall(fiber, ins, frame);
         case Op.ACTION_CALL_ASYNC:
@@ -1012,9 +1014,10 @@ export class VM implements IVM {
 
   /**
    * Builds the {@link AsyncHandle} handed to an async host body for `id`. Each
-   * settle method is a no-op when the handle is no longer pending (already
-   * settled, cancelled with its fiber, cleared on shutdown, or freed by a
-   * dispatch that faulted).
+   * settle method is a no-op unless the table holds a pending handle under `id`:
+   * it holds none once the handle is settled, cancelled with its fiber, cleared
+   * on shutdown or freed by a dispatch that faulted, and never one under
+   * {@link NO_HANDLE_ID}.
    */
   private makeAsyncHandle(id: HandleId): AsyncHandle {
     const handles = this.handles;
@@ -1033,8 +1036,19 @@ export class VM implements IVM {
     };
   }
 
-  private execHostCallAsync(fiber: Fiber, ins: Instr, frame: Frame, _scheduler: Scheduler): VmRunResult | undefined {
-    this.assertCanSuspend(fiber, Op.HOST_CALL_ASYNC);
+  /**
+   * Runs `HOST_CALL_ASYNC` and `HOST_CALL_DETACHED`: pops the arguments and
+   * calls the async host function with a snapshot of them and its call site
+   * bound. `HOST_CALL_ASYNC` faults in the body of a synchronous action, yields
+   * for a retry when no handle is free, and otherwise allocates a handle, gives
+   * it to the function and pushes it. `HOST_CALL_DETACHED` does none of these: it
+   * gives the function a handle of id {@link NO_HANDLE_ID} and pushes nothing.
+   */
+  private execHostCallAsync(fiber: Fiber, ins: Instr, frame: Frame): VmRunResult | undefined {
+    const detached = ins.op === Op.HOST_CALL_DETACHED;
+    if (!detached) {
+      this.assertCanSuspend(fiber, Op.HOST_CALL_ASYNC);
+    }
 
     const fnId = ins.a ?? 0;
     const argc = ins.b ?? 0;
@@ -1042,12 +1056,12 @@ export class VM implements IVM {
 
     const fnEntry = this.runtime.functions.getAsyncById(fnId);
     if (!fnEntry) {
-      throw new Error(`HOST_CALL_ASYNC: no async host function registered under id ${fnId}`);
+      throw new Error(`${Op[ins.op]}: no async host function registered under id ${fnId}`);
     }
 
     const stackSize = fiber.vstack.size();
     if (argc < 0 || argc > stackSize) {
-      throwUnderflow(`HOST_CALL_ASYNC: argc ${argc} exceeds stack size ${stackSize}`);
+      throwUnderflow(`${Op[ins.op]}: argc ${argc} exceeds stack size ${stackSize}`);
     }
 
     // Backpressure on handle exhaustion: with no free handle, yield without
@@ -1055,10 +1069,12 @@ export class VM implements IVM {
     // same dispatch next round. The check precedes every side effect (no args
     // popped, no handle allocated, no action started, pc unchanged), so the retry
     // is an exact re-execution once an in-flight async settles a slot.
-    if (!this.handles.hasCapacity()) {
-      return this.backpressureOnHandles(fiber, frame);
+    if (!detached) {
+      if (!this.handles.hasCapacity()) {
+        return this.backpressureOnHandles(fiber, frame);
+      }
+      this.clearHandleBackpressure(fiber);
     }
-    this.clearHandleBackpressure(fiber);
 
     const args = List.empty<Value>();
     for (let i = 0; i < argc; i++) {
@@ -1068,11 +1084,14 @@ export class VM implements IVM {
       fiber.vstack.pop();
     }
 
-    // A raise after the allocation and before the body returns frees the
-    // handle and goes on to fault the fiber; a body that returns owns its handle.
-    const hid = this.handles.createPending();
+    // A raise before the body returns frees the handle, when the dispatch has
+    // allocated one, and goes on to fault the fiber; a body that returns owns the
+    // handle it was given.
+    const hid = detached ? NO_HANDLE_ID : this.handles.createPending();
     try {
-      this.push(fiber, V.handle(hid));
+      if (!detached) {
+        this.push(fiber, V.handle(hid));
+      }
       this.bindExecutionContext(fiber, frame, callSiteId);
       fnEntry.fn.exec(fiber.executionContext, args, this.makeAsyncHandle(hid));
     } catch (e) {

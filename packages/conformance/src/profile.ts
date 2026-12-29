@@ -520,6 +520,7 @@ export const ConformanceActionKeys = {
   AsyncFault: "actuator.conformance.async-fault",
   TallyTile: "actuator.conformance.tally-tile",
   ReceiverTile: "actuator.conformance.receiver-tile",
+  DetachedTile: "actuator.conformance.detached-tile",
   Ring: "sensor.conformance.ring",
   MountedRig: "sensor.conformance.mounted-rig",
   ReplaceNext: "sensor.conformance.replace-next",
@@ -715,6 +716,8 @@ export const ConformanceOperatorOverloads = {
  */
 export const ConformanceHostFunctions = {
   Tally: { name: "conformance.tally", fnId: TARGET_FUNC_ID_BASE + 34 },
+  Start: { name: "conformance.start", fnId: TARGET_FUNC_ID_BASE + 37 },
+  FinishedStarts: { name: "conformance.finished-starts", fnId: TARGET_FUNC_ID_BASE + 38 },
 } as const;
 
 const AnonValue = param(CoreParameterId.AnonymousNumber, { name: "value", anonymous: true });
@@ -757,6 +760,9 @@ const slowTileCallDef = mkCallDef(bag());
 const tallyTileCallDef = mkCallDef(bag());
 const tallyCallDef = mkCallDef(bag());
 const receiverTileCallDef = mkCallDef(bag());
+const detachedTileCallDef = mkCallDef(bag());
+const startCallDef = mkCallDef(bag(AnonValue));
+const finishedStartsCallDef = mkCallDef(bag());
 const asyncFaultCallDef = mkCallDef(bag());
 const ringCallDef = mkCallDef(bag());
 const mountedRigCallDef = mkCallDef(bag());
@@ -774,9 +780,13 @@ const kDeferReadValueSlotId = getSlotId(deferReadCallDef, AnonValue);
 const kDeferReadTicksSlotId = getSlotId(deferReadCallDef, Ticks);
 const kEmitTextValueSlotId = getSlotId(emitTextCallDef, AnonText);
 const kEmitFlagValueSlotId = getSlotId(emitFlagCallDef, AnonFlag);
+const kStartValueSlotId = getSlotId(startCallDef, AnonValue);
 
 /** Whole-tick count a deferred call waits, or a signal's period, when the argument carries none. */
 const DEFAULT_WHOLE_TICKS = 1;
+
+/** Whole ticks between a `start` call and its work completing. */
+const START_TICKS = 1;
 
 /** Whole ticks between a `defer invert` dispatch and its handle resolving. */
 const DEFER_INVERT_TICKS = 2;
@@ -822,9 +832,9 @@ interface PendingSettlement {
 /**
  * Deterministic world the conformance host actions run against: the pending
  * deferred settlements, the anchor host object, the call-counting target
- * resolution, the gauge levels, and the count of stores asked of a `Mount`. It
- * owns no clock and no random stream, so two runs of one program over one
- * schedule observe the same world.
+ * resolution, the gauge levels, the count of stores asked of a `Mount`, and the
+ * finished calls of `start`. It owns no clock and no random stream, so two runs of
+ * one program over one schedule observe the same world.
  *
  * Attach an instance as the brain runtime's context data, and call
  * {@link ConformanceWorld.settleDue} with the ordinal of the think that is
@@ -848,6 +858,8 @@ export class ConformanceWorld {
   private readonly gaugeLevels = new Map<number, number>();
 
   private mountStoreCount = 0;
+
+  private finishedStartReadings: Value[] = [];
 
   /**
    * The world's one `Anchor` host object; every `defer anchor` reading and every
@@ -899,6 +911,21 @@ export class ConformanceWorld {
   /** Count one call of the `Mount` type's field setter. */
   countMountStore(): void {
     this.mountStoreCount += 1;
+  }
+
+  /** Record a `start` call whose work is done: the value it was passed and its number at its call site. */
+  finishStart(value: Value, count: Value): void {
+    this.finishedStartReadings.push(value, count);
+  }
+
+  /**
+   * The value and the number of each `start` call finished since the last call
+   * of this method, flat and in the order the calls finished.
+   */
+  takeFinishedStarts(): readonly Value[] {
+    const readings = this.finishedStartReadings;
+    this.finishedStartReadings = [];
+    return readings;
   }
 
   /**
@@ -1530,6 +1557,34 @@ function receiverTileArtifact(): ProgramArtifact {
   };
 }
 
+/**
+ * `start(value)` -- asynchronous host function: counts the call at its call site
+ * as `tally` does. {@link START_TICKS} later it reads its argument, records it
+ * with that count as a finished start, and resolves its handle with it.
+ */
+function execStart(ctx: ExecutionContext, args: ReadonlyList<Value>, handle: AsyncHandle): void {
+  const count = execTally(ctx);
+  const world = worldOf(ctx);
+  if (!world) {
+    handle.resolve(args.get(kStartValueSlotId));
+    return;
+  }
+  world.defer(ctx.currentTick, START_TICKS, () => {
+    const value = args.get(kStartValueSlotId);
+    world.finishStart(value, count);
+    handle.resolve(value);
+  });
+}
+
+/**
+ * `finished starts()` -- synchronous host function: takes the `start` calls the
+ * world has finished since this function last ran, as one list holding the value
+ * and the count of each in turn.
+ */
+function execFinishedStarts(ctx: ExecutionContext): Value {
+  return mkListValue(NUMBER_LIST_TYPE_ID, List.from(worldOf(ctx)?.takeFinishedStarts() ?? []));
+}
+
 /** The type-table entry of the profile type registered under the stable type-atom id `atomId`. */
 function atomEntry(typeId: string, atomId: number): ProgramTypeEntry {
   return { tag: "atom", typeId, atomId };
@@ -1553,8 +1608,10 @@ interface BodyAssembler {
 
 /**
  * The artifact of a synchronous action whose one function runs the instructions
- * `assemble` returns and then returns the value they leave on the stack. Its
- * call sites take the operands 0, 1, 2 and on, in the order they are made.
+ * `assemble` returns and then returns the value they leave on the stack. The
+ * calls {@link BodyAssembler.emit} makes take the call-site operands 0, 1, 2 and
+ * on, in the order they are made; a call instruction `assemble` writes itself
+ * carries the operand it is written with.
  *
  * @param key - Action key of the action.
  * @param types - The body's type table.
@@ -1607,6 +1664,40 @@ function bodyArtifact(
     isAsync: false,
     revisionId: key,
   };
+}
+
+/**
+ * Numbers the body of `detached tile` pushes: `starts` are the values it calls
+ * `start` with, in order; `below` is the value under each of those on the stack;
+ * `reuse` is the value written over the argument once the call has returned.
+ * All are exactly representable at f32.
+ */
+export const CONFORMANCE_DETACHED_TILE_BODY = { starts: [5, 6], below: 9, reuse: 8 } as const;
+
+/**
+ * The body of `detached tile`, a synchronous actuator: emits what
+ * `finished starts` returns, then for each value of `starts` in
+ * {@link CONFORMANCE_DETACHED_TILE_BODY} pushes `below` and the value, calls
+ * `start` with the value by `HOST_CALL_DETACHED`, pushes and pops `reuse`, and
+ * emits the value then on top of the stack. The three `emit` calls take the
+ * call-site operands 0, 1 and 2, `finished starts` 3, and the calls of `start`
+ * 4 and 5.
+ */
+function detachedTileArtifact(): ProgramArtifact {
+  const { starts, below, reuse } = CONFORMANCE_DETACHED_TILE_BODY;
+  return bodyArtifact(ConformanceActionKeys.DetachedTile, [], (asm) => [
+    { op: Op.HOST_CALL, a: ConformanceHostFunctions.FinishedStarts.fnId, b: 0, c: 3 },
+    ...asm.emit(),
+    ...starts.flatMap((value, index) => [
+      asm.number(below),
+      asm.number(value),
+      { op: Op.HOST_CALL_DETACHED, a: ConformanceHostFunctions.Start.fnId, b: 1, c: 4 + index },
+      asm.number(reuse),
+      { op: Op.POP },
+      ...asm.emit(),
+    ]),
+    asm.constant(NIL_VALUE),
+  ]);
 }
 
 /** The type-table entries of `Grade` and `Tone`, in that order. */
@@ -2444,7 +2535,7 @@ const hookClockSensor = {
  * Nothing here reads a wall clock, a random stream, or any state outside the
  * {@link ConformanceWorld} attached to the runtime, the think ordinal and the
  * schedule-driven `time` and `dt` on the execution context, and the
- * per-callsite host state of `counter`, `hook clock` and `tally`.
+ * per-callsite host state of `counter`, `hook clock`, `tally` and `start`.
  */
 export function conformanceModule(): WendooModule {
   return {
@@ -2708,6 +2799,21 @@ export function conformanceModule(): WendooModule {
       });
       registerBytecodeActuator(api, tallyTileArtifact(), tallyTileCallDef, "tally tile");
       registerBytecodeActuator(api, receiverTileArtifact(), receiverTileCallDef, "receiver tile");
+      api.registerFunction({
+        id: ConformanceHostFunctions.Start.fnId,
+        name: ConformanceHostFunctions.Start.name,
+        isAsync: true,
+        fn: { exec: execStart },
+        callDef: startCallDef,
+      });
+      api.registerFunction({
+        id: ConformanceHostFunctions.FinishedStarts.fnId,
+        name: ConformanceHostFunctions.FinishedStarts.name,
+        isAsync: false,
+        fn: { exec: execFinishedStarts },
+        callDef: finishedStartsCallDef,
+      });
+      registerBytecodeActuator(api, detachedTileArtifact(), detachedTileCallDef, "detached tile");
       registerBytecodeSensor(api, replaceNextArtifact(), replaceNextCallDef, CoreTypeIds.Number, "replace next");
       registerBytecodeActuator(api, enumValuesArtifact(), enumValuesCallDef, "enum values");
       registerBytecodeActuator(api, enumOperandsArtifact(), enumOperandsCallDef, "enum operands");

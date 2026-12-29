@@ -288,7 +288,7 @@ export function setWhenResult(ctx: ExecutionContext, value: Value): void {
  * Read the host-owned state attached to the current call site, or
  * `undefined` if no state has been written. The call site is
  * {@link ExecutionContext.currentCallSiteId}, which the runtime binds during a
- * `HOST_CALL`, `HOST_CALL_ASYNC`, `HOST_ACTION_CALL` or
+ * `HOST_CALL`, `HOST_CALL_ASYNC`, `HOST_CALL_DETACHED`, `HOST_ACTION_CALL` or
  * `HOST_ACTION_CALL_ASYNC` and during a host lifecycle hook. Raises when
  * `currentCallSiteId` is `undefined`. `T` narrows the return type; the
  * runtime does not validate the cast.
