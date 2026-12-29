@@ -230,7 +230,7 @@ describe("the trigger-mode switch a rule card stands", () => {
     assert.ok(!switchTag(markup, rules[1]).includes("scale-105"), "the capsule itself takes no growth of its own");
   });
 
-  test("each mode paints its own capsule fill, edge and ink, and none of them the amber the unsaved dot wears", () => {
+  test("each mode paints its own capsule fill, edge and ink, and none of them semantic amber", () => {
     const { pageDef, rules } = makePage(4);
     rules[1].setTrigger(RuleTriggerMode.Otherwise);
     rules[2].setTrigger(RuleTriggerMode.Then);
@@ -277,14 +277,14 @@ describe("the trigger-mode switch a rule card stands", () => {
     assert.equal(new Set(painted.map((tag) => /class="([^"]*)"/.exec(tag)?.[1])).size, painted.length);
   });
 
-  test("it holds the tile height and centres itself, on a rule holding tiles and on one holding none", () => {
+  test("it holds the standard tile height and stands on the baseline, on a rule holding tiles and on one holding none", () => {
     const { pageDef, rules } = makePage(3, 2);
     const markup = renderPage(pageDef);
 
     for (const ruleDef of [rules[1], rules[2]]) {
       const tag = switchTag(markup, ruleDef);
       assert.ok(tag.includes("h-24"), tag);
-      assert.ok(tag.includes("self-center"), tag);
+      assert.ok(tag.includes("self-end"), tag);
     }
   });
 
@@ -304,7 +304,7 @@ describe("the trigger-mode switch a rule card stands", () => {
     assert.equal(tags.length, 2);
     for (const tag of tags) {
       assert.ok(tag.includes("h-24"), tag);
-      assert.ok(tag.includes("self-center"), tag);
+      assert.ok(tag.includes("self-end"), tag);
     }
   });
 

@@ -185,6 +185,9 @@
      --color-brain-panel fills the candidate offering, a panel standing on the
      desk holding cards of its own, and reads a step above the rule stops so it
      is legible as their container.
+     --color-brain-association-when and --color-brain-association-do fill the
+     panels behind the tiles of each side that belong together, alpha included:
+     every panel takes the same fill, so one inside another reads stronger.
      --color-brain-armed is the ring drawn around the tile the tile picker is
      armed on; it must stay clear of every hue a tile fill can take.
      --color-brain-edit-mark is what fades for a moment where an edit was made:
@@ -205,6 +208,8 @@
   --color-brain-rule-from: #16143a;
   --color-brain-rule-to: #8b6cf3;
   --color-brain-panel: #241c4d;
+  --color-brain-association-when: rgba(128, 70, 255, 0.27);
+  --color-brain-association-do: rgba(38, 104, 255, 0.27);
   --color-brain-armed: #eef1f5;
   --color-brain-edit-mark: #fff;
   /* The editor's accent, worn by FILLS AND RINGS: the ring around the band the
@@ -225,8 +230,8 @@
      or a value type. Follows the theme's foreground so the label stays legible
      on light and dark backgrounds alike. */
   --color-brain-inline-ink: var(--color-foreground);
-  /* Semantic amber, which marks a change: a rule with unsaved changes, and
-     text naming no tile that fits. It is never an accent.
+  /* Semantic amber, which marks text naming no tile that fits. It is never an
+     accent.
      --color-brain-amber is the mark, --color-brain-amber-ink the same meaning
      read as text. */
   --color-brain-amber: oklch(82.8% 0.189 84.429);
@@ -253,8 +258,8 @@
        by hue, 120 degrees apart here, which is what carries them apart where a
        red-green deficiency leaves only the blue-yellow axis. `when` separates
        from both by lightness alone, so it survives every deficiency.
-     - Neither marked mode takes the amber-through-ochre band, which semantic
-       amber holds for the unsaved dot on the handle beside them.
+     - Neither marked mode takes the amber-through-ochre band, which the
+       badge of a problem the brain still builds with holds on a tile.
      - Each mode's ink must reach 7:1 on its own fill. */
   --color-brain-capsule: oklch(20.8% 0.042 265.755);
   --color-brain-capsule-edge: oklch(55.4% 0.046 257.417);
@@ -504,17 +509,22 @@
 
   [data-edit-placed]::before {
     inset: 0;
-    border-radius: var(--radius-lg);
+    border-radius: inherit;
     outline: var(--brain-edit-mark-width) solid var(--color-brain-edit-mark);
     outline-offset: var(--brain-edit-mark-offset);
   }
 
-  /* A box reaching to the far side of a bar centred in the 4px between two
-     tiles, of which only the sides at a gap are drawn. */
+  /* A box reaching to the far side of a bar centred in the gap beside the
+     element, of which only the sides at a gap are drawn. The gap is 8px beside
+     a tile and 4px everywhere else. */
   [data-edit-gap]::after {
     --brain-edit-gap-reach: calc(-2px - var(--brain-edit-mark-width) / 2);
     inset: -10px var(--brain-edit-gap-reach);
     border: 0 solid var(--color-brain-edit-mark);
+  }
+
+  [data-tile-box][data-edit-gap]::after {
+    --brain-edit-gap-reach: calc(-4px - var(--brain-edit-mark-width) / 2);
   }
 
   [data-edit-gap~="before"]::after {
@@ -525,7 +535,7 @@
     border-right-width: var(--brain-edit-mark-width);
   }
 
-  /* Rules stand below one another, the same 4px apart, so their bars lie across. */
+  /* Rules stand below one another, 4px apart, so their bars lie across. */
   :is([data-rule-id], [data-rules-end])[data-edit-gap]::after {
     inset: var(--brain-edit-gap-reach) 0;
     min-width: 16rem;

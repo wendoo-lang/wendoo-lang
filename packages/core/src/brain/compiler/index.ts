@@ -61,7 +61,7 @@ export type {
   UnaryOpExpr,
   VariableExpr,
 } from "./types";
-export { acceptExprVisitor, callSpanOf } from "./types";
+export { acceptExprVisitor, callSpanOf, isChainShaper } from "./types";
 export {
   checkedTypeOf,
   fitValueToTarget,

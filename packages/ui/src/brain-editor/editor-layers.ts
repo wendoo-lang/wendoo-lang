@@ -11,6 +11,13 @@
  * offering takes.
  */
 
+/**
+ * The panels behind the tiles that belong together, drawn over their card's
+ * fill. Stand them ahead of the tiles in the document, so the tiles, which take
+ * no step of their own, are drawn over them.
+ */
+export const kAssociationPanelLayer = "z-0";
+
 /** Rule rows and a tile's interior, drawn over their own card's fill and overlays. */
 export const kRuleContentLayer = "z-10";
 

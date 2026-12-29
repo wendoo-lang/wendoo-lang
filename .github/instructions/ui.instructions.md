@@ -60,12 +60,13 @@ src/
     side-panel.ts            The side region's id, its lazy content latch, whether it holds the keyboard, and the classes it lays out with
     BrainPageEditor.tsx      Page rules list with depth flattening
     BrainRuleEditor.tsx      WHEN/DO rule row
-    BrainTile.tsx            Individual tile button with marquee overflow
+    association-panels.ts    Which tiles of a side belong together, read from the side's parse, for the panels behind them
+    BrainTile.tsx            Individual tile button with marquee overflow; a placed sensor or actuator is larger than every other tile
     BrainTileEditor.tsx      Placed tile: tap arms the edit point, right-click/long-press opens its menu
     BrainCandidateStrip.tsx  Candidate offering laid over the rules below the armed one, with its filter box
     edit-point.ts            Edit-point positions around a placed tile and the arming each one takes
     flatten-rules.ts         A page's rules as one list, each with its nesting depth and the number its row shows
-    editor-layers.ts         The editor's stacking steps: rule content, card chrome, offering, side panel, dialog chrome
+    editor-layers.ts         The editor's stacking steps: association panels, rule content, card chrome, offering, side panel, dialog chrome
     TileValue.tsx            Renders literal values or variable names
     CreateVariableDialog.tsx   Dialog for naming a new variable
     variable-naming.ts       Which names the create and rename variable dialogs refuse
@@ -292,7 +293,9 @@ canvas and the rule cards, which are GRADIENT PAIRS and have no flat token --
 `linear-gradient` in a style prop, so `bg-brain-desk` and `bg-brain-rule` do not
 exist and resolve to nothing; `desk-shade` (the shade cast onto the desk: the
 desk's inner-edge vignette and the offering panel's drop shadow);
-`tile-border` and `armed`, `edit-mark` (what fades for a moment where a tile
+`tile-border` and `armed`, `association-when` / `association-do` (the panels
+behind the tiles of a side that belong together, alpha included: every panel
+takes the same fill, so one inside another reads stronger), `edit-mark` (what fades for a moment where a tile
 was placed, or a tile or a rule removed), `accent` / `on-accent`, `ink` and `recess`,
 `inline-ink` (the label an inline chip carries in documentation prose),
 `amber` / `amber-ink`, `warn` / `warn-edge` / `warn-ink` (the badge of a
@@ -330,10 +333,9 @@ their look from one choice, `problemBadgeClasses` in `brain-editor/BrainBadge.ts
 
 Rules a theme must hold to:
 
-- Amber is semantic. It marks a change -- a rule with unsaved changes, text
-  naming no tile that fits -- and is never used as an accent. Its two meanings
-  are separately named: `amber` marks a change, `warn` badges a problem the
-  brain still builds with. Retuning one must not move the other.
+- Amber is semantic and is never used as an accent. Its two meanings are
+  separately named: `amber` marks text naming no tile that fits, `warn` badges
+  a problem the brain still builds with. Retuning one must not move the other.
 - The accent and the two side hues a tile is filled in must stay mutually
   distinguishable.
 

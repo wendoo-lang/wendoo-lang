@@ -72,12 +72,15 @@ import { callSpanOf } from "./types";
 import { fitValueToTarget, takesEveryValue, valueTypeOf } from "./value-type";
 
 /**
- * Record on `expr` that a parenthesized group held it and how that group ended.
- * Leaves an already-marked node alone, so directly nested groups keep the
- * innermost group's state.
+ * Record on `expr` that a parenthesized group over the tiles `span`, its
+ * parentheses included, holds it, and how that group ended. Call it for the
+ * innermost of directly nested groups first: `parenGroup` keeps that group's
+ * state, and `groupSpans` lists every group in the order of the calls.
  */
-function markParenGroup(expr: Expr, state: ParenGroupState): void {
+function markParenGroup(expr: Expr, state: ParenGroupState, span: Span): void {
   if (expr.parenGroup === undefined) expr.parenGroup = state;
+  if (expr.groupSpans === undefined) expr.groupSpans = List.empty<Span>();
+  expr.groupSpans.push(span);
 }
 
 /** The parse diagnostic an error node stands for (see `ErrorExpr`). */
@@ -1913,7 +1916,7 @@ class BrainParser {
         (closeParen as BrainTileControlFlowDef).cfId === CoreControlFlowId.CloseParen
       ) {
         this.consume();
-        markParenGroup(expr, "closed");
+        markParenGroup(expr, "closed", { from: startPos, to: this.i });
         return expr;
       } else {
         // Missing closing paren - report error but return the inner expression for recovery
@@ -1922,7 +1925,7 @@ class BrainParser {
           message: `Expected closing parenthesis`,
           span: { from: startPos, to: this.i },
         });
-        markParenGroup(expr, "unclosed");
+        markParenGroup(expr, "unclosed", { from: startPos, to: this.i });
         if (closeParen !== undefined) expr.unclosedAtTile = true;
         return expr;
       }

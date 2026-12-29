@@ -24,7 +24,46 @@ interface BrainTileProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "
   tileDef: IBrainTileDef;
   side: RuleSide;
   badge?: TileBadge;
+  /** Whether the tile stands in a rule, where a sensor or an actuator is drawn larger. False by default. */
+  placed?: boolean;
 }
+
+/** What a tile is laid out at: `scale` is how much larger than the standard size, the classes the lengths that follow it. */
+interface TileSize {
+  readonly scale: number;
+  /** The corner radius, which the tile's box and its button share. */
+  readonly corner: string;
+  /** The button's height, edge and top padding. */
+  readonly button: string;
+  /** The button's width and remaining padding, on a tile showing an icon. */
+  readonly iconWidth: string;
+  /** The height of the icon. */
+  readonly icon: string;
+  /** The label's type size. */
+  readonly label: string;
+}
+
+const kStandardTileSize: TileSize = {
+  scale: 1,
+  corner: "rounded-lg",
+  button: "border-2 h-24 max-h-24 min-h-24 pt-2",
+  iconWidth: "w-24 min-w-24 max-w-48 px-1 pb-1.5",
+  icon: "h-16",
+  label: "text-sm",
+};
+
+/**
+ * Every length of {@link kStandardTileSize} times `scale`. The rule row in
+ * `BrainRuleEditor.tsx` is laid out at the same height.
+ */
+const kActionTileSize: TileSize = {
+  scale: 1.125,
+  corner: "rounded-[calc(var(--radius-lg)*1.125)]",
+  button: "border-[2.25px] h-27 max-h-27 min-h-27 pt-2.25",
+  iconWidth: "w-27 min-w-27 max-w-54 px-[4.5px] pb-[6.75px]",
+  icon: "h-18",
+  label: "text-[0.984375rem] leading-[1.40625rem]",
+};
 
 /**
  * Attribute marking the frame every value tile draws its value inside, text and
@@ -82,10 +121,11 @@ function measureTileLabelWidth(label: string): number {
 
 /**
  * Renders a single brain tile as a styled button with icon, label, and optional
- * data-type indicator and badge. Forwards a ref to the underlying button.
+ * data-type indicator and badge. A `placed` sensor or actuator is
+ * larger than every other tile. Forwards a ref to the underlying button.
  */
 export const BrainTile = forwardRef<HTMLButtonElement, BrainTileProps>(
-  ({ tileDef, side, badge, className = "", style, ...props }, ref) => {
+  ({ tileDef, side, badge, placed = false, className = "", style, ...props }, ref) => {
     const editorConfig = useBrainEditorConfig();
     const { customLiteralTypes } = editorConfig;
     const [isOverflowing, setIsOverflowing] = useState(false);
@@ -118,6 +158,8 @@ export const BrainTile = forwardRef<HTMLButtonElement, BrainTileProps>(
         : undefined;
     const isFactoryTile = category === "factory";
     const isActionTile = isActionTileDef(tileDef);
+    const size =
+      placed && (tileDef.kind === "sensor" || tileDef.kind === "actuator") ? kActionTileSize : kStandardTileSize;
     const isAsyncAction = isActionTile && tileDef.action.isAsync === true;
 
     const lighterColor2 = adjustColor(baseColor, 0.4);
@@ -134,11 +176,11 @@ export const BrainTile = forwardRef<HTMLButtonElement, BrainTileProps>(
     const isPageGridSelected = kPageGridSelectionAttribute in props;
 
     useLayoutEffect(() => {
-      const labelWidth = measureTileLabelWidth(label);
+      const labelWidth = measureTileLabelWidth(label) * size.scale;
 
-      const defaultWidth = 96;
-      const maxWidth = isValueTile ? 288 : 192;
-      const labelPadding = isValueTile ? 24 : 16;
+      const defaultWidth = 96 * size.scale;
+      const maxWidth = (isValueTile ? 288 : 192) * size.scale;
+      const labelPadding = (isValueTile ? 24 : 16) * size.scale;
       const neededWidth = labelWidth + labelPadding;
 
       if (neededWidth > defaultWidth) {
@@ -148,12 +190,12 @@ export const BrainTile = forwardRef<HTMLButtonElement, BrainTileProps>(
       }
 
       setIsOverflowing(neededWidth > maxWidth);
-    }, [label, isValueTile]);
+    }, [label, isValueTile, size]);
 
     return (
       <div
         {...{ [kTileBoxAttribute]: "" }}
-        className={`relative self-center transition-transform duration-100 ${isPageGridSelected ? "brain-tile-selected" : "hover:scale-105"}`}
+        className={`relative self-end ${size.corner} transition-transform duration-100 ${isPageGridSelected ? "brain-tile-selected" : "hover:scale-105"}`}
       >
         {isAsyncAction && (
           <BrainBadge
@@ -179,7 +221,7 @@ export const BrainTile = forwardRef<HTMLButtonElement, BrainTileProps>(
             ...(labelBasedWidth !== undefined ? { minWidth: labelBasedWidth } : {}),
             ...style,
           }}
-          className={`flex flex-col border-2 h-24 max-h-24 min-h-24 ${isValueTile ? "w-auto min-w-24 max-w-72 px-3 pb-2.5" : "w-24 min-w-24 max-w-48 px-1 pb-1.5"} overflow-hidden rounded-lg pt-2 text-black text-sm font-medium cursor-pointer self-center shadow-sm relative transition-[outline-offset] duration-150 ${className}`}
+          className={`flex flex-col ${size.button} ${isValueTile ? "w-auto min-w-24 max-w-72 px-3 pb-2.5" : size.iconWidth} overflow-hidden ${size.corner} text-black text-sm font-medium cursor-pointer self-center shadow-sm relative transition-[outline-offset] duration-150 ${className}`}
           aria-label={tileAccessibleName(editorConfig, tileDef)}
           {...props}
         >
@@ -211,12 +253,12 @@ export const BrainTile = forwardRef<HTMLButtonElement, BrainTileProps>(
               <img
                 src={iconUrl}
                 alt=""
-                className={`h-16 w-full object-contain ${isFactoryTile ? "scale-50" : ""}`}
+                className={`${size.icon} w-full object-contain ${isFactoryTile ? "scale-50" : ""}`}
                 aria-hidden="true"
               />
             )}
             <span
-              className={`flex-1 flex items-end w-full text-sm ${isOverflowing ? "overflow-visible justify-start" : "overflow-hidden justify-center"}`}
+              className={`flex-1 flex items-end w-full ${size.label} ${isOverflowing ? "overflow-visible justify-start" : "overflow-hidden justify-center"}`}
             >
               <span
                 className="whitespace-nowrap inline-block font-mono font-semibold"

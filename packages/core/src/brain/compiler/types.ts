@@ -92,6 +92,13 @@ export type ParenGroupState = "closed" | "unclosed";
 export type ParenGrouped = {
   parenGroup?: ParenGroupState;
   unclosedAtTile?: true;
+  /**
+   * The tiles of each group directly around the node, innermost first: from its
+   * opening parenthesis through its closing one, or through the last tile it
+   * holds when it has none. Absent when no group holds the node. The node's own
+   * `span` leaves these parentheses out.
+   */
+  groupSpans?: List<Span>;
 };
 
 /** A single arg slot bound to an expression, used by sensors/actuators/parameters. */

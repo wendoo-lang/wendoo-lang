@@ -10,6 +10,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
+  kAssociationPanelLayer,
   kDialogChromeLayer,
   kGrabbedRuleMarkerLayer,
   kOfferingLayer,
@@ -26,8 +27,9 @@ function stepOf(layerClass: string): number {
 }
 
 describe("editor layer scale", () => {
-  test("steps rise from rule content to the dialog's own chrome", () => {
+  test("steps rise from the association panels to the dialog's own chrome", () => {
     const steps = [
+      kAssociationPanelLayer,
       kRuleContentLayer,
       kRuleChromeLayer,
       kGrabbedRuleMarkerLayer,

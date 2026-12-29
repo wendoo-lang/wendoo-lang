@@ -94,6 +94,7 @@ export function BrainTileEditor({
           tileDef={tileDef}
           side={side}
           badge={badge}
+          placed
           aria-label={cellName}
           aria-describedby={tileTarget ? armedHintId : undefined}
           onClick={handleTileTap}

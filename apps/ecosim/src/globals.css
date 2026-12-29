@@ -149,6 +149,9 @@
   --color-brain-rule-to: oklch(19% 0.045 262);
   /* Candidate offering: a raised tray, clear of both the desk and its own cards. */
   --color-brain-panel: oklch(32% 0.05 262);
+  /* Panels behind the tiles that belong together: violet on WHEN, blue on DO. */
+  --color-brain-association-when: rgba(128, 70, 255, 0.27);
+  --color-brain-association-do: rgba(38, 104, 255, 0.27);
   --color-brain-armed: oklch(92% 0.012 262);
   /* Editor accent, and the ink read on top of it: the app's blue. */
   --color-brain-accent: oklch(76% 0.15 258);
@@ -158,7 +161,7 @@
   --color-brain-recess: #000;
   /* Label of an inline chip in documentation prose. */
   --color-brain-inline-ink: #e2e8f0;
-  /* Semantic amber: unsaved changes, and text naming no tile that fits. */
+  /* Semantic amber: text naming no tile that fits. */
   --color-brain-amber: oklch(82.8% 0.189 84.429);
   --color-brain-amber-ink: oklch(87.9% 0.169 91.605);
   /* Badge on a tile for a problem the brain still builds with. */
@@ -174,7 +177,7 @@
      separating by hue; `when` separates from both by lightness.
      The hues this app leaves free: violet is the WHEN tile side and blue the DO
      side, the primary, the accent and the focus ring, so the whole violet-blue
-     arc is spoken for; amber is the unsaved dot and the warning family, red the
+     arc is spoken for; amber is the warning family, red the
      destructive role and the missing tile, green the success role. `otherwise`
      takes magenta and `then` takes teal, 155 degrees apart. Each ink reaches
      7:1 on its own fill. */

@@ -412,6 +412,57 @@ describe("Parentheses expressions", () => {
     assert.equal(call.parenGroup, undefined);
     assert.equal((call as SensorExpr).anons.get(0).expr.parenGroup, "closed");
   });
+
+  describe("a group records its own span, its parentheses included, on the expression it holds", () => {
+    const parse = (...tiles: IBrainTileDef[]) =>
+      parseBrainTiles(
+        List.from(tiles),
+        services.shared.conversions,
+        services.runtime.types,
+        services.app.localizer
+      ).exprs.get(0);
+    const spanOf = (expr: Expr) => (expr.kind === "empty" ? undefined : expr.span);
+    const groupSpans = (expr: Expr) => expr.groupSpans?.toArray();
+
+    test("one group: the expression's own span leaves the parentheses out", () => {
+      const root = parse(openParen, literal2, opAdd, literal3, closeParen);
+      assert.deepEqual(spanOf(root), { from: 1, to: 4 });
+      assert.deepEqual(groupSpans(root), [{ from: 0, to: 5 }]);
+    });
+
+    test("directly nested groups are each recorded, innermost first", () => {
+      const root = parse(openParen, openParen, literal2, closeParen, closeParen);
+      assert.deepEqual(spanOf(root), { from: 2, to: 3 });
+      assert.deepEqual(groupSpans(root), [
+        { from: 1, to: 4 },
+        { from: 0, to: 5 },
+      ]);
+    });
+
+    test("an unclosed group reaches through the last tile it holds, a closed group in it included", () => {
+      assert.deepEqual(groupSpans(parse(openParen, literal2, opAdd, literal3)), [{ from: 0, to: 4 }]);
+      assert.deepEqual(groupSpans(parse(openParen, openParen, literal2, closeParen)), [
+        { from: 1, to: 4 },
+        { from: 0, to: 4 },
+      ]);
+    });
+
+    test("a group as an operand is recorded on the operand alone", () => {
+      const root = parse(literal2, opAdd, openParen, literal2, opAdd, literal3, closeParen);
+      if (root.kind !== "binaryOp") assert.fail(`expected an operation, got ${root.kind}`);
+      assert.deepEqual(spanOf(root), { from: 0, to: 7 });
+      assert.equal(root.groupSpans, undefined);
+      assert.equal(root.left.groupSpans, undefined);
+      assert.deepEqual(groupSpans(root.right), [{ from: 2, to: 7 }]);
+    });
+
+    test("a group as an argument is recorded on the argument, not the call", () => {
+      const call = parse(everySensor, openParen, literal2, opAdd, literal3, closeParen);
+      if (call.kind !== "sensor") assert.fail(`expected a sensor call, got ${call.kind}`);
+      assert.equal(call.groupSpans, undefined);
+      assert.deepEqual(groupSpans(call.anons.get(0).expr), [{ from: 1, to: 6 }]);
+    });
+  });
 });
 
 // ---- Parentheses in parameter value tests ----

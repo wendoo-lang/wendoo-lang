@@ -5,6 +5,9 @@ import { kPageGridCellAttribute, pageGridCellKey } from "./page-grid-model";
 /** Attribute marking the box around a tile's button, which its badges stand on. Valued empty. */
 export const kTileBoxAttribute = "data-tile-box";
 
+/** Attribute marking a panel behind the tiles of a side that belong together. Valued empty. */
+export const kAssociationPanelAttribute = "data-association-panel";
+
 /** Attribute marking the box that follows the last tile of a rule's side, valued by the side. */
 export const kSideEndAttribute = "data-side-end";
 

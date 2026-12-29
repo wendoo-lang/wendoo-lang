@@ -5,6 +5,7 @@ import {
   type LiteralDisplayFormat,
   RuleSide,
   RuleTriggerMode,
+  type Span,
 } from "@wendoo/core/brain";
 import type { TypecheckResult } from "@wendoo/core/brain/compiler";
 import { availableTriggerModes } from "@wendoo/core/brain/language-service";
@@ -28,6 +29,7 @@ import {
   useId,
   useLayoutEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
 } from "react";
@@ -43,6 +45,7 @@ import {
   useArmedTargetActions,
   useArmedTargetController,
 } from "./ArmedTargetContext";
+import { associationSpans } from "./association-panels";
 import { BrainBadge, problemBadgeClasses } from "./BrainBadge";
 import {
   kCandidateDragMimeType,
@@ -64,7 +67,7 @@ import {
   type PlacedTile,
   type TileGap,
 } from "./edit-point";
-import { kGrabbedRuleMarkerLayer, kRuleChromeLayer, kRuleContentLayer } from "./editor-layers";
+import { kAssociationPanelLayer, kGrabbedRuleMarkerLayer, kRuleChromeLayer, kRuleContentLayer } from "./editor-layers";
 import { useCandidateStrip } from "./hooks/useCandidateStrip";
 import { useTileSelection } from "./hooks/useTileSelection";
 import { literalNameBase, literalWord, takenLiteralNamesAround, unusedNumberedName } from "./literal-naming";
@@ -84,7 +87,7 @@ import { useRuleDragController } from "./RuleDragContext";
 import { useRulePickup } from "./RulePickupContext";
 import { useRuleSelection } from "./RuleSelectionContext";
 import { copyRuleToClipboard, deserializeAllRulesFromClipboard, hasRuleInClipboard } from "./rule-clipboard";
-import { kSideEndAttribute } from "./rule-elements";
+import { kAssociationPanelAttribute, kSideEndAttribute } from "./rule-elements";
 import {
   kRuleMoveMarkerCorners,
   kRuleMoveMarkerShape,
@@ -130,11 +133,11 @@ export const kAddButtonClasses = `relative rounded-full w-9 h-9 ${pillChromeClas
  * Shape, spacing and shadow of a capsule at the head of a rule side. Its fill
  * and edge are supplied by the call site.
  *
- * The height is the tile height, held whatever the row it stands in holds, and
- * the capsule centres itself in a taller row.
+ * The height is the standard tile height, held whatever the row it stands in
+ * holds, and the capsule stands on the row's baseline, as the tiles do.
  */
 const kCapsuleClasses =
-  "px-2 py-1 border-2 rounded-md rounded-l-2xl flex h-24 self-center items-center justify-center shadow-sm relative overflow-hidden";
+  "px-2 py-1 border-2 rounded-md rounded-l-2xl flex h-24 self-end items-center justify-center shadow-sm relative overflow-hidden";
 
 /**
  * How a capsule's stacked-upright letters are set, in the ink the capsule
@@ -184,6 +187,18 @@ const triggerModeChrome: Record<RuleTriggerMode, string> = {
 function storedTriggerBadge(ruleDef: BrainRuleDef): TileBadge | undefined {
   const result = ruleDef.when().typecheckResult() as TypecheckResult | undefined;
   return result === undefined ? undefined : computeTriggerBadge(result.whenParseResult);
+}
+
+/**
+ * The tiles of `side` that belong together, as the parse `ruleDef` holds for
+ * that side reads them. None while the side is dirty, when that parse is of
+ * other tiles than the side's own.
+ */
+function storedAssociationSpans(ruleDef: BrainRuleDef, side: RuleSide): Span[] {
+  const tileSet = side === RuleSide.When ? ruleDef.when() : ruleDef.do();
+  const result = tileSet.typecheckResult() as TypecheckResult | undefined;
+  if (result === undefined || tileSet.isDirty()) return [];
+  return associationSpans(side === RuleSide.When ? result.whenParseResult : result.doParseResult);
 }
 
 /** `word` as one upright span per character, which reads down a vertical capsule. */
@@ -321,7 +336,6 @@ function BrainRuleEditorCard({
   const armedTarget = useArmedTargetActions();
   const appendTarget = isAppendTargetForRule(stripTarget, ruleDef) ? stripTarget : null;
   const stripId = useId();
-  const [isDirty, setIsDirty] = useState(ruleDef.isDirty());
   const [whenBadges, setWhenBadges] = useState<Map<number, TileBadge>>(new Map());
   // The badge the trigger switch carries, read from the same typecheck result
   // the WHEN side's tile badges are read from, and opened at whatever that side
@@ -411,12 +425,23 @@ function BrainRuleEditorCard({
     onCreated: handleTileCreated,
   });
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: revision is an intentional trigger signal
-  useEffect(() => {
-    const readDirty = () => setIsDirty(ruleDef.isDirty());
-    readDirty();
-    return ruleDef.events().on("rule_dirtyChanged", readDirty);
-  }, [ruleDef, revision]);
+  // An edit that puts another tile of the same id in place, such as renaming a
+  // variable, leaves `revision` as it was; the rule's own report renders it.
+  const [, renderEdit] = useReducer((edits: number) => edits + 1, 0);
+  useEffect(
+    () =>
+      ruleDef.events().on("rule_dirtyChanged", ({ isDirty }) => {
+        if (isDirty) renderEdit();
+      }),
+    [ruleDef]
+  );
+
+  // Runs after every render, whatever caused it: a rule rendered with an edit it
+  // has not been checked for is checked before that render is painted, so the
+  // panels behind its tiles are those of the tiles it now holds.
+  useLayoutEffect(() => {
+    if (ruleDef.isDirty()) ruleDef.typecheck();
+  });
 
   // Compute tile badges from typecheck results, then overlay broken-tile badges
   // (an action tile whose definition failed to compile), which take precedence
@@ -927,12 +952,54 @@ function BrainRuleEditorCard({
     performOperation(operation);
   };
 
+  /**
+   * The tiles of `side` on the row's baseline, with the panels behind those that
+   * belong together; nothing for a side holding no tile. The box is as tall as
+   * the tallest tile whatever it holds. Each tile stands in a grid column of its
+   * own, and a panel, laid out of flow, spans the columns of its tiles.
+   */
+  const sideTiles = (side: RuleSide, badges: ReadonlyMap<number, TileBadge>) => {
+    const tiles = ruleDef.side(side).tiles().toArray();
+    if (tiles.length === 0) return null;
+    const panelFill = side === RuleSide.When ? "bg-brain-association-when" : "bg-brain-association-do";
+    return (
+      <div
+        className="relative mx-1 grid h-27 shrink-0 gap-x-2"
+        style={{ gridTemplateColumns: `repeat(${tiles.length}, auto)` }}
+      >
+        {storedAssociationSpans(ruleDef, side).map(({ from, to }) => (
+          <div
+            key={`panel-${from}-${to}`}
+            {...{ [kAssociationPanelAttribute]: "" }}
+            className={`pointer-events-none absolute -inset-x-1 -inset-y-1.75 rounded-xl ${panelFill} ${kAssociationPanelLayer}`}
+            style={{ gridRow: 1, gridColumn: `${from + 1} / ${to + 1}` }}
+            aria-hidden="true"
+          />
+        ))}
+        {tiles.map((tileDef, idx) => (
+          <BrainTileEditor
+            // biome-ignore lint/suspicious/noArrayIndexKey: tiles have no stable IDs
+            key={idx}
+            tileDef={tileDef}
+            tileIndex={idx}
+            side={side}
+            ruleDef={ruleDef}
+            commandHistory={commandHistory}
+            badge={badges.get(idx)}
+            stripTarget={stripTarget}
+            armEditPoint={(position) => armTileEditPoint(side, idx, position)}
+          />
+        ))}
+      </div>
+    );
+  };
+
   return (
     <>
       {/* biome-ignore lint/a11y/useSemanticElements: changing to li requires restructuring BrainPageEditor */}
       <div
         ref={cardRef}
-        className={`flex flex-col p-2 sm:p-3 mb-1 rounded-xl border border-border shadow-(--shadow-brain-rule) hover:shadow-md transition-shadow w-fit relative min-h-30${isDragging ? ` ${kRuleChromeLayer}` : ""}`}
+        className={`flex flex-col p-2 sm:p-3 mb-1 rounded-xl border border-border shadow-(--shadow-brain-rule) hover:shadow-md transition-shadow w-fit relative${isDragging ? ` ${kRuleChromeLayer}` : ""}`}
         style={{
           ...indentStyle,
           background: `${isGrabbed ? "linear-gradient(0deg, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0.14)), " : ""}linear-gradient(55deg, var(--color-brain-rule-from) 0%, var(--color-brain-rule-to) 100%)`,
@@ -942,30 +1009,25 @@ function BrainRuleEditorCard({
         }}
         data-rule-id={ruleDef.ruleId()}
         role="listitem"
-        aria-label={`Rule ${lineNumber}${isDirty ? " (modified)" : ""}`}
+        aria-label={`Rule ${lineNumber}`}
         onDragOver={handleCandidateDragOver}
         onDrop={handleCandidateDrop}
         onKeyDown={handleCardKeyDown}
       >
-        <div className="flex flex-1 gap-1">
+        {/* As tall as a sensor or actuator tile whatever it holds, so placing one
+            leaves the rule's height as it is. */}
+        <div className="flex min-h-27 flex-1 items-end gap-1">
           {/* this button is the rule handle */}
           <button
             type="button"
-            className={`relative rounded-full self-center h-9 w-9 ${pillChromeClasses} hover:scale-105 ${pillTransitionClasses} font-semibold text-lg ${isDragging ? "cursor-grabbing" : "cursor-grab"}${isGrabbed ? ` ${kGrabbedRuleMarkerLayer}` : ""}`}
+            className={`relative rounded-full mb-7.5 h-9 w-9 ${pillChromeClasses} hover:scale-105 ${pillTransitionClasses} font-semibold text-lg ${isDragging ? "cursor-grabbing" : "cursor-grab"}${isGrabbed ? ` ${kGrabbedRuleMarkerLayer}` : ""}`}
             data-rule-handle={ruleDef.ruleId()}
-            aria-label={`Rule ${lineNumber} of ${ruleCount}, handle${isDirty ? ", unsaved changes" : ""}`}
+            aria-label={`Rule ${lineNumber} of ${ruleCount}, handle`}
             onPointerDown={handleHandlePointerDown}
             onKeyDown={handleHandleKeyDown}
             {...cellProps({ kind: "handle", ruleId }, "circle")}
           >
             {lineNumber}
-            {isDirty && (
-              <span
-                className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-brain-amber border border-brain-ink"
-                title="Has unsaved changes"
-                aria-hidden="true"
-              />
-            )}
             {grabbedDirections && grabbedDirections.length > 0 && (
               <svg
                 className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2"
@@ -1005,7 +1067,7 @@ function BrainRuleEditorCard({
               </span>
             </div>
           ) : (
-            <div className={`relative ml-2 self-center ${kTriggerSwitchBoxClasses}`}>
+            <div className={`relative ml-2 ${kTriggerSwitchBoxClasses}`}>
               {triggerBadge && (
                 <BrainBadge className={problemBadgeClasses(triggerBadge.type)} message={triggerBadge.message}>
                   <CircleAlert className="w-4 h-4" />
@@ -1026,29 +1088,12 @@ function BrainRuleEditorCard({
               </button>
             </div>
           )}
-          {ruleDef
-            .when()
-            .tiles()
-            .toArray()
-            .map((tileDef, idx) => (
-              <BrainTileEditor
-                // biome-ignore lint/suspicious/noArrayIndexKey: tiles have no stable IDs
-                key={idx}
-                tileDef={tileDef}
-                tileIndex={idx}
-                side={RuleSide.When}
-                ruleDef={ruleDef}
-                commandHistory={commandHistory}
-                badge={whenBadges.get(idx)}
-                stripTarget={stripTarget}
-                armEditPoint={(position) => armTileEditPoint(RuleSide.When, idx, position)}
-              />
-            ))}
+          {sideTiles(RuleSide.When, whenBadges)}
           {/* + Add tile button for when side. It stands mid-row, so a WHEN side
               the oracle offers nothing at keeps the button's footprint and hides
               the button in it: nothing right of it moves, and the control is
               unclickable, unfocusable, and unannounced. */}
-          <div {...{ [kSideEndAttribute]: RuleSide.When }} className="relative flex items-center">
+          <div {...{ [kSideEndAttribute]: RuleSide.When }} className="relative flex h-24 items-center">
             <button
               type="button"
               className={`${kAddButtonClasses}${appendable.whenSide ? "" : " invisible"}`}
@@ -1076,27 +1121,10 @@ function BrainRuleEditorCard({
               {stackedLetters("Do")}
             </span>
           </div>
-          {ruleDef
-            .do()
-            .tiles()
-            .toArray()
-            .map((tileDef, idx) => (
-              <BrainTileEditor
-                // biome-ignore lint/suspicious/noArrayIndexKey: tiles have no stable IDs
-                key={idx}
-                tileDef={tileDef}
-                tileIndex={idx}
-                side={RuleSide.Do}
-                ruleDef={ruleDef}
-                commandHistory={commandHistory}
-                badge={doBadges.get(idx)}
-                stripTarget={stripTarget}
-                armEditPoint={(position) => armTileEditPoint(RuleSide.Do, idx, position)}
-              />
-            ))}
+          {sideTiles(RuleSide.Do, doBadges)}
           {/* + Add tile button for do side */}
           {appendable.doSide && (
-            <div {...{ [kSideEndAttribute]: RuleSide.Do }} className="relative flex items-center">
+            <div {...{ [kSideEndAttribute]: RuleSide.Do }} className="relative flex h-24 items-center">
               <button
                 type="button"
                 className={kAddButtonClasses}
