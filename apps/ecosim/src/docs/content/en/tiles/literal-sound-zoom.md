@@ -4,15 +4,7 @@
 
 # Zoom
 
-Goes with a fast movement. The sound lasts 0.68 seconds.
-
----
-
-Use it when a creature starts to run or chases another.
-
-Place `tile:tile.literal->struct:<Sound>->zoom` after `tile:tile.actuator->actuator.play_sound` to play it, or after `tile:tile.sensor->sensor.hear` to listen for it. The length is in seconds of simulation time.
-
-## Example
+A fast, rushing sound, for a creature that starts to run or chases another.
 
 ```brain
 {

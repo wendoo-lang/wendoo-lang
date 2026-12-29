@@ -7,46 +7,7 @@
 
 # Nth
 
-Returns true each time the condition before it has turned from false to true a set number of times, and false on every other frame.
-
----
-
-Place `tile:tile.shaper->nth` at the end of the **WHEN** side. Everything before it on the WHEN side is the condition it evaluates. The number of times goes directly after it.
-
-## Input
-
-The condition before it, treated as true or false. A value that is not a true/false value counts the way any WHEN side counts it: the number 0 counts as false, empty text counts as false, and so does **nothing**, which means there is no value at all. When the condition is a single sensor that returns a value only when it finds something, the condition is true whenever the sensor finds something, even a 0.
-
-## Output
-
-True or false.
-
-- It counts the frames where the condition is true and was false on the frame before. A condition that stays true counts once.
-- On the change to true that brings the count to the number, the output is true and the count starts again from 0.
-- On every other frame, the output is false.
-
-With 3, the rule fires on the 3rd, 6th, 9th and every later third change to true.
-
-## Parameters
-
-| Parameter   | Type     | Description                                                                                                        |
-| ----------- | -------- | ------------------------------------------------------------------------------------------------------------------ |
-| (anonymous) | `Number` | How many changes to true it takes to fire once. Optional. Default: `2`, so the rule fires on every second change. |
-
-- With 1, 0 or a negative number, the rule fires on every change to true.
-- A fraction is not rounded: the rule fires when the count reaches or passes the number, so 2.5 fires on every third change.
-- The number is evaluated every frame, so it can be a variable.
-
-## Behavior
-
-- A condition that is already true on the first frame after the brain starts or the page is entered counts as the first change to true.
-- Entering the page from another page resets the count to 0. Restarting the page (`tile:tile.actuator->switch-page` with `tile:tile.sensor->current-page`) does not.
-- Each `tile:tile.shaper->nth` tile keeps its own count, even two in the same rule.
-- It evaluates the condition only on frames where its WHEN side is evaluated. In a child rule, that is only when the parent rule fires. In an ELSE or THEN rule, it is only when that rule is evaluated. A change to true and back that happens between two evaluations is not counted.
-- If the number of times is a value that is nothing on a frame, such as a variable holding nothing, it does not run on that frame: the output is false and the count is unchanged.
-- The **DO** side receives the value of the condition, the same as it would without `tile:tile.shaper->nth`.
-
-## Example
+Returns true on every second time the condition before it becomes true, or every third, or any other number you choose.
 
 ```brain
 {
@@ -108,13 +69,22 @@ With 3, the rule fires on the 3rd, 6th, 9th and every later third change to true
 }
 ```
 
+## Parameters
+
+| Parameter | Type | Description |
+| --- | --- | --- |
+| (anonymous) | `Number` | How many times the condition has to become true for the rule to fire once. Optional, defaults to `2`. |
+
+## Good to Know
+
+- A condition that stays true counts once. It has to become false and true again to count again.
+- The count starts over each time the rule fires, and when the brain enters the page from another page.
+
 ## See Also
 
-`tile:tile.shaper->once`
 `tile:tile.shaper->count`
-`concept:pages`
+`tile:tile.shaper->once`
 `concept:shapers`
-`concept:combining-shapers`
 
 ```assistant
 - Acts on the change: it counts thinks the condition before it turns from false to true, not thinks it is true. On the change that brings the count to n or more it is true for one think and the count goes back to 0; else it is false.

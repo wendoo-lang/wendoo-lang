@@ -7,38 +7,7 @@
 
 # Once
 
-Returns true on the frame where the condition before it turns from false to true, and false on every other frame.
-
----
-
-Place `tile:tile.shaper->once` at the end of the **WHEN** side. Everything before it on the WHEN side is the condition it evaluates.
-
-## Input
-
-The condition before it, treated as true or false. A value that is not a true/false value counts the way any WHEN side counts it: the number 0 counts as false, empty text counts as false, and so does **nothing**, which means there is no value at all. When the condition is a single sensor that returns a value only when it finds something, the condition is true whenever the sensor finds something, even a 0.
-
-## Output
-
-True or false.
-
-- True on a frame where the condition is true and was false on the frame before.
-- False on every other frame, including every later frame while the condition stays true.
-
-The rule fires only on the frames where the output is true. The condition has to become false before the rule can fire again.
-
-## Parameters
-
-None.
-
-## Behavior
-
-- On the first frame after the brain starts or the page is entered, the condition counts as having been false before. A condition that is already true then makes the output true, and the rule fires.
-- Entering the page from another page resets it. Restarting the page (`tile:tile.actuator->switch-page` with `tile:tile.sensor->current-page`) does not.
-- Each `tile:tile.shaper->once` tile keeps its own state, even two in the same rule.
-- It evaluates the condition only on frames where its WHEN side is evaluated. In a child rule, that is only when the parent rule fires. In an ELSE or THEN rule, it is only when that rule is evaluated. A change to true and back that happens between two evaluations is missed.
-- The **DO** side receives the value of the condition, the same as it would without `tile:tile.shaper->once`.
-
-## Example
+Returns true only on the frame where the condition before it becomes true. The rule fires once, instead of on every frame while the condition stays true.
 
 ```brain
 {
@@ -101,10 +70,14 @@ None.
 }
 ```
 
+## Good to Know
+
+- The condition has to become false before the rule can fire again.
+- If the condition is already true when the page is entered, the rule fires on the first frame.
+
 ## See Also
 
 `tile:tile.sensor->on-page-entered`
-`concept:pages`
 `concept:shapers`
 `concept:combining-shapers`
 

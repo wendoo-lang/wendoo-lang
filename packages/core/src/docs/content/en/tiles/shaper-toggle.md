@@ -7,39 +7,7 @@
 
 # Toggle
 
-Switches between false and true each time the condition before it turns from false to true.
-
----
-
-Place `tile:tile.shaper->toggle` at the end of the **WHEN** side. Everything before it on the WHEN side is the condition it evaluates.
-
-## Input
-
-The condition before it, treated as true or false. A value that is not a true/false value counts the way any WHEN side counts it: the number 0 counts as false, empty text counts as false, and so does **nothing**, which means there is no value at all. When the condition is a single sensor that returns a value only when it finds something, the condition is true whenever the sensor finds something, even a 0.
-
-## Output
-
-True or false.
-
-- It starts false.
-- Each frame where the condition is true and was false on the frame before switches it: from false to true, or from true to false.
-- A condition that stays true switches it once. The condition has to become false and turn true again to switch it again.
-
-While the output is true, the rule fires on every frame.
-
-## Parameters
-
-None.
-
-## Behavior
-
-- A condition that is already true on the first frame after the brain starts or the page is entered counts as a change to true, so the output becomes true.
-- Entering the page from another page resets it to false. Restarting the page (`tile:tile.actuator->switch-page` with `tile:tile.sensor->current-page`) leaves it as it is.
-- Each `tile:tile.shaper->toggle` tile keeps its own state, even two in the same rule.
-- It evaluates the condition only on frames where its WHEN side is evaluated. In a child rule, that is only when the parent rule fires. In an ELSE or THEN rule, it is only when that rule is evaluated. A change to true and back that happens between two evaluations does not switch it.
-- The **DO** side receives the value of the condition on frames where the condition is true, and nothing on frames where it is false.
-
-## Example
+Switches between false and true each time the condition before it becomes true. The rule fires on every frame while the result is true.
 
 ```brain
 {
@@ -92,12 +60,16 @@ None.
 }
 ```
 
+## Good to Know
+
+- A condition that stays true switches it only once.
+- It starts false, and goes back to false when the brain enters the page from another page.
+
 ## See Also
 
-`tile:tile.shaper->once`
+`tile:tile.shaper->latch`
 `concept:trigger-modes`
 `concept:shapers`
-`concept:combining-shapers`
 
 ```assistant
 - Acts on the change: each think the condition before it turns from false to true flips it between on and off; a condition held true flips it once. While it is on, the rule fires on every think.

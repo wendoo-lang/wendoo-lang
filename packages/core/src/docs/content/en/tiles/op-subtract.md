@@ -6,29 +6,6 @@
 
 Returns the number on its left minus the number on its right.
 
----
-
-Place `tile:tile.op->sub` between two values, on either side of a rule. The editor offers it after a number. To reverse the sign of a single value, use `tile:tile.op->neg` instead.
-
-## Data Types
-
-| Left                 | Right                | Returns                                                                       |
-| -------------------- | -------------------- | ----------------------------------------------------------------------------- |
-| Number               | Number               | A number: the left number minus the right number.                             |
-| Number               | Text or true/false   | A number: the right value is converted to a number first.                     |
-| Text or true/false   | Number               | A number: the left value is converted to a number first. `"10"` minus 3 returns 7. |
-| Any other pair       |                      | The editor reports a problem: for example, two text values, or two true/false values. |
-
-As a number, true is 1 and false is 0. Text is converted to the number it starts with, and text that does not start with a number is converted to 0. `concept:data-types` lists every conversion.
-
-## Behavior
-
-- If either value is **nothing**, which means there is no value at all, minus returns nothing. `concept:nothing` has the details.
-- If the result is not a number, which can happen only with numbers so large that they count as infinite, minus returns nothing.
-- Minus is applied after `tile:tile.op->mul`, `tile:tile.op->div` and `tile:tile.op->mod`, and before comparisons. Minus and `tile:tile.op->add` are applied from left to right: 10 minus 4 minus 3 returns 3. `concept:operators` has the order of all operators.
-
-## Examples
-
 ```brain
 {
   "ruleJsons": [
@@ -88,7 +65,7 @@ As a number, true is 1 and false is 0. Text is converted to the number it starts
         "tile.literal->boolean:<boolean>->true"
       ],
       "children": [],
-      "comment": "When score is 5 or less away from goal, sets close to true."
+      "comment": "When score is within 5 of goal, or past it, sets close to true."
     }
   ],
   "catalog": [
@@ -133,5 +110,4 @@ As a number, true is 1 and false is 0. Text is converted to the number it starts
 
 `tile:tile.op->add`
 `tile:tile.op->neg`
-`tile:tile.op->mul`
 `concept:operators`

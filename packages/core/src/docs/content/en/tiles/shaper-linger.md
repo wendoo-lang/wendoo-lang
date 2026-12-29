@@ -9,45 +9,6 @@
 
 Returns true while the condition before it is true, and for a set time after it becomes false.
 
----
-
-Place `tile:tile.shaper->linger` at the end of the **WHEN** side. Everything before it on the WHEN side is the condition it evaluates. The duration goes directly after it.
-
-## Input
-
-The condition before it, treated as true or false. A value that is not a true/false value counts the way any WHEN side counts it: the number 0 counts as false, empty text counts as false, and so does **nothing**, which means there is no value at all. When the condition is a single sensor that returns a value only when it finds something, the condition is true whenever the sensor finds something, even a 0.
-
-## Output
-
-True or false.
-
-- True on every frame where the condition is true.
-- After the condition becomes false, true until the duration has passed since the last frame where the condition was true, then false.
-- Each frame where the condition is true starts the time over, so a condition that keeps coming back keeps the output true.
-
-The rule fires on every frame while the output is true.
-
-## Parameters
-
-| Parameter   | Type     | Description                                                                                                  |
-| ----------- | -------- | ------------------------------------------------------------------------------------------------------------ |
-| (anonymous) | `Number` | How long the output stays true after the condition becomes false, in seconds. Optional. Default: `1`. |
-
-- With 0 or a negative number, the output is true only on frames where the condition is true.
-- The duration is evaluated every frame, so it can be a variable.
-
-## Behavior
-
-- Timing uses elapsed time, not the number of frames.
-- It evaluates the condition only on frames where its WHEN side is evaluated. In a child rule, that is only when the parent rule fires. In an ELSE or THEN rule, it is only when that rule is evaluated. Time keeps passing between two evaluations.
-- A condition that is false on the first frame after the brain starts or the page is entered makes the output false.
-- Entering the page from another page resets it, so the time since the condition was last true is forgotten. Restarting the page (`tile:tile.actuator->switch-page` with `tile:tile.sensor->current-page`) does not reset it.
-- Each `tile:tile.shaper->linger` tile keeps its own time, even two in the same rule.
-- If the duration is a value that is nothing on a frame, such as a variable holding nothing, it does not run on that frame: the output is false and the time is unchanged.
-- The **DO** side receives the value of the condition while the condition is true, and nothing during the extra time after it becomes false.
-
-## Example
-
 ```brain
 {
   "ruleJsons": [
@@ -109,14 +70,22 @@ The rule fires on every frame while the output is true.
 }
 ```
 
+## Parameters
+
+| Parameter | Type | Description |
+| --- | --- | --- |
+| (anonymous) | `Number` | How long the result stays true after the condition becomes false, in seconds. Optional, defaults to `1`. |
+
+## Good to Know
+
+- If the condition becomes true again during the extra time, the time starts over.
+- During the extra time, the **DO** side receives no value from the condition.
+
 ## See Also
 
 `tile:tile.shaper->sustained`
 `tile:tile.shaper->cooldown`
-`tile:tile.shaper->latch`
-`concept:pages`
 `concept:shapers`
-`concept:combining-shapers`
 
 ```assistant
 - Stretches a level: true on a think the condition before it is true, and on a false think while less than the duration has passed since the last true think, else false.

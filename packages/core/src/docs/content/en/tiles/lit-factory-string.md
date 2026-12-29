@@ -4,21 +4,58 @@
 
 # Create a Text Tile
 
-Opens a dialog for a text value, then creates a text tile holding that text and places it where you were adding a tile.
+Creates a tile that holds text you type.
 
----
+```brain
+{
+  "ruleJsons": [
+    {
+      "version": 1,
+      "when": [
+        "tile.var->xAnswer000000001",
+        "tile.op->eq",
+        "tile.literal->string:<string>->yes"
+      ],
+      "do": [
+        "tile.var->xAgreed000000001",
+        "tile.op->assign",
+        "tile.literal->boolean:<boolean>->true"
+      ],
+      "children": [],
+      "comment": "When answer is the text yes, sets agreed to true."
+    }
+  ],
+  "catalog": [
+    {
+      "version": 1,
+      "kind": "variable",
+      "tileId": "tile.var->xAnswer000000001",
+      "varName": "answer",
+      "varType": "string:<string>",
+      "uniqueId": "xAnswer000000001"
+    },
+    {
+      "version": 1,
+      "kind": "variable",
+      "tileId": "tile.var->xAgreed000000001",
+      "varName": "agreed",
+      "varType": "boolean:<boolean>",
+      "uniqueId": "xAgreed000000001"
+    },
+    {
+      "version": 2,
+      "kind": "literal",
+      "tileId": "tile.literal->string:<string>->yes",
+      "valueType": "string:<string>",
+      "value": "yes",
+      "valueLabel": "yes",
+      "displayFormat": "default"
+    }
+  ]
+}
+```
 
-## Steps
-
-1. In the tile picker, choose `tile:tile.lit.factory->string`.
-2. In the dialog that opens, type the text in the **Value** box. Leaving it empty creates a tile holding empty text, `""`.
-3. Choose **Create**. The tile is placed where you were adding a tile. **Cancel** closes the dialog without creating a tile.
-
-## What the Tile Holds
-
-The tile holds the text you typed, and its value never changes while the brain runs. Its value cannot be changed after it is created: to use other text, select the tile in the rule and create a new text tile, which takes its place.
-
-`concept:literals` has the details.
+The tile `yes` is a text tile. The text in a tile never changes. To use other text, replace the tile with a new one.
 
 ## See Also
 

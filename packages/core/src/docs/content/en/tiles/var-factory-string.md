@@ -4,23 +4,58 @@
 
 # Create a Text Variable
 
-Opens a dialog for naming a new text variable, then creates the variable and places its tile where you were adding a tile.
+Creates a variable that holds text, under a name you choose. It starts as empty text, `""`.
 
----
+```brain
+{
+  "ruleJsons": [
+    {
+      "version": 1,
+      "when": [
+        "tile.sensor->on-page-entered"
+      ],
+      "do": [
+        "tile.var->xLabel0000000001",
+        "tile.op->assign",
+        "tile.literal->string:<string>->Level ",
+        "tile.op->add",
+        "tile.var->xLevel0000000001"
+      ],
+      "children": [],
+      "comment": "When the page is entered, sets label to the text Level followed by the number in level, such as Level 2."
+    }
+  ],
+  "catalog": [
+    {
+      "version": 1,
+      "kind": "variable",
+      "tileId": "tile.var->xLabel0000000001",
+      "varName": "label",
+      "varType": "string:<string>",
+      "uniqueId": "xLabel0000000001"
+    },
+    {
+      "version": 1,
+      "kind": "variable",
+      "tileId": "tile.var->xLevel0000000001",
+      "varName": "level",
+      "varType": "number:<number>",
+      "uniqueId": "xLevel0000000001"
+    },
+    {
+      "version": 2,
+      "kind": "literal",
+      "tileId": "tile.literal->string:<string>->Level ",
+      "valueType": "string:<string>",
+      "value": "Level ",
+      "valueLabel": "Level ",
+      "displayFormat": "default"
+    }
+  ]
+}
+```
 
-## Steps
-
-1. In the tile picker, choose `tile:tile.var.factory->string`.
-2. In the dialog that opens, type the variable's name in the **Name** box. A name is required, and spaces at the start and end of it are removed.
-3. Choose **Create**. The variable's tile is placed where you were adding a tile. **Cancel** closes the dialog without creating a variable.
-
-From then on, the tile picker offers the new variable by its name, wherever a text value can go. If the brain already has a text variable with the same name, that variable is placed instead of a new one. If the brain already has a variable of another type with that name, the name is not accepted: the dialog says so, and **Create** cannot be chosen until you type another name.
-
-## What the Variable Holds
-
-A text variable holds text, such as `"hello"`. When the brain starts, it holds empty text, `""`, until a rule assigns it another value with `tile:tile.op->assign`. It keeps its value from one frame to the next, and when the brain goes to another page or restarts a page.
-
-`concept:variables` has the details on reading, assigning and renaming variables.
+Once created, the variable is in the tile picker under its name. It keeps its value when the brain goes to another page.
 
 ## See Also
 

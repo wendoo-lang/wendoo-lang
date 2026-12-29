@@ -4,15 +4,7 @@
 
 # Bored
 
-Expresses that nothing is going on. The sound lasts 1.1 seconds.
-
----
-
-Use it when a creature has been waiting, or has nothing to do.
-
-Place `tile:tile.literal->struct:<Sound>->bored` after `tile:tile.actuator->actuator.play_sound` to play it, or after `tile:tile.sensor->sensor.hear` to listen for it. The length is in seconds of simulation time.
-
-## Example
+A bored sound, for a creature that has been waiting or has nothing to do.
 
 ```brain
 {
@@ -50,4 +42,3 @@ Place `tile:tile.literal->struct:<Sound>->bored` after `tile:tile.actuator->actu
 `tile:tile.actuator->actuator.play_sound`
 `tile:tile.sensor->sensor.hear`
 `tile:tile.literal->struct:<Sound>->sad`
-`tile:tile.literal->struct:<Sound>->sparkle`

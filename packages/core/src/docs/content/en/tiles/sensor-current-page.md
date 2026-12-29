@@ -7,27 +7,7 @@
 
 # Current Page
 
-Returns the active page of the brain, as a text value that identifies the page in the same form its page tile does.
-
----
-
-Place `tile:tile.sensor->current-page` wherever a page tile or a text value can go, on either side of a rule. Most often it goes directly after `tile:tile.actuator->switch-page`, to restart the active page.
-
-## Output
-
-A text value that identifies the active page. It is the same value the page's own page tile has, so the two are equal when compared. It is an identifier, not the page's name: it does not change when the page is renamed.
-
-## Parameters
-
-None.
-
-## Behavior
-
-- It keeps no state; each time it is evaluated, it returns the page that is active at that moment.
-- `tile:tile.actuator->switch-page` followed by `tile:tile.sensor->current-page` restarts the active page. A restart does not enter the page again: the page's tiles keep their state. `concept:pages` has the details.
-- To come back to a page later, assign `tile:tile.sensor->current-page` to a text variable, and later go to the page that variable holds.
-
-## Example
+Returns the active page of the brain. Store it in a text variable to come back to the page later, or place it after `tile:tile.actuator->switch-page` to restart the page.
 
 ```brain
 {
@@ -96,9 +76,10 @@ None.
 }
 ```
 
+A rule on the Game Over page can then go to the page `return to` holds.
+
 ## See Also
 
-`tile:tile.sensor->previous-page`
 `tile:tile.actuator->switch-page`
-`tile:tile.sensor->on-page-entered`
+`tile:tile.sensor->previous-page`
 `concept:pages`

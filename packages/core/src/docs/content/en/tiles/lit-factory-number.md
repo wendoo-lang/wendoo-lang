@@ -4,22 +4,69 @@
 
 # Create a Number Tile
 
-Opens a dialog for a number, then creates a number tile holding that number and places it where you were adding a tile.
+Creates a tile that holds a number you type, such as `10`, `0.5` or `-1`.
 
----
+```brain
+{
+  "ruleJsons": [
+    {
+      "version": 1,
+      "when": [
+        "tile.var->xScore0000000001",
+        "tile.op->ge",
+        "tile.literal->number:<number>->10"
+      ],
+      "do": [
+        "tile.var->xLevel0000000001",
+        "tile.op->assign",
+        "tile.literal->number:<number>->2"
+      ],
+      "children": [],
+      "comment": "When score is 10 or more, sets level to 2."
+    }
+  ],
+  "catalog": [
+    {
+      "version": 1,
+      "kind": "variable",
+      "tileId": "tile.var->xScore0000000001",
+      "varName": "score",
+      "varType": "number:<number>",
+      "uniqueId": "xScore0000000001"
+    },
+    {
+      "version": 1,
+      "kind": "variable",
+      "tileId": "tile.var->xLevel0000000001",
+      "varName": "level",
+      "varType": "number:<number>",
+      "uniqueId": "xLevel0000000001"
+    },
+    {
+      "version": 2,
+      "kind": "literal",
+      "tileId": "tile.literal->number:<number>->10",
+      "valueType": "number:<number>",
+      "value": 10,
+      "valueLabel": "10",
+      "displayFormat": "default"
+    },
+    {
+      "version": 2,
+      "kind": "literal",
+      "tileId": "tile.literal->number:<number>->2",
+      "valueType": "number:<number>",
+      "value": 2,
+      "valueLabel": "2",
+      "displayFormat": "default"
+    }
+  ]
+}
+```
 
-## Steps
+The tiles `10` and `2` are number tiles. The number in a tile never changes. To use another number, replace the tile with a new one.
 
-1. In the tile picker, choose `tile:tile.lit.factory->number`.
-2. In the dialog that opens, type the number in the **Value** box. It can be a whole number, a decimal such as `0.5`, or a negative number such as `-1`. **Create** cannot be chosen until the box holds a number.
-3. To show the number in a different way, choose **+ Display format** and pick a format from the **Format** list. Without it, the format is **Default**, which shows the number as it is.
-4. Choose **Create**. The tile is placed where you were adding a tile. **Cancel** closes the dialog without creating a tile.
-
-## What the Tile Holds
-
-The tile holds the number you typed, and its value never changes while the brain runs. Its value cannot be changed after it is created: to use another number, select the tile in the rule and create a new number tile, which takes its place.
-
-A display format changes how the tile shows its number, not the number the rule uses: with the **Percent** format, a tile holding `0.5` shows `50%`. `concept:literals` lists every format and how to change the format of a tile already in a rule.
+A display format changes how the tile shows its number, not the number itself: with **Percent**, `0.5` shows as `50%`.
 
 ## See Also
 

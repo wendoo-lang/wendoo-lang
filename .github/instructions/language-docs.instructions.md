@@ -1,10 +1,146 @@
 ---
-applyTo: "packages/docs/**"
+applyTo: "packages/docs/**,packages/core/src/docs/**,apps/ecosim/src/docs/**,apps/ecosim/extensions/**/*.md"
 ---
 
-<!-- Last reviewed: 2026-09-02 -->
+<!-- Last reviewed: 2026-12-29 -->
 
-# Docs Package -- Rules & Patterns
+# Language Docs -- Writing Pages and the Docs Package
+
+This file has two parts. "Writing a Docs Page" governs the words on every page a user reads: the
+core pages, an app's own pages, and the page a tile library ships. "The Docs Package" governs the
+code that shows them.
+
+# Writing a Docs Page
+
+## The Principle: Highlights, Not Completeness
+
+**Push back against completeness.** A page that states everything true about its subject becomes a
+wall of text, and nobody reads it. One such page also teaches the reader to skip the rest. A page
+states the few most important facts, shows an example, and stops.
+
+The reader is a capable person new to programming, often with the editor open beside the page, who
+wants to know what a thing does and how to use it. They scan. They learn the rest by trying it.
+
+Before keeping a sentence, ask: **would most readers miss this if it were gone?** If only a few
+would, or only once in a while, cut it. "It is true" and "it was on the page before" are not
+reasons to keep a sentence. When a page grows, something else on it goes.
+
+Exact and complete behavior belongs in `docs/specs`. What only the assistant needs belongs in the
+page's `assistant` block. A docs page is neither.
+
+## What Stays and What Goes
+
+Keep:
+
+- what it does, in a sentence or two;
+- an example that works;
+- each parameter, with its default and its unit, because a user learns them nowhere else;
+- the one to four facts that explain a surprise most users will meet, such as a rule that fires on
+  every frame, or an action that is dropped while another is running.
+
+Cut:
+
+- edge cases, rare interactions, and what happens with odd input;
+- **nothing** handling, repeated page after page: the page on nothing covers it, and a tile's page
+  mentions it only when it is central to that tile;
+- rules of the whole language (how a value counts as true, when a child rule is evaluated, what
+  resets on entering a page), unless they are the surprise for this tile;
+- what the editor shows by itself: where a tile may be placed, what it offers, what it reports as a
+  problem, the order of parameters, the buttons of a dialog;
+- how it works inside: update rates, rounding, formulas, exact angles, limits;
+- "Input", "Output" and "Behavior" sections that say the summary again at length;
+- "Parameters: None", and any other section with nothing in it;
+- a walk through an example that its picture and captions already explain;
+- what a page it links to says.
+
+Round a figure where the exact one does not help: "about a second", not "0.975 seconds". A page may
+simplify, but it is never wrong. If the short version of a fact would mislead, leave the fact out or
+say it properly.
+
+## The Shape of a Page
+
+**The example comes first.** It stands directly under the summary, above every heading. Readers look
+at the example before they read, and many read nothing else.
+
+A tile page:
+
+1. the tile's own chip;
+2. the title;
+3. the summary: one to three short sentences;
+4. one example, or two that show different uses;
+5. **Parameters** (or **Modifiers**), as a table with one short line for each;
+6. **Good to Know**: at most four bullets, one or two sentences each;
+7. **See Also**: the two to four pages a reader is likely to want next;
+8. the `assistant` block, where the page has one.
+
+Leave out any part the tile does not need. A modifier, a parameter word, a sound or an accessor
+often needs only the chip, the title, the summary, an example and See Also.
+
+A concept page opens with the idea in two or three sentences, then an example, then a few short
+sections, each with one point. An example that belongs to a later section stands at the top of that
+section. A page of recipes is a list of examples, each with a heading that names the goal and a
+sentence or two.
+
+A pattern page shows its rules first, then says what each does in a sentence or two, then suggests a
+few changes to try.
+
+Rough sizes, as words of prose: 20 to 60 for a small tile, 60 to 150 for most tiles, up to 250 for the
+largest, and 150 to 400 for a concept or a pattern. These are a sense of scale, not targets: a page
+that is done at 30 words is done, and a page well past them is almost always doing the spec's job.
+
+Write short paragraphs, of three sentences at most, and short bullets. A table cell holds a phrase or
+a sentence, never a paragraph.
+
+`tiles/shaper-threshold.md` and `concepts/rule-evaluation.md` in core, and `tiles/see.md`,
+`tiles/modifier-wall.md` and `patterns/hunt-and-eat.md` in the ecosim app, are pages to follow.
+
+## Examples
+
+- An example shows the most common use, with as few rules and tiles as make the point.
+- Each rule may carry a short caption, in its `comment`. Text around an example says only what the
+  rules and the captions do not.
+- Sample rules avoid parentheses, and use a child rule rather than `and` where that is clean.
+
+## Voice
+
+Plain adult language a beginner can follow: short concrete sentences, ordinary words, no baby talk.
+Restraint means fewer facts, not vaguer ones.
+
+- Use the standard terms: a tile **returns** a value, a parameter is **optional** and **defaults to**
+  a value, a tile **resets**. These help a person learning to program. Do not invent a softer
+  stand-in, or an image for something that has a name: "upper threshold", not "the high line";
+  "nested rules", not "a staircase".
+- A tile, a number or a word does not "say" or "give" anything.
+- A condition is "true" or "false", or "yes" or "no" where that reads better. A string is "text" or
+  "a text value", never "a text".
+- One run of a brain's rules is a **frame**. A rule is **evaluated** on a frame, and **fires** when its
+  condition is true.
+- The value **nothing** shares its name with an ordinary word. Where a sentence could be read the
+  wrong way ("nothing is false"), reword it: "**nothing**, which means there is no value at all,
+  counts as false".
+- An optional parameter is never mentioned without its default.
+- The rules for comments and developer prose in `global.instructions.md`, ASCII included, do not
+  apply to docs pages.
+
+## The Parts the Assistant Reads
+
+The AI assistant is given two parts of a tile's page: the summary (everything between the title and
+the first example, rule or heading) and the `assistant` block. So:
+
+- the summary makes sense alone, and names what matters most about using the tile;
+- the `assistant` block is written for a model, not a person. It may be denser and more exact than the
+  page, and shortening a page is no reason to shorten it. It uses "true" and "false", "Boolean",
+  "string" and "think". It does not repeat defaults, ranges and units, which the assistant reads
+  from the argument grammar.
+
+## Before You Finish
+
+- Read the page as someone seeing it for the first time. Would you read all of it?
+- Delete each sentence in turn. Put back only those whose absence hurts.
+- When a default, a range or a unit changes in the code, change its page in the same change.
+- When a claim is false, correct it or cut it.
+
+# The Docs Package
 
 `packages/docs` is a **source-only** React component library providing the shared documentation
 sidebar, markdown renderer, and standalone docs page. No build step -- consuming apps resolve
@@ -255,64 +391,6 @@ nothing resolves. `core-content-fences.spec.ts` sweeps the markdown under
 resolves -- reading the markdown source, so an edit is swept before core's `build:docs`
 runs. It resolves the `${tileId}` placeholder the way `DocsRegistry.register` does, and
 names the tile pages the core manifest registers no entry for, whose fences it skips.
-
-A tile's docs page states every default, range and unit a reader needs to use the tile. The
-page is the only place a user learns them: no one reads the source to find what an argument is
-when it is left out. Wherever a page says an argument is optional, the same sentence or the next
-states the value the tile uses without it, with its unit ("The duration is optional and defaults
-to 1 second"). A range the tile enforces is stated the same way. When a declared default, range
-or unit changes, its page changes in the same change. An `assistant` fence is the exception: the
-assistant reads defaults, ranges and units from the argument grammar beside the fence, so the
-fence does not repeat them.
-
-## Audience and Completeness
-
-The docs serve people learning to program, many with no background in it. A tile's page is
-reference documentation: it tells the reader what people need to use the tile. That is what the
-tile does, what it takes as input, what it returns, each argument with its type, whether it is
-optional, its default and its unit, and what it remembers and what resets it, where that matters
-to using it. It is complete in those facts, not in everything that is true of the tile: see the
-first rule of "The Voice of a Docs Page".
-
-- Leave out how a tile is implemented. Describe it by what a user can observe it doing.
-- Leave out what a reader finds by using the editor and that explains nothing about the tile,
-  such as the order its arguments may be placed in.
-- When a claim on a page turns out false, correct the claim.
-- The rules for comments and developer prose in `global.instructions.md` (history and contrast
-  words, the length of a comment block, restating what is declared elsewhere, ASCII only) do
-  not apply to docs pages. A page uses whatever plain wording is clearest.
-
-## The Voice of a Docs Page
-
-A docs page is written for a capable reader who is new to the subject, and it never talks
-down. It uses plain adult language a beginner can follow: short concrete sentences and
-ordinary words, with no baby talk and no invented simple-speak.
-
-- A page gives the highlights, not everything that is true. A reader turned away by a wall of
-  text learns nothing. State what the tile or feature does, its parameters with their defaults,
-  ranges and units, and the few facts people need to use it. Leave out where a control stands
-  relative to another, how and for how long a setting is stored, internal limits, and rare
-  interactions; those belong in `docs/specs`.
-- A condition's result is "true" or "false", with "yes" and "no" where they read better in
-  context, and a value of that type is a "true/false value". A string is "text"
-  (uncountable) or "a text value"; a number is "a number".
-- A tile, a number, a word or a value does not "say" anything, and a tile does not "give" a
-  value. Use the standard terms: a tile returns, produces or outputs a value from its input;
-  an argument is optional and defaults to a value; a tile keeps state and resets it; a number
-  sets an amount; a word on a control names or shows something.
-- The standard term is the plain word. A reader learning to program is helped by "returns",
-  "input", "optional" and "defaults to", and is not helped by a softer stand-in for them.
-- A page does not invent a name or an image for something that has an ordinary one: "upper
-  threshold", not "the high line"; "nested rules", not "a staircase"; "parameter", not "slot".
-- The value nothing shares its name with an ordinary English word. A sentence where a reader
-  could take it as that word with a different meaning ("nothing is false", "only nothing stops
-  it") is worded to read one way only: "the number 0 counts as false, empty text counts as false,
-  and so does **nothing**, which means there is no value at all". A sentence where both readings
-  agree ("the DO side receives nothing") stays as it is. A page coins no other name for the value.
-- One run of a brain's rules is a "frame". A rule is evaluated on a frame, and fires when its
-  condition is true.
-- An `assistant` fence is written for the model: it uses "true" and "false", "Boolean",
-  "string" and "think".
 
 ## Consuming This Package
 

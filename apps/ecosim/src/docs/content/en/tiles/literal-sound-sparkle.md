@@ -4,15 +4,7 @@
 
 # Sparkle
 
-Expresses something bright or magical. The sound lasts 0.68 seconds.
-
----
-
-Use it to draw attention to something special. It suits plants well.
-
-Place `tile:tile.literal->struct:<Sound>->sparkle` after `tile:tile.actuator->actuator.play_sound` to play it, or after `tile:tile.sensor->sensor.hear` to listen for it. The length is in seconds of simulation time.
-
-## Example
+A bright, magical sound, for drawing attention to something special. It suits plants well.
 
 ```brain
 {
@@ -50,4 +42,3 @@ Place `tile:tile.literal->struct:<Sound>->sparkle` after `tile:tile.actuator->ac
 `tile:tile.actuator->actuator.play_sound`
 `tile:tile.sensor->sensor.hear`
 `tile:tile.literal->struct:<Sound>->happy`
-`tile:tile.literal->struct:<Sound>->soar`

@@ -4,15 +4,7 @@
 
 # Yum
 
-Expresses that food tastes good. The sound lasts 0.66 seconds.
-
----
-
-Use it when a creature eats. Others that hear it learn where the food is, or where the eater is.
-
-Place `tile:tile.literal->struct:<Sound>->yum` after `tile:tile.actuator->actuator.play_sound` to play it, or after `tile:tile.sensor->sensor.hear` to listen for it. The length is in seconds of simulation time.
-
-## Example
+A sound of enjoying food, for a creature that is eating. Others that hear it can find the food, or the eater.
 
 ```brain
 {

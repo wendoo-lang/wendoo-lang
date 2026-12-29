@@ -7,13 +7,80 @@
 
 # Above
 
-Sets the upper threshold of `tile:tile.shaper->threshold`.
+Sets the upper threshold of `tile:tile.shaper->threshold`: the number at which its result becomes true. Optional, defaults to `0.5`.
 
----
-
-Place `tile:tile.parameter->above` after `tile:tile.shaper->threshold`, followed by a number.
-
-The number is in the same unit as the input of `tile:tile.shaper->threshold`. It is optional and defaults to 0.5. `tile:tile.shaper->threshold` becomes true when its input is at or above the upper threshold, and stays true until its input falls to the lower threshold set by `tile:tile.parameter->below`.
+```brain
+{
+  "ruleJsons": [
+    {
+      "version": 1,
+      "when": [
+        "tile.var->xNoise0000000001",
+        "tile.shaper->threshold",
+        "tile.parameter->above",
+        "tile.literal->number:<number>->60",
+        "tile.parameter->below",
+        "tile.literal->number:<number>->40"
+      ],
+      "do": [
+        "tile.var->xFan000000000001",
+        "tile.op->assign",
+        "tile.literal->boolean:<boolean>->true"
+      ],
+      "children": [],
+      "comment": "When noise reaches 60, turn the fan on."
+    },
+    {
+      "version": 1,
+      "trigger": "otherwise",
+      "when": [],
+      "do": [
+        "tile.var->xFan000000000001",
+        "tile.op->assign",
+        "tile.literal->boolean:<boolean>->false"
+      ],
+      "children": [],
+      "comment": "Turn it off only once noise is back down to 40."
+    }
+  ],
+  "catalog": [
+    {
+      "version": 1,
+      "kind": "variable",
+      "tileId": "tile.var->xNoise0000000001",
+      "varName": "noise",
+      "varType": "number:<number>",
+      "uniqueId": "xNoise0000000001"
+    },
+    {
+      "version": 1,
+      "kind": "variable",
+      "tileId": "tile.var->xFan000000000001",
+      "varName": "fan",
+      "varType": "boolean:<boolean>",
+      "uniqueId": "xFan000000000001"
+    },
+    {
+      "version": 2,
+      "kind": "literal",
+      "tileId": "tile.literal->number:<number>->60",
+      "valueType": "number:<number>",
+      "value": 60,
+      "valueLabel": "60",
+      "displayFormat": "default"
+    },
+    {
+      "version": 2,
+      "kind": "literal",
+      "tileId": "tile.literal->number:<number>->40",
+      "valueType": "number:<number>",
+      "value": 40,
+      "valueLabel": "40",
+      "displayFormat": "default"
+    }
+  ]
+}
+```
 
 ## See Also
 

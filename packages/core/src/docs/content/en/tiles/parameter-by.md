@@ -7,13 +7,68 @@
 
 # By
 
-Sets the smallest change of a number that makes `tile:tile.shaper->changed` return true.
+Sets the smallest change of a number that makes `tile:tile.shaper->changed` return true. Optional. Without it, any change counts.
 
----
-
-Place `tile:tile.parameter->by` after `tile:tile.shaper->changed`, followed by a number.
-
-The number is in the same unit as the input of `tile:tile.shaper->changed`. It is optional and has no default: without it, any change from the frame before makes `tile:tile.shaper->changed` true. With it, `tile:tile.shaper->changed` is true only when the number has moved at least this amount, up or down, from the value it had the last time `tile:tile.shaper->changed` was true (at first, from the first value it evaluated). With 0 or a negative number, any change counts. It applies only when the input is a number; with any other input, it is ignored.
+```brain
+{
+  "ruleJsons": [
+    {
+      "version": 1,
+      "when": [
+        "tile.var->xNoise0000000001",
+        "tile.shaper->changed",
+        "tile.parameter->by",
+        "tile.literal->number:<number>->10"
+      ],
+      "do": [
+        "tile.var->xSteps0000000001",
+        "tile.op->assign",
+        "tile.var->xSteps0000000001",
+        "tile.op->add",
+        "tile.literal->number:<number>->1"
+      ],
+      "children": [],
+      "comment": "Add 1 to steps each time noise has moved by 10 or more, up or down."
+    }
+  ],
+  "catalog": [
+    {
+      "version": 1,
+      "kind": "variable",
+      "tileId": "tile.var->xNoise0000000001",
+      "varName": "noise",
+      "varType": "number:<number>",
+      "uniqueId": "xNoise0000000001"
+    },
+    {
+      "version": 1,
+      "kind": "variable",
+      "tileId": "tile.var->xSteps0000000001",
+      "varName": "steps",
+      "varType": "number:<number>",
+      "uniqueId": "xSteps0000000001"
+    },
+    {
+      "version": 2,
+      "kind": "literal",
+      "tileId": "tile.literal->number:<number>->1",
+      "valueType": "number:<number>",
+      "value": 1,
+      "valueLabel": "1",
+      "displayFormat": "default"
+    },
+    {
+      "version": 2,
+      "kind": "literal",
+      "tileId": "tile.literal->number:<number>->10",
+      "valueType": "number:<number>",
+      "value": 10,
+      "valueLabel": "10",
+      "displayFormat": "default"
+    }
+  ]
+}
+```
 
 ## See Also
 

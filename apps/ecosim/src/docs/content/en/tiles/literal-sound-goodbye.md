@@ -4,15 +4,7 @@
 
 # Goodbye
 
-Says farewell. The sound lasts 0.58 seconds.
-
----
-
-Use it when creatures part, or before a creature sets off.
-
-Place `tile:tile.literal->struct:<Sound>->goodbye` after `tile:tile.actuator->actuator.play_sound` to play it, or after `tile:tile.sensor->sensor.hear` to listen for it. The length is in seconds of simulation time.
-
-## Example
+A farewell sound, for when creatures part or one sets off.
 
 ```brain
 {
@@ -42,4 +34,3 @@ Place `tile:tile.literal->struct:<Sound>->goodbye` after `tile:tile.actuator->ac
 `tile:tile.actuator->actuator.play_sound`
 `tile:tile.sensor->sensor.hear`
 `tile:tile.literal->struct:<Sound>->hello`
-`tile:tile.literal->struct:<Sound>->sad`

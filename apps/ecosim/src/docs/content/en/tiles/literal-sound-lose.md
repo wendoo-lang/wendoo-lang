@@ -4,15 +4,7 @@
 
 # Lose
 
-Marks a failure. The sound lasts 0.92 seconds.
-
----
-
-Use it when a creature has missed its goal, or is about to die.
-
-Place `tile:tile.literal->struct:<Sound>->lose` after `tile:tile.actuator->actuator.play_sound` to play it, or after `tile:tile.sensor->sensor.hear` to listen for it. The length is in seconds of simulation time.
-
-## Example
+A sound of failure, for a creature that has missed its goal or is about to die.
 
 ```brain
 {
@@ -53,4 +45,3 @@ Place `tile:tile.literal->struct:<Sound>->lose` after `tile:tile.actuator->actua
 `tile:tile.actuator->actuator.play_sound`
 `tile:tile.sensor->sensor.hear`
 `tile:tile.literal->struct:<Sound>->win`
-`tile:tile.literal->struct:<Sound>->sad`

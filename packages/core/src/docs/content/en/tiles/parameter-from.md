@@ -7,13 +7,79 @@
 
 # From
 
-Sets the start of the input range of `tile:tile.shaper->mapped`.
+Sets the start of the input range of `tile:tile.shaper->mapped`. Optional, defaults to `0`.
 
----
-
-Place `tile:tile.parameter->from` after `tile:tile.shaper->mapped`, followed by a number.
-
-The number is in the same unit as the input of `tile:tile.shaper->mapped`. It is optional and defaults to 0. An input at this number returns the start of the output range, and so does an input past it on the side away from the end of the input range. A start above the end of the input range reverses the output.
+```brain
+{
+  "ruleJsons": [
+    {
+      "version": 1,
+      "when": [],
+      "do": [
+        "tile.var->xLevel0000000001",
+        "tile.op->assign",
+        "tile.var->xNoise0000000001",
+        "tile.shaper->mapped",
+        "tile.parameter->from",
+        "tile.literal->number:<number>->0",
+        "tile.parameter->input-to",
+        "tile.literal->number:<number>->100",
+        "tile.parameter->as",
+        "tile.literal->number:<number>->0",
+        "tile.parameter->output-to",
+        "tile.literal->number:<number>->9"
+      ],
+      "children": [],
+      "comment": "Level runs from 0 to 9 as noise runs from 0 to 100."
+    }
+  ],
+  "catalog": [
+    {
+      "version": 1,
+      "kind": "variable",
+      "tileId": "tile.var->xNoise0000000001",
+      "varName": "noise",
+      "varType": "number:<number>",
+      "uniqueId": "xNoise0000000001"
+    },
+    {
+      "version": 1,
+      "kind": "variable",
+      "tileId": "tile.var->xLevel0000000001",
+      "varName": "level",
+      "varType": "number:<number>",
+      "uniqueId": "xLevel0000000001"
+    },
+    {
+      "version": 2,
+      "kind": "literal",
+      "tileId": "tile.literal->number:<number>->0",
+      "valueType": "number:<number>",
+      "value": 0,
+      "valueLabel": "0",
+      "displayFormat": "default"
+    },
+    {
+      "version": 2,
+      "kind": "literal",
+      "tileId": "tile.literal->number:<number>->100",
+      "valueType": "number:<number>",
+      "value": 100,
+      "valueLabel": "100",
+      "displayFormat": "default"
+    },
+    {
+      "version": 2,
+      "kind": "literal",
+      "tileId": "tile.literal->number:<number>->9",
+      "valueType": "number:<number>",
+      "value": 9,
+      "valueLabel": "9",
+      "displayFormat": "default"
+    }
+  ]
+}
+```
 
 ## See Also
 

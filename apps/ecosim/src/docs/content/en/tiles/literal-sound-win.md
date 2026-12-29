@@ -4,15 +4,7 @@
 
 # Win
 
-Celebrates a success. The sound lasts 0.76 seconds.
-
----
-
-Use it when a creature has reached its goal.
-
-Place `tile:tile.literal->struct:<Sound>->win` after `tile:tile.actuator->actuator.play_sound` to play it, or after `tile:tile.sensor->sensor.hear` to listen for it. The length is in seconds of simulation time.
-
-## Example
+A sound of success, for a creature that has reached its goal.
 
 ```brain
 {
@@ -42,4 +34,3 @@ Place `tile:tile.literal->struct:<Sound>->win` after `tile:tile.actuator->actuat
 `tile:tile.actuator->actuator.play_sound`
 `tile:tile.sensor->sensor.hear`
 `tile:tile.literal->struct:<Sound>->lose`
-`tile:tile.literal->struct:<Sound>->happy`
