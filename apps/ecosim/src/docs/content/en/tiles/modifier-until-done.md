@@ -11,25 +11,17 @@ Makes the rule wait until its action has finished.
 
 ---
 
-Some actions take time. An action that takes until done goes on by itself without it, and the rule does not wait. With until done, the rule goes on only once the action has finished.
+Some actions take time, and a rule goes on without waiting for them. With until done, the rule waits until the action has finished.
 
-Place `tile:tile.modifier->modifier.until_done` on the **DO** side of a rule, after an action that takes it. `tile:tile.actuator->actuator.play_sound` is the action that takes it now: the rule waits until the sound has ended.
+Place `tile:tile.modifier->modifier.until_done` on the **DO** side of a rule, after an action that takes it. `tile:tile.actuator->actuator.play_sound` does.
 
 ## What Waits
 
-- **The rule itself.** It is not evaluated again until the action has finished. A timer such as `tile:tile.sensor->sensor.timeout` on its WHEN side starts its time over after that.
-- **Its child rules.** They are evaluated once the action has finished.
-- **The rule above it,** when it is a child rule: a rule is not evaluated again until all its child rules have finished.
-- **A THEN rule below it.** It is evaluated once the rule above it has finished, its child rules included.
-- **ELSE rules below it.** The waiting rule counts as fired, so they are not evaluated.
-
-All other rules of the page are evaluated on every frame as usual.
-
-The wait also ends when the action is cut off, for example by `tile:tile.modifier->modifier.immediately`: the rule then goes on as if the action had finished. If the action does not start at all, the rule does not wait.
+While the rule waits, so does everything tied to it: its child rules, the rule it is a child of, and the THEN and ELSE rules below it. All other rules run as usual.
 
 ## Waiting and Moving
 
-A move acts only on the frames its rule fires. So a move in the same group of rules as a waiting action, above or under it, does not act meanwhile, and the actor stops steering. Here the action is play sound:
+A move in the same group of rules waits too, so the actor stops steering until the sound has ended:
 
 ```brain
 {
@@ -54,7 +46,7 @@ A move acts only on the frames its rule fires. So a move in the same group of ru
             "tile.modifier->modifier.until_done"
           ],
           "children": [],
-          "comment": "Plays scared. The rule above does not fire again until it has ended."
+          "comment": "Plays scared and waits until it has ended."
         }
       ],
       "comment": "Moves away on one frame, then waits for its child rule."
@@ -64,11 +56,11 @@ A move acts only on the frames its rule fires. So a move in the same group of ru
 }
 ```
 
-This creature hardly gets away. Leave out until done here, and it moves on every frame while scared plays. Or keep it, and put the move in a rule of its own.
+This creature hardly gets away. Leave out until done, or put the move in a rule of its own.
 
 ## One Sound After Another
 
-An actor plays one sound at a time, and without immediately, a sound it starts while another is playing is dropped. With until done, a THEN rule starts its sound when the first has ended:
+With until done, a THEN rule starts its sound when the first has ended:
 
 ```brain
 {
@@ -115,8 +107,6 @@ An actor plays one sound at a time, and without immediately, a sound it starts w
   "catalog": []
 }
 ```
-
-If the actor is already playing a sound, the new one is dropped, and until done does not wait: the rule goes on at once. With `tile:tile.modifier->modifier.immediately` as well, the new sound cuts off the one that is playing, and the rule waits for the new one. The page of `tile:tile.actuator->actuator.play_sound` describes which sounds can be cut off.
 
 ## See Also
 
