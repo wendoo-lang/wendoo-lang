@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { Children, type FunctionComponent, isValidElement, type ReactElement, type ReactNode } from "react";
 import type { ArchetypeScore } from "@/brain/score";
+import type { SoundBlock } from "@/game/sound-output";
 import { ArchetypeCard, type ArchetypeCardProps } from "./ArchetypeCard";
 import { DevPanel } from "./DevPanel";
 import { formatTime } from "./format-time";
@@ -18,6 +19,11 @@ interface ControlProps {
   onClick?: () => void;
   onValueChange?: (value: number[]) => void;
   onCheckedChange?: (checked: boolean) => void;
+  onPointerDown?: () => void;
+  onKeyDown?: (event: { key: string; repeat: boolean; preventDefault(): void }) => void;
+  checked?: boolean;
+  isNudged?: boolean;
+  htmlFor?: string;
   value?: number[];
   disabled?: boolean;
   "aria-expanded"?: boolean;
@@ -47,10 +53,18 @@ const slider = (node: ReactNode) => only(node, ({ onValueChange }) => onValueCha
 const foldButton = (node: ReactNode) => only(node, (props) => props["aria-expanded"] !== undefined);
 
 describe("playback", () => {
-  const playback = (isPlaying: boolean, asked: unknown[], soundsMuted = false) =>
+  const playback = (
+    isPlaying: boolean,
+    asked: unknown[],
+    soundsMuted = false,
+    soundBlock: SoundBlock = "none",
+    wasSoundOnRef: { current: boolean | undefined } = { current: undefined }
+  ) =>
     PlaybackSection({
       isPlaying,
       soundsMuted,
+      soundBlock,
+      wasSoundOnRef,
       onMuteSounds: (muted) => asked.push(["muted", muted]),
       onTogglePlay: (playing) => asked.push(playing),
       timeSpeed: 1.5,
@@ -65,15 +79,86 @@ describe("playback", () => {
     assert.deepEqual(asked, [false, true]);
   });
 
-  test("the speaker button mutes sounds that are on and turns muted ones on", () => {
+  const soundSwitch = (node: ReactNode) => only(node, ({ onCheckedChange }) => onCheckedChange !== undefined);
+
+  /** Click the switch as Radix does: it asks for the opposite of what it shows at that moment. */
+  const click = (node: ReactNode) => {
+    const { checked, onCheckedChange } = soundSwitch(node);
+    onCheckedChange?.(!checked);
+  };
+
+  test("the sound switch mutes sounds that are on and turns muted ones on", () => {
     const asked: unknown[] = [];
-    for (const soundsMuted of [false, true]) {
-      only(playback(true, asked, soundsMuted), (props) => props["data-testid"] === "mute-toggle").onClick?.();
-    }
+    for (const soundsMuted of [false, true]) click(playback(true, asked, soundsMuted));
     assert.deepEqual(asked, [
       ["muted", true],
       ["muted", false],
     ]);
+  });
+
+  test("the sound switch is on only while the sounds are neither muted nor blocked", () => {
+    for (const [soundsMuted, soundBlock, isOn] of [
+      [false, "none", true],
+      [true, "none", false],
+      [false, "blocked", false],
+      [false, "missed", false],
+      [true, "blocked", false],
+    ] as const) {
+      assert.equal(
+        soundSwitch(playback(true, [], soundsMuted, soundBlock)).checked,
+        isOn,
+        `${soundsMuted} ${soundBlock}`
+      );
+    }
+  });
+
+  const pressStarts: Record<string, (node: ReactNode) => void> = {
+    "the switch, by pointer": (node) => soundSwitch(node).onPointerDown?.(),
+    "its label, by pointer": (node) => only(node, ({ htmlFor }) => htmlFor === "sound-toggle").onPointerDown?.(),
+    "the switch, by Space": (node) => soundSwitch(node).onKeyDown?.({ key: " ", repeat: false, preventDefault() {} }),
+    "the switch, by Enter": (node) =>
+      soundSwitch(node).onKeyDown?.({ key: "Enter", repeat: false, preventDefault() {} }),
+  };
+  for (const [name, startPress] of Object.entries(pressStarts)) {
+    test(`a press that finds the sound blocked never mutes it: ${name}`, () => {
+      for (const soundsMuted of [false, true]) {
+        // The start of the press is the gesture that lets audio run, so the click can come after the block is gone.
+        for (const blockAtClick of ["none", "blocked"] as const) {
+          const asked: unknown[] = [];
+          const ref = { current: undefined };
+          startPress(playback(true, asked, soundsMuted, "blocked", ref));
+          click(playback(true, asked, soundsMuted, blockAtClick, ref));
+          // Without a mute there is no choice to change: the block alone was in the way.
+          assert.deepEqual(asked, soundsMuted ? [["muted", false]] : []);
+
+          startPress(playback(true, asked, false, "none", ref));
+          click(playback(true, asked, false, "none", ref));
+          assert.deepEqual(asked[asked.length - 1], ["muted", true], "the next press mutes");
+        }
+      }
+    });
+  }
+
+  test("Enter held down on the sound switch is one press", () => {
+    const { onKeyDown } = soundSwitch(playback(true, []));
+    const isClickPrevented = (repeat: boolean) => {
+      let isPrevented = false;
+      onKeyDown?.({ key: "Enter", repeat, preventDefault: () => (isPrevented = true) });
+      return isPrevented;
+    };
+    assert.deepEqual([isClickPrevented(false), isClickPrevented(true)], [false, true]);
+  });
+
+  test("the sound row is nudged once a sound was missed for the block, and never while muted", () => {
+    for (const [soundsMuted, soundBlock, isNudged] of [
+      [false, "none", false],
+      [false, "blocked", false],
+      [false, "missed", true],
+      [true, "missed", false],
+    ] as const) {
+      const row = only(playback(true, [], soundsMuted, soundBlock), (props) => props.isNudged !== undefined);
+      assert.equal(row.isNudged, isNudged, `${soundsMuted} ${soundBlock}`);
+    }
   });
 
   test("the slider stands at the time scale and sets it", () => {

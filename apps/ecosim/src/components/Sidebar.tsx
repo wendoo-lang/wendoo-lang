@@ -1,5 +1,5 @@
 import { CircleAlert } from "lucide-react";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Archetype } from "@/brain/actor";
 import type { BrainLoadFailure } from "@/brain/brain-load-failure";
 import type { ScoreSnapshot } from "@/brain/score";
@@ -83,11 +83,9 @@ export function Sidebar({
       store.updateDevPanelCollapsed(next);
       return next;
     });
-  const [soundsMuted, setSoundsMuted] = useState(() => store.getSoundsMuted());
-  const muteSounds = (muted: boolean) => {
-    setSoundsMuted(muted);
-    store.updateSoundsMuted(muted);
-  };
+  const soundsMuted = useSyncExternalStore(store.subscribeToSoundsMuted, store.getSoundsMuted);
+  const soundBlock = useSyncExternalStore(store.subscribeToSoundBlock, store.getSoundBlock);
+  const wasSoundOnRef = useRef<boolean | undefined>(undefined);
   useSyncExternalStore(store.subscribeToBrainDiagnostics, store.getBrainDiagnosticsRevision);
   const bridgeEnabled = useSyncExternalStore(
     store.subscribeToUiPreferences,
@@ -143,7 +141,9 @@ export function Sidebar({
           isPlaying={isPlaying}
           onTogglePlay={onTogglePlay}
           soundsMuted={soundsMuted}
-          onMuteSounds={muteSounds}
+          soundBlock={soundBlock}
+          wasSoundOnRef={wasSoundOnRef}
+          onMuteSounds={(muted) => store.updateSoundsMuted(muted)}
           timeSpeed={timeSpeed}
           onTimeSpeedChange={onTimeSpeedChange}
         />

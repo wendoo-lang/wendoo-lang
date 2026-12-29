@@ -264,7 +264,8 @@ const target = getRuleTarget(ctx);
 - Audible sounds: `game/sound-player.ts` follows the engine's sounds once a frame and plays them on a `SoundOutput`,
   whose one real implementation is `openSpeakers` (`game/sound-output.ts`). `StartGame` puts it in the game's registry;
   a game without one is silent, as the headless game and the home screen's world are. Play no audio past it, and
-  test over `game/test-only-sound-output.ts`. The behavior is in `docs/specs/apps/ecosystem-sim.md` ("Audible Sounds")
+  test over `game/test-only-sound-output.ts`. Whether the browser blocks the sounds is known to the speakers alone;
+  the UI reads it through `store.getSoundBlock`, and it is never written to the mute choice. The behavior is in `docs/specs/apps/ecosystem-sim.md` ("Audible Sounds")
 - Nearby and far away: `brain/actions/distance.ts` holds the call-spec part, the limits and the choice of the nearest
   that `see` and `hear` share. The Detect library states the same limits for itself
 - Actions that take time: `brain/actions/timing.ts` defines `until done` and `immediately` for any asynchronous action,

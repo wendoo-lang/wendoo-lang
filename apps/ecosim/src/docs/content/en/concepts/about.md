@@ -52,7 +52,7 @@ A creature that gets hungry shows a small gauge under it. One that runs out of e
 ## Beside the World
 
 - **Time Scale** runs the world in slow motion or up to twice as fast.
-- **The speaker button** mutes the sounds of the creatures.
+- **Sound** turns the sounds of the creatures on and off.
 - **Liveliness** rises when carnivores and herbivores both live long. The chart shows how many of each kind are alive.
 - **The cards** show how each kind is doing.
 - **Dev Panel** has tools for a closer look, and the connection to VS Code.

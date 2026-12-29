@@ -132,6 +132,14 @@
   --color-border: oklch(34% 0.05 262);
   --color-input: oklch(36% 0.05 262);
   --color-ring: oklch(65% 0.14 258);
+  /* One gentle glow around a control worth a look. */
+  --animate-nudge: nudge 1200ms ease-in-out 1;
+  @keyframes nudge {
+    50% {
+      background-color: oklch(96% 0.008 262 / 0.16);
+      box-shadow: 0 0 0 6px oklch(96% 0.008 262 / 0.16);
+    }
+  }
   /* Game backdrop -- app-local; the admired navy behind the simulation. */
   --color-canvas: #2d3561;
   /* The backdrop darkened, for text that stands over the simulation's ground. */

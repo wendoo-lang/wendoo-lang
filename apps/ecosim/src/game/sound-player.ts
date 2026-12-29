@@ -74,7 +74,9 @@ export class SoundPlayer {
       if (this.handled.has(voice)) continue;
       // It starts, at the speed of that time, when the world moves on.
       if (isHeld) going.delete(voice);
-      else if (isAudible && this.output.canPlay) this.start(voice, time, speed);
+      else if (!isAudible) continue;
+      else if (this.output.canPlay) this.start(voice, time, speed);
+      else this.output.noteMissed();
     }
     this.handled = going;
   }

@@ -622,8 +622,9 @@ A creature can make one of 17 sounds: happy, sad, angry, scared, surprise, bored
 - **Many at once**: at most 8 sounds play. While they do, a further one is not heard. Equal sounds of one kind of creature that start within 50ms play as one, until the last of them ends. A limiter keeps the sum below clipping.
 - **Behind a brain editor**: the world runs on while an editor is open, and its sounds are heard as if from behind a wall. The mix of all sounds, those under way too, goes through a high shelf that takes 14dB off the tones above about 500Hz, and is turned down to 0.4. The change takes 200ms each way. A shelf rather than a low-pass filter, which would make sparkle, all high tones, inaudible. Holding and muting work as with the editor closed.
 - **Silence**: with the sounds muted, what plays fades out within 80ms and no new sound is played.
-- **Leave to play**: a browser plays no audio before the person has clicked or pressed a key on the page. Sounds that start before are missed, not played later. Where a browser has no audio, the app is silent and reports nothing.
-- **Output**: `game/sound-output.ts` holds the page's audio context, one for each game, and closes it with the game. The context is made at the first moment the browser allows it. Phaser's own sound manager is off: it resumes a suspended context on every step, which a held world must not do, and has no limiter. The live world of the home screen and the headless runs have no sound output.
+- **Leave to play**: audio tries to start as the game does. A browser may refuse it until the person clicks or presses a key on the page, or stop it later, as for a phone call; each click and key press asks again. Audio that is not running after 1 second counts as blocked. Sounds that start before it runs are missed, not played later. Where a browser has no audio, the app is silent and never counts as blocked.
+- **Being told of a block**: the page's speakers alone know whether they are blocked (`Speakers.block`). `StartGame` hands them to the store, which the dashboard subscribes to. The first sound missed in each blocked spell, unless the sounds are muted, makes the Sound row glow once; with reduced motion it does not.
+- **Output**: `game/sound-output.ts` holds the page's audio context, one for each game, and closes it with the game. The context is made with the game. Phaser's own sound manager is off: it resumes a suspended context on every step, which a held world must not do, and has no limiter. The live world of the home screen and the headless runs have no sound output.
 
 ### Scoring
 
@@ -909,7 +910,7 @@ On mobile (below md breakpoint): Sidebar is a fixed right-side panel (z-50) with
 Top to bottom:
 
 1. **Toolbar**: the profile chip at the left, About and Documentation at the right. It stays while the rest scrolls
-2. **Playback**: round play/pause button and beside it the speaker button, which mutes the sounds of the creatures and turns them on again, each labeled with what pressing it does; then the Time Scale slider, 0-2x (0.1 steps), under its name and value
+2. **Playback**: round play/pause button, labeled with what pressing it does, and beside it the Time Scale slider, 0-2x (0.1 steps), under its name and value; below them the Sound switch. The switch is on while the sounds are neither muted nor blocked by the browser. A press that finds it off turns the sounds on, even when the press itself lifts the block before its click. A block is never kept as a choice
 3. **Liveliness**: the ecosystem score as a large figure, the chart of the populations, elapsed time (M:SS) and total death count. Its name is the control that folds it down to the name and the score. The history goes on while it is folded
 4. **Card per archetype** (carnivore, herbivore, plant):
    - The archetype's tile art, name and alive count, which together are the control that folds the card, and the "Edit Brain" button. A folded card keeps these
@@ -919,7 +920,7 @@ Top to bottom:
 5. **Dev Panel**, folding: the Debug Draw switch, and the VS Code bridge with its build issues where the host and the settings show it
 6. **GitHub link**
 
-What is folded and whether the sounds are muted are kept in the browser, for all projects. With nothing kept, the Dev Panel is folded, the rest is unfolded and the sounds are on. An alert stands above the cards when the brains could not be loaded, since Edit Brain is unavailable then.
+What is folded and whether the sounds are muted are kept in the browser, for all projects. The mute choice of a person who is signed in is kept under an entry that names them, and leaves the shared one as it is; without one of their own they have the shared one. A sign-in or sign-out takes effect at once. Folder host mode uses the shared one. With nothing kept, the Dev Panel is folded, the rest is unfolded and the sounds are on. An alert stands above the cards when the brains could not be loaded, since Edit Brain is unavailable then.
 
 The chart shows how many of each archetype were alive over the last 60 seconds of simulation time, one line each in the archetype's color, named at its end by a letter. Its scale runs from 0 to the largest number in the history. The lines are set apart by a line's width, so equal counts do not hide each other. The history is built from the score snapshots the panel is given: it stands still while no simulation time passes and starts over when the time goes back, as it does with another project or a rebuilt world. The chart has a text alternative with the current numbers.
 

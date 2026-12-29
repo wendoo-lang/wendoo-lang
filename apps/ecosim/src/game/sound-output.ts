@@ -14,12 +14,28 @@ export interface SoundOutput {
   readonly canPlay: boolean;
   /** Play `samples`, {@link SAMPLE_RATE} to a second, from `pan`: -1 is left, 0 the middle, 1 right. Call only while {@link canPlay}. */
   play(samples: Float32Array<ArrayBuffer>, pan: number): PlayingSound;
+  /** Tell the output of a sound the person was to hear and did not, since it cannot play. */
+  noteMissed(): void;
   /** Hold every sound where it is, or let all go on from there. */
   setHeld(isHeld: boolean): void;
   /** Have every sound, those under way too, heard as if from behind a wall, or plainly again. */
   setMuffled(isMuffled: boolean): void;
   /** Go silent and let go of the audio device. */
   close(): void;
+}
+
+/**
+ * Whether the browser keeps the speakers silent until the person clicks or
+ * presses a key: `none` while it does not, while that is not known yet and where
+ * there is no audio; `missed` once a sound went unheard because of it.
+ */
+export type SoundBlock = "none" | "blocked" | "missed";
+
+/** The computer's speakers, which the browser may block. */
+export interface Speakers extends SoundOutput {
+  readonly block: SoundBlock;
+  /** Call `listener` after {@link block} changed. Returns the unsubscribe function. */
+  subscribe(listener: () => void): () => void;
 }
 
 /** Loudness of every sound, as a part of its samples. */
@@ -52,23 +68,44 @@ const WALL_FADE = 0.2;
 /** Events a browser takes for the person's leave to play audio. */
 const GESTURES = ["pointerdown", "pointerup", "keydown", "click"] as const;
 
+/** Milliseconds audio is given to start in. A browser does not say that it blocks it. */
+export const START_PATIENCE_MS = 1000;
+
 /**
- * The computer's speakers, through Web Audio. Browsers play nothing before the
- * person has clicked or pressed a key on the page, so {@link SoundOutput.canPlay}
- * is false until then, and for good where there is no audio. It is held while
- * the page is hidden too. Call {@link SoundOutput.close} when its game goes.
+ * The computer's speakers, through Web Audio. They try to start at once, and
+ * where the browser refuses, again at each click and key press on the page.
+ * {@link SoundOutput.canPlay} is false until they have started, and for good
+ * where there is no audio. They are held while the page is hidden too. Call
+ * {@link SoundOutput.close} when their game goes.
  */
-export function openSpeakers(): SoundOutput {
+export function openSpeakers(): Speakers {
   let context: AudioContext | undefined;
   /** What every sound goes into. */
   let mixer: GainNode | undefined;
   /** Take the high tones off the mix and turn it down, while it is muffled. */
   let wall: { readonly shelf: BiquadFilterNode; readonly level: GainNode } | undefined;
-  let hasLeave = false;
+  /** The browser's leave to play. It stays `asked` until audio starts or {@link START_PATIENCE_MS} have passed. */
+  let leave: "asked" | "given" | "refused" = "asked";
+  /** Whether a sound went unheard since there last was leave. */
+  let hasMissed = false;
+  let patience: ReturnType<typeof setTimeout> | undefined;
+  const listeners = new Set<() => void>();
   let isHeldByGame = false;
   let isHeld = document.hidden;
   let isMuffled = false;
   let suspension: ReturnType<typeof setTimeout> | undefined;
+
+  const blockNow = (): SoundBlock => {
+    if (leave !== "refused") return "none";
+    return hasMissed ? "missed" : "blocked";
+  };
+
+  /** Make a change to what {@link blockNow} is read from, and tell the listeners if it gives another answer. */
+  const change = (make: () => void) => {
+    const before = blockNow();
+    make();
+    if (blockNow() !== before) for (const listener of [...listeners]) listener();
+  };
 
   /** Move `param` evenly from where it is to `value`. */
   const glide = (param: AudioParam, value: number, seconds: number) => {
@@ -102,7 +139,7 @@ export function openSpeakers(): SoundOutput {
   };
 
   const resume = () => {
-    // Refused without the person's leave; the next gesture asks again.
+    // Without leave it is refused or stays pending; the next gesture asks again.
     context?.resume().catch(() => {});
   };
 
@@ -110,36 +147,56 @@ export function openSpeakers(): SoundOutput {
     context?.suspend().catch(() => {});
   };
 
+  /** Take leave for refused unless audio runs in time. That cannot be told of a suspended context, or on a hidden page. */
+  const awaitStart = () => {
+    clearTimeout(patience);
+    patience = setTimeout(() => {
+      const isSuspended = isHeld && leave === "given";
+      if (isSuspended || document.hidden || context?.state === "running") return;
+      change(() => {
+        leave = "refused";
+      });
+    }, START_PATIENCE_MS);
+  };
+
   const followHold = () => {
     const shouldHold = isHeldByGame || document.hidden;
     if (shouldHold === isHeld) return;
     isHeld = shouldHold;
     if (isHeld) {
-      fadeOutAll(suspend);
+      fadeOutAll(() => {
+        // One that is still to start is suspended once it has, which tells whether there is leave.
+        if (leave !== "asked") suspend();
+      });
     } else {
       clearTimeout(suspension);
-      resume();
       fadeAllTo(LEVEL);
+      if (context) {
+        resume();
+        awaitStart();
+      }
     }
   };
 
   const followState = () => {
     if (context?.state === "running") {
-      hasLeave = true;
+      change(() => {
+        leave = "given";
+        hasMissed = false;
+      });
       // It can begin to run while the output is held.
       if (isHeld) suspend();
     } else if (!isHeld) {
-      // It stopped though nobody holds it, as for a phone call, and needs leave again.
-      hasLeave = false;
+      // It stopped though nobody holds it, as for a phone call, and may need leave again.
+      if (leave === "given") leave = "asked";
+      awaitStart();
     }
   };
 
   const open = () => {
-    if (context) return;
     try {
       context = new AudioContext();
     } catch {
-      stopAsking();
       return;
     }
     mixer = new GainNode(context, { gain: isHeld ? 0 : LEVEL });
@@ -161,28 +218,35 @@ export function openSpeakers(): SoundOutput {
       .connect(new GainNode(context, { gain: MAKEUP_UNDONE }))
       .connect(context.destination);
     context.addEventListener("statechange", followState);
+    for (const gesture of GESTURES) window.addEventListener(gesture, askForLeave, { capture: true, passive: true });
+    if (!isHeld) resume();
     followState();
   };
 
   const askForLeave = () => {
-    // Some presses, such as Escape, are no leave.
-    if (hasLeave || navigator.userActivation?.hasBeenActive === false) return;
-    open();
-    resume();
-  };
-  const stopAsking = () => {
-    for (const gesture of GESTURES) window.removeEventListener(gesture, askForLeave, { capture: true });
+    if (leave !== "given") resume();
   };
 
   document.addEventListener("visibilitychange", followHold);
-  if (typeof AudioContext !== "undefined") {
-    for (const gesture of GESTURES) window.addEventListener(gesture, askForLeave, { capture: true, passive: true });
-    if (navigator.userActivation?.hasBeenActive) askForLeave();
-  }
+  if (typeof AudioContext !== "undefined") open();
 
   return {
     get canPlay() {
-      return hasLeave;
+      return leave === "given";
+    },
+    get block() {
+      return blockNow();
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    noteMissed: () => {
+      change(() => {
+        hasMissed = true;
+      });
     },
     play: (samples, pan) => {
       if (!context || !mixer) throw new Error("The speakers cannot play yet.");
@@ -221,7 +285,10 @@ export function openSpeakers(): SoundOutput {
     },
     setMuffled,
     close: () => {
-      stopAsking();
+      clearTimeout(patience);
+      listeners.clear();
+      context?.removeEventListener("statechange", followState);
+      for (const gesture of GESTURES) window.removeEventListener(gesture, askForLeave, { capture: true });
       document.removeEventListener("visibilitychange", followHold);
       fadeOutAll(() => {
         context?.close().catch(() => {});

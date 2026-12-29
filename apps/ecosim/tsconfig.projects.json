@@ -28,7 +28,8 @@
         "src/components/dashboard/FoldButton.tsx",
         "src/components/dashboard/LivelinessSection.tsx",
         "src/components/dashboard/PanelSlider.tsx",
-        "src/components/dashboard/PlaybackSection.tsx"
+        "src/components/dashboard/PlaybackSection.tsx",
+        "src/components/dashboard/SwitchRow.tsx"
       ]
     },
     {

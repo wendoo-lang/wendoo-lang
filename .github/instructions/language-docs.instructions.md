@@ -268,13 +268,13 @@ fence does not repeat them.
 ## Audience and Completeness
 
 The docs serve people learning to program, many with no background in it. A tile's page is
-reference documentation: it tells the reader everything needed to use the tile correctly. That
-is what the tile does, what it takes as input, what it returns, each argument with its type,
-whether it is optional, its default and its unit, and how it behaves over time (what it
-remembers, and what resets it). A page never leaves out a fact a reader needs in order to keep
-itself short.
+reference documentation: it tells the reader what people need to use the tile. That is what the
+tile does, what it takes as input, what it returns, each argument with its type, whether it is
+optional, its default and its unit, and what it remembers and what resets it, where that matters
+to using it. It is complete in those facts, not in everything that is true of the tile: see the
+first rule of "The Voice of a Docs Page".
 
-- Leave out how a tile is implemented, not what a user can observe it doing.
+- Leave out how a tile is implemented. Describe it by what a user can observe it doing.
 - Leave out what a reader finds by using the editor and that explains nothing about the tile,
   such as the order its arguments may be placed in.
 - When a claim on a page turns out false, correct the claim.
@@ -288,6 +288,11 @@ A docs page is written for a capable reader who is new to the subject, and it ne
 down. It uses plain adult language a beginner can follow: short concrete sentences and
 ordinary words, with no baby talk and no invented simple-speak.
 
+- A page gives the highlights, not everything that is true. A reader turned away by a wall of
+  text learns nothing. State what the tile or feature does, its parameters with their defaults,
+  ranges and units, and the few facts people need to use it. Leave out where a control stands
+  relative to another, how and for how long a setting is stored, internal limits, and rare
+  interactions; those belong in `docs/specs`.
 - A condition's result is "true" or "false", with "yes" and "no" where they read better in
   context, and a value of that type is a "true/false value". A string is "text"
   (uncountable) or "a text value"; a number is "a number".

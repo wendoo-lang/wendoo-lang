@@ -207,4 +207,16 @@ describe("sounds that cannot be heard", () => {
     frame();
     assert.equal(output.heard.length, 1);
   });
+
+  test("the output is told of each sound missed because it cannot play, and of none that is muted", () => {
+    output.canPlay = false;
+    make("sad");
+    frame({ isAudible: false });
+    frame();
+    assert.equal(output.missed, 0);
+    make("happy");
+    frame();
+    frame();
+    assert.equal(output.missed, 1);
+  });
 });

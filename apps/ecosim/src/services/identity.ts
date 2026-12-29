@@ -19,7 +19,8 @@ export interface AppIdentity {
   readonly onAccountAct: WatchedSession["onAccountAct"];
 }
 
-function personOf(profile: Profile | undefined): string | undefined {
+/** Names a person by their provider and their id there, the same for as long as it is the same person. */
+export function personOf(profile: Profile | undefined): string | undefined {
   return profile && `${profile.providerId}:${profile.userId}`;
 }
 

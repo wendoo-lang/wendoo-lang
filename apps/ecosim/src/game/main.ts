@@ -50,7 +50,11 @@ const StartGame = (
   game.registry.set(STORE_REGISTRY_KEY, store);
   const speakers = openSpeakers();
   game.registry.set(SOUND_OUTPUT_REGISTRY_KEY, speakers);
-  game.events.once("destroy", () => speakers.close());
+  const withdrawSpeakers = store.setSpeakers(speakers);
+  game.events.once("destroy", () => {
+    withdrawSpeakers();
+    speakers.close();
+  });
   if (onSceneBrainState) {
     game.registry.set(SCENE_BRAIN_STATE_KEY, onSceneBrainState);
   }

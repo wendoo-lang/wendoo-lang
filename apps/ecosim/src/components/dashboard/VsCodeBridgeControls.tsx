@@ -5,7 +5,7 @@ import { BridgeConnectionStatus } from "@/components/BridgeConnectionStatus";
 import { CompileDiagnosticsConsole } from "@/components/CompileDiagnosticsConsole";
 import { useEcosimEnvironment } from "@/contexts/ecosim-environment";
 import { clearBindingToken } from "@/services/binding-token-persistence";
-import { SwitchRow } from "./DevPanel";
+import { SwitchRow } from "./SwitchRow";
 
 /** The Dev Panel's VS Code bridge: its switch, its connection, the way to the docs, and the build issues. */
 export function VsCodeBridgeControls() {

@@ -13,6 +13,8 @@ export class FakeSoundOutput implements SoundOutput {
   canPlay = true;
   isHeld = false;
   isMuffled = false;
+  /** How many sounds it was told the person missed. */
+  missed = 0;
   /** Every sound handed over, in order. */
   readonly played: FakePlaying[] = [];
 
@@ -33,6 +35,10 @@ export class FakeSoundOutput implements SoundOutput {
     };
     this.played.push(playing);
     return playing;
+  }
+
+  noteMissed(): void {
+    this.missed++;
   }
 
   setHeld(isHeld: boolean): void {

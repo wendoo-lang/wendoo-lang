@@ -50,6 +50,7 @@ import { createEcosimModule } from "@/brain";
 import type { Archetype } from "@/brain/actor";
 import { ARCHETYPES } from "@/brain/archetypes";
 import type { Obstacle } from "@/brain/vision";
+import type { SoundBlock, Speakers } from "@/game/sound-output";
 import { name as simName } from "../../package.json";
 import { type AppSettings, loadAppSettings, normalizeAppSettings, persistAppSettings } from "./app-settings";
 import { loadBindingToken, saveBindingToken } from "./binding-token-persistence";
@@ -57,6 +58,7 @@ import { DesiredCounts } from "./desired-counts";
 import { ecosimEmbeddedExtensions } from "./ecosim-embedded-extensions";
 import { ecosimApprovedCatalogEntry, ecosimLibraryCatalogMoves } from "./ecosim-extension-browser";
 import { type AppChrome, appChromeForMode, connectEcosimFolderSession, isFolderHostMode } from "./folder-host-mode";
+import { personOf } from "./identity";
 import { projectCollectionIdOf } from "./identity-projects";
 import {
   buildEcosimExportDocument,
@@ -159,21 +161,28 @@ function persistHomeWorldPaused(value: boolean): void {
   }
 }
 
-// -- Muted sounds of the simulation (global, not per-project) --
+// -- Muted sounds of the simulation (per person, not per-project) --
 
 const SOUNDS_MUTED_KEY = `${simName}:sounds-muted`;
 
-function loadSoundsMuted(): boolean {
+/** The entry holding the choice of `person`, as {@link personOf} names them, or the shared one without a person. */
+function soundsMutedKey(person: string | undefined): string {
+  return person === undefined ? SOUNDS_MUTED_KEY : `${SOUNDS_MUTED_KEY}:${person}`;
+}
+
+/** Whether `person` has muted the sounds: their own choice, else the shared one, else false. */
+function loadSoundsMuted(person: string | undefined): boolean {
   try {
-    return localStorage.getItem(SOUNDS_MUTED_KEY) === "true";
+    const choice = localStorage.getItem(soundsMutedKey(person)) ?? localStorage.getItem(SOUNDS_MUTED_KEY);
+    return choice === "true";
   } catch {
     return false;
   }
 }
 
-function persistSoundsMuted(value: boolean): void {
+function persistSoundsMuted(person: string | undefined, value: boolean): void {
   try {
-    localStorage.setItem(SOUNDS_MUTED_KEY, String(value));
+    localStorage.setItem(soundsMutedKey(person), String(value));
   } catch {
     // storage full or unavailable
   }
@@ -217,8 +226,8 @@ export interface EcosimEnvironmentStoreOptions {
   /** The provider the environment reports usage events through; omitted, events go nowhere. */
   readonly telemetry?: TelemetryProvider;
   /**
-   * Who is signed in to the app, whose projects the store opens and follows.
-   * Omitted, and in folder host mode, the store keeps to the one collection.
+   * Who is signed in to the app, whose projects and mute choice the store
+   * follows. Omitted, and in folder host mode, the store keeps to the shared ones.
    */
   readonly identity?: CurrentIdentity;
 }
@@ -243,7 +252,11 @@ export class EcosimEnvironmentStore {
   private _collapsedSections: Record<string, boolean> = loadCollapsedSections();
   private _devPanelCollapsed: boolean = loadDevPanelCollapsed();
   private _homeWorldPaused: boolean = loadHomeWorldPaused();
-  private _soundsMuted: boolean = loadSoundsMuted();
+  private _soundsMuted: boolean;
+  private readonly _soundsMutedListeners = new Set<() => void>();
+  private readonly _stopFollowingSoundsMuted: (() => void) | undefined;
+  private _speakers: Speakers | undefined;
+  private readonly _soundBlockListeners = new Set<() => void>();
 
   private readonly _desiredCounts: DesiredCounts;
 
@@ -272,6 +285,14 @@ export class EcosimEnvironmentStore {
   ) {
     this.host = host;
     this._identity = identity;
+    let person = personOf(identity?.profile());
+    this._soundsMuted = loadSoundsMuted(person);
+    this._stopFollowingSoundsMuted = identity?.subscribe(() => {
+      const next = personOf(identity.profile());
+      if (next === person) return;
+      person = next;
+      this.setSoundsMuted(loadSoundsMuted(person));
+    });
     this._desiredCounts = new DesiredCounts(host);
     this._folderSession = folderSession;
     this._chrome = appChromeForMode(folderSession !== undefined);
@@ -567,6 +588,7 @@ export class EcosimEnvironmentStore {
   dispose(): void {
     void this._desiredCounts.flush();
     this._stopFollowingIdentity?.();
+    this._stopFollowingSoundsMuted?.();
     this._folderSession?.dispose();
     this.host.dispose();
   }
@@ -928,16 +950,66 @@ export class EcosimEnvironmentStore {
     persistHomeWorldPaused(value);
   }
 
-  // -- Muted sounds of the simulation (global) --
+  // -- Muted sounds of the simulation (per person) --
 
-  getSoundsMuted(): boolean {
+  /** Whether the person signed in, or whoever uses the browser while nobody is, has muted the sounds. */
+  getSoundsMuted = (): boolean => {
     return this._soundsMuted;
+  };
+
+  /** Subscribe to {@link getSoundsMuted}, which a sign-in or sign-out changes too. Returns an unsubscribe function. */
+  subscribeToSoundsMuted = (listener: () => void): (() => void) => {
+    this._soundsMutedListeners.add(listener);
+    return () => {
+      this._soundsMutedListeners.delete(listener);
+    };
+  };
+
+  private setSoundsMuted(value: boolean): void {
+    this._soundsMuted = value;
+    for (const listener of this._soundsMutedListeners) {
+      listener();
+    }
   }
 
+  /** Mute the sounds or turn them on, and keep that as the choice of the person signed in, or as the shared one. */
   updateSoundsMuted(value: boolean): void {
-    this._soundsMuted = value;
-    persistSoundsMuted(value);
+    persistSoundsMuted(personOf(this._identity?.profile()), value);
+    this.setSoundsMuted(value);
   }
+
+  // -- Speakers of the running game --
+
+  /** Set the speakers the open project's game plays on. Returns the function that withdraws them. */
+  setSpeakers(speakers: Speakers): () => void {
+    const tell = () => {
+      for (const listener of this._soundBlockListeners) {
+        listener();
+      }
+    };
+    this._speakers = speakers;
+    const unsubscribe = speakers.subscribe(tell);
+    tell();
+    return () => {
+      unsubscribe();
+      if (this._speakers !== speakers) return;
+      this._speakers = undefined;
+      tell();
+    };
+  }
+
+  /** Whether the browser blocks the game's sounds, for `useSyncExternalStore`. `none` without a game. */
+  getSoundBlock = (): SoundBlock => {
+    return this._speakers?.block ?? "none";
+  };
+
+  /** Subscribe to {@link getSoundBlock}. Returns an unsubscribe function. */
+  subscribeToSoundBlock = (listener: () => void): (() => void) => {
+    this._soundBlockListeners.add(listener);
+    return () => {
+      this._soundBlockListeners.delete(listener);
+    };
+  };
 
   // -- Desired population counts (per-project) --
 
