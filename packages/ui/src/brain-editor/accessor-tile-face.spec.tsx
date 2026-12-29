@@ -12,7 +12,8 @@ import { CoreTypeIds, mkTypeId, NativeType } from "@wendoo/core/runtime";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { type BrainEditorConfig, BrainEditorProvider } from "./BrainEditorContext";
-import { BrainTile, kTileCornerIconAttribute, kTileValueFrameAttribute } from "./BrainTile";
+import { BrainTile } from "./BrainTile";
+import { kTileCornerIconAttribute, kTileValueFrameAttribute } from "./TileFace";
 import { tileAccessibleName } from "./tile-visual-utils";
 
 /** Struct type the accessors these specs place read a field of. */

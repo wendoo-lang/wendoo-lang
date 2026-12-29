@@ -20,6 +20,7 @@ import { type ArmedTileTarget, markedTile } from "./ArmedTargetContext";
 import { useBrainEditorConfig, useLocalizer } from "./BrainEditorContext";
 import {
   type CandidateEntry,
+  candidateAccessibleName,
   decideStripFocusTarget,
   highlightedStripOption,
   kBestNextBandKey,
@@ -62,7 +63,6 @@ import {
   stripTokenForKey,
   stripTrayToken,
 } from "./strip-input-model";
-import { tileSourceNamespace } from "./tile-library-groups";
 import { kDefaultTileHue, resolveTileVisual, tileBorderColor } from "./tile-visual-utils";
 
 /** Drag payload format carrying a candidate key from a chip to the armed slot. */
@@ -241,26 +241,18 @@ interface CandidateChipProps {
   /** True while the keyboard highlight rests on this chip. */
   isActive: boolean;
   onCommit: (candidate: StripCandidate) => void;
-  libraryName?: string;
 }
 
 /**
  * One candidate as a word-chip: the tile's icon and its label, with the tile's
  * library attribution and any conversion carried in the accessible name.
  */
-function CandidateChip({ entry, side, optionId, isActive, onCommit, libraryName }: CandidateChipProps) {
+function CandidateChip({ entry, side, optionId, isActive, onCommit }: CandidateChipProps) {
   const editorConfig = useBrainEditorConfig();
   const { candidate } = entry;
   const visual = resolveTileVisual(editorConfig, candidate.tileDef);
   const baseColor = (side === RuleSide.When ? visual.colorDef?.when : visual.colorDef?.do) || kDefaultTileHue;
   const iconUrl = visual.iconUrl || staticAssetUrl("assets/brain/icons/question_mark.svg");
-  const description = [
-    `${candidate.tileDef.kind} tile: ${candidate.label}`,
-    libraryName ? `from ${libraryName}` : undefined,
-    candidate.viaConversion ? "fits by converting the value" : undefined,
-  ]
-    .filter((part) => part !== undefined)
-    .join(", ");
 
   return (
     <button
@@ -284,7 +276,7 @@ function CandidateChip({ entry, side, optionId, isActive, onCommit, libraryName 
       className={`inline-flex min-h-11 max-w-full cursor-pointer items-center gap-2 rounded-full border-2 px-3 py-1.5 shadow-sm transition-[filter,transform] hover:brightness-110 active:scale-95 ${
         candidate.viaConversion ? "opacity-80" : ""
       } ${isActive ? "ring-2 ring-brain-ink ring-offset-2 ring-offset-brain-desk-to brightness-110" : ""}`}
-      aria-label={description}
+      aria-label={candidateAccessibleName(candidate, editorConfig.libraries)}
       data-candidate-key={candidate.key}
       data-via-conversion={candidate.viaConversion ? "true" : undefined}
     >
@@ -508,7 +500,6 @@ export function useCandidateStripSurface({
   const side = target?.side ?? RuleSide.When;
   const armedRule = target?.ruleDef;
   const marked = markedTile(target);
-  const editorConfig = useBrainEditorConfig();
   const localizer = useLocalizer();
   const inputRef = useRef<HTMLInputElement>(null);
   // True when the filter box held the keyboard as its element was detached.
@@ -660,15 +651,6 @@ export function useCandidateStripSurface({
     );
     return () => cancelAnimationFrame(frame);
   }, [commitTick]);
-
-  const libraryNames = useMemo(
-    () => new Map((editorConfig.libraries ?? []).map((library) => [library.coordinate, library.name])),
-    [editorConfig.libraries]
-  );
-  const libraryNameFor = (candidate: StripCandidate) => {
-    const namespace = tileSourceNamespace(candidate.tileDef);
-    return namespace !== undefined ? libraryNames.get(namespace) : undefined;
-  };
 
   // Filtering opens every group that still has a match; otherwise one group at a time.
   const openSectionKeys = useMemo(() => {
@@ -993,7 +975,6 @@ export function useCandidateStripSurface({
           optionId={optionId}
           isActive={activeOption?.optionId === optionId}
           onCommit={commitCandidate}
-          libraryName={libraryNameFor(entry.candidate)}
         />
       );
     });

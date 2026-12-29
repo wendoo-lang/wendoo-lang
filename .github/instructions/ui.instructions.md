@@ -63,6 +63,9 @@ src/
     association-panels.ts    Which tiles of a side belong together, read from the side's parse, for the panels behind them
     SideTiles.tsx            One side's tiles on a baseline with the panels behind them, for the editor and the docs
     BrainTile.tsx            Individual tile button with marquee overflow
+    TileFace.tsx             What a tile's face shows and in which colors, and its corner icon and value frame, for a placed tile and the dial
+    TileDial.tsx             The dial of tiles: arc, track and grip, and group names; the editor does not stand it yet (docs/specs/dial-picker.md)
+    tile-dial-geometry.ts    The dial's size, where its tiles stand at a turn, and where a turn comes to rest
     BrainTileEditor.tsx      Placed tile: tap arms the edit point, right-click/long-press opens its menu
     BrainCandidateStrip.tsx  Candidate offering laid over the rules below the armed one, with its filter box
     StripBarButton.tsx       One icon button of the tile picker's bar
@@ -214,7 +217,7 @@ minimum conditional on what the box draws. `literal-value-render.spec.tsx`
 pins it by comparing the two elements' classes across a text tile and a
 node-drawing tile.
 
-`BrainTile` calls `customLiteralValueNode` for one decision about the same
+`tileFace` calls `customLiteralValueNode` for one decision about the same
 tile, and one only:
 
 - **A node is drawn on the panel token.** The frame's interior is the tile's own
@@ -735,7 +738,7 @@ These are wired up by the host app (see `apps/ecosim/src/ProjectView.tsx` `DocsB
 
 A consuming app must serve three icons under `assets/brain/icons/` of its public root, because
 this package loads them by fixed name through `staticAssetUrl`: `question_mark.svg`, the icon for
-a tile whose visual names none (`BrainTile.tsx`, `BrainCandidateStrip.tsx`, `BrainPrintView.tsx`,
+a tile whose visual names none (`TileFace.tsx`, `BrainCandidateStrip.tsx`, `BrainPrintView.tsx`,
 and `DocsRule.tsx` in `packages/docs`), and `page.svg` and `brain2.svg`, the editor's own chrome
 (`BrainEditorDialog.tsx`).
 

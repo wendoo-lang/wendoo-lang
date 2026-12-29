@@ -1,25 +1,15 @@
-import { type IBrainTileDef, isActionTileDef, RuleSide } from "@wendoo/core/brain";
-import type { BrainTileAccessorDef } from "@wendoo/core/brain/tiles";
+import { type IBrainTileDef, isActionTileDef, type RuleSide } from "@wendoo/core/brain";
 import { CircleAlert, ClockFading } from "lucide-react";
 import { type ButtonHTMLAttributes, forwardRef, useLayoutEffect, useState } from "react";
-import { staticAssetUrl } from "../asset-url";
-import { adjustColor, readableInk } from "../lib/color";
 import { BrainBadge, problemBadgeClasses } from "./BrainBadge";
 import { useBrainEditorConfig } from "./BrainEditorContext";
 import { kRuleChromeLayer, kRuleContentLayer } from "./editor-layers";
 import { kPageGridSelectionAttribute } from "./page-grid-selection";
 import { kTileBoxAttribute } from "./rule-elements";
-import { customLiteralValueNode, TileValue } from "./TileValue";
+import { TileCornerIcon, TileValueFrame, tileFace } from "./TileFace";
 import type { TileBadge } from "./tile-badges";
 import { fitTileLabel, kStandardTileSize, kValueTileWidth, placedTileSize } from "./tile-size";
-import {
-  kDefaultTileHue,
-  resolveTileVisual,
-  tileAccessibleName,
-  tileBorderColor,
-  tileVisualCategory,
-  valueTileCornerIconUrl,
-} from "./tile-visual-utils";
+import { tileAccessibleName } from "./tile-visual-utils";
 
 interface BrainTileProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> {
   tileDef: IBrainTileDef;
@@ -28,18 +18,6 @@ interface BrainTileProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "
   /** Whether the tile stands in a rule, where a sensor or an actuator is drawn larger. False by default. */
   placed?: boolean;
 }
-
-/**
- * Attribute marking the frame every value tile draws its value inside, text and
- * custom-drawn node alike. Valued empty.
- */
-export const kTileValueFrameAttribute = "data-tile-value-frame";
-
-/**
- * Attribute marking the image a tile draws in its top-left corner, in the
- * icon's own colors. Valued empty.
- */
-export const kTileCornerIconAttribute = "data-tile-corner-icon";
 
 /** The font a tile's label is laid out in, which its measurement reproduces. */
 const kTileLabelFontSize = "0.875rem";
@@ -91,58 +69,24 @@ function measureTileLabelWidth(label: string): number {
 export const BrainTile = forwardRef<HTMLButtonElement, BrainTileProps>(
   ({ tileDef, side, badge, placed = false, className = "", style, ...props }, ref) => {
     const editorConfig = useBrainEditorConfig();
-    const { customLiteralTypes } = editorConfig;
     const [isOverflowing, setIsOverflowing] = useState(false);
     const [isHovered, setIsHovered] = useState(false);
     const [labelBasedWidth, setLabelBasedWidth] = useState<number | undefined>(undefined);
 
-    const visual = resolveTileVisual(editorConfig, tileDef);
-    const label = visual.label;
-    const iconUrl = visual.iconUrl || staticAssetUrl("assets/brain/icons/question_mark.svg");
-    const baseColor =
-      (side === RuleSide.When ? visual?.colorDef?.when : side === RuleSide.Do ? visual?.colorDef?.do : undefined) ||
-      kDefaultTileHue;
-
-    const category = tileVisualCategory(tileDef);
-    const isValueTile = category === "value";
-    // True when this value tile's type supplies its own node for the value box.
-    const drawsOwnValue = isValueTile && customLiteralValueNode(tileDef, customLiteralTypes) !== undefined;
-    // An accessor's result data type's icon, as the host maps its type id.
-    const resultTypeIconUrl =
-      category === "accessor"
-        ? editorConfig.dataTypeIcons.get((tileDef as BrainTileAccessorDef).fieldTypeId)
-        : undefined;
-    // The icon in the tile's top-left corner: a value tile's data type's icon,
-    // else its own icon, or an accessor's result data type's icon where it
-    // differs from the face. Undefined draws no corner.
-    const cornerIconUrl = isValueTile
-      ? valueTileCornerIconUrl(editorConfig.dataTypeIcons, tileDef, iconUrl)
-      : resultTypeIconUrl !== iconUrl
-        ? resultTypeIconUrl
-        : undefined;
-    const isFactoryTile = category === "factory";
-    const isActionTile = isActionTileDef(tileDef);
+    const face = tileFace(editorConfig, tileDef, side);
+    const { label, showsValue } = face;
     const size = placed ? placedTileSize(tileDef) : kStandardTileSize;
-    const isAsyncAction = isActionTile && tileDef.action.isAsync === true;
-
-    const lighterColor2 = adjustColor(baseColor, 0.4);
-    const darkerColor = adjustColor(baseColor, 0);
-    // The label sits on the tile fill, so its ink is chosen against that fill.
-    const labelInk = readableInk(darkerColor);
-    const surfaceStyle = {
-      background: baseColor,
-      borderColor: tileBorderColor(baseColor),
-    };
+    const isAsyncAction = isActionTileDef(tileDef) && tileDef.action.isAsync === true;
 
     // A tile the page's selection rests on stands grown, and takes no further
     // growth from the pointer resting on it as well.
     const isPageGridSelected = kPageGridSelectionAttribute in props;
 
     useLayoutEffect(() => {
-      const fit = fitTileLabel(size, measureTileLabelWidth(label), isValueTile);
+      const fit = fitTileLabel(size, measureTileLabelWidth(label), showsValue);
       setLabelBasedWidth(fit.width);
       setIsOverflowing(fit.overflows);
-    }, [label, isValueTile, size]);
+    }, [label, showsValue, size]);
 
     return (
       <div
@@ -169,43 +113,25 @@ export const BrainTile = forwardRef<HTMLButtonElement, BrainTileProps>(
           onMouseLeave={() => setIsHovered(false)}
           // A caller's own style is layered over the tile's, never in place of it.
           style={{
-            ...surfaceStyle,
+            ...face.surface,
             ...(labelBasedWidth !== undefined ? { minWidth: labelBasedWidth } : {}),
             ...style,
           }}
-          className={`flex flex-col ${size.frame} ${isValueTile ? kValueTileWidth : size.iconWidth} overflow-hidden ${size.corner} text-black text-sm font-medium cursor-pointer self-center shadow-sm relative transition-[outline-offset] duration-150 ${className}`}
+          className={`flex flex-col ${size.frame} ${showsValue ? kValueTileWidth : size.iconWidth} overflow-hidden ${size.corner} text-black text-sm font-medium cursor-pointer self-center shadow-sm relative transition-[outline-offset] duration-150 ${className}`}
           aria-label={tileAccessibleName(editorConfig, tileDef)}
           {...props}
         >
-          {cornerIconUrl !== undefined && (
-            <img
-              {...{ [kTileCornerIconAttribute]: "" }}
-              src={cornerIconUrl}
-              alt=""
-              className="absolute top-1 left-1 w-4 h-4 object-contain pointer-events-none"
-              aria-hidden="true"
-            />
-          )}
+          <TileCornerIcon face={face} />
           <div className={`flex-1 flex flex-col items-center justify-center relative ${kRuleContentLayer}`}>
-            {isValueTile ? (
+            {showsValue ? (
               <div className="min-h-16 flex-1 flex items-center justify-center text-lg font-semibold text-center px-2 overflow-hidden w-full">
-                <div
-                  {...{ [kTileValueFrameAttribute]: "" }}
-                  className="truncate border-[3px] rounded px-2 py-1 shadow-inner"
-                  style={{
-                    backgroundColor: drawsOwnValue ? "var(--color-panel)" : lighterColor2,
-                    borderColor: "white",
-                    boxShadow: "inset 0 0 0 1px #363535",
-                  }}
-                >
-                  <TileValue tileDef={tileDef} />
-                </div>
+                <TileValueFrame tileDef={tileDef} face={face} />
               </div>
             ) : (
               <img
-                src={iconUrl}
+                src={face.iconUrl}
                 alt=""
-                className={`${size.icon} w-full object-contain ${isFactoryTile ? "scale-50" : ""}`}
+                className={`${size.icon} w-full object-contain ${face.isFactory ? "scale-50" : ""}`}
                 aria-hidden="true"
               />
             )}
@@ -215,7 +141,7 @@ export const BrainTile = forwardRef<HTMLButtonElement, BrainTileProps>(
               <span
                 className="whitespace-nowrap inline-block font-mono font-semibold"
                 style={{
-                  color: labelInk,
+                  color: face.labelInk,
                   ...(isOverflowing && isHovered ? { animation: "marquee-scroll 4s linear infinite" } : {}),
                 }}
               >

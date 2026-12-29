@@ -18,7 +18,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { staticAssetUrl } from "../asset-url";
 import { type BrainEditorConfig, BrainEditorProvider } from "./BrainEditorContext";
-import { BrainTile, kTileCornerIconAttribute } from "./BrainTile";
+import { BrainTile } from "./BrainTile";
+import { kTileCornerIconAttribute } from "./TileFace";
 
 /** Struct type the accessors these specs place read a field of. */
 const kPointTypeId = mkTypeId(NativeType.Struct, "Point");

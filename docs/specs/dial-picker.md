@@ -43,17 +43,38 @@ Every measurement below is a starting value, to be tuned in the running editor.
 - Tiles are tilted to stand square to the arc. Some art means something by its
   angle: a times sign leaning past about 22 degrees reads as a plus. A phone's
   arc is flat enough that its edge tile leans at most 12 degrees; a desktop's
-  edge tile leans about 21 degrees. That is near the limit: lower it if a times
+  edge tile leans at most 21 degrees. That is near the limit: lower it if a times
   sign at the edge is mistaken for a plus.
 
-| | Desktop | Phone (360 to 430 px wide) |
-| --- | --- | --- |
-| Tiles in view | 10 | 6 |
-| Tile width | 86 px | 52 to 63 px |
-| Picker height, bar included | 308 px; compact, about 246 px | 215 to 229 px |
+### Sizes
 
-The compact size is for a short rules area, such as the 548 px an editor in a
-1280x800 window has. It keeps two rules in view.
+One rule sets the dial for every rules area from 320 px wide, with no step at
+any width or height but the whole number of tiles in view:
+
+- From 430 px of width to 900 px, two values grow in a straight line: the tiles
+  WANTED in view, from 6 to 10, and the LEAN of the edge tile, from 12 to 21
+  degrees. Below and above, they stay at those ends.
+- A tile is as wide as it can be, from 50 to 86 px, while the wanted tiles stand
+  side by side in the width, and the dial leaves the bar and two rules (328 px)
+  clear above it.
+- As many whole tiles are in view as the arc then has room for: the wanted
+  number, rounded down. The limit of 50 px takes a tile away on a phone narrower
+  than about 345 px.
+- Tiles stand 3 px apart at their closest corners. Where the width allows more,
+  the space grows to 7 px, and past that the dial stays as it is, in the middle.
+- The name row, 46 px, is part of the dial's height.
+
+| Rules area | Tiles in view | Tile width | Edge lean | Dial height | Picker height, with the bar |
+| --- | --- | --- | --- | --- | --- |
+| 320 x 548 | 5 | 50 px | 11 degrees | 160 px | 212 px |
+| 360 x 548 | 6 | 52 px | 12 degrees | 164 px | 216 px |
+| 430 x 548 | 6 | 63 px | 12 degrees | 177 px | 229 px |
+| 700 x 760 | 8 | 75 px | 17 degrees | 211 px | 263 px |
+| 920 x 760 | 10 | 82 px | 21 degrees | 246 px | 298 px |
+| 1280 x 760 | 10 | 86 px | 21 degrees | 258 px | 310 px |
+| 920 x 548 | 10 | 67 px | 21 degrees | 220 px | 272 px |
+
+An editor in a 1280x800 window has a rules area about 548 px high.
 
 ## The list
 
@@ -102,14 +123,18 @@ each placement, and when a search is closed.
   past a small threshold turns the dial and never places.
 - FLICK: the dial carries on a little after a flick, by at most 2.5 tiles, so
   that no tile passes unseen.
-- SETTLING: the dial comes to rest with a whole tile at its start.
+- SETTLING: the dial comes to rest with a whole tile at its start, at the end of
+  the list as well.
+- EDGES: a little room parts the suggestions and each group. A tile that this
+  room, or a turn, takes past the edge of the view fades as it goes.
 - WHEEL: a mouse wheel and a trackpad turn the dial.
 - TRACK: a track runs along the arc's lower edge, with one segment for the
   suggestions and one for each group, in proportion to their tiles, and a grip
   showing which part of the list is in view. Dragging the grip, or pressing
   anywhere on the track, moves through the whole list.
 - ENDS: the dial stops at the first and the last tile.
-- SHORT LISTS: where every tile fits, the tiles are centered and nothing turns.
+- SHORT LISTS: where every tile fits, the tiles are centered, nothing turns, and the
+  track has no grip.
 - REDUCED MOTION: turns jump instead of gliding.
 
 ### Group names
@@ -259,8 +284,10 @@ unless they start with `packages/`.
 | The tile's menu | `BrainTileMenu.tsx`, `tile-menu-model.ts` |
 | The ring and the caret in the rule | `BrainTileEditor.tsx`, `BrainRuleEditor.tsx` |
 | Room below the last rule | `BrainPageEditor.tsx` |
-| The arc's geometry | a new module of pure functions |
-| The surface: arc, track, group names, bar | a new component, replacing `BrainCandidateStrip.tsx` |
+| The arc's geometry | `tile-dial-geometry.ts` |
+| The arc, the track and the group names | `TileDial.tsx` |
+| A tile's face, shared by a placed tile and the dial | `TileFace.tsx` |
+| The bar, and the dial in the editor | a new component, replacing `BrainCandidateStrip.tsx` |
 
 ## Where each piece of the candidate strip goes
 
@@ -316,9 +343,6 @@ All 2026-12-28.
   close the picker and break "open until closed". Keeping it open means finding
   the position again in the changed rule. Lean: keep it open at the end of the
   same side, and close it only where the rule is gone.
-- SIZES BETWEEN: the layout for widths between a phone's 430 px and the desktop
-  dial's ten tiles; the height of rules area at which the compact size takes
-  over, and its tile width.
 
 ## Deferred
 

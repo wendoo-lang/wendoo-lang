@@ -21,7 +21,8 @@ import { CoreTypeIds, mkClosedStructValue, mkNumberValue, TARGET_TYPE_ATOM_BASE 
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { type BrainEditorConfig, BrainEditorProvider, type CustomLiteralType } from "./BrainEditorContext";
-import { BrainTile, kTileValueFrameAttribute } from "./BrainTile";
+import { BrainTile } from "./BrainTile";
+import { kTileValueFrameAttribute } from "./TileFace";
 
 /** Factory id of the literal factory these specs register, standing for one an application registers. */
 const kSwatchFactoryId = "swatch";

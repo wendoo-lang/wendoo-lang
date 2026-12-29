@@ -707,6 +707,24 @@ export function toCandidateEntries(candidates: readonly StripCandidate[]): Candi
   return candidates.map((candidate) => ({ candidate }));
 }
 
+/**
+ * How an offered tile reads to assistive technology: its kind and label, the
+ * library it comes from where `libraries` names one, and whether it fits by
+ * converting the value.
+ */
+export function candidateAccessibleName(
+  candidate: StripCandidate,
+  libraries: readonly TileSourceLibrary[] | undefined
+): string {
+  const namespace = tileSourceNamespace(candidate.tileDef);
+  const library = libraries?.find(({ coordinate }) => coordinate === namespace);
+  return [
+    `${candidate.tileDef.kind} tile: ${candidate.label}`,
+    ...(library ? [`from ${library.name}`] : []),
+    ...(candidate.viaConversion ? ["fits by converting the value"] : []),
+  ].join(", ");
+}
+
 /** Heading of the subcategory holding the host application's own tiles. */
 const kApplicationSubcategoryHeading = "Application";
 
