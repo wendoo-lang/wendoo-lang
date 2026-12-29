@@ -1,3 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 750 650">
-  <path d="M240 605Q199 656 160 603Q159 399 170 195Q207 149 242 197Q235 400 240 605ZM206 28Q270 124 316 229Q261 211 204 204Q147 210 92 227Q140 122 206 28ZM385 197Q394 135 451 159Q498 267 562 365Q554 421 502 399Q435 302 385 197ZM628 155Q686 125 700 189Q613 403 501 605Q448 632 435 575Q544 371 628 155Z" fill="currentColor"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M20 34L35 58M52 34L28 82" stroke="#fff" stroke-width="18"/>
+    <path d="M20 34L35 58M52 34L28 82" stroke="#1a1a1a" stroke-width="10"/>
+    <path d="M76 14L76.0 74.0" stroke="#fff" stroke-width="16"/>
+    <path d="M76.0 86.0L85.4 69.5L66.6 69.5Z" fill="#fff" stroke="#fff" stroke-width="12"/>
+    <path d="M76 14L76.0 74.0" stroke="rgb(57,57,57)" stroke-width="10.4"/>
+    <path d="M76.0 86.0L85.4 69.5L66.6 69.5Z" fill="rgb(57,57,57)" stroke="rgb(57,57,57)" stroke-width="5"/>
+    <path d="M76 14L76.0 74.0" stroke="rgb(255,157,0)" stroke-width="6.6"/>
+    <path d="M76.0 86.0L85.4 69.5L66.6 69.5Z" fill="rgb(255,157,0)" stroke="rgb(255,157,0)" stroke-width="1"/>
 </svg>

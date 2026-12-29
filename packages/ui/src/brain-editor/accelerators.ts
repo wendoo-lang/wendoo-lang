@@ -150,7 +150,7 @@ export const kAcceleratorContributions: readonly AcceleratorContribution[] = [
     id: "history-undo",
     when: kEditorModes,
     label: "Undo",
-    note: "Works from anywhere in the editor.",
+    note: "Works from anywhere in the editor. In a box with text in it, it undoes your typing.",
     bindings: [{ kind: "chord", modifiers: ["command"], keys: ["z"] }],
     claims: [chord("z")],
   },

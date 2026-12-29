@@ -547,6 +547,9 @@ closing controls.
 one shape stands at a time. Add an entry of the menu to `brainActions` in
 `BrainEditorDialog.tsx`, which both shapes read.
 
+Undo and redo are the brain's wherever in the editor they are pressed, except in a
+text field, which keeps them (`keepsHistoryKeys` in `history-shortcut.ts`).
+
 A name is edited in a field: in the place of the name in the full toolbar, across the
 whole row in the slim one. Enter and leaving the field save, and Escape takes the edit
 back. In the slim row the menu gives the keyboard straight to the field, in the same

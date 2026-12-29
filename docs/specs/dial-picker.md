@@ -432,7 +432,9 @@ the ringed tile. Enter therefore never places a tile that is out of view.
 | Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z, Cmd/Ctrl+Y | undo and redo, which arm the end of the same side |
 
 While the search box is shown, Delete and Backspace edit its text, and Up and
-Down do nothing, since the matches stand in no groups.
+Down do nothing, since the matches stand in no groups. While it holds text, undo
+and redo are the text's; in an empty box they are the brain's. Every other text
+field, in the editor or beside it, keeps undo and redo for itself, empty or not.
 
 ## Screen reader
 

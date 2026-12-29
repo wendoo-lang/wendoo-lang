@@ -65,7 +65,7 @@ import {
   replaceBrainContent,
   watchBrainEdits,
 } from "./editor-session";
-import { decideHistoryShortcut } from "./history-shortcut";
+import { decideHistoryShortcut, keepsHistoryKeys } from "./history-shortcut";
 import { useEditorShape } from "./hooks/useEditorShape";
 import { useShownSidePanel } from "./hooks/useShownSidePanel";
 import { MarkedRuleProvider, useMarkedRuleState } from "./MarkedRuleContext";
@@ -763,8 +763,9 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
     [{ key: "delete-page", label: "Delete Page", icon: <Minus />, isDestructive: true, run: handleRemovePageClick }],
   ];
 
-  // The history chord, wherever in the editor it is pressed. A press whose
-  // default a surface below has already prevented takes no step.
+  // The history chord, wherever in the editor it is pressed but in a text field
+  // that keeps it. A press whose default a surface below has already prevented
+  // takes no step.
   useEffect(() => {
     if (!isOpen) return;
 
@@ -775,7 +776,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
         withCommand: e.metaKey || e.ctrlKey,
         withShift: e.shiftKey,
       });
-      if (step === undefined) return;
+      if (step === undefined || keepsHistoryKeys(e.target)) return;
       e.preventDefault();
       if (step === "undo") handleUndo();
       else handleRedo();

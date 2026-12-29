@@ -173,6 +173,11 @@ A press inside a menu or a dialog the picker opened is that popup's. The undo an
 redo chords are left to rise to the editor, and so is Tab, which the dialog's focus
 trap has to see where the picker holds the last stop.
 
+The editor leaves an undo or a redo to the text field it is pressed in, which
+`keepsHistoryKeys` in `history-shortcut.ts` decides. The search box carries
+`kEditorHistoryWhenEmptyAttribute`, so the chords are the brain's there while the
+box is empty.
+
 Arming takes the keyboard from the rules and from nothing else, so a step along
 the history taken from the toolbar leaves it on the toolbar's button.
 

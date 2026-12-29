@@ -21,7 +21,7 @@ import { useLocalizer } from "./BrainEditorContext";
 import { kPickerWellFill } from "./brain-desk";
 import { type EditPointPosition, editPointPositionOf, kEditPointPositions } from "./edit-point";
 import { deriveEditorMode, type EditorMode } from "./editor-mode";
-import { decideHistoryShortcut } from "./history-shortcut";
+import { decideHistoryShortcut, kEditorHistoryWhenEmptyAttribute } from "./history-shortcut";
 import type { TileOfferingState } from "./hooks/useTileOffering";
 import { usePageGrid } from "./PageGridContext";
 import { kPageGridCellAttribute, pageGridCellKey, type RuleMoveDirection } from "./page-grid-model";
@@ -319,7 +319,7 @@ export function TilePicker({
       key: event.key,
       withCommand: (event.metaKey || event.ctrlKey) && !event.getModifierState("AltGraph"),
     };
-    // A step along the history is the whole editor's, and is left to rise.
+    // Undo and redo are the editor's, or the text's in the search box, and are left to rise.
     if (decideHistoryShortcut({ ...press, withShift: event.shiftKey }) !== undefined) return;
     // Tab is the browser's, and at either end of the editor its focus trap's.
     if (event.key === "Tab") return;
@@ -407,7 +407,7 @@ export function TilePicker({
   const searchBox = searchIsOpen && (
     <div className="mx-auto flex h-full max-w-120 items-center gap-1 px-2">
       <input
-        {...{ [kSearchBoxAttribute]: "" }}
+        {...{ [kSearchBoxAttribute]: "", [kEditorHistoryWhenEmptyAttribute]: "" }}
         type="text"
         role="combobox"
         aria-label={searchName}
