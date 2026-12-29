@@ -309,7 +309,7 @@ export function TilePicker({
       withCommand: (event.metaKey || event.ctrlKey) && !event.getModifierState("AltGraph"),
     };
     // A step along the history is the whole editor's, and is left to rise.
-    if (decideHistoryShortcut(mode, { ...press, withShift: event.shiftKey }) !== undefined) return;
+    if (decideHistoryShortcut({ ...press, withShift: event.shiftKey }) !== undefined) return;
     event.stopPropagation();
     // Every key belongs to the text being composed until that is done.
     if (event.nativeEvent.isComposing) return;

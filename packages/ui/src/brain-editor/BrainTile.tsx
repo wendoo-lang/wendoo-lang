@@ -4,8 +4,7 @@ import { type ButtonHTMLAttributes, forwardRef, useLayoutEffect, useState } from
 import { BrainBadge, problemBadgeClasses } from "./BrainBadge";
 import { useBrainEditorConfig } from "./BrainEditorContext";
 import { kRuleChromeLayer, kRuleContentLayer } from "./editor-layers";
-import { kPageGridSelectionAttribute } from "./page-grid-selection";
-import { kTileBoxAttribute } from "./rule-elements";
+import { kLitAttribute, kTileBoxAttribute } from "./rule-elements";
 import { TileCornerIcon, TileValueFrame, tileFace } from "./TileFace";
 import type { TileBadge } from "./tile-badges";
 import { fitTileLabel, kStandardTileSize, kValueTileWidth, placedTileSize } from "./tile-size";
@@ -17,6 +16,8 @@ interface BrainTileProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "
   badge?: TileBadge;
   /** Whether the tile stands in a rule, where a sensor or an actuator is drawn larger. False by default. */
   placed?: boolean;
+  /** Whether the tile is the marked one, whose ground is lighter. False by default. */
+  lit?: boolean;
 }
 
 /** The font a tile's label is laid out in, which its measurement reproduces. */
@@ -67,20 +68,16 @@ function measureTileLabelWidth(label: string): number {
  * larger than every other tile. Forwards a ref to the underlying button.
  */
 export const BrainTile = forwardRef<HTMLButtonElement, BrainTileProps>(
-  ({ tileDef, side, badge, placed = false, className = "", style, ...props }, ref) => {
+  ({ tileDef, side, badge, placed = false, lit = false, className = "", style, ...props }, ref) => {
     const editorConfig = useBrainEditorConfig();
     const [isOverflowing, setIsOverflowing] = useState(false);
     const [isHovered, setIsHovered] = useState(false);
     const [labelBasedWidth, setLabelBasedWidth] = useState<number | undefined>(undefined);
 
-    const face = tileFace(editorConfig, tileDef, side);
+    const face = tileFace(editorConfig, tileDef, side, lit);
     const { label, showsValue } = face;
     const size = placed ? placedTileSize(tileDef) : kStandardTileSize;
     const isAsyncAction = isActionTileDef(tileDef) && tileDef.action.isAsync === true;
-
-    // A tile the page's selection rests on stands grown, and takes no further
-    // growth from the pointer resting on it as well.
-    const isPageGridSelected = kPageGridSelectionAttribute in props;
 
     useLayoutEffect(() => {
       const fit = fitTileLabel(size, measureTileLabelWidth(label), showsValue);
@@ -91,7 +88,7 @@ export const BrainTile = forwardRef<HTMLButtonElement, BrainTileProps>(
     return (
       <div
         {...{ [kTileBoxAttribute]: "" }}
-        className={`relative self-end ${size.corner} transition-transform duration-100 ${isPageGridSelected ? "brain-tile-selected" : "hover:scale-105"}`}
+        className={`relative self-end ${size.corner} transition-transform duration-100 hover:scale-105`}
       >
         {isAsyncAction && (
           <BrainBadge
@@ -117,7 +114,8 @@ export const BrainTile = forwardRef<HTMLButtonElement, BrainTileProps>(
             ...(labelBasedWidth !== undefined ? { minWidth: labelBasedWidth } : {}),
             ...style,
           }}
-          className={`flex flex-col ${size.frame} ${showsValue ? kValueTileWidth : size.iconWidth} overflow-hidden ${size.corner} text-black text-sm font-medium cursor-pointer self-center shadow-sm relative transition-[outline-offset] duration-150 ${className}`}
+          className={`flex flex-col ${size.frame} ${showsValue ? kValueTileWidth : size.iconWidth} overflow-hidden ${size.corner} text-black text-sm font-medium cursor-pointer self-center shadow-sm relative ${className}`}
+          {...(lit && { [kLitAttribute]: "" })}
           aria-label={tileAccessibleName(editorConfig, tileDef)}
           {...props}
         >

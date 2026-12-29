@@ -1,5 +1,3 @@
-import type { EditorMode } from "./editor-mode";
-
 /** A step along the editor's command history. */
 export type HistoryStep = "undo" | "redo";
 
@@ -14,25 +12,19 @@ export interface HistoryPress {
 }
 
 /**
- * True when `press` is the undo chord: Z held with the command modifier and
- * without Shift.
+ * Attribute marking a control that takes a step along the editor's history,
+ * valued by the {@link HistoryStep}.
  */
-export function isUndoChord(press: HistoryPress): boolean {
-  return press.withCommand && press.withShift !== true && press.key === "z";
-}
+export const kHistoryStepAttribute = "data-history-step";
 
 /**
- * The history step `press` asks for in `mode`, or undefined for every press the
- * editor's history leaves alone.
- *
- * Undo is the undo chord; redo is the same chord with Shift, which spells the
- * key as `Z`, or Y held with the command modifier.
- *
- * Undefined for every press in `rule-held`.
+ * The history step `press` asks for, or undefined for every press the editor's
+ * history leaves alone. Undo is Z held with the command modifier; redo is the
+ * same chord with Shift, which spells the key as `Z`, or Y held with the command
+ * modifier.
  */
-export function decideHistoryShortcut(mode: EditorMode, press: HistoryPress): HistoryStep | undefined {
-  if (mode === "rule-held") return undefined;
+export function decideHistoryShortcut(press: HistoryPress): HistoryStep | undefined {
   if (!press.withCommand) return undefined;
-  if (isUndoChord(press)) return "undo";
+  if (press.key === "z" && press.withShift !== true) return "undo";
   return press.key === "z" || press.key === "Z" || press.key === "y" ? "redo" : undefined;
 }

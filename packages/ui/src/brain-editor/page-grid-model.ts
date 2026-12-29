@@ -1,5 +1,4 @@
 import { RuleSide } from "@wendoo/core/brain";
-import { isUndoChord } from "./history-shortcut";
 
 /**
  * Attribute marking an element the page's selection rests on, valued by the
@@ -77,7 +76,13 @@ export interface PageGridKeyPress {
 type PageGridVerb = "delete" | "copy" | "cut" | "paste" | "insert-rule";
 
 /**
- * A step a rule picked up from its handle takes: `up` and `down` reorder it
+ * What can be done to a whole rule. A paste puts the clipboard's rules, and an
+ * insertion an empty rule, beside it at its own level.
+ */
+export type RuleOperation = "delete" | "copy" | "cut" | "paste-above" | "paste-below" | "insert-above" | "insert-below";
+
+/**
+ * A step a rule takes: `up` and `down` reorder it
  * among its siblings, `indent` makes it a child of the sibling above it, and
  * `outdent` moves it out of its parent to sit just past it. Each carries the
  * rule's children with it.
@@ -104,17 +109,6 @@ export function ruleMoveDirections(capabilities: RuleMoveCapabilities): RuleMove
   if (capabilities.canOutdent) directions.push("outdent");
   if (capabilities.canIndent) directions.push("indent");
   return directions;
-}
-
-/**
- * True when `press` picks `cell`'s rule up: Enter or a space held on a rule
- * handle, with no clipboard modifier. A press arriving from inside the cell and
- * a cell standing for anything but a handle both pick nothing up.
- */
-export function decidePageGridGrab(cell: PageGridCell, press: PageGridKeyPress): boolean {
-  if (press.placement !== "on-cell" || press.withCommand) return false;
-  if (cell.kind !== "handle") return false;
-  return press.key === "Enter" || press.key === " ";
 }
 
 /**
@@ -341,67 +335,103 @@ export function ruleMoveDirectionForKey(key: string): RuleMoveDirection | undefi
 }
 
 /**
- * What a key press does to the page, whether or not a rule is held. `consume`
- * is a press the page claims that asks nothing of it, which the browser is not
- * left to act on.
+ * What a key press does to the page. `consume` is a press the page claims that
+ * asks nothing of it, which the browser is not left to act on.
  */
 export type PageKeyResult =
   | { readonly kind: "inert" }
   | { readonly kind: "consume" }
   | { readonly kind: "select"; readonly cursor: PageGridCursor }
-  | { readonly kind: "move-rule"; readonly ruleId: string; readonly direction: RuleMoveDirection }
-  | { readonly kind: "drop" }
-  | { readonly kind: "cancel" };
+  | { readonly kind: "move-rule"; readonly ruleId: string; readonly direction: RuleMoveDirection };
 
 const inertPageKey: PageKeyResult = { kind: "inert" };
 const consumedPageKey: PageKeyResult = { kind: "consume" };
 
 /**
- * What pressing `press` does to the page. `heldRuleId` names the rule the page
- * has picked up, or is undefined while it holds none.
- *
- * The arrows step a rule wherever they are pressed with the clipboard modifier,
- * and while a rule is held they step it with or without one: up and down reorder
- * it among its siblings, left outdents it and right indents it. A held rule
- * takes every such step; with none held the step goes to the rule the
- * selection's cell belongs to. The selection does not move either way. Enter
- * sets a held rule down, Escape and the undo chord both give it back, and no
- * other key reaches a held rule.
- *
- * With no rule held the plain arrows move the selection, as
- * {@link decidePageGridKey} decides, on every cell the page stands.
- *
- * A modified arrow pressed on the page's add-rule control, which belongs to no
- * rule, is consumed: the horizontal pair is the browser's back and forward
+ * What pressing `press` does to the page. The plain arrows move the selection, as
+ * {@link decidePageGridKey} decides, and the arrows held with the clipboard
+ * modifier step the rule the selection's cell belongs to, leaving the selection
+ * on it. On the page's add-rule control, which belongs to no rule, a modified
+ * arrow is consumed: the horizontal pair is the browser's back and forward
  * gestures.
+ *
+ * The keys pressed on the number of the marked rule are read by
+ * {@link decideMarkedRuleKey} instead.
  */
 export function decidePageKey(
   rows: readonly (readonly PageGridCell[])[],
   cursor: PageGridCursor | undefined,
-  press: PageGridKeyPress,
-  heldRuleId: string | undefined
+  press: PageGridKeyPress
 ): PageKeyResult {
-  if (heldRuleId === undefined) {
-    if (press.withCommand && press.placement === "on-cell") {
-      const direction = ruleMoveDirectionForKey(press.key);
-      if (direction === undefined) return inertPageKey;
-      const ruleId = cursor === undefined ? undefined : pageGridOwningRule(cursor.cell);
-      return ruleId === undefined ? consumedPageKey : { kind: "move-rule", ruleId, direction };
-    }
-    const stepped = decidePageGridKey(rows, cursor, press.key, press.placement);
-    return stepped.kind === "move" ? { kind: "select", cursor: stepped.cursor } : inertPageKey;
+  if (press.withCommand && press.placement === "on-cell") {
+    const direction = ruleMoveDirectionForKey(press.key);
+    if (direction === undefined) return inertPageKey;
+    const ruleId = cursor === undefined ? undefined : pageGridOwningRule(cursor.cell);
+    return ruleId === undefined ? consumedPageKey : { kind: "move-rule", ruleId, direction };
   }
-  if (press.placement !== "on-cell") return inertPageKey;
+  const stepped = decidePageGridKey(rows, cursor, press.key, press.placement);
+  return stepped.kind === "move" ? { kind: "select", cursor: stepped.cursor } : inertPageKey;
+}
+
+/** One key pressed on the number of the marked rule or on a control of the rule bar. */
+export interface MarkedRuleKeyPress {
+  /** The key, as the keyboard event names it. */
+  readonly key: string;
+  /** True while Meta or Control is held. */
+  readonly withCommand: boolean;
+  /** True for a press the held key repeats. Read as a first press when omitted. */
+  readonly isRepeat?: boolean;
+}
+
+/**
+ * What a key asks of the marked rule. `put-back` takes its open steps back and
+ * lets it go. `none` is a key of the rule's own that has nothing to do.
+ */
+export type MarkedRuleKeyEffect =
+  | { readonly kind: "step"; readonly direction: RuleMoveDirection }
+  | { readonly kind: "operate"; readonly operation: RuleOperation }
+  | { readonly kind: "let-go" }
+  | { readonly kind: "put-back" }
+  | { readonly kind: "none" };
+
+/** The operation each verb comes to on a whole rule. */
+const kRuleOperations: Record<PageGridVerb, RuleOperation> = {
+  delete: "delete",
+  copy: "copy",
+  cut: "cut",
+  paste: "paste-below",
+  "insert-rule": "insert-below",
+};
+
+/**
+ * What pressing `press` asks of the marked rule, with the keyboard on its number
+ * or on a control of the rule bar, or undefined for a key that is not the rule's.
+ * On the bar, Enter and Space are the control's own. A held key repeats its step
+ * and nothing else.
+ */
+export function decideMarkedRuleKey(press: MarkedRuleKeyPress, on: "number" | "bar"): MarkedRuleKeyEffect | undefined {
   const direction = ruleMoveDirectionForKey(press.key);
-  if (direction !== undefined) return { kind: "move-rule", ruleId: heldRuleId, direction };
-  if (press.withCommand) return isUndoChord(press) ? { kind: "cancel" } : inertPageKey;
-  if (press.key === "Enter") return { kind: "drop" };
-  if (press.key === "Escape") return { kind: "cancel" };
-  return inertPageKey;
+  if (direction !== undefined) return { kind: "step", direction };
+  const effect = markedRuleEffect(press, on);
+  return effect !== undefined && press.isRepeat ? { kind: "none" } : effect;
+}
+
+function markedRuleEffect(press: MarkedRuleKeyPress, on: "number" | "bar"): MarkedRuleKeyEffect | undefined {
+  const verb = pageGridVerb(press);
+  if (verb !== undefined) return { kind: "operate", operation: kRuleOperations[verb] };
+  if (press.withCommand) return undefined;
+  if (press.key === "Escape") return { kind: "put-back" };
+  if (on === "bar") return undefined;
+  return press.key === "Enter" || press.key === " " ? { kind: "let-go" } : undefined;
+}
+
+/** The operation `verb` comes to on the rule whose number the selection rests on. */
+export function ruleOperationOf(verb: PageGridOperation["verb"]): RuleOperation {
+  return kRuleOperations[verb];
 }
 
 /** The verb `press` asks for, or undefined for every key that asks for none. */
-function pageGridVerb(press: PageGridKeyPress): PageGridVerb | undefined {
+function pageGridVerb(press: Pick<PageGridKeyPress, "key" | "withCommand">): PageGridVerb | undefined {
   if (press.withCommand) {
     switch (press.key) {
       case "c":

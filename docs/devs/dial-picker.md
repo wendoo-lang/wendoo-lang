@@ -1,8 +1,8 @@
 # The Dial Picker
 
-This document describes the brain editor's tile picker as it is built. The
-design, with its sizes and its keys, is `docs/specs/dial-picker.md`. Paths are
-under `packages/ui/src/brain-editor/`.
+This document describes the brain editor's tile picker and its rule bar as they
+are built. The design, with its sizes and its keys, is
+`docs/specs/dial-picker.md`. Paths are under `packages/ui/src/brain-editor/`.
 
 ## The Parts
 
@@ -15,6 +15,9 @@ under `packages/ui/src/brain-editor/`.
 | What a key does | `pickerKeyEffect` in `strip-input-model.ts` |
 | Every arming, and what a placement or another edit leaves armed | `rule-arming.ts` |
 | The marked tile's menu | `BrainTileMenu.tsx` |
+| The rule bar, and the marked rule's menu | `RuleBar.tsx`, `RuleMenu.tsx` |
+| Which rule is marked, and the steps it has taken | `MarkedRuleContext.tsx`, `marked-rule-steps.ts` |
+| A rule's number | `RuleNumber.tsx` |
 
 The card of the armed rule renders the picker for as long as a position is
 armed, and the page docks it: a portal stands it in `pickerDock`, at the bottom
@@ -47,20 +50,33 @@ position and no marked tile.
 so a tile chosen on the dial and one made in a create dialog leave the picker in
 the same place.
 
-In the rule, the marked tile wears a ring: the armed ring at Replace, a thinner
-one in the accent color at Before and After. At Before and After a caret stands
-over the gap the next tile goes in. At a side's end where the add-tile button
-stands, the button's armed look marks the place and no caret is drawn. The rings
-and the caret are painted out of the layout, so nothing in the rule moves. The
-ring of the page's own selection is not painted while the keyboard is in the
-picker.
+## How Selection Is Drawn
+
+- LIT. `tileFace` mixes white into the ground of a lit tile and picks the label's
+  ink for the ground that comes of it, for a placed tile and for its twin on the
+  dial. The share is a constant there and not a token, since a tile's hue comes from
+  the host and the ink is computed from it. A rule card takes its ground from the
+  `--color-brain-rule-lit-*` tokens while the rule is marked or the armed target is
+  on it, and from `--color-brain-rule-half-lit-*` while it is nested under a marked
+  rule. `data-lit` is on a card that holds the selection, and `data-rule-mark` tells
+  a marked rule and those moving with it alone. Write token
+  names out in full: Tailwind keeps only those it finds in the source.
+- THE WHITE LINE. `--color-brain-armed` draws it: a shadow around the marked tile at
+  Replace, an outline around the marked rule's number, and `EditPointCaret` in a gap. `SideTiles` draws the caret beside its
+  tiles. An empty side has none, so there the rule card draws it before the add
+  button. All are out of the layout.
+- THE KEYBOARD RING is one rule in `ui.css`. `useKeyboardUse` keeps
+  `data-keyboard-use` on the rules' frame while the last input was a key. Inside such
+  a frame the ring is on the focused button, or on the dial's selected option while
+  the listbox or the search box has the focus. `data-lit` keeps it off what is lit.
+- THE FLASH of an edit is under "Edit marks" in `ui.css`.
 
 ## What Closes the Picker
 
-Close, Escape, a tap on the empty desk, a move to another page, and the armed
-rule leaving its page close it. The keyboard moving elsewhere does not, so the
-rule can be edited by other means while the picker is open. `followRuleEdits`
-then keeps the arming good: after an undo or a redo, and after any other edit
+Close, Escape, a tap on the empty desk, a move to another page, marking a rule,
+and the armed rule leaving its page close it. The keyboard moving elsewhere does
+not, so the rule can be edited by other means while the picker is open.
+`followRuleEdits` then keeps the arming good: after an undo or a redo, and after any other edit
 that leaves the armed side with more or fewer tiles, the picker is armed at the
 end of that side.
 
@@ -129,8 +145,8 @@ The keyboard rests on the dial's listbox, or in the search box while a search is
 open, and `aria-activedescendant` names the ringed tile from either. The ring
 stands on the first tile whenever the dial's parts change, which `TilePicker`
 derives from the parts themselves, and is undefined once a turn by hand dropped
-it. The dial draws it while the keyboard is in the dial, in the row of group
-names or in the search box.
+it. It is painted while the keyboard is on the dial or in the search box, and only
+while the person is using the keyboard.
 
 `pickerKeyEffect` reads one press and the facts of that moment, and answers with
 one effect, or with undefined for a key that is not the picker's. The picker
@@ -150,3 +166,65 @@ the history taken from the toolbar leaves it on the toolbar's button.
   dial shows.
 - A tile that is out of view stays in the listbox. Activated without a pointer,
   it turns into view and is placed.
+
+## The Rule Bar
+
+One rule at most is marked, and `MarkedRuleContext.tsx` holds its id for the
+editor. The page (`BrainPageEditor.tsx`) renders the bar in the picker's dock
+while the marked rule stands on it, and hands each rule card its part of the
+marking: the steps the marked rule can take, or that the card moves with it.
+Arming a position lets the marked rule go, in the dialog's own `arm`, and marking
+one disarms the picker, so the two bars never stand together.
+
+A rule's number tells a press apart: one that is released where it landed is a
+tap, one that moves is a drag (5 px for a mouse, 10 px for a finger), and a
+finger that rests for half a second opens the rule's menu there, as a right-click
+does. What a press has done, its release does not do again.
+
+The bar's controls are never `disabled`. One with nothing to do carries
+`aria-disabled` and ignores its press, so the keyboard stays on an arrow that has
+taken the rule as far as it goes. The editor's Undo and Redo do the same.
+
+### The Steps on the History
+
+`MarkedRuleSteps` runs each step through `BrainCommandHistory.executeInEntry`,
+which puts one entry on the history with the first step and has each later one
+join it. The entry is on the undo stack from the start, so the Undo button and
+the question about discarding changes count it while the rule is still marked.
+
+- The entry is open while it is the newest one and no other command has taken an
+  entry since it was made. An undo takes all of it back and a redo opens it again.
+- Letting the rule go forgets the entry (`close`), which changes nothing on the
+  history. A drag of the marked rule does so too, before its own entry.
+- Escape undoes the entry where it is open (`takeBack`), so a redo can bring the
+  steps back.
+- Listeners are told of each step as an executed command. A host saves after each,
+  and the count of edits counts each.
+
+An open batch on the history is a tool's, part way through an edit. Until it
+closes, the marked rule takes no step and only Copy and Close act, since a command
+run now would join the tool's entry. Escape then lets the rule go where it stands.
+
+### What Lets the Rule Go
+
+A tap anywhere but on the bar, its menu, Undo, Redo or a rule's number lets the
+rule go. It is read from the click, so a finger that scrolls the rules leaves the
+rule marked. A page switch lets it go, and so does its leaving the page by an undo
+or a tool's edit. The documentation panel opening does not of itself, though a
+tap on its button is a tap elsewhere.
+
+As the rule is let go, the keyboard goes from the bar to the cell the page's
+selection rests on, which is the rule's number, or to the cell that took its place.
+
+### Showing a Change
+
+While a rule is marked the page renders every change of the history at once.
+Where the person made it, the cards glide from where they stood before
+(`rule-glide.ts`). The glide is a transform laid over the finished layout, so what
+scrolls the marked rule into view measures the places the rules come to rest at.
+
+### Keys
+
+`decideMarkedRuleKey` reads a key pressed on the rule's number or on the bar. The
+bar leaves Enter and Space to the control that has the keyboard, and answers every
+other key as the number does. Holding a key repeats a step and nothing else.

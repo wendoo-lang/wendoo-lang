@@ -134,7 +134,7 @@ describe("the edit telemetry batcher", () => {
       history.executeCommand(command());
       history.endBatch();
     });
-    history.beginBatch("pick-up");
+    history.beginBatch("discarded");
     history.executeCommand(command());
     history.abortBatch();
     mock.timers.tick(kEditBurstIdleMs);

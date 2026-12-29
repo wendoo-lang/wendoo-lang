@@ -1,12 +1,12 @@
 import { type EditMark, type EditMarks, editMarksWaitMs, type GapEdge } from "./edit-marks";
 import { kRulesEndAttribute, ruleCard, tileBox, tileGapPlace } from "./rule-elements";
 
-/** Attribute a tile's box carries while the outline of a placed tile fades on it. Valued empty. */
+/** Attribute a tile's box carries while the wash over a placed tile fades. Valued empty. */
 const kPlacedAttribute = "data-edit-placed";
 
 /**
- * Attribute an element carries while the bar of a removal fades beside it,
- * valued by the edges the bar stands at, as a space-separated list of
+ * Attribute an element carries while the glow of a removal fades beside it,
+ * valued by the edges the glow stands at, as a space-separated list of
  * {@link GapEdge}.
  */
 const kGapAttribute = "data-edit-gap";
@@ -23,7 +23,7 @@ const kLookedAtShares = Array.from({ length: 21 }, (_, step) => step / 20);
 /** The marks that have started, which a page rendered anew does not start again. */
 const shownMarks = new WeakSet<EditMark>();
 
-/** What a mark is painted on, and the edge its bar stands at, which an outline has none of. */
+/** What a mark is painted on, and the edge its glow stands at, which a wash has none of. */
 interface MarkPlace {
   readonly element: Element;
   readonly edge?: GapEdge;

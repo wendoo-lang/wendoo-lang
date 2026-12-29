@@ -21,9 +21,7 @@ interface EditLiteralFormatDialogProps {
 
 /**
  * Dialog that edits the {@link LiteralDisplayFormat} of an existing literal
- * tile. Its content carries {@link kEditorPopupAttribute}, so the keyboard
- * landing in it counts as staying in the rules the tile's menu was
- * opened from.
+ * tile.
  */
 export function EditLiteralFormatDialog({
   isOpen,

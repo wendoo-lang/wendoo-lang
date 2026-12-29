@@ -16,7 +16,7 @@ controls that act on a placed tile. The dial picker replaces the candidate
 strip. How it is built is described in `docs/devs/dial-picker.md`.
 
 A whole rule has a bar as well, in the same place and without the dial: the RULE
-BAR. It is agreed design and is not built yet.
+BAR.
 
 Terms:
 
@@ -24,14 +24,50 @@ Terms:
   (WHEN or DO). A side's add button arms the end of that side; a tap on a placed
   tile arms Replace on it; a rule the user inserts is armed at the end of its
   WHEN side.
-- MARKED TILE: the placed tile the bar acts on, ringed in its rule.
-- MARKED RULE: the rule the rule bar acts on, ringed among the rules. One thing
-  is marked at a time, a tile or a rule.
+- MARKED TILE: the placed tile the bar acts on, lit in its rule, which is lit too.
+- MARKED RULE: the rule the rule bar acts on, lit among the rules, with a white line
+  around its number. One thing is marked at a time, a tile or a rule.
+- LIT: drawn on a lighter ground (see How selection looks).
 - A RULE'S NUMBER: the round handle at the head of a rule, which shows its
   number.
-- KEYBOARD RING: the ring on the one dial tile that Enter places.
+- KEYBOARD RING: the ring that shows where the keyboard is. On the dial it
+  stands on the one tile that Enter places.
 
 Every measurement below is a starting value, to be tuned in the running editor.
+
+## How selection looks
+
+Three signs cover the whole rule editor, each with one meaning. None of them moves
+anything or changes its size.
+
+1. LIT: this holds the selection, and the bar acts there. The ground of the rule is
+   lighter while the rule is marked, and while anything in it is: a marked tile, or
+   the end of a side, an empty side included. A marked tile's own ground is lighter
+   too. The rules nested under a marked rule are lit one step less, since they move
+   with it. Those nested under a rule that only holds a marked tile stay plain. Art,
+   value frames, edges and rule numbers keep their colors, and a label stays in ink
+   that reads on its ground.
+2. ONE WHITE LINE: the exact spot. The lit rule holds the selection, and the white
+   line in it is at the rule's number, around the tile that will be replaced, or in
+   the gap the next tile goes in. Around the number, a gap of the rule's ground parts
+   the line from the white number. In a gap the line is the CARET, a plain white bar,
+   at Before and After. At a side's end the caret stands just before the add button,
+   on an empty side as well, and the button keeps its usual look.
+3. THE KEYBOARD RING: the keyboard is here. It is a thin ring in the accent color,
+   the same on tiles, add buttons, trigger words, rule numbers, the bars and the
+   dial. It shows only while the last input was a key, and a press ends it. Typing in
+   the search box is using the keyboard. A lit tile and the number
+   of a marked rule do not get the ring. The keyboard resting on something lights
+   nothing.
+
+The accent color is otherwise for controls, such as the chosen position in the bar.
+
+Where an edit places or removes something, a FLASH fades within half a second: the
+placed tile's ground flashes, and a soft glow stands in the gap a removed tile or
+rule left. It is never a line, so it cannot be taken for the second sign.
+
+Where the system forces its own colors, grounds are lost, so there an outline marks
+what is lit.
 
 ## Place and look
 
@@ -165,12 +201,12 @@ Delete, Before / Replace / After and the menu always act on the marked tile.
 
 - Arming a side's end marks its last tile, at After.
 - On an empty side there is no tile to mark, and these controls are disabled.
-- REPLACE also marks the same tile on the dial, wherever the dial offers it.
-- In the rule, the marked tile is ringed: the armed ring at Replace, and a ring
-  in the accent color at Before and After.
-- BEFORE and AFTER draw a caret over the gap the next tile goes in. At a side's
-  end where the add button stands, the button's armed look marks the place
-  instead of a caret. The rings and the caret move nothing in the rule.
+- REPLACE also lights the same tile on the dial, wherever the dial offers it.
+- In the rule, the marked tile is lit at every position, and so is the rule. The
+  white line shows where the next tile lands: around the tile at Replace, and in the
+  gap at Before and After.
+- The rule is lit for as long as a position in it is armed. The light goes with the
+  arming from rule to rule, and goes out as the picker closes.
 
 ### Placing and deleting
 
@@ -226,9 +262,8 @@ are one state, in which the rule can be moved step by step.
 
 - The dial slides away and the bar drops to the bottom of the rules area, so the
   rules around the marked one stay in view.
-- The marked rule is ringed. Its number wears the movement markers, one for each
-  step the rule can take. The rules nested under it wear a fainter ring, since
-  they move with it.
+- The marked rule is lit, and the rules nested under it one step less. The white
+  line stands around its number and no other. The bar's arrows show which steps it can take.
 - The rules list keeps room for the bar below its last rule, and shows the marked
   rule after every step.
 - Moved rules glide to their places. Under reduced motion they jump.
@@ -269,7 +304,7 @@ copy, paste, insert and move a rule without dragging.
 
 - All steps taken while a rule is marked are one undo step. It is closed when the
   rule is let go or any other edit is made.
-- Enter, Close, a tap elsewhere, marking something else and a page switch let the
+- Enter, Space, Close, a tap elsewhere, marking something else and a page switch let the
   rule go where it stands. They keep its steps.
 - The keyboard moving elsewhere in the editor leaves the rule marked.
 - Escape takes back the steps still open, which puts the rule back where it was
@@ -288,7 +323,7 @@ where Enter and Space press the control.
 | --- | --- |
 | Up, Down | move the rule up or down |
 | Left, Right | bring the rule out, or tuck it under the rule above |
-| Enter | lets the rule go |
+| Enter, Space | lets the rule go |
 | Escape | puts the rule back and closes the bar |
 | Delete, Backspace | delete the rule |
 | Cmd/Ctrl+C, Cmd/Ctrl+X | copy or cut the rule |
@@ -326,11 +361,13 @@ The picker's keys act only while the keyboard is in the picker. Tab goes through
 the bar, the dial (one stop), the search button and the group names. The keys of
 a marked rule are listed under The rule bar.
 
-The keyboard ring stands on the first tile whenever the dial returns to the
-start of the list. Turning the dial by hand drops the ring. The next Left, Right
-or Enter then rings the first whole tile in view; that Enter places nothing, and
-a second Enter places the ringed tile. Enter therefore never places a tile that
-is out of view.
+The keyboard ring shows as "How selection looks" describes. Where it stands, and
+what Enter does, are the same whether it shows or not.
+
+It stands on the first tile whenever the dial returns to the start of the list.
+Turning the dial by hand drops the ring. The next Left, Right or Enter then rings
+the first whole tile in view; that Enter places nothing, and a second Enter places
+the ringed tile. Enter therefore never places a tile that is out of view.
 
 | Key | Effect |
 | --- | --- |
@@ -389,7 +426,9 @@ unless they start with `packages/`.
 | Before / Replace / After as armings | `edit-point.ts` |
 | The create dialogs | `hooks/useTileSelection.ts` |
 | The tile's menu | `BrainTileMenu.tsx`, `tile-menu-model.ts` |
-| The ring and the caret in the rule | `BrainTileEditor.tsx`, `BrainRuleEditor.tsx` |
+| The lit ground of a tile | `TileFace.tsx` |
+| The white line around a tile, the caret, and the line around a number | `BrainTileEditor.tsx`, `SideTiles.tsx`, `RuleNumber.tsx` |
+| The keyboard ring, and the flash of an edit | `packages/ui/src/ui.css`, with `hooks/useKeyboardUse.ts` |
 | Room below the last rule, the dock, scrolling to the armed position | `BrainPageEditor.tsx` |
 | The arc's geometry | `tile-dial-geometry.ts` |
 | The arc, the track and the group names | `TileDial.tsx` |
@@ -401,13 +440,17 @@ editor has for a rule:
 
 | Concern | Home |
 | --- | --- |
-| The marked rule and the steps it can take | `RulePickupContext.tsx` |
-| Taking a step, gathering steps into one undo step, letting go, announcing | `BrainPageEditor.tsx` |
-| Letting go as the page goes away | `rule-pickup-release.ts` |
+| The bar | `RuleBar.tsx` |
+| The rule's menu | `RuleMenu.tsx` |
+| Which rule is marked | `MarkedRuleContext.tsx` |
+| The steps a rule can take, gathering them into one undo step, taking them back | `marked-rule-steps.ts`, over `executeInEntry` in `packages/core/src/brain/model/commands/BrainCommand.ts` |
+| Marking and letting go, delete, copy, cut, paste and insert, showing the rule, announcing | `BrainPageEditor.tsx` |
+| Letting go at a page switch and as a position is armed | `BrainEditorDialog.tsx` |
 | Keys to steps and operations | `page-grid-model.ts` |
 | Undo and redo keys | `history-shortcut.ts` |
-| The number, its tap and its menu, and delete, copy, cut, paste and insert | `BrainRuleEditor.tsx` |
-| The movement markers | `rule-move-marker.ts` |
+| The number: its tap, long press and right-click | `RuleNumber.tsx` |
+| The lit ground of a rule | `BrainRuleEditor.tsx`, from the rule tokens in `packages/ui/src/ui.css` |
+| Moved rules gliding, the dial sliding away | `rule-glide.ts` |
 | Dragging a number | `hooks/useRuleDrag.ts` |
 | The rule clipboard | `rule-clipboard.ts` |
 | The bar's round buttons | `StripBarButton.tsx` |
@@ -421,7 +464,7 @@ editor has for a rule:
 | Best-next row of six | the suggestions part |
 | Accordion of groups, with counts | groups along the list, the track and the group names; no counts |
 | Library headings inside a group | gone; the library stays in the tile's accessible name |
-| The bar, with the ring and the caret in the rule | the same, without the search control |
+| The bar, with the marked tile and the caret in the rule | the same, without the search control |
 | Edit and duplicate command chips | Edit Value and Duplicate in the tile's menu; Duplicate follows Before / Replace / After |
 | Search control and filter box | the search button and box, in the place of the group names |
 | Dragging a chip onto the armed rule | gone; a drag turns the dial |
@@ -466,6 +509,10 @@ All 2026-12-28.
 - The picker does not absorb the assistant.
 - A RULE'S NUMBER MARKS THE RULE, and the bar switches to it. Marking is the
   pickup, not a second state beside it.
+- ONE LOOK FOR SELECTION, "lit", in the whole rule editor, with one white line at
+  the exact spot and one ring for the keyboard. The rule holding the selection is
+  lit, whatever in it is selected, and the marked rule's number has the white line. Movement markers on a
+  rule's number are left out: the bar's arrows say the same.
 - THE RULE'S FURTHER ACTIONS are in "...", not on the dial. A dial would cover
   the rules a rule moves past.
 

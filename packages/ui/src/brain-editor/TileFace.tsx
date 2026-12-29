@@ -2,7 +2,7 @@ import { type IBrainTileDef, RuleSide } from "@wendoo/core/brain";
 import type { BrainTileAccessorDef } from "@wendoo/core/brain/tiles";
 import type { CSSProperties, RefObject } from "react";
 import { staticAssetUrl } from "../asset-url";
-import { adjustColor, readableInk } from "../lib/color";
+import { adjustColor, mixColor, readableInk } from "../lib/color";
 import type { BrainEditorConfig } from "./BrainEditorContext";
 import { customLiteralValueNode, TileValue } from "./TileValue";
 import {
@@ -24,6 +24,9 @@ export const kTileValueFrameAttribute = "data-tile-value-frame";
  * icon's own colors. Valued empty.
  */
 export const kTileCornerIconAttribute = "data-tile-corner-icon";
+
+/** How much white is mixed into the ground of a lit tile. */
+const kLitShare = 0.44;
 
 /** What a tile's face shows and the colors it shows it in, whatever size it is drawn at. */
 export interface TileFace {
@@ -48,13 +51,17 @@ export interface TileFace {
   readonly valueFill: string;
 }
 
-/** Read the face `tileDef` shows on `side` of a rule. */
-export function tileFace(config: BrainEditorConfig, tileDef: IBrainTileDef, side: RuleSide): TileFace {
+/**
+ * Read the face `tileDef` shows on `side` of a rule. The face of a `lit` tile,
+ * which the picker's bar acts on, has a lighter ground and is otherwise the same.
+ */
+export function tileFace(config: BrainEditorConfig, tileDef: IBrainTileDef, side: RuleSide, lit = false): TileFace {
   const visual = resolveTileVisual(config, tileDef);
   const iconUrl = visual.iconUrl || staticAssetUrl("assets/brain/icons/question_mark.svg");
   const baseColor =
     (side === RuleSide.When ? visual.colorDef?.when : side === RuleSide.Do ? visual.colorDef?.do : undefined) ||
     kDefaultTileHue;
+  const ground = lit ? mixColor(baseColor, "#ffffff", kLitShare) : baseColor;
 
   const category = tileVisualCategory(tileDef);
   const showsValue = category === "value";
@@ -72,8 +79,8 @@ export function tileFace(config: BrainEditorConfig, tileDef: IBrainTileDef, side
         : undefined,
     showsValue,
     isFactory: category === "factory",
-    surface: { background: baseColor, borderColor: tileBorderColor(baseColor) },
-    labelInk: readableInk(baseColor),
+    surface: { background: ground, borderColor: tileBorderColor(baseColor) },
+    labelInk: readableInk(ground),
     valueFill: drawsOwnValue ? "var(--color-panel)" : adjustColor(baseColor, 0.4),
   };
 }

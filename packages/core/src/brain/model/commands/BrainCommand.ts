@@ -41,14 +41,20 @@ export interface BrainCommand {
 }
 
 /**
- * Several commands the history holds as one entry. Executing replays the
- * members in the order they joined; undoing reverses them newest first.
+ * Several commands the history holds as one entry, which more may join. Executing
+ * replays the members in the order they joined; undoing reverses them newest
+ * first.
  */
 class BatchedCommand implements BrainCommand {
   constructor(
     private readonly members: List<BrainCommand>,
     private readonly description: string
   ) {}
+
+  /** Add `command`, which has run, as the newest member. */
+  join(command: BrainCommand): void {
+    this.members.push(command);
+  }
 
   execute(): void {
     for (let i = 0; i < this.members.size(); i++) {
@@ -89,8 +95,8 @@ export type BrainEditOrigin = (typeof BrainEditOrigin)[keyof typeof BrainEditOri
 /** What a change to a {@link BrainCommandHistory} did. */
 export const BrainChangeKind = {
   /**
-   * A command ran or was recorded, taking an entry or joining the open batch,
-   * or a batch closed with the commands it gathered as one entry.
+   * A command ran or was recorded, taking an entry or joining one, or joining
+   * the open batch, or a batch closed with the commands it gathered as one entry.
    */
   Execute: "execute",
   /** The newest entry was taken back. */
@@ -128,6 +134,8 @@ export type BrainChangeListener = (
  * Commands normally take one entry each. While a batch opened with
  * {@link beginBatch} stands open, every command run joins a single entry
  * instead, and an operation made of several commands undoes and redoes as one.
+ * {@link executeInEntry} gathers commands into one entry that is on the history
+ * from the first of them on.
  *
  * Every change carries the origin it was run under and its
  * {@link BrainChangeKind}, which {@link BrainCommandHistory.onChange} listeners
@@ -141,6 +149,8 @@ export class BrainCommandHistory {
   // The commands gathered by the open batch, or undefined while none is open.
   private batch?: List<BrainCommand>;
   private batchDescription = "";
+  // The entry executeInEntry made last, until a command takes an entry past it.
+  private openEntry?: BatchedCommand;
   // The origin every change is reported under while no runAs scope stands.
   private origin: BrainEditOrigin = BrainEditOrigin.Person;
 
@@ -175,15 +185,55 @@ export class BrainCommandHistory {
       this.notifyChange(BrainChangeKind.Execute, command);
       return;
     }
-    this.undoStack.push(command);
-    this.redoStack.clear(); // Clear redo stack when new command is executed
+    this.openEntry = undefined;
+    this.pushEntry(command);
+    this.notifyChange(BrainChangeKind.Execute, command);
+  }
 
-    // Limit stack size
+  /** Put `entry` on the undo stack, dropping the oldest entry past the maximum size and everything to redo. */
+  private pushEntry(entry: BrainCommand): void {
+    this.undoStack.push(entry);
+    this.redoStack.clear();
     if (this.undoStack.size() > this.maxHistorySize) {
       this.undoStack.shift();
     }
+  }
 
+  /**
+   * Execute `command` as one more member of `entry` while that is open
+   * ({@link isEntryOpen}), and otherwise as the first member of a new entry
+   * described by `description`. Listeners are told of it as of any executed
+   * command, and an undo takes the whole entry back.
+   *
+   * Returns the entry holding the command, to pass with the next one. Throws
+   * while a batch is open.
+   */
+  executeInEntry(command: BrainCommand, entry: BrainCommand | undefined, description: string): BrainCommand {
+    if (this.batch !== undefined) {
+      throw new Error("BrainCommandHistory.executeInEntry: a batch is open");
+    }
+    command.execute();
+    const open = this.openEntry;
+    if (open !== undefined && this.isEntryOpen(entry)) {
+      open.join(command);
+      this.notifyChange(BrainChangeKind.Execute, command);
+      return open;
+    }
+    const made = new BatchedCommand(List.from([command]), description);
+    this.openEntry = made;
+    this.pushEntry(made);
     this.notifyChange(BrainChangeKind.Execute, command);
+    return made;
+  }
+
+  /**
+   * True while a command can still join `entry`, one {@link executeInEntry}
+   * returned: it is the entry {@link undo} would take back, no other command
+   * has taken an entry since it was made, and no batch is open. An entry undone
+   * and redone is open again.
+   */
+  isEntryOpen(entry: BrainCommand | undefined): boolean {
+    return this.batch === undefined && entry !== undefined && entry === this.openEntry && this.peekUndo() === entry;
   }
 
   /**
@@ -219,13 +269,8 @@ export class BrainCommandHistory {
       this.notifyChange(BrainChangeKind.Discard);
       return;
     }
-    this.undoStack.push(new BatchedCommand(batch, this.batchDescription));
-    this.redoStack.clear();
-
-    if (this.undoStack.size() > this.maxHistorySize) {
-      this.undoStack.shift();
-    }
-
+    this.openEntry = undefined;
+    this.pushEntry(new BatchedCommand(batch, this.batchDescription));
     this.notifyChange(BrainChangeKind.Execute);
   }
 
@@ -258,13 +303,8 @@ export class BrainCommandHistory {
       this.notifyChange(BrainChangeKind.Execute, command);
       return;
     }
-    this.undoStack.push(command);
-    this.redoStack.clear();
-
-    if (this.undoStack.size() > this.maxHistorySize) {
-      this.undoStack.shift();
-    }
-
+    this.openEntry = undefined;
+    this.pushEntry(command);
     this.notifyChange(BrainChangeKind.Execute, command);
   }
 
@@ -324,6 +364,7 @@ export class BrainCommandHistory {
   clear(): void {
     this.undoStack.clear();
     this.redoStack.clear();
+    this.openEntry = undefined;
     this.notifyChange(BrainChangeKind.Clear);
   }
 

@@ -21,7 +21,7 @@ interface StripBarButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElemen
   tone?: keyof typeof toneClasses;
 }
 
-/** One round icon button of the tile picker's bar, sized for a finger. Forwards a ref to the button. */
+/** One round icon button of the tile picker's bar and of the rule bar, sized for a finger. Forwards a ref to the button. */
 export const StripBarButton = forwardRef<HTMLButtonElement, StripBarButtonProps>(
   ({ icon: Icon, name, tone = "plain", ...props }, ref) => (
     // The rules show through neither a dimmed button nor a tinted one.
@@ -35,7 +35,7 @@ export const StripBarButton = forwardRef<HTMLButtonElement, StripBarButtonProps>
         aria-label={name}
         title={name}
         {...props}
-        className={`inline-flex min-h-11 w-11 cursor-pointer items-center justify-center rounded-full border-2 transition-colors disabled:cursor-default disabled:opacity-40 ${toneClasses[tone]}`}
+        className={`inline-flex min-h-11 w-11 cursor-pointer items-center justify-center rounded-full border-2 transition-colors disabled:cursor-default disabled:opacity-40 aria-disabled:cursor-default aria-disabled:opacity-40 ${toneClasses[tone]}`}
       >
         <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
       </button>

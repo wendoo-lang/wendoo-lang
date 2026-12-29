@@ -12,7 +12,6 @@ import { describe, test } from "node:test";
 import {
   kAssociationPanelLayer,
   kDialogChromeLayer,
-  kGrabbedRuleMarkerLayer,
   kOfferingLayer,
   kRuleChromeLayer,
   kRuleContentLayer,
@@ -32,7 +31,6 @@ describe("editor layer scale", () => {
       kAssociationPanelLayer,
       kRuleContentLayer,
       kRuleChromeLayer,
-      kGrabbedRuleMarkerLayer,
       kOfferingLayer,
       kSidePanelLayer,
       kDialogChromeLayer,

@@ -9,7 +9,6 @@ import type { EditPointPosition } from "./edit-point";
 import { editPointPositionOf } from "./edit-point";
 import { usePageGrid } from "./PageGridContext";
 import { kPageGridCellAttribute, pageGridCellKey } from "./page-grid-model";
-import { pageGridSelectionProps } from "./page-grid-selection";
 import { useRuleSelection } from "./RuleSelectionContext";
 import type { TileBadge } from "./tile-badges";
 import { tileAccessibleName } from "./tile-visual-utils";
@@ -21,16 +20,8 @@ const editPointHints: Record<EditPointPosition, string> = {
   after: "armed to insert a tile after it",
 };
 
-/**
- * The ring the marked tile wears at each position of its edit point. It is
- * painted as a shadow, so it takes no room, and the selection's outline stands
- * outside it.
- */
-const markRingClasses: Record<EditPointPosition, string> = {
-  before: "ring-2 ring-brain-accent outline-offset-[3px]",
-  replace: "ring-[3px] ring-brain-armed outline-offset-[3px]",
-  after: "ring-2 ring-brain-accent outline-offset-[3px]",
-};
+/** The line around the marked tile at Replace, where the next tile lands. Painted as a shadow, it takes no room. */
+const kReplaceLineClasses = "ring-[3px] ring-brain-armed";
 
 interface BrainTileEditorProps {
   tileDef: IBrainTileDef;
@@ -85,7 +76,6 @@ export function BrainTileEditor({
       : {
           [kPageGridCellAttribute]: cellKey,
           tabIndex: isSelectedCell ? 0 : -1,
-          ...pageGridSelectionProps("chip", isSelectedCell),
         };
 
   // A long-press opens the menu and the touch still reports a click on release,
@@ -114,7 +104,8 @@ export function BrainTileEditor({
           aria-label={cellName}
           aria-describedby={position ? armedHintId : undefined}
           onClick={handleTileTap}
-          className={position ? markRingClasses[position] : ""}
+          lit={position !== undefined}
+          className={position === "replace" ? kReplaceLineClasses : ""}
           {...cellProps}
         />
       </BrainTileMenu>

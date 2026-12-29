@@ -2,14 +2,8 @@ import { List } from "@wendoo/core";
 import { type IBrainTileDef, type ITileCatalog, RuleSide, RuleTriggerMode, type Span } from "@wendoo/core/brain";
 import type { TypecheckResult } from "@wendoo/core/brain/compiler";
 import { availableTriggerModes } from "@wendoo/core/brain/language-service";
-import type { BrainCommandHistory, BrainRuleDef, RulePlacement } from "@wendoo/core/brain/model";
-import {
-  DeleteRuleCommand,
-  InsertRuleCommand,
-  PasteRulesCommand,
-  PasteTileBeforeCommand,
-  RemoveTileCommand,
-} from "@wendoo/core/brain/model";
+import type { BrainCommandHistory, BrainRuleDef } from "@wendoo/core/brain/model";
+import { PasteTileBeforeCommand, RemoveTileCommand } from "@wendoo/core/brain/model";
 import { CircleAlert, Plus } from "lucide-react";
 import {
   type CSSProperties,
@@ -40,36 +34,27 @@ import { BrainTileMenuButton, type MarkedTileDuplication } from "./BrainTileMenu
 import { CreateLiteralDialog } from "./CreateLiteralDialog";
 import { CreateVariableDialog } from "./CreateVariableDialog";
 import { editPointPositionOf } from "./edit-point";
-import { kGrabbedRuleMarkerLayer, kRuleChromeLayer, kRuleContentLayer } from "./editor-layers";
+import { kRuleChromeLayer, kRuleContentLayer } from "./editor-layers";
 import { useCandidateStrip } from "./hooks/useCandidateStrip";
 import { useTileSelection } from "./hooks/useTileSelection";
 import { literalNameBase, takenLiteralNamesAround, unusedNumberedName } from "./literal-naming";
 import { insertedRuleArmingSide, usePageGrid } from "./PageGridContext";
 import {
-  decidePageGridGrab,
   decidePageGridOperation,
   kPageGridCellAttribute,
   type PageGridCell,
   type PageGridOperation,
   type PageGridSubject,
   pageGridCellKey,
-  type RuleMoveDirection,
+  ruleOperationOf,
 } from "./page-grid-model";
-import { type PageGridSelectionShape, pageGridSelectionProps } from "./page-grid-selection";
 import { useRuleDragController } from "./RuleDragContext";
-import { useRulePickup } from "./RulePickupContext";
+import { RuleNumber } from "./RuleNumber";
 import { useRuleSelection } from "./RuleSelectionContext";
 import { armRuleGap, armRuleSide, armRuleSideEnd, followRuleEdits } from "./rule-arming";
-import { copyRuleToClipboard, deserializeAllRulesFromClipboard, hasRuleInClipboard } from "./rule-clipboard";
-import { kSideEndAttribute } from "./rule-elements";
-import {
-  kRuleMoveMarkerCorners,
-  kRuleMoveMarkerShape,
-  ruleMoveMarkerOverlaySize,
-  ruleMoveMarkerOverlayViewBox,
-  ruleMoveMarkerPath,
-} from "./rule-move-marker";
-import { SideTiles } from "./SideTiles";
+import { kLitAttribute, kSideEndAttribute } from "./rule-elements";
+import { kPillChromeClasses, kPillTransitionClasses } from "./rule-pill";
+import { EditPointCaret, SideTiles } from "./SideTiles";
 import { focusTilePicker, TilePicker } from "./TilePicker";
 import {
   applyBrokenTileBadges,
@@ -88,30 +73,12 @@ import { positionOffersTile, sideOffersAppendedTile } from "./tile-offering";
 import { kTileRowMinHeight } from "./tile-size";
 import { triggerModeLabel, triggerSwitchName, triggerSwitchState } from "./trigger-mode";
 
-/** Surface, hover, ink, and border of the rule row's round pills: the rule handle and each side's add-tile button. */
-const pillChromeClasses = "bg-brain-pill hover:bg-brain-pill-hover text-brain-pill-ink border-2 border-brain-pill-edge";
-
-/**
- * The properties a round pill animates: its hover growth, its surface, its edge,
- * its ink, and the outward step its focus outline takes. The outline's colour is
- * not among them, so the focus mark paints at its own colour on the first frame.
- */
-const pillTransitionClasses = "transition-[scale,background-color,border-color,color,outline-offset] duration-150";
-
 /**
  * The whole look of a round `+` button -- shape, size, chrome, hover growth and
  * glyph centring. Every control that adds something wears it: each side's
  * add-tile button, and the page's add-rule button.
  */
-export const kAddButtonClasses = addButtonClasses(pillChromeClasses);
-
-/** The add-tile button's look while the picker is armed at the side's end, which marks the place the next tile goes. */
-const kArmedAddButtonClasses = addButtonClasses("bg-brain-accent text-brain-on-accent border-2 border-brain-armed");
-
-/** The shape, size and motion of a round `+` button painted in `chrome`. */
-function addButtonClasses(chrome: string): string {
-  return `relative rounded-full w-9 h-9 ${chrome} hover:scale-105 ${pillTransitionClasses} font-semibold cursor-pointer flex items-center justify-center`;
-}
+export const kAddButtonClasses = `relative rounded-full w-9 h-9 ${kPillChromeClasses} hover:scale-105 ${kPillTransitionClasses} font-semibold cursor-pointer flex items-center justify-center`;
 
 /**
  * Shape, spacing and shadow of a capsule at the head of a rule side. Its fill
@@ -198,43 +165,17 @@ function stackedLetters(word: string): React.ReactNode[] {
   ));
 }
 
+/** A placed tile, as an operation names it. */
+type TileSubject = Extract<PageGridSubject, { kind: "tile" }>;
+
 /** How far one step of nesting stands a rule card in, in CSS pixels. */
 const kRuleIndentStep = 32;
 
 /** What a paste is refused with where the copied tile does not belong at the position. */
 const kTilePasteRefusal = "That tile does not fit here";
 
-/** What each clipboard verb reports having done, by the kind of subject it acted on. */
-const kClipboardReports = {
-  copy: { rule: "Rule copied", tile: "Tile copied" },
-  cut: { rule: "Rule cut", tile: "Tile cut" },
-  paste: { rule: "Rule pasted", tile: "Tile pasted" },
-} as const;
-
-/**
- * How `verb` reports what it did to `subject`. The end of a side reports as a
- * tile, which is what a paste there places.
- */
-function clipboardReport(verb: keyof typeof kClipboardReports, subject: PageGridSubject): string {
-  return kClipboardReports[verb][subject.kind === "rule" ? "rule" : "tile"];
-}
-
-/** The up-pointing wedge a rule handle's movement marker is drawn as, in the overlay's user space. */
-const kRuleMoveMarkerPath = ruleMoveMarkerPath(kRuleMoveMarkerShape);
-
-/** The side, in pixels, of the square overlay the four wedges are drawn in. */
-const kRuleMoveMarkerOverlaySize = ruleMoveMarkerOverlaySize(kRuleMoveMarkerShape);
-
-/** The user space that overlay maps to, centred on the handle at one unit per pixel. */
-const kRuleMoveMarkerOverlayViewBox = ruleMoveMarkerOverlayViewBox(kRuleMoveMarkerShape);
-
-/** Degrees {@link kRuleMoveMarkerPath} turns about the handle's centre to point each way a rule can move. */
-const kRuleMoveMarkerRotations: Record<RuleMoveDirection, number> = {
-  up: 0,
-  indent: 90,
-  down: 180,
-  outdent: 270,
-};
+/** What each clipboard verb reports having done to a tile. */
+const kTileReports = { copy: "Tile copied", cut: "Tile cut", paste: "Tile pasted" } as const;
 
 interface BrainRuleEditorProps {
   ruleDef: BrainRuleDef;
@@ -249,7 +190,19 @@ interface BrainRuleEditorProps {
    */
   revision: string;
   commandHistory: BrainCommandHistory;
+  /** Whether this is the marked rule, or one nested under it, which moves with it. Undefined for every other rule. */
+  mark?: RuleMark | undefined;
 }
+
+/** How a rule card takes part in the marking of a rule. */
+export type RuleMark = "marked" | "moves-along";
+
+/** The two stops of the ground a card is drawn on, spelled out for Tailwind, which keeps the tokens it finds by name. */
+const kGroundStops: Record<"plain" | "lit" | "half-lit", string> = {
+  plain: "var(--color-brain-rule-from) 0%, var(--color-brain-rule-to) 100%",
+  lit: "var(--color-brain-rule-lit-from) 0%, var(--color-brain-rule-lit-to) 100%",
+  "half-lit": "var(--color-brain-rule-half-lit-from) 0%, var(--color-brain-rule-half-lit-to) 100%",
+};
 
 interface BrainRuleEditorCardProps extends BrainRuleEditorProps {
   /**
@@ -267,6 +220,7 @@ function BrainRuleEditorCard({
   ruleCount,
   revision,
   commandHistory,
+  mark,
   stripTarget,
 }: BrainRuleEditorCardProps) {
   const { brainServices, tileCatalogs, isBrokenTile, customLiteralTypes, dataTypeNames } = useBrainEditorConfig();
@@ -274,22 +228,11 @@ function BrainRuleEditorCard({
   // The cells this rule stands in the page's selection grid.
   const pageGrid = usePageGrid();
   const ruleId = ruleDef.ruleId();
-  // The rule the page holds picked up.
-  const rulePickup = useRulePickup();
-  const isGrabbed = rulePickup.pickup?.ruleId === ruleId;
-  const grabbedDirections = isGrabbed ? rulePickup.pickup?.directions : undefined;
-  const dragController = useRuleDragController();
-  const isDragging = dragController.draggingRuleId === ruleDef.ruleId();
-  // A press on the handle starts drag tracking and nothing else. The controller
-  // applies a movement threshold, so a press that releases without moving is
-  // left as the plain press it was, and the keyboard lands on the handle as it
-  // would on any button, which selects it.
-  const handleHandlePointerDown = useCallback(
-    (event: React.PointerEvent<HTMLButtonElement>) => {
-      dragController.beginDrag(ruleDef, event);
-    },
-    [dragController, ruleDef]
-  );
+  const isMarked = mark === "marked";
+  // The rule holds the selection while it is marked, or while the picker is armed anywhere on it.
+  const holdsSelection = isMarked || stripTarget !== null;
+  const ground = holdsSelection ? "lit" : mark === "moves-along" ? "half-lit" : "plain";
+  const isDragging = useRuleDragController().draggingRuleId === ruleId;
   const armedTarget = useArmedTargetActions();
   // The side whose end the picker is armed at, where its add-tile button marks the place.
   const armedEndSide = isAppendTargetForRule(stripTarget, ruleDef) ? stripTarget?.side : undefined;
@@ -423,21 +366,6 @@ function BrainRuleEditorCard({
     };
   }, [ruleDef, updateBadgesForSide]);
 
-  /**
-   * Places the copied rules beside this one, on the side `placement` names, and
-   * reports whether any rule was placed.
-   */
-  const pasteRules = (placement: RulePlacement): boolean => {
-    let placedCount = 0;
-    const command = new PasteRulesCommand(ruleDef, placement, (destBrain) => {
-      const rules = List.from(deserializeAllRulesFromClipboard(destBrain, tileCatalogs, brainServices));
-      placedCount = rules.size();
-      return rules;
-    });
-    commandHistory.executeCommand(command);
-    return placedCount > 0;
-  };
-
   // What every arming of the picker on this rule works through.
   const arming = useMemo(
     () => ({ ruleDef, commandHistory, arm: armedTarget.arm, select: handleTileSelected }),
@@ -506,73 +434,43 @@ function BrainRuleEditorCard({
     return placed;
   };
 
-  /** Puts `subject` on its own clipboard, reporting whether it took anything. */
-  const copySubject = (subject: PageGridSubject): boolean => {
-    if (subject.kind === "rule") {
-      copyRuleToClipboard(ruleDef);
-      return true;
-    }
-    if (subject.kind !== "tile") return false;
+  /** Puts the tile `subject` on the clipboard, reporting whether the side holds one there. */
+  const copyTile = (subject: TileSubject): boolean => {
     const tileDef = ruleDef.side(subject.side).tiles().at(subject.tileIndex);
     if (!tileDef) return false;
     copyTileToClipboard(tileDef, ruleDef.brain());
     return true;
   };
 
-  /** Takes `subject` out of the page. */
-  const removeSubject = (subject: PageGridSubject): void => {
-    if (subject.kind === "side-end") return;
-    commandHistory.executeCommand(
-      subject.kind === "rule"
-        ? new DeleteRuleCommand(ruleDef)
-        : new RemoveTileCommand(ruleDef, subject.side, subject.tileIndex)
-    );
+  const removeTile = ({ side, tileIndex }: TileSubject): void => {
+    commandHistory.executeCommand(new RemoveTileCommand(ruleDef, side, tileIndex));
   };
 
   /**
-   * Places what is on the clipboard past `subject`, or at the end of the side it
-   * names, and reports whether anything was placed.
-   */
-  const pasteAfterSubject = (subject: PageGridSubject): boolean => {
-    if (subject.kind === "rule") {
-      return hasRuleInClipboard() && pasteRules("after");
-    }
-    const side = subject.side;
-    return pasteTileAt(side, subject.kind === "tile" ? subject.tileIndex + 1 : ruleDef.side(side).tiles().size());
-  };
-
-  /** Puts an empty rule after this one and asks the page for the tile picker to open on it. */
-  const insertRuleAfter = (): void => {
-    const command = new InsertRuleCommand(ruleDef, "after");
-    commandHistory.executeCommand(command);
-    const inserted = command.insertedRule();
-    if (inserted !== undefined) requestRuleArming?.(inserted.ruleId());
-  };
-
-  /**
-   * Runs `operation` on this rule. Each clipboard verb announces what it did;
-   * a copy that takes nothing and a paste that places nothing announce nothing.
+   * Runs `operation`: on the whole rule through the page, and on a tile or the
+   * end of a side here. Each clipboard verb announces what it did; a copy that
+   * takes nothing and a paste that places nothing announce nothing.
    */
   const performOperation = (operation: PageGridOperation): void => {
-    switch (operation.verb) {
-      case "delete":
-        removeSubject(operation.subject);
-        return;
-      case "copy":
-        if (copySubject(operation.subject)) toast.success(clipboardReport("copy", operation.subject));
-        return;
-      case "cut":
-        if (!copySubject(operation.subject)) return;
-        removeSubject(operation.subject);
-        toast.success(clipboardReport("cut", operation.subject));
-        return;
-      case "paste":
-        if (pasteAfterSubject(operation.subject)) toast.success(clipboardReport("paste", operation.subject));
-        return;
-      case "insert-rule":
-        insertRuleAfter();
-        return;
+    if (operation.verb === "insert-rule" || operation.subject.kind === "rule") {
+      pageGrid?.operateRule(ruleId, ruleOperationOf(operation.verb));
+      return;
     }
+    const { verb, subject } = operation;
+    if (verb === "paste") {
+      const { side } = subject;
+      const tileIndex = subject.kind === "tile" ? subject.tileIndex + 1 : ruleDef.side(side).tiles().size();
+      if (pasteTileAt(side, tileIndex)) toast.success(kTileReports.paste);
+      return;
+    }
+    if (subject.kind !== "tile") return;
+    if (verb === "delete") {
+      removeTile(subject);
+      return;
+    }
+    if (!copyTile(subject)) return;
+    if (verb === "cut") removeTile(subject);
+    toast.success(kTileReports[verb]);
   };
 
   // The marked tile, which the picker's bar acts on, and where the edit point sits on it.
@@ -652,32 +550,16 @@ function BrainRuleEditorCard({
   useEffect(() => registerRule?.(cellDescriptor), [registerRule, cellDescriptor]);
 
   /**
-   * The grid attributes `cell` renders, painted in `shape` where the page's
-   * selection rests on it. Undefined for a rule standing outside a page grid.
+   * The grid attributes `cell` renders, the tab stop on the one the page's
+   * selection rests on. Undefined for a rule standing outside a page grid.
    */
-  const cellProps = (cell: PageGridCell, shape: PageGridSelectionShape) => {
+  const cellProps = (cell: PageGridCell) => {
     if (pageGrid === undefined) return undefined;
     const key = pageGridCellKey(cell);
-    const selected = key === currentCellKey;
     return {
       [kPageGridCellAttribute]: key,
-      tabIndex: selected ? 0 : -1,
-      ...pageGridSelectionProps(shape, selected),
+      tabIndex: key === currentCellKey ? 0 : -1,
     };
-  };
-
-  /**
-   * A key pressed on the rule handle. Enter and a space pick the rule up, after
-   * which the arrow keys move it; both keep their default from the handle
-   * whether or not they pick anything up, so a space never scrolls the page.
-   */
-  const handleHandleKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
-    if (event.key !== "Enter" && event.key !== " ") return;
-    event.preventDefault();
-    if (isGrabbed) return;
-    const withCommand = event.metaKey || event.ctrlKey;
-    const grabs = decidePageGridGrab({ kind: "handle", ruleId }, { key: event.key, withCommand, placement: "on-cell" });
-    if (grabs) pageGrid?.grabRule(ruleId);
   };
 
   /**
@@ -700,9 +582,8 @@ function BrainRuleEditorCard({
    */
   const handleCardKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (selectedCell === undefined) return;
-    // A held rule reads its keys as moves; nothing operates on it until it is
-    // set down.
-    if (rulePickup.pickup !== null) return;
+    // The page reads the keys of the marked rule, on its number as on the rule bar.
+    if (isMarked && selectedCell.kind === "handle") return;
     const target = event.target as HTMLElement;
     const operation = decidePageGridOperation(selectedCell, {
       key: event.key,
@@ -715,17 +596,19 @@ function BrainRuleEditorCard({
   };
 
   /**
-   * The gap of `side`, which holds `tileCount` tiles, the caret is drawn over:
-   * the one the next tile goes in, before or after the marked tile. Undefined
-   * for any other side, at Replace, and at a side's end whose add-tile button
-   * stands, which marks the place itself.
+   * The gap of `side`, which holds `tileCount` tiles, the caret is drawn in: the
+   * one the next tile goes in. Undefined for any other side and at Replace.
    */
   const caretGapOf = (side: RuleSide, tileCount: number): number | undefined => {
-    if (marked === undefined || marked.side !== side || markedPosition === "replace") return undefined;
-    const gap = markedPosition === "before" ? marked.tileIndex : marked.tileIndex + 1;
-    const buttonStands = side === RuleSide.When ? appendable.whenSide : appendable.doSide;
-    return gap === tileCount && buttonStands ? undefined : gap;
+    if (stripTarget?.side !== side || markedPosition === "replace") return undefined;
+    if (marked === undefined) return tileCount;
+    return markedPosition === "before" ? marked.tileIndex : marked.tileIndex + 1;
   };
+
+  /** The caret of `side` where the side holds no tile to draw it beside, just before its add-tile button. */
+  const emptySideCaret = (side: RuleSide) =>
+    ruleDef.side(side).tiles().size() === 0 &&
+    caretGapOf(side, 0) !== undefined && <EditPointCaret gap={0} className="-top-5 -bottom-2 -left-1" />;
 
   /** The tiles of `side`, with the panels behind those that belong together. */
   const sideTiles = (side: RuleSide, badges: ReadonlyMap<number, TileBadge>) => {
@@ -763,12 +646,14 @@ function BrainRuleEditorCard({
         className={`flex flex-col p-2 sm:p-3 mb-1 rounded-xl border border-border shadow-(--shadow-brain-rule) hover:shadow-md transition-shadow w-fit relative${isDragging ? ` ${kRuleChromeLayer}` : ""}`}
         style={{
           ...indentStyle,
-          background: `${isGrabbed ? "linear-gradient(0deg, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0.14)), " : ""}linear-gradient(55deg, var(--color-brain-rule-from) 0%, var(--color-brain-rule-to) 100%)`,
+          background: `linear-gradient(55deg, ${kGroundStops[ground]})`,
           opacity: isDragging ? 0.85 : undefined,
           transform: isDragging ? "scale(1.02)" : undefined,
           transition: isDragging ? "none" : "transform 120ms ease, opacity 120ms ease",
         }}
-        data-rule-id={ruleDef.ruleId()}
+        data-rule-id={ruleId}
+        data-rule-mark={mark}
+        {...(holdsSelection && { [kLitAttribute]: "" })}
         role="listitem"
         aria-label={`Rule ${lineNumber}`}
         onKeyDown={handleCardKeyDown}
@@ -776,39 +661,13 @@ function BrainRuleEditorCard({
         {/* As tall as a sensor or actuator tile whatever it holds, so placing one
             leaves the rule's height as it is. */}
         <div className={`flex ${kTileRowMinHeight} flex-1 items-end gap-1`}>
-          {/* this button is the rule handle */}
-          <button
-            type="button"
-            className={`relative rounded-full mb-7.5 h-9 w-9 ${pillChromeClasses} hover:scale-105 ${pillTransitionClasses} font-semibold text-lg ${isDragging ? "cursor-grabbing" : "cursor-grab"}${isGrabbed ? ` ${kGrabbedRuleMarkerLayer}` : ""}`}
-            data-rule-handle={ruleDef.ruleId()}
-            aria-label={`Rule ${lineNumber} of ${ruleCount}, handle`}
-            onPointerDown={handleHandlePointerDown}
-            onKeyDown={handleHandleKeyDown}
-            {...cellProps({ kind: "handle", ruleId }, "circle")}
-          >
-            {lineNumber}
-            {grabbedDirections && grabbedDirections.length > 0 && (
-              <svg
-                className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2"
-                style={{ width: kRuleMoveMarkerOverlaySize, height: kRuleMoveMarkerOverlaySize }}
-                viewBox={kRuleMoveMarkerOverlayViewBox}
-                aria-hidden="true"
-              >
-                {grabbedDirections.map((direction) => (
-                  <path
-                    key={direction}
-                    d={kRuleMoveMarkerPath}
-                    transform={`rotate(${kRuleMoveMarkerRotations[direction]} 100 100)`}
-                    className="fill-brain-pill stroke-brain-pill"
-                    strokeWidth={kRuleMoveMarkerCorners}
-                    strokeLinejoin="round"
-                    strokeLinecap="round"
-                    paintOrder="stroke fill"
-                  />
-                ))}
-              </svg>
-            )}
-          </button>
+          <RuleNumber
+            ruleDef={ruleDef}
+            lineNumber={lineNumber}
+            ruleCount={ruleCount}
+            isMarked={isMarked}
+            isSelected={selectedCell?.kind === "handle"}
+          />
           {/* The trigger-mode capsule, standing at the head of the WHEN side. A
               capsule offering a choice of mode is the switch that cycles it and
               stands the rule's trigger cell; one offering none is a static
@@ -839,7 +698,7 @@ function BrainRuleEditorCard({
                 aria-label={triggerSwitchName(triggerMode, triggerState, localizer)}
                 onClick={() => pageGrid?.cycleTrigger(ruleId)}
                 onKeyDown={handleTriggerKeyDown}
-                {...cellProps({ kind: "trigger", ruleId }, "capsule")}
+                {...cellProps({ kind: "trigger", ruleId })}
               >
                 <span className={kCapsuleLettersClasses} aria-hidden="true">
                   {stackedLetters(triggerModeLabel(triggerMode, localizer))}
@@ -853,17 +712,16 @@ function BrainRuleEditorCard({
               the button in it: nothing right of it moves, and the control is
               unclickable, unfocusable, and unannounced. */}
           <div {...{ [kSideEndAttribute]: RuleSide.When }} className="relative flex h-24 items-center">
+            {emptySideCaret(RuleSide.When)}
             <button
               type="button"
-              className={`${armedEndSide === RuleSide.When ? kArmedAddButtonClasses : kAddButtonClasses}${appendable.whenSide ? "" : " invisible"}`}
+              className={`${kAddButtonClasses}${appendable.whenSide ? "" : " invisible"}`}
               data-append-tile={RuleSide.When}
               onClick={handleAppendTileClick(RuleSide.When)}
               aria-label="Add tile to when condition"
               aria-expanded={armedEndSide === RuleSide.When}
               aria-controls={armedEndSide === RuleSide.When ? pickerId : undefined}
-              {...(appendable.whenSide
-                ? cellProps({ kind: "append", ruleId, side: RuleSide.When }, "circle")
-                : { tabIndex: -1 })}
+              {...(appendable.whenSide ? cellProps({ kind: "append", ruleId, side: RuleSide.When }) : { tabIndex: -1 })}
             >
               <Plus className={`h-4 w-4 relative ${kRuleContentLayer}`} aria-hidden="true" />
             </button>
@@ -884,15 +742,16 @@ function BrainRuleEditorCard({
           {/* + Add tile button for do side */}
           {appendable.doSide && (
             <div {...{ [kSideEndAttribute]: RuleSide.Do }} className="relative flex h-24 items-center">
+              {emptySideCaret(RuleSide.Do)}
               <button
                 type="button"
-                className={armedEndSide === RuleSide.Do ? kArmedAddButtonClasses : kAddButtonClasses}
+                className={kAddButtonClasses}
                 data-append-tile={RuleSide.Do}
                 onClick={handleAppendTileClick(RuleSide.Do)}
                 aria-label="Add tile to do action"
                 aria-expanded={armedEndSide === RuleSide.Do}
                 aria-controls={armedEndSide === RuleSide.Do ? pickerId : undefined}
-                {...cellProps({ kind: "append", ruleId, side: RuleSide.Do }, "circle")}
+                {...cellProps({ kind: "append", ruleId, side: RuleSide.Do })}
               >
                 <Plus className={`h-4 w-4 relative ${kRuleContentLayer}`} aria-hidden="true" />
               </button>
@@ -967,10 +826,9 @@ const BrainRuleEditorMemoCard = memo(BrainRuleEditorCard);
 BrainRuleEditorMemoCard.displayName = "BrainRuleEditorCard";
 
 /**
- * Editable WHEN/DO rule row: the rule's handle, its trigger capsule, and the
- * tiles of each side with the control that appends to it. The handle is dragged
- * to reorder and picked up from the keyboard, and the page's selection keys
- * operate on whichever of the rule's cells it rests on.
+ * Editable WHEN/DO rule row: the rule's number, its trigger capsule, and the
+ * tiles of each side with the control that appends to it. The page's selection
+ * keys operate on whichever of the rule's cells it rests on.
  *
  * Hands the card only the part of the editor's arming that names this rule, so
  * the card renders again only when its own props -- `revision` and that arming

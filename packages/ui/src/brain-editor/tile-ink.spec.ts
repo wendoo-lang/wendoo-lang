@@ -14,11 +14,12 @@ import { BrainDef, type BrainRuleDef } from "@wendoo/core/brain/model";
 import { CoreOpId } from "@wendoo/core/runtime";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { readableInk } from "../lib/color";
+import { contrastRatio, readableInk } from "../lib/color";
 import type { ArmedTileTarget } from "./ArmedTargetContext";
 import { type BrainEditorConfig, BrainEditorProvider } from "./BrainEditorContext";
 import { BrainTile } from "./BrainTile";
 import { type StripCandidate, tileCandidateGroup } from "./candidate-strip-model";
+import { tileFace } from "./TileFace";
 import { PickerSurface } from "./test-only-rule-fixtures";
 
 /** The default tile color the editor falls back to when no visual supplies one. */
@@ -120,5 +121,19 @@ describe("tile label ink", () => {
   test("a tile of the picker on a light color keeps dark ink", () => {
     const markup = renderPicker(kLightTileColor, notTile());
     assert.ok(inlineColors(markup).includes(readableInk(kLightTileColor)));
+  });
+
+  test("a lit tile stands on a lighter ground, in ink that reads on it", () => {
+    for (const color of [kFallbackTileColor, kLightTileColor]) {
+      for (const side of [RuleSide.When, RuleSide.Do]) {
+        const plain = tileFace(configWithTileColor(color), notTile(), side);
+        const lit = tileFace(configWithTileColor(color), notTile(), side, true);
+        const ground = String(lit.surface.background);
+        assert.ok(contrastRatio(ground, "#000000") > contrastRatio(String(plain.surface.background), "#000000"));
+        assert.ok(contrastRatio(lit.labelInk, ground) >= 4.5, `${color} reads on its lit ground`);
+        assert.equal(lit.surface.borderColor, plain.surface.borderColor);
+        assert.equal(lit.valueFill, plain.valueFill);
+      }
+    }
   });
 });

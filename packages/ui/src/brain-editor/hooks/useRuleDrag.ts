@@ -2,7 +2,8 @@ import type { BrainCommandHistory, BrainPageDef, BrainRuleDef, RuleLocation } fr
 import { kMaxBrainRuleDepth, MoveRuleCommand } from "@wendoo/core/brain/model";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-const DRAG_THRESHOLD_PX = 5;
+/** How far a press moves before it is a drag, by a mouse and by a finger, which never holds quite still. */
+const DRAG_THRESHOLD_PX = { mouse: 5, touch: 10 } as const;
 const INDENT_PX = 32;
 const AUTO_SCROLL_EDGE_PX = 40;
 const AUTO_SCROLL_MAX_RATE = 16; // pixels per frame at full deflection
@@ -18,6 +19,8 @@ interface DragState {
   pointerId: number;
   startClientX: number;
   startClientY: number;
+  threshold: number;
+  onDragStart: (() => void) | undefined;
   started: boolean;
   draggedSubtreeIds: Set<string>;
   draggedSubtreeMaxDepth: number;
@@ -36,12 +39,15 @@ export interface UseRuleDragOptions {
   commandHistory: BrainCommandHistory;
   containerRef: React.RefObject<HTMLDivElement | null>;
   zoom: number;
+  /** Called with the rule as a drag of it starts. */
+  onDragStart?: (rule: BrainRuleDef) => void;
 }
 
-/** Result of {@link useRuleDrag}: the id of the rule currently being dragged and a `beginDrag` starter. */
+/** Result of {@link useRuleDrag}: the id of the rule being dragged, and the calls that start and stop following a press. */
 export interface UseRuleDragResult {
   draggingRuleId: string | null;
-  beginDrag: (rule: BrainRuleDef, event: React.PointerEvent<HTMLElement>) => boolean;
+  beginDrag: (rule: BrainRuleDef, event: React.PointerEvent<HTMLElement>, onDragStart?: () => void) => boolean;
+  abandonPress: () => void;
 }
 
 function captureLocation(rule: BrainRuleDef): RuleLocation {
@@ -177,6 +183,7 @@ export function useRuleDrag(opts: UseRuleDragOptions): UseRuleDragResult {
     up: (ev: PointerEvent) => void;
     cancel: (ev: PointerEvent) => void;
     keydown: (ev: KeyboardEvent) => void;
+    abandon: () => void;
   } | null>(null);
 
   useEffect(() => {
@@ -301,7 +308,7 @@ export function useRuleDrag(opts: UseRuleDragOptions): UseRuleDragResult {
         window.removeEventListener("pointermove", handlers.move);
         window.removeEventListener("pointerup", handlers.up);
         window.removeEventListener("pointercancel", handlers.cancel);
-        window.removeEventListener("keydown", handlers.keydown);
+        window.removeEventListener("keydown", handlers.keydown, true);
       }
 
       try {
@@ -334,8 +341,10 @@ export function useRuleDrag(opts: UseRuleDragOptions): UseRuleDragResult {
         if (!drag.started) {
           const dx = ev.clientX - drag.startClientX;
           const dy = ev.clientY - drag.startClientY;
-          if (dx * dx + dy * dy < DRAG_THRESHOLD_PX * DRAG_THRESHOLD_PX) return;
+          if (dx * dx + dy * dy < drag.threshold * drag.threshold) return;
           drag.started = true;
+          drag.onDragStart?.();
+          optsRef.current.onDragStart?.(drag.rule);
 
           const container = optsRef.current.containerRef.current;
           const sourceEl = container ? findRuleElement(container, drag.rule.ruleId()) : null;
@@ -371,10 +380,14 @@ export function useRuleDrag(opts: UseRuleDragOptions): UseRuleDragResult {
       keydown: (ev: KeyboardEvent) => {
         if (ev.key !== "Escape") return;
         const drag = dragRef.current;
-        if (!drag) return;
+        if (!drag?.started) return;
+        // Escape ends the drag alone. It is heard ahead of the dialog around
+        // the editor and of the marked rule, which would take it as their own.
         ev.preventDefault();
+        ev.stopPropagation();
         finishDrag(false);
       },
+      abandon: () => finishDrag(false),
     };
 
     return () => {
@@ -391,14 +404,14 @@ export function useRuleDrag(opts: UseRuleDragOptions): UseRuleDragResult {
         window.removeEventListener("pointermove", handlers.move);
         window.removeEventListener("pointerup", handlers.up);
         window.removeEventListener("pointercancel", handlers.cancel);
-        window.removeEventListener("keydown", handlers.keydown);
+        window.removeEventListener("keydown", handlers.keydown, true);
         dragRef.current = null;
       }
       handlersRef.current = null;
     };
   }, []);
 
-  const beginDrag = useCallback((rule: BrainRuleDef, event: React.PointerEvent<HTMLElement>): boolean => {
+  const beginDrag: UseRuleDragResult["beginDrag"] = useCallback((rule, event, onDragStart) => {
     if (event.pointerType === "mouse" && event.button !== 0) return false;
     if (dragRef.current) return false;
     const handlers = handlersRef.current;
@@ -415,6 +428,8 @@ export function useRuleDrag(opts: UseRuleDragOptions): UseRuleDragResult {
       startClientY: event.clientY,
       lastClientX: event.clientX,
       lastClientY: event.clientY,
+      threshold: event.pointerType === "mouse" ? DRAG_THRESHOLD_PX.mouse : DRAG_THRESHOLD_PX.touch,
+      onDragStart,
       started: false,
       draggedSubtreeIds: subtreeIds,
       draggedSubtreeMaxDepth: rule.maxDepth(),
@@ -428,10 +443,12 @@ export function useRuleDrag(opts: UseRuleDragOptions): UseRuleDragResult {
     window.addEventListener("pointermove", handlers.move);
     window.addEventListener("pointerup", handlers.up);
     window.addEventListener("pointercancel", handlers.cancel);
-    window.addEventListener("keydown", handlers.keydown);
+    window.addEventListener("keydown", handlers.keydown, true);
 
     return true;
   }, []);
 
-  return { draggingRuleId, beginDrag };
+  const abandonPress = useCallback(() => handlersRef.current?.abandon(), []);
+
+  return { draggingRuleId, beginDrag, abandonPress };
 }

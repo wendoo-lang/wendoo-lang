@@ -5,6 +5,12 @@ import { kPageGridCellAttribute, pageGridCellKey } from "./page-grid-model";
 /** Attribute marking the box around a tile's button, which its badges stand on. Valued empty. */
 export const kTileBoxAttribute = "data-tile-box";
 
+/**
+ * Attribute marking what is lit, valued empty: the marked tile, the card of the
+ * rule holding the selection, and the number of a marked rule.
+ */
+export const kLitAttribute = "data-lit";
+
 /** Attribute marking a panel behind the tiles of a side that belong together. Valued empty. */
 export const kAssociationPanelAttribute = "data-association-panel";
 
@@ -16,10 +22,13 @@ export const kRulesEndAttribute = "data-rules-end";
 
 /**
  * Attribute marking a menu or a dialog that a control of the rules opens, valued
- * empty. A portal stands it outside the rules' subtree, and the keyboard moving
- * into it counts as staying in the rules.
+ * empty. A portal stands it outside the rules' subtree. A press or a key in it is
+ * the popup's own and never lets a marked rule go.
  */
 export const kEditorPopupAttribute = "data-editor-popup";
+
+/** Attribute marking the rule bar, valued empty. */
+export const kRuleBarAttribute = "data-rule-bar";
 
 /** An element standing beside a gap, and the edge of it the gap lies at. */
 export interface GapPlace {

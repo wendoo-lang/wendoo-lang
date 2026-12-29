@@ -109,7 +109,7 @@ describe("which history changes report an edit", () => {
     const history = new BrainCommandHistory();
     const { snapshots } = watchInto(history, brainDef);
 
-    history.beginBatch("Move rule");
+    history.beginBatch("Edit");
     history.executeCommand(new AddPageCommand(brainDef, undefined));
     history.executeCommand(new AddPageCommand(brainDef, undefined));
     assert.equal(snapshots.length, 0);
@@ -123,7 +123,7 @@ describe("which history changes report an edit", () => {
     const history = new BrainCommandHistory();
     const { snapshots } = watchInto(history, brainDef);
 
-    history.beginBatch("Move rule");
+    history.beginBatch("Edit");
     history.executeCommand(new AddPageCommand(brainDef, undefined));
     history.abortBatch();
 

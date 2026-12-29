@@ -501,6 +501,95 @@ describe("BrainCommandHistory", () => {
     assert.equal(history.canUndo(), false, "the recorded command took no entry of its own");
   });
 
+  test("commands executed in one entry are on the history from the first, and undo and redo as one", () => {
+    const state = { value: 0 };
+    const history = new BrainCommandHistory();
+    const entry = history.executeInEntry(new CounterCommand(state), undefined, "counting");
+    assert.equal(history.canUndo(), true);
+    assert.equal(history.executeInEntry(new CounterCommand(state), entry, "counting"), entry);
+    assert.equal(history.undoDepth(), 1);
+    assert.equal(state.value, 2);
+
+    history.undo();
+    assert.equal(state.value, 0);
+    assert.equal(history.canUndo(), false);
+    history.redo();
+    assert.equal(state.value, 2);
+  });
+
+  test("an entry undone is closed, and open again once redone", () => {
+    const state = { value: 0 };
+    const history = new BrainCommandHistory();
+    const entry = history.executeInEntry(new CounterCommand(state), undefined, "counting");
+    history.undo();
+    assert.equal(history.isEntryOpen(entry), false);
+
+    history.redo();
+    assert.equal(history.isEntryOpen(entry), true);
+    history.executeInEntry(new CounterCommand(state), entry, "counting");
+    assert.equal(history.undoDepth(), 1);
+  });
+
+  test("a command after an undone entry starts a new one and leaves nothing to redo", () => {
+    const state = { value: 0 };
+    const history = new BrainCommandHistory();
+    const entry = history.executeInEntry(new CounterCommand(state), undefined, "counting");
+    history.undo();
+    const next = history.executeInEntry(new CounterCommand(state), entry, "counting");
+    assert.notEqual(next, entry);
+    assert.equal(history.canRedo(), false);
+    assert.equal(history.undoDepth(), 1);
+  });
+
+  test("any other command closes the entry for good, however it was run and though it is undone", () => {
+    const state = { value: 0 };
+    const others: ((history: BrainCommandHistory) => void)[] = [
+      (history) => history.executeCommand(new CounterCommand(state)),
+      (history) => history.recordCommand(new CounterCommand(state)),
+      (history) => {
+        history.beginBatch("other");
+        history.executeCommand(new CounterCommand(state));
+        history.endBatch();
+      },
+    ];
+    for (const runOther of others) {
+      const history = new BrainCommandHistory();
+      const entry = history.executeInEntry(new CounterCommand(state), undefined, "counting");
+      runOther(history);
+      assert.equal(history.isEntryOpen(entry), false);
+      history.undo();
+      assert.equal(history.isEntryOpen(entry), false);
+      history.executeInEntry(new CounterCommand(state), entry, "counting");
+      assert.equal(history.undoDepth(), 2);
+    }
+  });
+
+  test("an open batch takes no command into another entry", () => {
+    const state = { value: 0 };
+    const history = new BrainCommandHistory();
+    const entry = history.executeInEntry(new CounterCommand(state), undefined, "counting");
+    history.beginBatch("other");
+    assert.equal(history.isEntryOpen(entry), false);
+    assert.throws(() => history.executeInEntry(new CounterCommand(state), entry, "counting"));
+    assert.equal(state.value, 1, "the refused command has not run");
+
+    history.abortBatch();
+    assert.equal(history.isEntryOpen(entry), true, "a batch that left no entry leaves this one open");
+  });
+
+  test("listeners are told of each command joining an entry as an executed one", () => {
+    const state = { value: 0 };
+    const history = new BrainCommandHistory();
+    const seen: unknown[] = [];
+    history.onChange((_origin, kind, command) => {
+      seen.push(kind, command);
+    });
+    const first = new CounterCommand(state);
+    const second = new CounterCommand(state);
+    history.executeInEntry(second, history.executeInEntry(first, undefined, "counting"), "counting");
+    assert.deepEqual(seen, [BrainChangeKind.Execute, first, BrainChangeKind.Execute, second]);
+  });
+
   test("onChange fires for executeCommand, recordCommand, undo, redo, and clear", () => {
     const state = { value: 0 };
     const history = new BrainCommandHistory();

@@ -27,7 +27,6 @@ import {
 import { CoreHostActions, mkActuatorTileId } from "@wendoo/core/runtime";
 import { insertedRuleArmingSide } from "./PageGridContext";
 import {
-  decidePageGridGrab,
   decidePageGridOperation,
   kAppendRuleCell,
   type PageGridCell,
@@ -231,32 +230,6 @@ describe("what the keyboard resting inside a cell keeps", () => {
   });
 });
 
-describe("picking a rule up from its handle", () => {
-  test("Enter and a space pick a rule up", () => {
-    for (const key of ["Enter", " "]) {
-      assert.equal(decidePageGridGrab(handleCell, onCell(key)), true);
-    }
-  });
-
-  test("no other cell picks anything up", () => {
-    for (const cell of [triggerCell, tileCell, appendCell, kAppendRuleCell]) {
-      assert.equal(decidePageGridGrab(cell, onCell("Enter")), false);
-    }
-  });
-
-  test("the insertion chord and a key from inside the cell pick nothing up", () => {
-    assert.equal(decidePageGridGrab(handleCell, onCell("Enter", true)), false);
-    assert.equal(decidePageGridGrab(handleCell, insideCell("Enter")), false);
-    assert.equal(decidePageGridGrab(handleCell, insideCell(" ")), false);
-  });
-
-  test("every other key on the handle picks nothing up", () => {
-    for (const key of ["ArrowDown", "Delete", "Escape", "a"]) {
-      assert.equal(decidePageGridGrab(handleCell, onCell(key)), false);
-    }
-  });
-});
-
 /** What `ruleDef` contributes to the grid, both add-tile answers taken from the oracle. */
 function describeRule(ruleDef: BrainRuleDef): RuleCellDescriptor {
   return {
@@ -346,7 +319,7 @@ describe("where the selection lands once its subject leaves", () => {
 });
 
 describe("the empty rule standing last on a page", () => {
-  test("it is deleted, cut and picked up like any other rule", () => {
+  test("it is deleted and cut like any other rule", () => {
     const { rules } = makeThreeRulePage();
     const last = rules[rules.length - 1];
     assert.equal(last.isEmpty(true), true);
@@ -354,7 +327,6 @@ describe("the empty rule standing last on a page", () => {
 
     assert.equal(asked(cell, onCell("Delete"))?.verb, "delete");
     assert.equal(asked(cell, onCell("x", true))?.verb, "cut");
-    assert.equal(decidePageGridGrab(cell, onCell("Enter")), true);
   });
 });
 

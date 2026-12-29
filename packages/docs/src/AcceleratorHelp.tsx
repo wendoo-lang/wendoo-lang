@@ -10,7 +10,7 @@ const kSettleDelayMs = 250;
 /** How each mode reads at the head of its section. */
 const kModeNames: Record<EditorMode, string> = {
   "grid-selection": "Moving around the rules",
-  "rule-held": "Holding a rule",
+  "rule-marked": "Moving a rule",
   "tray-armed": "Picking a tile",
   "tray-filtering": "Searching for a tile",
 };

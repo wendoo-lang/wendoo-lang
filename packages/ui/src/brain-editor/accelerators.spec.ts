@@ -33,7 +33,7 @@ import {
 import { type EditorMode, kEditorModes } from "./editor-mode";
 import { decideHistoryShortcut } from "./history-shortcut";
 import {
-  decidePageGridGrab,
+  decideMarkedRuleKey,
   decidePageGridOperation,
   decidePageKey,
   type PageGridCell,
@@ -115,29 +115,33 @@ function pickerEffect(mode: EditorMode, press: Press) {
   return pickerKeyEffect({ ...press, on }, facts);
 }
 
+/** Whether `press` marks a rule, which Enter and Space do on its number as on any button. */
+function marksRule(cell: PageGridCell, press: Press): boolean {
+  return cell.kind === "handle" && !press.withCommand && (press.key === "Enter" || press.key === " ");
+}
+
 /** What every page-grid decision makes of `press`, over every cell. */
 function gridOutcome(press: Press): string {
   return JSON.stringify(
     kCells.map((cell) => {
       const full = { ...press, placement: "on-cell" } as const;
       return [
-        decidePageKey(rows, resolvePageGridCursor(rows, cell), full, undefined),
+        decidePageKey(rows, resolvePageGridCursor(rows, cell), full),
         decidePageGridOperation(cell, full) ?? null,
-        decidePageGridGrab(cell, full),
+        marksRule(cell, press),
       ];
     })
   );
 }
 
-/** What the page makes of `press` while it holds rule 1. */
-function heldOutcome(press: Press): string {
-  const cursor = resolvePageGridCursor(rows, kCells[0]);
-  return JSON.stringify(decidePageKey(rows, cursor, { ...press, placement: "on-cell" }, "r1"));
+/** What `press` asks of the marked rule, with the keyboard on its number. */
+function markedOutcome(press: Press): string {
+  return JSON.stringify(decideMarkedRuleKey(press, "number") ?? null);
 }
 
-/** The step `press` takes along the editor's history in `mode`, or null for none. */
-function historyOutcome(mode: EditorMode, press: Press): string {
-  return JSON.stringify(decideHistoryShortcut(mode, press) ?? null);
+/** The step `press` takes along the editor's history, or null for none. */
+function historyOutcome(press: Press): string {
+  return JSON.stringify(decideHistoryShortcut(press) ?? null);
 }
 
 /** What every decision of `mode` makes of `press`, as a value two presses compare by. */
@@ -145,27 +149,27 @@ function outcome(mode: EditorMode, press: Press): string {
   const surface =
     mode === "grid-selection"
       ? gridOutcome(press)
-      : mode === "rule-held"
-        ? heldOutcome(press)
+      : mode === "rule-marked"
+        ? markedOutcome(press)
         : JSON.stringify(pickerEffect(mode, press) ?? null);
-  return `${surface}|${historyOutcome(mode, press)}`;
+  return `${surface}|${historyOutcome(press)}`;
 }
 
 /** True when `mode` acts on `press` at the moment it is probed in. */
 function isLive(mode: EditorMode, press: Press): boolean {
-  if (decideHistoryShortcut(mode, press) !== undefined) return true;
+  if (decideHistoryShortcut(press) !== undefined) return true;
   if (mode === "grid-selection") {
     for (const cell of kCells) {
       const full = { ...press, placement: "on-cell" } as const;
-      if (decidePageKey(rows, resolvePageGridCursor(rows, cell), full, undefined).kind !== "inert") return true;
+      if (decidePageKey(rows, resolvePageGridCursor(rows, cell), full).kind !== "inert") return true;
       if (decidePageGridOperation(cell, full) !== undefined) return true;
-      if (decidePageGridGrab(cell, full)) return true;
+      if (marksRule(cell, press)) return true;
     }
     return false;
   }
-  if (mode === "rule-held") {
-    const cursor = resolvePageGridCursor(rows, kCells[0]);
-    return decidePageKey(rows, cursor, { ...press, placement: "on-cell" }, "r1").kind !== "inert";
+  if (mode === "rule-marked") {
+    const effect = decideMarkedRuleKey(press, "number");
+    return effect !== undefined && effect.kind !== "none";
   }
   const effect = pickerEffect(mode, press);
   return effect !== undefined && effect.kind !== "none";
@@ -276,7 +280,7 @@ describe("accelerator registry", () => {
     }
   });
 
-  test("every mode but the held rule offers at least one contribution", () => {
+  test("every mode offers at least one contribution", () => {
     for (const mode of kEditorModes) {
       const live = acceleratorsForMode(mode);
       assert.ok(live.length > 0, `${mode} documents nothing`);

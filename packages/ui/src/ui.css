@@ -182,17 +182,23 @@
   --color-ring: oklch(9% 0 0);
   /* Brain editor canvas: the recessed page "desk" and the rule-row cards that
      sit on it. Rule stops read above the desk stops so a rule reads as a card.
+     The rule-lit stops are the ground of the rule holding the selection, and the
+     rule-half-lit stops, between those and the rule stops, that of the rules
+     nested under a marked rule. The white line, a lit tile, the association
+     panels and the problem badges must read on them.
      --color-brain-panel fills the tile picker's dial, which stands over the
      rules, and reads a step above the rule stops so it is told apart from them.
      --color-brain-association-when and --color-brain-association-do fill the
      panels behind the tiles of each side that belong together, alpha included:
      every panel takes the same fill, so one inside another reads stronger.
-     --color-brain-armed is the ring drawn around the tile the tile picker is
-     armed to replace; it must stay clear of every hue a tile fill can take.
+     --color-brain-armed is the one line that shows the exact spot of the
+     selection: around the marked rule's number or the tile to be replaced, or the
+     caret in a gap. It must stay clear of every hue a tile fill can take, a lit
+     one included, and of the rule-lit stops.
      --color-brain-edit-mark is what fades for a moment where an edit was made:
-     the outline around a tile just placed, and the bar where a tile or a rule
-     was removed. It is drawn on the rule card and on the desk, beside any ring a
-     tile carries, and must be bright against the rule and desk stops.
+     the wash over a tile just placed, and the glow where a tile or a rule was
+     removed. It is drawn on tiles, on the rule card and on the desk, and must be
+     bright against each.
      --color-brain-desk-shade is the shade cast onto the desk, alpha included:
      the vignette along the desk's inner edge and the shadows of the tile
      picker's bar over it.
@@ -206,17 +212,18 @@
   --shadow-brain-rule: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
   --color-brain-rule-from: #16143a;
   --color-brain-rule-to: #8b6cf3;
+  --color-brain-rule-lit-from: #3f3b78;
+  --color-brain-rule-lit-to: #b09bf8;
+  --color-brain-rule-half-lit-from: #2a2759;
+  --color-brain-rule-half-lit-to: #9d83f6;
   --color-brain-panel: #241c4d;
   --color-brain-association-when: rgba(128, 70, 255, 0.27);
   --color-brain-association-do: rgba(38, 104, 255, 0.27);
-  --color-brain-armed: #eef1f5;
+  --color-brain-armed: #f5f7fb;
   --color-brain-edit-mark: #fff;
-  /* The editor's accent, worn by FILLS AND RINGS: the ring around the tile the
-     keyboard is on in the tile picker, its search box, the position its bar is
-     set to, and the page grid's selection -- both the selected cell's ring and
-     the ring around the grid while it holds the keyboard -- and, while the tile
-     picker is armed beside a tile, that tile's ring and the caret or the add
-     button marking the place.
+  /* The editor's accent, worn by its CONTROLS -- the position the picker's bar is
+     set to, the search box, the edges of the bars and of the dial -- and by the
+     ring that shows where the keyboard is.
      --color-brain-on-accent is the ink read on top of an accent fill. */
   --color-brain-accent: oklch(70.2% 0.183 293.541);
   --color-brain-on-accent: #000;
@@ -384,117 +391,78 @@
 }
 
 /* ==========================================================================
-   Brain page selection
+   Keyboard ring
 
-   The one cell the brain page's selection rests on carries
-   data-page-grid-selection, valued by the shape its treatment is painted in.
-   Every shape takes the accent outline below; `chip` and `circle` add to it.
-   `capsule` takes the outline alone, so it needs no rule of its own.
-   .brain-page-frame carries an edge of the same accent while the rules hold the
-   keyboard.
+   One thin ring in the editor's accent stands where the keyboard is: on a cell of
+   the page's selection grid, on a control docked over the rules, or on the dial's
+   tile that Enter places. The rules' frame carries data-keyboard-use while the
+   last input was a key, and shows no ring otherwise. What is lit carries data-lit
+   and takes none: its ground says as much already.
    ========================================================================== */
 
-/* --------------------------------------------------------------------------
-   TUNABLE -- how loud the page's selection reads
-
-   Every number the selection is drawn with lives in this block; edit and save
-   to retune it live. The two colours it is drawn from are not here: the accent
-   is --color-brain-accent in each app's globals.css, and the ring inside a
-   selected tile is black at the alpha below.
-   -------------------------------------------------------------------------- */
-
 :root {
-  /* Width of the accent ring around a selected tile or capsule. */
-  --brain-selection-ring-width: 3px;
-  /* Width of that ring around a selected round cell: a rule handle, a `+`. */
-  --brain-selection-ring-width-circle: 4px;
-  /* The dark ring inside a selected tile's own edge, and how opaque it is.
-     The tile's fill can be any hue, so this ring, not the accent, is what
-     separates the selection from the tile. */
-  --brain-selection-inner-ring-width: 2px;
-  --brain-selection-inner-ring-alpha: 0.5;
-  /* How much a selected tile, rule handle or `+` grows. The growth is painted
-     rather than laid out, so nothing around it moves. */
-  --brain-selection-scale: 1.07;
-  /* The ring the whole page wears while its rules hold the keyboard, and how
-     much accent fills it. */
-  --brain-grid-ring-width: 2px;
-  --brain-grid-ring-mix: 70%;
+  --brain-keyboard-ring-width: 2px;
 }
 
 @layer components {
-  [data-page-grid-selection] {
-    outline: var(--brain-selection-ring-width) solid var(--color-brain-accent);
-    outline-offset: 0;
-  }
-
-  /* The dark ring a selected chip carries inside its own edge. */
-  [data-page-grid-selection="chip"]::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    box-shadow: inset 0 0 0 var(--brain-selection-inner-ring-width) rgb(0 0 0 / var(--brain-selection-inner-ring-alpha));
-    pointer-events: none;
-  }
-
-  [data-page-grid-selection="circle"] {
-    outline-width: var(--brain-selection-ring-width-circle);
-  }
-
-  /* The frame around the rules' scrolling box. It carries the page's rounded
-     edge, and the accent ring as a border laid out whether or not it is
-     painted, so the ring costs no reflow. The scrolling box fills the padding
-     box only, which clips the rules short of the ring. */
+  /* The frame around the rules' scrolling box and what is docked over it. */
   .brain-page-frame {
-    border: var(--brain-grid-ring-width) solid transparent;
     border-radius: 10px;
     overflow: hidden;
+
+    button:focus {
+      outline: none;
+    }
   }
 
-  .brain-page-frame:focus-within {
-    border-color: color-mix(in srgb, var(--color-brain-accent) var(--brain-grid-ring-mix), transparent);
+  .brain-page-frame[data-keyboard-use] {
+    button:focus:not([data-lit]),
+    [data-tile-dial]:has(:is([role="listbox"], [role="combobox"]):focus) [role="option"][aria-selected="true"]:not(
+        [data-lit]
+      ) {
+      outline: var(--brain-keyboard-ring-width) solid var(--color-brain-accent);
+      outline-offset: 2px;
+    }
+  }
+}
+
+/* A forced palette drops the grounds that light a tile and a rule, so there an
+   outline tells them. */
+@media (forced-colors: active) {
+  .brain-page-frame :is([data-rule-id][data-lit], [data-rule-mark="moves-along"]) {
+    outline: 1px solid Highlight;
+  }
+
+  .brain-page-frame :is([data-lit]:not([data-rule-id], [data-rule-handle]), [data-rule-mark="marked"]) {
+    outline: 3px solid Highlight;
   }
 }
 
 /* ==========================================================================
    Edit marks
 
-   A tile's box carries data-edit-placed while the outline of a placed tile
-   fades on it. An element beside a gap carries data-edit-gap, listing the edges
-   the gap lies at, while the bar of a removal fades there: a tile's box or the
-   end of a side for a removed tile, a rule's card or the end of the page for a
-   removed rule. The outline is the element's ::before and the bar its ::after,
-   so both may stand at once.
-
-   The outline is drawn outside whatever rings the tile's button carries, so the
-   selection and the armed ring stay in sight beside it. The bar is drawn over
-   those of the tile next to it, and past their ends.
+   A flash of light where an edit was made, never a line, which is the sign of
+   the exact spot of the selection. A tile's box carries data-edit-placed while the wash
+   over a placed tile fades. An element beside a gap carries data-edit-gap,
+   listing the edges the gap lies at, while the glow of a removal fades there: a
+   tile's box or the end of a side for a removed tile, a rule's card or the end of
+   the page for a removed rule. The wash is the element's ::before and the glow its
+   ::after, so both may stand at once.
    ========================================================================== */
 
 :root {
-  /* How long a mark takes to fade, and how thick it is drawn. */
+  /* How long a mark takes to fade, how much of the tile the wash covers, and how
+     thick the glow in a gap is drawn before it is blurred. */
   --brain-edit-mark-duration: 500ms;
-  --brain-edit-mark-width: 3px;
+  --brain-edit-mark-wash: 70%;
+  --brain-edit-mark-width: 6px;
+  --brain-edit-mark-blur: 3px;
 }
 
 @layer components {
-  [data-edit-placed] {
-    --brain-edit-mark-offset: 0px;
-  }
-
-  /* Over the tiles beside it, which a widely offset outline and a bar reach. */
+  /* Over the tiles beside it, which a glow reaches. */
   [data-tile-box]:is([data-edit-placed], [data-edit-gap]) {
     z-index: 1;
-  }
-
-  .brain-tile-selected[data-edit-placed] {
-    --brain-edit-mark-offset: var(--brain-selection-ring-width);
-  }
-
-  /* The marked tile carries a ring up to 3px wide, with the selection's outside it. */
-  [data-edit-placed]:has(> :is(.ring-brain-armed, .ring-brain-accent)) {
-    --brain-edit-mark-offset: calc(3px + var(--brain-selection-ring-width));
   }
 
   [data-edit-placed]::before,
@@ -510,17 +478,17 @@
   [data-edit-placed]::before {
     inset: 0;
     border-radius: inherit;
-    outline: var(--brain-edit-mark-width) solid var(--color-brain-edit-mark);
-    outline-offset: var(--brain-edit-mark-offset);
+    background: color-mix(in srgb, var(--color-brain-edit-mark) var(--brain-edit-mark-wash), transparent);
   }
 
-  /* A box reaching to the far side of a bar centred in the gap beside the
+  /* A box reaching to the far side of a glow centred in the gap beside the
      element, of which only the sides at a gap are drawn. The gap is 8px beside
      a tile and 4px everywhere else. */
   [data-edit-gap]::after {
     --brain-edit-gap-reach: calc(-2px - var(--brain-edit-mark-width) / 2);
-    inset: -10px var(--brain-edit-gap-reach);
+    inset: 0 var(--brain-edit-gap-reach);
     border: 0 solid var(--color-brain-edit-mark);
+    filter: blur(var(--brain-edit-mark-blur));
   }
 
   [data-tile-box][data-edit-gap]::after {
@@ -535,7 +503,7 @@
     border-right-width: var(--brain-edit-mark-width);
   }
 
-  /* Rules stand below one another, 4px apart, so their bars lie across. */
+  /* Rules stand below one another, 4px apart, so their glows lie across. */
   :is([data-rule-id], [data-rules-end])[data-edit-gap]::after {
     inset: var(--brain-edit-gap-reach) 0;
     min-width: 16rem;
@@ -557,29 +525,6 @@
   }
   to {
     opacity: 0;
-  }
-}
-
-/* The growth a selected cell takes. Unlayered, so it stands over the hover
-   growth utility the same cells carry and the two never compound. */
-[data-page-grid-selection="circle"],
-.brain-tile-selected {
-  scale: var(--brain-selection-scale);
-}
-
-/* While the keyboard is in the tile picker, the marked tile alone wears a ring.
-   The selection is where the keyboard returns to, and shows once it has. */
-.brain-page-frame:has([data-tile-picker]:focus-within) {
-  [data-page-grid-selection] {
-    outline-color: transparent;
-  }
-
-  [data-page-grid-selection="chip"]::after {
-    box-shadow: none;
-  }
-
-  .brain-tile-selected {
-    scale: 1;
   }
 }
 

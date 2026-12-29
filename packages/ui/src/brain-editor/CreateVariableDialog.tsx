@@ -27,9 +27,7 @@ interface CreateVariableDialogProps {
 
 /**
  * Dialog that prompts for a new variable name and submits the trimmed value via
- * `onSubmit`, refusing a name `nameClash` refuses. Its content carries
- * {@link kEditorPopupAttribute}, so the keyboard landing in it counts as staying
- * in the rules the dialog was opened from.
+ * `onSubmit`, refusing a name `nameClash` refuses.
  */
 export function CreateVariableDialog({
   isOpen,

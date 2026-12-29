@@ -33,7 +33,7 @@ import {
   pageGridRows,
   type RuleCellDescriptor,
 } from "./page-grid-model";
-import { kPageGridSelectionAttribute, ruleSelectionCell } from "./page-grid-selection";
+import { ruleSelectionCell } from "./page-grid-selection";
 import { RuleSelectionProvider } from "./RuleSelectionContext";
 import { makeActuator, makeBrain, makeSensor } from "./test-only-rule-fixtures";
 import { sideOffersAppendedTile } from "./tile-offering";
@@ -92,7 +92,9 @@ function renderRuleCard(ruleDef: BrainRuleDef, currentCell?: PageGridCell): stri
               registerRule: () => () => {},
               ruleToArm: undefined,
               requestRuleArming: () => {},
-              grabRule: () => {},
+              markRule: () => {},
+              openRuleMenu: () => {},
+              operateRule: () => {},
               moveRule: () => {},
               cycleTrigger: () => {},
               pickerDock: null,
@@ -206,7 +208,7 @@ describe("the grid's one tab stop", () => {
     }
   });
 
-  test("the rule handle announces no menu, since it opens none", () => {
+  test("the rule's number announces no menu, since a press on it opens none", () => {
     const ruleDef = makePopulatedRule("handle-no-menu");
     const handleKey = pageGridCellKey({ kind: "handle", ruleId: ruleDef.ruleId() });
     const handle = cellTags(renderRuleCard(ruleDef)).find(
@@ -216,7 +218,7 @@ describe("the grid's one tab stop", () => {
     assert.equal(attributeOf(handle, "aria-haspopup"), undefined);
   });
 
-  test("a card rendered outside a page grid stands no cell, no selection mark and no tab stop", () => {
+  test("a card rendered outside a page grid stands no cell and no tab stop", () => {
     const ruleDef = makePopulatedRule("stop-none");
     const markup = renderToStaticMarkup(
       createElement(
@@ -244,50 +246,5 @@ describe("the grid's one tab stop", () => {
       )
     );
     assert.deepEqual(cellTags(markup), []);
-    assert.equal(markup.includes(kPageGridSelectionAttribute), false);
-  });
-});
-
-describe("the selection's mark", () => {
-  /** The shape each cell of `markup` names its selection in, keyed by cell key. */
-  function selectionShapes(markup: string): Map<string, string | undefined> {
-    return new Map(
-      cellTags(markup).map((tag) => [
-        attributeOf(tag, kPageGridCellAttribute) as string,
-        attributeOf(tag, kPageGridSelectionAttribute),
-      ])
-    );
-  }
-
-  test("only the cell the selection rests on carries it", () => {
-    const ruleDef = makePopulatedRule("mark-one");
-    const named: PageGridCell = { kind: "tile", ruleId: ruleDef.ruleId(), side: RuleSide.Do, tileIndex: 0 };
-    const shapes = selectionShapes(renderRuleCard(ruleDef, named));
-    const marked = [...shapes].filter(([, shape]) => shape !== undefined).map(([key]) => key);
-    assert.deepEqual(marked, [pageGridCellKey(named)]);
-  });
-
-  test("nothing is marked while the selection rests on another rule's cell", () => {
-    const ruleDef = makePopulatedRule("mark-elsewhere");
-    const shapes = selectionShapes(renderRuleCard(ruleDef, { kind: "append-rule" }));
-    const marked = [...shapes.values()].filter((shape) => shape !== undefined);
-    assert.deepEqual(marked, []);
-  });
-
-  /** The shape each kind of cell names its selection in. */
-  const shapeOfKind: Record<PageGridCell["kind"], string> = {
-    handle: "circle",
-    trigger: "capsule",
-    tile: "chip",
-    append: "circle",
-    "append-rule": "circle",
-  };
-
-  test("each cell of the card names the shape its kind is painted in", () => {
-    const ruleDef = makePopulatedRule("mark-shapes");
-    for (const cell of modelCells(ruleDef)) {
-      const shapes = selectionShapes(renderRuleCard(ruleDef, cell));
-      assert.equal(shapes.get(pageGridCellKey(cell)), shapeOfKind[cell.kind], pageGridCellKey(cell));
-    }
   });
 });

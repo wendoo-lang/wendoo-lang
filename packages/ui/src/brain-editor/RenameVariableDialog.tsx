@@ -27,9 +27,7 @@ interface RenameVariableDialogProps {
 
 /**
  * Dialog that prompts for a new name for an existing variable and submits the
- * trimmed name via `onSubmit`, refusing a name `nameClash` refuses. Its content
- * carries {@link kEditorPopupAttribute}, so the keyboard landing in it counts as
- * staying in the rules the tile's menu was opened from.
+ * trimmed name via `onSubmit`, refusing a name `nameClash` refuses.
  */
 export function RenameVariableDialog({
   isOpen,

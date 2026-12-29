@@ -1,33 +1,41 @@
-import type { ReadonlyList } from "@wendoo/core";
-import { task, type thread } from "@wendoo/core";
+import { List, type ReadonlyList, task, type thread } from "@wendoo/core";
 import type { IBrainTileDef } from "@wendoo/core/brain";
 import { availableTriggerModes } from "@wendoo/core/brain/language-service";
-import type { BrainCommand, BrainCommandHistory, BrainPageDef, BrainRuleDef } from "@wendoo/core/brain/model";
+import type { BrainCommandHistory, BrainPageDef, BrainRuleDef, RulePlacement } from "@wendoo/core/brain/model";
 import {
   AddRuleCommand,
-  IndentRuleCommand,
-  MoveRuleDownCommand,
-  MoveRuleUpCommand,
-  OutdentRuleCommand,
+  BrainChangeKind,
+  BrainEditOrigin,
+  DeleteRuleCommand,
+  InsertRuleCommand,
+  PasteRulesCommand,
   SetRuleTriggerCommand,
 } from "@wendoo/core/brain/model";
 import { Plus } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { scrollCellIntoScroller, scrollIntoScroller } from "../scroll-into-scroller";
+import { toast } from "sonner";
+import { scrollCellIntoScroller } from "../scroll-into-scroller";
 import { useArmedTargetActions } from "./ArmedTargetContext";
-import { useLocalizer } from "./BrainEditorContext";
+import { useBrainEditorConfig, useLocalizer } from "./BrainEditorContext";
 import { BrainRuleEditor, kAddButtonClasses } from "./BrainRuleEditor";
 import { endEditMark, showEditMarks } from "./edit-mark-display";
 import { type EditMarks, editMarkHolds } from "./edit-marks";
 import { kOfferingLayer, kRuleContentLayer } from "./editor-layers";
-import { flattenRules } from "./flatten-rules";
+import { kEditorContentAttribute } from "./editor-return-focus";
+import { type FlattenedRule, flattenRules } from "./flatten-rules";
+import { kHistoryStepAttribute } from "./history-shortcut";
+import { useKeyboardUse } from "./hooks/useKeyboardUse";
 import { useRuleDrag } from "./hooks/useRuleDrag";
+import { useMarkedRule } from "./MarkedRuleContext";
+import { currentMoveDirections, ruleInPlaceOf, ruleMoveCommand } from "./marked-rule-steps";
 import { PageGridProvider } from "./PageGridContext";
 import {
+  decideMarkedRuleKey,
   decidePageGridOperation,
   decidePageKey,
   kAppendRuleCell,
   kPageGridCellAttribute,
+  type MarkedRuleKeyEffect,
   type PageGridCell,
   type PageGridCursor,
   pageGridCellKey,
@@ -35,15 +43,17 @@ import {
   pageGridRows,
   type RuleCellDescriptor,
   type RuleMoveDirection,
+  type RuleOperation,
   resolvePageGridCursor,
-  ruleMoveDirections,
 } from "./page-grid-model";
-import { keyboardIsUnheld, pageGridSelectionProps, ruleSelectionCell } from "./page-grid-selection";
+import { keyboardIsUnheld, ruleSelectionCell } from "./page-grid-selection";
+import { kRuleBarHeight, RuleBar } from "./RuleBar";
 import { RuleDragProvider } from "./RuleDragContext";
-import { useRulePickup } from "./RulePickupContext";
+import { RuleMenu } from "./RuleMenu";
 import { RuleSelectionProvider } from "./RuleSelectionContext";
-import { kEditorPopupAttribute, kRulesEndAttribute, ruleCard } from "./rule-elements";
-import { releaseHeldRule } from "./rule-pickup-release";
+import { copyRuleToClipboard, deserializeAllRulesFromClipboard, hasRuleInClipboard } from "./rule-clipboard";
+import { kEditorPopupAttribute, kRuleBarAttribute, kRulesEndAttribute, ruleCard } from "./rule-elements";
+import { endRuleGlides, glideRules, type RuleStands, ruleStands, slideDialAway } from "./rule-glide";
 import { type RuleReveal, showReveal } from "./rule-reveal";
 import { type RevisionRuleNode, ruleRevisions } from "./rule-revision";
 import { keyboardIsInSidePanel } from "./side-panel";
@@ -108,40 +118,13 @@ function isEmptyDesk(rules: HTMLElement, target: EventTarget | null): boolean {
 }
 
 /**
- * True when the keyboard passing to `gaining` keeps it in the rules `container`
- * holds, or in the tile picker docked beside them: an element the container contains, or one inside a popup a control of
- * the rules opened, which a portal renders outside the container's subtree. A
- * `gaining` of null is the keyboard landing on the document body, which no
- * element holds.
+ * What a tap leaves the marked rule marked on: the rule bar and the menus, the
+ * history's own buttons, and every rule's number, whose tap marks its own rule.
  */
-function keyboardStaysInGrid(container: HTMLElement | null, gaining: Element | null): boolean {
-  if (gaining === null) return false;
-  return container?.contains(gaining) === true || gaining.closest(`[${kEditorPopupAttribute}]`) !== null;
-}
+const kKeepsRuleMarked = `[${kRuleBarAttribute}], [${kEditorPopupAttribute}], [${kHistoryStepAttribute}], [data-rule-handle]`;
 
-/** The command that takes `ruleDef` one step in `direction`. */
-function ruleMoveCommand(ruleDef: BrainRuleDef, direction: RuleMoveDirection): BrainCommand {
-  switch (direction) {
-    case "up":
-      return new MoveRuleUpCommand(ruleDef);
-    case "down":
-      return new MoveRuleDownCommand(ruleDef);
-    case "indent":
-      return new IndentRuleCommand(ruleDef);
-    case "outdent":
-      return new OutdentRuleCommand(ruleDef);
-  }
-}
-
-/** The steps `ruleDef` can take from where it stands right now. */
-function currentMoveDirections(ruleDef: BrainRuleDef): RuleMoveDirection[] {
-  return ruleMoveDirections({
-    canMoveUp: ruleDef.canMoveUp(),
-    canMoveDown: ruleDef.canMoveDown(),
-    canIndent: ruleDef.canIndent(),
-    canOutdent: ruleDef.canOutdent(),
-  });
-}
+/** What each clipboard operation on a rule reports having done. */
+const kRuleReports = { copy: "Rule copied", cut: "Rule cut", paste: "Rule pasted" } as const;
 
 /** Where `ruleDef` stands among the rules it shares a parent with, counting from one. */
 function siblingPlace(ruleDef: BrainRuleDef, pageDef: BrainPageDef): { position: number; count: number } {
@@ -165,9 +148,21 @@ function restingPlace(ruleDef: BrainRuleDef, direction: RuleMoveDirection, pageD
   return parentLine === undefined ? `${verb} to the top level` : `${verb} under rule ${parentLine}`;
 }
 
-/** Renders the rules of a single brain page as a flattened, indented list of {@link BrainRuleEditor} rows. */
+/** How the page reads out `ruleDef` of `pageDef` as it is marked, or as undo and redo leave it. */
+function markedPlace(ruleDef: BrainRuleDef, pageDef: BrainPageDef): string {
+  const rules = flattenRules(pageDef.children().toArray() as BrainRuleDef[]);
+  const lineNumber = rules.find((flatRule) => flatRule.ruleDef === ruleDef)?.lineNumber;
+  const place = siblingPlace(ruleDef, pageDef);
+  return `Rule ${lineNumber} marked, position ${place.position} of ${place.count}`;
+}
+
+/**
+ * Renders the rules of a single brain page as a flattened, indented list of
+ * {@link BrainRuleEditor} rows, with the rule bar over them while a rule is marked.
+ */
 export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule, editMarks }: BrainPageEditorProps) {
   const localizer = useLocalizer();
+  const { tileCatalogs, brainServices } = useBrainEditorConfig();
   // Bumped by every change the page can see, which re-reads the rules the page
   // holds and the revision each of them stands at. The count itself is read for
   // nothing; a rule recomputes from its own revision, not from this.
@@ -213,16 +208,40 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule,
   const revisions = ruleRevisions(revisionNodes(topLevelRules));
 
   const containerRef = useRef<HTMLDivElement | null>(null);
-  // The rules and the picker docked over them.
+  // The rules, and the picker or the rule bar docked over them.
   const frameRef = useRef<HTMLDivElement | null>(null);
+  useKeyboardUse(frameRef);
   const [pickerDock, setPickerDock] = useState<HTMLDivElement | null>(null);
   const [pickerHeight, keepRoomForPicker] = useState(0);
   const { disarm } = useArmedTargetActions();
 
-  const dragController = useRuleDrag({ pageDef, commandHistory, containerRef, zoom });
+  const markedRule = useMarkedRule();
+  const { ruleId: markedRuleId, steps: markedSteps, letGo: letMarkedRuleGo } = markedRule;
+  const markedIndex = flattenedRules.findIndex((flatRule) => flatRule.ruleDef.ruleId() === markedRuleId);
+  const marked = markedIndex === -1 ? undefined : flattenedRules[markedIndex];
+  // A batch that stands open is a tool's, part way through an edit.
+  const isBusy = commandHistory.isBatchOpen();
+  const markedDirections = marked === undefined || isBusy ? [] : currentMoveDirections(marked.ruleDef);
+  const isUnmarked = (flatRule: FlattenedRule) => flatRule.depth <= (marked?.depth ?? 0);
+  const afterNested = flattenedRules.findIndex((flatRule, index) => index > markedIndex && isUnmarked(flatRule));
+  const nestedEnd = afterNested === -1 ? flattenedRules.length : afterNested;
+
+  // A drag closes the open steps of the marked rule, and one of any other rule
+  // lets the marked rule go.
+  const handleDragStart = (ruleDef: BrainRuleDef) => {
+    if (ruleDef.ruleId() === markedRuleId) markedSteps.close();
+    else letMarkedRuleGo();
+  };
+  const { draggingRuleId, beginDrag, abandonPress } = useRuleDrag({
+    pageDef,
+    commandHistory,
+    containerRef,
+    zoom,
+    onDragStart: handleDragStart,
+  });
   const dragContextValue = useMemo(
-    () => ({ draggingRuleId: dragController.draggingRuleId, beginDrag: dragController.beginDrag }),
-    [dragController.draggingRuleId, dragController.beginDrag]
+    () => ({ draggingRuleId, beginDrag, abandonPress }),
+    [draggingRuleId, beginDrag, abandonPress]
   );
 
   // The cells each rule stands, keyed by rule id.
@@ -297,18 +316,20 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule,
     return () => document.removeEventListener("focusin", reclaim);
   }, []);
 
-  // The selection always addresses a cell the page still holds: it opens on the
-  // first rule's handle, or on the add-rule control for a page holding no rules,
+  // The selection always addresses a cell the page still holds, read once every
+  // rule has registered its cells. It opens on the marked rule's number, or else
+  // on the first rule's, or on the add-rule control for a page holding no rules,
   // and hands a vanished cell on to whatever now stands in the place that cell
   // last held. The keyboard is only taken back where nothing else has claimed
   // it.
   // biome-ignore lint/correctness/useExhaustiveDependencies: gridSignature stands for the rows it is built from
   useEffect(() => {
-    if (cursor === undefined && !gridIsWhole) return;
+    if (!gridIsWhole) return;
     const settled = settledRowsRef.current;
     const landing =
       cursor === undefined || settled === undefined ? undefined : pageGridCellPosition(settled, cursor.cell);
-    const anchored = resolvePageGridCursor(rows, cursor?.cell, landing);
+    const opening: PageGridCell | undefined = marked && { kind: "handle", ruleId: marked.ruleDef.ruleId() };
+    const anchored = resolvePageGridCursor(rows, cursor?.cell ?? opening, landing);
     settledRowsRef.current = rows;
     if (cursor !== undefined && pageGridCellKey(anchored.cell) === pageGridCellKey(cursor.cell)) return;
     if (cursor !== undefined && keyboardIsUnheld()) focusCell(anchored.cell, "keep-scroll");
@@ -355,15 +376,10 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule,
     });
   };
 
-  // The rule the page holds picked up, whose moves gather into one history
-  // entry, and the line a screen reader is told: each step a rule takes,
-  // whether it was picked up or stepped where it stands, and each mode a
-  // trigger switch settles on.
-  const rulePickup = useRulePickup();
-  const pickup = rulePickup.pickup;
+  // The line a screen reader is told: a rule marked or let go, each step a rule
+  // takes, and each mode a trigger switch settles on.
   const [announcement, setAnnouncement] = useState("");
 
-  const setPickup = rulePickup.setPickup;
   const flattenedRulesRef = useRef(flattenedRules);
   flattenedRulesRef.current = flattenedRules;
 
@@ -374,34 +390,96 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule,
     []
   );
 
-  /** Picks `ruleId` up, opening the batch its moves gather into. */
-  const grabRule = useCallback(
-    (ruleId: string) => {
-      if (commandHistory.isBatchOpen()) return;
-      const ruleDef = ruleById(ruleId);
-      if (ruleDef === undefined) return;
-      commandHistory.beginBatch("Move rule");
-      setPickup({ ruleId, directions: currentMoveDirections(ruleDef) });
-      const place = siblingPlace(ruleDef, pageDef);
-      setAnnouncement(`Grabbed rule, position ${place.position} of ${place.count}`);
-    },
-    [commandHistory, ruleById, setPickup, pageDef]
-  );
-
-  // How many steps a rule has taken, and the rule that took the last of them.
-  const [stepCount, setStepCount] = useState(0);
-  const steppedRuleIdRef = useRef<string | undefined>(undefined);
-  const heldRuleIdRef = useRef<string | undefined>(undefined);
-  heldRuleIdRef.current = pickup?.ruleId;
-
-  // Brings the handle of a rule that has just taken a step back into view, in
-  // one step and moving nothing where the handle already stands in view.
-  useLayoutEffect(() => {
-    if (stepCount === 0 || steppedRuleIdRef.current === undefined) return;
+  /** Scrolls the card of `ruleId` into view, and the first cell of `cellKeys` it stands. */
+  const showCell = useCallback((ruleId: string, cellKeys: readonly string[]) => {
     const scroller = containerRef.current;
-    const handle = scroller?.querySelector(`[data-rule-handle="${steppedRuleIdRef.current}"]`);
-    if (scroller && handle) scrollIntoScroller(scroller, handle);
-  }, [stepCount]);
+    const card = scroller && ruleCard(scroller, ruleId);
+    if (!scroller || !card) return;
+    const cell = cellKeys.map((key) => cellElement(scroller, key)).find((element) => element !== null);
+    scrollCellIntoScroller(scroller, card, cell ?? card);
+  }, []);
+
+  // The rule to show on the next render, and whether its number takes the keyboard.
+  const ruleToShowRef = useRef<{ ruleId: string; takesKeyboard: boolean } | undefined>(undefined);
+  // Where the rules stood before an edit the next render shows, which they glide from.
+  const standsBeforeRef = useRef<RuleStands | undefined>(undefined);
+  useLayoutEffect(() => {
+    const scroller = containerRef.current;
+    if (scroller === null) return;
+    const before = standsBeforeRef.current;
+    standsBeforeRef.current = undefined;
+    const shown = ruleToShowRef.current;
+    ruleToShowRef.current = undefined;
+    if (shown !== undefined) {
+      endRuleGlides(scroller);
+      const number = pageGridCellKey({ kind: "handle", ruleId: shown.ruleId });
+      if (shown.takesKeyboard) cellElement(scroller, number)?.focus({ preventScroll: true });
+      showCell(shown.ruleId, [number]);
+    }
+    if (before !== undefined) glideRules(scroller, before);
+  });
+
+  // While a rule is marked, every change of the history is rendered at once, so
+  // that the bar follows a tool's edits as well, and what the person changed
+  // glides to its place. The rule is shown again after an undo or a redo.
+  useEffect(() => {
+    if (markedRuleId === undefined) return;
+    return commandHistory.onChange((origin, kind) => {
+      rereadPage((prev) => prev + 1);
+      if (origin !== BrainEditOrigin.Person) return;
+      if (containerRef.current) standsBeforeRef.current ??= ruleStands(containerRef.current);
+      if (kind !== BrainChangeKind.Undo && kind !== BrainChangeKind.Redo) return;
+      const rules = flattenRules(pageDef.children().toArray() as BrainRuleDef[]);
+      const ruleDef = rules.find((flatRule) => flatRule.ruleDef.ruleId() === markedRuleId)?.ruleDef;
+      if (ruleDef === undefined) return;
+      ruleToShowRef.current = { ruleId: markedRuleId, takesKeyboard: false };
+      setAnnouncement(markedPlace(ruleDef, pageDef));
+    });
+  }, [markedRuleId, commandHistory, pageDef]);
+
+  // The rule's menu opened from a number, at the point of the frame it was asked for.
+  const [numberMenu, setNumberMenu] = useState({ x: 0, y: 0, isOpen: false });
+
+  // A marked rule that left the page is let go. Its menu closes with it, and the
+  // keyboard, where the bar held it as it closed, goes to the selection's cell.
+  const markedIsGone = markedRuleId !== undefined && marked === undefined;
+  useEffect(() => {
+    if (markedIsGone) letMarkedRuleGo();
+  }, [markedIsGone, letMarkedRuleGo]);
+  useEffect(() => {
+    if (markedRuleId !== undefined) return;
+    setNumberMenu((current) => ({ ...current, isOpen: false }));
+    const cell = cursorRef.current?.cell;
+    if (heldKeyboardRef.current && cell !== undefined && keyboardIsUnheld()) {
+      focusCellRef.current(cell, "keep-scroll");
+    }
+  }, [markedRuleId]);
+
+  // How far the rule bar drops as it takes the place of the open picker's.
+  const [barDrop, setBarDrop] = useState(0);
+  /** Marks `ruleDef`, puts the keyboard on its number and shows it. */
+  const markRule = (ruleDef: BrainRuleDef) => {
+    const ruleId = ruleDef.ruleId();
+    if (pickerDock !== null) slideDialAway(pickerDock);
+    setBarDrop(pickerHeight - kRuleBarHeight);
+    disarm();
+    markedRule.mark(ruleId);
+    ruleToShowRef.current = { ruleId, takesKeyboard: true };
+    setCursor({ cell: { kind: "handle", ruleId }, desiredColumn: 0 });
+    setAnnouncement(markedPlace(ruleDef, pageDef));
+  };
+
+  const letGo = () => {
+    letMarkedRuleGo();
+    setAnnouncement("Rule let go");
+  };
+
+  /** Takes the steps still open back, and lets the marked rule go. */
+  const putBack = () => {
+    markedSteps.takeBack();
+    letMarkedRuleGo();
+    setAnnouncement("Rule put back");
+  };
 
   // Brings what was asked for into view, scrolling the rules alone and leaving
   // the keyboard and the selection where they rest. The latest ask ends the one
@@ -456,23 +534,134 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule,
   }, []);
 
   /**
-   * Takes `ruleId` one step in `direction` and reads out where it came to rest,
-   * leaving it where it stands when the model refuses that step or the page no
-   * longer holds it. A step of the rule the page has picked up joins the batch
-   * that pick-up opened; every other step is a history entry of its own.
+   * Takes `ruleId` one step in `direction`, shows it and reads out where it came
+   * to rest, leaving it where it stands when the model refuses that step or the
+   * page no longer holds it. The steps of the marked rule gather into one history
+   * entry; every other step is an entry of its own.
    */
-  const moveRule = useCallback(
-    (ruleId: string, direction: RuleMoveDirection) => {
-      const ruleDef = ruleById(ruleId);
-      if (ruleDef === undefined || !currentMoveDirections(ruleDef).includes(direction)) return;
+  const moveRule = (ruleId: string, direction: RuleMoveDirection) => {
+    const ruleDef = ruleById(ruleId);
+    if (ruleDef === undefined) return;
+    if (ruleId === markedRuleId) {
+      if (!markedSteps.take(ruleDef, direction)) return;
+    } else {
+      if (!currentMoveDirections(ruleDef).includes(direction)) return;
       commandHistory.executeCommand(ruleMoveCommand(ruleDef, direction));
-      if (heldRuleIdRef.current === ruleId) setPickup({ ruleId, directions: currentMoveDirections(ruleDef) });
-      steppedRuleIdRef.current = ruleId;
-      setAnnouncement(restingPlace(ruleDef, direction, pageDef));
-      setStepCount((count) => count + 1);
+    }
+    ruleToShowRef.current = { ruleId, takesKeyboard: false };
+    setAnnouncement(restingPlace(ruleDef, direction, pageDef));
+    rereadPage((prev) => prev + 1);
+  };
+
+  /** Takes the rule numbered `lineNumber` out, and where it was marked marks the rule in its place. */
+  const deleteRule = ({ ruleDef, lineNumber }: FlattenedRule) => {
+    const wasMarked = ruleDef.ruleId() === markedRuleId;
+    commandHistory.executeCommand(new DeleteRuleCommand(ruleDef));
+    if (!wasMarked) return;
+    const next = ruleInPlaceOf(pageDef, lineNumber);
+    if (next === undefined) letGo();
+    else markRule(next);
+  };
+
+  /** Puts the clipboard's rules beside `ruleDef`, and marks the first of them where `ruleDef` was marked. */
+  const pasteRules = (ruleDef: BrainRuleDef, placement: RulePlacement) => {
+    if (!hasRuleInClipboard()) return;
+    let pasted: BrainRuleDef[] = [];
+    commandHistory.executeCommand(
+      new PasteRulesCommand(ruleDef, placement, (destBrain) => {
+        pasted = deserializeAllRulesFromClipboard(destBrain, tileCatalogs, brainServices);
+        return List.from(pasted);
+      })
+    );
+    if (pasted.length === 0) return;
+    if (ruleDef.ruleId() === markedRuleId) markRule(pasted[0]);
+    toast.success(kRuleReports.paste);
+  };
+
+  /** Puts an empty rule beside `ruleDef` and asks for the tile picker to open on it. */
+  const insertRule = (ruleDef: BrainRuleDef, placement: RulePlacement) => {
+    const command = new InsertRuleCommand(ruleDef, placement);
+    commandHistory.executeCommand(command);
+    letMarkedRuleGo();
+    const inserted = command.insertedRule();
+    if (inserted !== undefined) setRuleToArm(inserted.ruleId());
+  };
+
+  /** Carries out `operation` on the rule `ruleId`. While a tool is part way through an edit only a copy runs. */
+  const operateRule = (ruleId: string, operation: RuleOperation) => {
+    const flatRule = flattenedRulesRef.current.find((candidate) => candidate.ruleDef.ruleId() === ruleId);
+    if (flatRule === undefined) return;
+    if (operation !== "copy" && commandHistory.isBatchOpen()) return;
+    switch (operation) {
+      case "copy":
+        copyRuleToClipboard(flatRule.ruleDef);
+        toast.success(kRuleReports.copy);
+        return;
+      case "cut":
+        copyRuleToClipboard(flatRule.ruleDef);
+        deleteRule(flatRule);
+        toast.success(kRuleReports.cut);
+        return;
+      case "delete":
+        deleteRule(flatRule);
+        return;
+      case "paste-above":
+        pasteRules(flatRule.ruleDef, "before");
+        return;
+      case "paste-below":
+        pasteRules(flatRule.ruleDef, "after");
+        return;
+      case "insert-above":
+        insertRule(flatRule.ruleDef, "before");
+        return;
+      case "insert-below":
+        insertRule(flatRule.ruleDef, "after");
+        return;
+    }
+  };
+
+  /** Carries out what a key asks of the marked rule. */
+  const runMarkedRuleEffect = (effect: MarkedRuleKeyEffect) => {
+    if (markedRuleId === undefined) return;
+    switch (effect.kind) {
+      case "step":
+        moveRule(markedRuleId, effect.direction);
+        return;
+      case "operate":
+        operateRule(markedRuleId, effect.operation);
+        return;
+      case "let-go":
+        letGo();
+        return;
+      case "put-back":
+        putBack();
+        return;
+      case "none":
+        return;
+    }
+  };
+
+  // What the rule cards ask of the page, read at its last render.
+  const pageActions = {
+    moveRule,
+    operateRule,
+    markRule: (ruleId: string | undefined) => {
+      const ruleDef = ruleId === undefined ? undefined : ruleById(ruleId);
+      if (ruleDef === undefined) letGo();
+      else markRule(ruleDef);
     },
-    [commandHistory, ruleById, setPickup, pageDef]
-  );
+    openRuleMenu: (ruleId: string, point: { readonly x: number; readonly y: number }) => {
+      const ruleDef = ruleById(ruleId);
+      if (ruleDef === undefined) return;
+      // A long press reports itself a second time where the browser has a menu for it.
+      if (ruleId === markedRuleId && numberMenu.isOpen) return;
+      if (ruleId !== markedRuleId) markRule(ruleDef);
+      const frame = frameRef.current?.getBoundingClientRect();
+      setNumberMenu({ x: point.x - (frame?.left ?? 0), y: point.y - (frame?.top ?? 0), isOpen: true });
+    },
+  };
+  const pageActionsRef = useRef(pageActions);
+  pageActionsRef.current = pageActions;
 
   /**
    * Takes `ruleId`'s trigger mode one step forward around the modes its position
@@ -493,35 +682,35 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule,
     [commandHistory, ruleById, localizer]
   );
 
-  /** Sets the held rule down, closing its batch into one history entry. */
-  const dropHeldRule = () => {
-    if (pickup === null) return;
-    commandHistory.endBatch();
-    setPickup(null);
-    setAnnouncement("Dropped");
-  };
-
-  /** Gives the held rule back to where it was picked up from, leaving no history entry. */
-  const cancelHeldRule = () => {
-    if (pickup === null) return;
-    commandHistory.abortBatch();
-    setPickup(null);
-    setAnnouncement("Cancelled");
-  };
-
-  // A press is never part of the grab, so any press sets the held rule down
-  // where it stands. It runs before anything the press itself does, so the
-  // batch is already closed and no command the press goes on to issue can join
-  // the entry the pick-up makes; the press is then left to do its own work.
-  const dropHeldRuleRef = useRef(dropHeldRule);
-  dropHeldRuleRef.current = dropHeldRule;
-  const isHoldingRule = pickup !== null;
+  // A tap anywhere but on what is the marked rule's own lets the rule go where it
+  // stands. A press that scrolls the rules is no tap. Escape puts the rule back
+  // wherever in the editor the keyboard is; the rule's number and the bar read
+  // the key for themselves.
+  const putBackRef = useRef(putBack);
+  putBackRef.current = putBack;
+  const letGoRef = useRef(letGo);
+  letGoRef.current = letGo;
+  const ruleIsMarked = marked !== undefined;
   useEffect(() => {
-    if (!isHoldingRule) return;
-    const drop = () => dropHeldRuleRef.current();
-    document.addEventListener("pointerdown", drop, true);
-    return () => document.removeEventListener("pointerdown", drop, true);
-  }, [isHoldingRule]);
+    if (!ruleIsMarked) return;
+    const handleClick = (event: MouseEvent) => {
+      // A control pressed from the keyboard reports a click of no presses.
+      if (event.detail === 0 || !(event.target instanceof Element)) return;
+      if (event.target.closest(kKeepsRuleMarked) === null) letGoRef.current();
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !(event.target instanceof Element)) return;
+      if (event.target.closest(`[${kEditorPopupAttribute}]`) !== null) return;
+      const isInEditor = event.target.closest(`[${kEditorContentAttribute}]`) !== null;
+      if (isInEditor || keyboardIsUnheld()) putBackRef.current();
+    };
+    document.addEventListener("click", handleClick, true);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("click", handleClick, true);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [ruleIsMarked]);
 
   /** Puts an empty rule at the end of the page and asks for the tile picker to open on it. */
   const appendRule = () => {
@@ -534,9 +723,21 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule,
   const handleGridKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     const element = cellOf(event.target);
     if (element === null) return;
+    const withCommand = event.metaKey || event.ctrlKey;
+    if (
+      markedRuleId !== undefined &&
+      event.target === cellElement(event.currentTarget, pageGridCellKey({ kind: "handle", ruleId: markedRuleId }))
+    ) {
+      const effect = decideMarkedRuleKey({ key: event.key, withCommand, isRepeat: event.repeat }, "number");
+      if (effect === undefined) return;
+      event.preventDefault();
+      event.stopPropagation();
+      runMarkedRuleEffect(effect);
+      return;
+    }
     const press = {
       key: event.key,
-      withCommand: event.metaKey || event.ctrlKey,
+      withCommand,
       placement: element === event.target ? "on-cell" : "inside-cell",
     } as const;
     // The add-rule control is the page's own cell, which no rule card serves.
@@ -547,7 +748,7 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule,
         return;
       }
     }
-    const result = decidePageKey(rows, cursor, press, pickup?.ruleId);
+    const result = decidePageKey(rows, cursor, press);
     switch (result.kind) {
       case "inert":
         return;
@@ -563,33 +764,8 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule,
         event.preventDefault();
         moveRule(result.ruleId, result.direction);
         return;
-      case "drop":
-        event.preventDefault();
-        dropHeldRule();
-        return;
-      case "cancel":
-        event.preventDefault();
-        cancelHeldRule();
-        return;
     }
   };
-
-  // The keyboard leaving the rules for anything else the document holds sets a
-  // held rule down where it stands, closing its batch into the one history entry
-  // the whole pick-up makes. Steps within the grid, and a popup a control of the
-  // rules opens, keep the keyboard here and leave the rule held.
-  const handleGridBlur = (event: React.FocusEvent<HTMLDivElement>) => {
-    if (pickup === null || keyboardStaysInGrid(frameRef.current, event.relatedTarget)) return;
-    dropHeldRule();
-  };
-
-  const showCell = useCallback((ruleId: string, cellKeys: readonly string[]) => {
-    const scroller = containerRef.current;
-    const card = scroller && ruleCard(scroller, ruleId);
-    if (!scroller || !card) return;
-    const cell = cellKeys.map((key) => cellElement(scroller, key)).find((element) => element !== null);
-    scrollCellIntoScroller(scroller, card, cell ?? card);
-  }, []);
 
   const appendRuleSelected = cursor !== undefined && cursor.cell.kind === "append-rule";
 
@@ -598,30 +774,26 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule,
       registerRule,
       ruleToArm,
       requestRuleArming: setRuleToArm,
-      grabRule,
-      moveRule,
+      markRule: (ruleId: string | undefined) => pageActionsRef.current.markRule(ruleId),
+      openRuleMenu: (ruleId: string, point: { readonly x: number; readonly y: number }) =>
+        pageActionsRef.current.openRuleMenu(ruleId, point),
+      operateRule: (ruleId: string, operation: RuleOperation) => pageActionsRef.current.operateRule(ruleId, operation),
+      moveRule: (ruleId: string, direction: RuleMoveDirection) => pageActionsRef.current.moveRule(ruleId, direction),
       cycleTrigger,
       pickerDock,
       keepRoomForPicker,
       showCell,
     }),
-    [registerRule, ruleToArm, grabRule, moveRule, cycleTrigger, pickerDock, showCell]
+    [registerRule, ruleToArm, cycleTrigger, pickerDock, showCell]
   );
 
-  // The pick-up as it stands at the last render, which the cleanup running
-  // after it reads.
-  const rulePickupRef = useRef(rulePickup);
-  rulePickupRef.current = rulePickup;
-  useEffect(() => {
-    return () => releaseHeldRule(commandHistory, rulePickupRef.current);
-  }, [commandHistory]);
+  // The room kept at the bottom of the rules for what is docked there.
+  const dockHeight = marked === undefined ? pickerHeight : kRuleBarHeight;
 
   return (
     <RuleDragProvider value={dragContextValue}>
       <PageGridProvider value={gridBinding}>
-        {/* The frame the rules stand inside. It does not scroll, and the ring
-            it wears while the rules hold the keyboard lies on its border,
-            outside the box the scrolling rules are clipped to. */}
+        {/* The frame the rules stand inside, which does not scroll. */}
         <div ref={frameRef} className="brain-page-frame relative h-full">
           {/* Positioned, so what the rules place out of flow, such as text for a
               screen reader alone, scrolls in here and adds nothing to the
@@ -630,7 +802,7 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule,
           <div
             ref={containerRef}
             className="relative h-full overflow-auto"
-            style={{ scrollPaddingBottom: pickerHeight }}
+            style={{ scrollPaddingBottom: dockHeight }}
             role="list"
             aria-label="Brain rules"
             onPointerDownCapture={endReveal}
@@ -638,7 +810,6 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule,
             onPointerDown={handleGridPointerDown}
             onClick={handleGridClick}
             onFocus={handleGridFocus}
-            onBlur={handleGridBlur}
             onKeyDown={handleGridKeyDown}
             onAnimationEnd={endEditMark}
           >
@@ -664,6 +835,13 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule,
                     ruleCount={flattenedRules.length}
                     revision={revisions[index]}
                     commandHistory={commandHistory}
+                    mark={
+                      marked === undefined || index < markedIndex || index >= nestedEnd
+                        ? undefined
+                        : flatRule === marked
+                          ? "marked"
+                          : "moves-along"
+                    }
                   />
                 </RuleSelectionProvider>
               ))}
@@ -677,20 +855,48 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule,
                   onClick={appendRule}
                   aria-label="Add rule at the end of the page"
                   {...{ [kPageGridCellAttribute]: pageGridCellKey(kAppendRuleCell) }}
-                  {...pageGridSelectionProps("circle", appendRuleSelected)}
                   tabIndex={appendRuleSelected ? 0 : -1}
                 >
                   <Plus className={`h-4 w-4 relative ${kRuleContentLayer}`} aria-hidden="true" />
                 </button>
               </div>
-              {/* The room the picker takes, so the last rule scrolls clear of it. */}
-              <div style={{ height: pickerHeight / zoom }} />
+              {/* The room the picker or the rule bar takes, so the last rule scrolls clear of it. */}
+              <div style={{ height: dockHeight / zoom }} />
             </div>
             <output aria-live="polite" className="sr-only">
               {announcement}
             </output>
           </div>
-          <div ref={setPickerDock} className={`pointer-events-none absolute inset-x-0 bottom-0 ${kOfferingLayer}`} />
+          <div ref={setPickerDock} className={`pointer-events-none absolute inset-x-0 bottom-0 ${kOfferingLayer}`}>
+            {marked && (
+              <RuleBar
+                lineNumber={marked.lineNumber}
+                directions={markedDirections}
+                isBusy={isBusy}
+                dropHeight={barDrop}
+                onStep={(direction) => moveRule(marked.ruleDef.ruleId(), direction)}
+                onOperate={(operation) => operateRule(marked.ruleDef.ruleId(), operation)}
+                onClose={letGo}
+                onKeyEffect={runMarkedRuleEffect}
+              />
+            )}
+          </div>
+          {/* The same menu, opened from a rule's number. Keyed by where, so that it stands anew at each place. */}
+          {marked && (
+            <RuleMenu
+              key={`${numberMenu.x} ${numberMenu.y}`}
+              open={numberMenu.isOpen}
+              onOpenChange={(isOpen) => setNumberMenu((current) => ({ ...current, isOpen }))}
+              isBusy={isBusy}
+              onOperate={(operation) => operateRule(marked.ruleDef.ruleId(), operation)}
+              onCloseFocus={() => {
+                if (keyboardIsUnheld() && cursorRef.current)
+                  focusCellRef.current(cursorRef.current.cell, "keep-scroll");
+              }}
+            >
+              <span aria-hidden="true" className="absolute" style={{ left: numberMenu.x, top: numberMenu.y }} />
+            </RuleMenu>
+          )}
         </div>
       </PageGridProvider>
     </RuleDragProvider>

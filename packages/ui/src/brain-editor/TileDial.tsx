@@ -22,6 +22,7 @@ import {
   tileCandidateGroupNames,
 } from "./candidate-strip-model";
 import type { CandidateStripSection } from "./hooks/useCandidateStrip";
+import { kLitAttribute } from "./rule-elements";
 import { TileCornerIcon, TileValueFrame, tileFace } from "./TileFace";
 import {
   angleAt,
@@ -198,7 +199,7 @@ const DialTile = memo(function DialTile({
 }: DialTileProps) {
   const editorConfig = useBrainEditorConfig();
   const { tileDef } = candidate;
-  const face = tileFace(editorConfig, tileDef, side);
+  const face = tileFace(editorConfig, tileDef, side, isMarked);
   // What a placed tile draws at its own size, brought down to this one's.
   const artScale = Math.min(0.83, tileHeight / 96);
   const place = useCallback((element: HTMLElement | null) => bind(index, element), [bind, index]);
@@ -216,8 +217,6 @@ const DialTile = memo(function DialTile({
     fit();
     if (face.showsValue) document.fonts.ready.then(fit);
   }, [tileDef, tileWidth, artScale]);
-  // The keyboard ring shows while the keyboard is in the dial, and then stands over the mark.
-  const outline = `${isMarked ? "outline-3 outline-brain-armed" : ""} ${isRinged ? "group-focus-within/dial:outline-3 group-focus-within/dial:outline-brain-accent" : ""}`;
   return (
     <button
       ref={place}
@@ -226,6 +225,7 @@ const DialTile = memo(function DialTile({
       id={optionId}
       aria-selected={isRinged}
       aria-current={isMarked || undefined}
+      {...(isMarked && { [kLitAttribute]: "" })}
       aria-label={candidateAccessibleName(candidate, editorConfig.libraries)}
       tabIndex={-1}
       data-via-conversion={candidate.viaConversion || undefined}
@@ -236,7 +236,7 @@ const DialTile = memo(function DialTile({
         width: tileWidth,
         height: tileHeight,
       }}
-      className={`absolute top-0 left-0 flex cursor-pointer flex-col items-center overflow-hidden rounded-lg border-2 px-px pt-1 pb-[3px] shadow-sm outline-offset-1 select-none hover:brightness-110 ${outline}`}
+      className={`absolute top-0 left-0 flex cursor-pointer flex-col items-center overflow-hidden rounded-lg border-2 px-px pt-1 pb-[3px] shadow-sm select-none hover:brightness-110`}
     >
       <TileCornerIcon face={face} style={{ zoom: tileWidth / 96 }} />
       {face.showsValue ? (
@@ -549,7 +549,8 @@ export function TileDial({
   return (
     <div
       ref={rootRef}
-      className="group/dial pointer-events-none relative overflow-hidden"
+      data-tile-dial=""
+      className="pointer-events-none relative overflow-hidden"
       style={{ height: layout.height }}
     >
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a pointer turns the arc; the keyboard's way is the listbox inside it */}
@@ -570,7 +571,7 @@ export function TileDial({
             r={layout.bandOuterRadius - 1}
             strokeWidth={2}
             fill="var(--color-brain-panel)"
-            className={`pointer-events-auto stroke-brain-accent/40 group-has-[[role=listbox]:focus-visible]/dial:stroke-brain-accent ${list.fits ? "" : "cursor-grab active:cursor-grabbing"}`}
+            className={`pointer-events-auto stroke-brain-accent/40 ${list.fits ? "" : "cursor-grab active:cursor-grabbing"}`}
           />
           <path ref={shelfRef} strokeWidth={layout.tileHeight + 14} className="stroke-brain-accent/20" />
           <circle

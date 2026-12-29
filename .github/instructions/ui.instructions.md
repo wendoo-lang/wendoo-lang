@@ -68,7 +68,13 @@ src/
     tile-dial-geometry.ts    The dial's size, where its tiles stand at a turn, and where a turn comes to rest
     BrainTileEditor.tsx      Placed tile: tap arms the edit point, right-click/long-press opens its menu
     TilePicker.tsx           The tile picker docked at the bottom of the rules: its bar, the dial, the search box, its keyboard and announcements
-    StripBarButton.tsx       One round icon button of the tile picker's bar
+    StripBarButton.tsx       One round icon button of the tile picker's bar and of the rule bar
+    RuleBar.tsx              The rule bar docked in the picker's place while a rule is marked: Delete, the four steps, the menu, Close
+    RuleMenu.tsx             The marked rule's menu, opened from the bar or from a rule's number
+    RuleNumber.tsx           The round handle at the head of a rule: tap, drag, long press and right-click
+    MarkedRuleContext.tsx    Which rule is marked, for the dialog and the page
+    marked-rule-steps.ts     The steps a rule can take, and those of one marking gathered into one history entry
+    rule-glide.ts            Moved rules gliding to their places, and the dial sliding away
     edit-point.ts            Edit-point positions around a placed tile, the arming each one takes, and what a gap or a placement marks
     rule-arming.ts           Arms the picker on a rule: at an edit point, a gap or a side's end, and again after each placement and each edit made past the picker
     flatten-rules.ts         A page's rules as one list, each with its nesting depth and the number its row shows, and those of them a print shows
@@ -92,6 +98,7 @@ src/
     candidate-strip-model.ts Candidate grouping, matching, ranking and suggestion order
     strip-input-model.ts     The picker's keyboard: what a key does
     hooks/
+      useKeyboardUse.ts        Whether the last input was a key, for the keyboard ring
       useTileSelection.ts      Tile selection flow + factory tile handoff
       useCandidateStrip.ts     Oracle query, offering, search and placement for the picker
 ```
@@ -258,8 +265,8 @@ clear of the picker by the scroller's `scroll-padding-bottom`, which
 `src/scroll-into-scroller.ts` reads and the browser's own scrolling obeys.
 
 A menu or a dialog a control of the rules opens carries `kEditorPopupAttribute`
-(`brain-editor/rule-elements.ts`), which is how the keyboard moving into it counts
-as staying in the rules.
+(`brain-editor/rule-elements.ts`), which is how a press or a key in it is known not
+to be meant for the marked rule.
 
 The marked tile's menu offers Duplicate through `duplicateMarked`: at Replace
 always, and at Before and After only where the position takes a literal of that
@@ -269,6 +276,24 @@ the create dialog is submitted.
 
 The picker's keys, search and announcements are described in
 `docs/devs/dial-picker.md`.
+
+### How selection looks
+
+Three signs, each with one meaning (`docs/specs/dial-picker.md`, "How selection
+looks"): a lighter ground for what holds the selection, one white line at the exact
+spot, and the accent ring where the keyboard is. Give a new control in the
+rules no selected look of its own: a focused button inside `.brain-page-frame` gets
+the ring, and `data-lit` (`kLitAttribute`) keeps it off what is lit.
+
+### The rule bar
+
+While a rule is marked the rule bar stands in the picker's dock. An edit of a whole
+rule goes through `operateRule` or `moveRule` of `PageGridContext.tsx`, whichever
+control or key asks for it, so that what is marked afterwards is settled in one
+place. Run a step of the marked rule through `MarkedRuleSteps`, never through a
+batch: while a batch is open Undo does nothing and the entry is not counted. A
+control that is to do nothing while it may hold the keyboard takes `aria-disabled`,
+not `disabled`. See `docs/devs/dial-picker.md`, "The Rule Bar".
 
 ## Color Token Contract
 
@@ -281,7 +306,9 @@ canvas and the rule cards, which are GRADIENT PAIRS and have no flat token --
 `linear-gradient` in a style prop, so `bg-brain-desk` and `bg-brain-rule` do not
 exist and resolve to nothing; `desk-shade` (the shade cast onto the desk: the
 desk's inner-edge vignette and the shadows of the tile picker's bar);
-`tile-border` and `armed`, `association-when` / `association-do` (the panels
+`rule-lit-*` / `rule-half-lit-*` (the ground of the rule holding the selection,
+and of the rules nested under a marked one); `tile-border` and `armed` (the white
+line at the exact spot of the selection), `association-when` / `association-do` (the panels
 behind the tiles of a side that belong together, alpha included: every panel
 takes the same fill, so one inside another reads stronger), `edit-mark` (what fades for a moment where a tile
 was placed, or a tile or a rule removed), `accent` / `on-accent`, `ink` and `recess`,
@@ -467,12 +494,12 @@ model events, which fire mid-drag:
 - **Person and Tool origins report; the Editor origin never does.** Standing the
   working copy up and taking it down -- the history cleared, the starting rule
   given to an empty brain -- reach no host.
-- **The unit is the history entry.** Each command, undo and redo reports once.
+- **The unit is the command or the batch.** Each command, undo and redo reports once.
   Names commit on blur or Enter and drags record at drop, so no keystroke or
   pointer move reports on its own. A batch reports once as it closes, ended or
-  aborted, and the commands it gathers report nothing -- a rule held from the
-  keyboard steps through a batch, and an assistant proposal replays through
-  one it may abort.
+  aborted, and the commands it gathers report nothing -- an assistant proposal
+  replays through one. A step of the marked rule reports as it is taken, though
+  the steps share an entry.
 - **`snapshot()` is lazy.** It reads the working copy when called, not when the
   edit was reported, so a host debouncing the stream reads the latest state.
 
@@ -496,10 +523,10 @@ depth the editor opened at, and nothing else.
 ## Edit Marks
 
 Where an edit placed or removed something, a mark shows for a moment and fades
-(`--color-brain-edit-mark`, `--brain-edit-mark-duration`): an outline around a
-placed tile, an upright bar in the gap a removed tile left, and a line across
-where a removed rule stood. It is the same whoever made the edit, is for the eye
-alone, and tells a screen reader nothing. What was removed goes at once; the bar
+(`--color-brain-edit-mark`, `--brain-edit-mark-duration`): a wash over the ground of
+a placed tile, and a soft glow in the gap a removed tile or rule left. It is never a
+line, which is the sign of the exact spot of the selection. It is the same whoever
+made the edit, is for the eye alone, and tells a screen reader nothing. What was removed goes at once; the glow
 stands in the layout that follows and takes no room in it.
 
 - `watchEditMarks` (`brain-editor/edit-marks.ts`) finds the marks by comparing
@@ -511,7 +538,7 @@ stands in the layout that follows and takes no room in it.
   `packages/core`). Where no one place is known -- several commands run at once,
   or a batch of several undone or redone -- the last of the run is taken.
 - Tiles removed side by side leave one gap. A tile that took the place of another
-  is outlined and leaves no gap. A removed rule is one line, whatever it held and
+  is washed and leaves no gap. A removed rule is one glow, whatever it held and
   whatever was nested under it; a removed page leaves none.
 - Each step of a batch counts as it lands, so a proposal the assistant replays
   step by step shows its marks one after another. An undo or redo counts for what
@@ -529,15 +556,12 @@ stands in the layout that follows and takes no room in it.
   tiles around its gap have changed, or its rule is back.
 - A mark is an attribute set directly on an element that stands already, so it
   adds no element and renders no rule card, and the end of the fade takes it off.
-  The outline is a `::before` (`data-edit-placed`) of the tile's box, not of its
-  button, which clips what it holds. The bar is an `::after` (`data-edit-gap`) of
+  The wash is a `::before` (`data-edit-placed`) of the tile's box, behind its art and
+  label. The glow is an `::after` (`data-edit-gap`) of
   what stands beside the gap: the box of the tile before it, or at the start of a
   side the tile after it or the side's end; for a rule the card above, or the card
   below or the end of the page.
-- The outline stands outside the selection's outline and the armed ring; a change
-  to either one's width or offset has to be carried to the offsets under "Edit
-  marks" in `src/ui.css`. The bar is drawn over the selection's outline and past
-  its ends, and is centred in the 4px between two tiles and between two rules.
+- The glow is centred in the 8px between two tiles and the 4px between two rules.
 
 ## Bringing an Edit into View
 

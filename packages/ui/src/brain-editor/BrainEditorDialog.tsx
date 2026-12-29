@@ -50,7 +50,7 @@ import {
 } from "../ui/dropdown-menu";
 import { Input } from "../ui/input";
 import { Slider } from "../ui/slider";
-import { ArmedTargetProvider, useArmedTargetState } from "./ArmedTargetContext";
+import { ArmedTargetProvider, type ArmedTileTarget, useArmedTargetState } from "./ArmedTargetContext";
 import { useBrainEditorConfig } from "./BrainEditorContext";
 import { BrainEditorSidePanel } from "./BrainEditorSidePanel";
 import { BrainPageEditor } from "./BrainPageEditor";
@@ -82,9 +82,9 @@ import {
   replaceBrainContent,
   watchBrainEdits,
 } from "./editor-session";
-import { decideHistoryShortcut } from "./history-shortcut";
+import { decideHistoryShortcut, kHistoryStepAttribute } from "./history-shortcut";
+import { MarkedRuleProvider, useMarkedRuleState } from "./MarkedRuleContext";
 import { takePageGridKeyboard } from "./page-grid-selection";
-import { RulePickupProvider, useRulePickupState } from "./RulePickupContext";
 import type { RuleReveal } from "./rule-reveal";
 import { kSidePanelLayoutClasses, kSidePanelRegionId, sidePanelToggleLabel } from "./side-panel";
 import { keyboardIsInTilePicker } from "./TilePicker";
@@ -218,19 +218,29 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
       return;
     }
   }, []);
-  // Armed target for the tile picker, shared with the rule and tile editors.
+  // The armed target of the tile picker and the marked rule, shared with the rule
+  // and tile editors. One of them stands at a time: arming lets the marked rule
+  // go here, and marking a rule disarms the picker in the page.
   const armedTarget = useArmedTargetState();
-  const rulePickup = useRulePickupState();
-  const disarmTileTarget = armedTarget.disarm;
+  const markedRule = useMarkedRuleState(commandHistory);
+  const { arm: armTileTarget, disarm: disarmTileTarget } = armedTarget;
+  const { letGo: letMarkedRuleGo } = markedRule;
+  const arm = useCallback(
+    (target: ArmedTileTarget) => {
+      letMarkedRuleGo();
+      armTileTarget(target);
+    },
+    [letMarkedRuleGo, armTileTarget]
+  );
+  const armedTargetController = useMemo(() => ({ ...armedTarget, arm }), [armedTarget, arm]);
 
   // The context the editor's keyboard stands in: the tile picker's own while it
   // holds the keyboard, as it reports, and the page's otherwise. A closed editor
   // stands no context at all.
   const reportModeRef = useRef(docsIntegration?.reportMode);
   reportModeRef.current = docsIntegration?.reportMode;
-  const isRuleHeld = rulePickup.pickup !== null;
-  const editorMode: EditorMode =
-    armedTarget.mode === null || isRuleHeld ? deriveEditorMode({ ruleIsHeld: isRuleHeld }) : armedTarget.mode;
+  const ruleIsMarked = markedRule.ruleId !== undefined;
+  const editorMode: EditorMode = armedTarget.mode ?? deriveEditorMode({ ruleIsMarked });
   useEffect(() => reportModeRef.current?.(isOpen ? editorMode : undefined), [isOpen, editorMode]);
   useEffect(() => () => reportModeRef.current?.(undefined), []);
   const [canUndo, setCanUndo] = useState(false);
@@ -418,8 +428,8 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
   const rulesRegion = (
     <LatchedBrainRulesRegion shownPage={shownPage}>
       {currentPageDef === undefined ? null : (
-        <ArmedTargetProvider value={armedTarget}>
-          <RulePickupProvider value={rulePickup}>
+        <ArmedTargetProvider value={armedTargetController}>
+          <MarkedRuleProvider value={markedRule}>
             <BrainPageEditor
               key={`${currentPageNumber}-${pageChangeCounter}`}
               pageDef={currentPageDef as BrainPageDef}
@@ -428,7 +438,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
               revealRule={revealRule}
               editMarks={editMarks}
             />
-          </RulePickupProvider>
+          </MarkedRuleProvider>
         </ArmedTargetProvider>
       )}
     </LatchedBrainRulesRegion>
@@ -581,11 +591,13 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
 
   // The armed target carries closures from the arming components, which are
   // remounted on a page switch or page-editor key bump. Disarm at those
-  // boundaries so a stale target never survives them.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: currentPageNumber and pageChangeCounter are intentional trigger signals
+  // boundaries so a stale target never survives them. A marked rule is let go
+  // there too, as it is where another working copy stands, keeping its steps.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the brain, currentPageNumber and pageChangeCounter are intentional trigger signals
   useEffect(() => {
     disarmTileTarget();
-  }, [currentPageNumber, pageChangeCounter, disarmTileTarget]);
+    letMarkedRuleGo();
+  }, [brainDef, currentPageNumber, pageChangeCounter, disarmTileTarget, letMarkedRuleGo]);
 
   // A structural change that deletes the armed rule invalidates the target's
   // closures; disarm when the armed rule leaves the document.
@@ -718,16 +730,13 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
   };
 
   // The history chord, wherever in the editor it is pressed. A press whose
-  // default a surface below has already prevented takes no step; every other
-  // press is decided by the mode the keyboard stands in.
-  const editorModeRef = useRef(editorMode);
-  editorModeRef.current = editorMode;
+  // default a surface below has already prevented takes no step.
   useEffect(() => {
     if (!isOpen) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
-      const step = decideHistoryShortcut(editorModeRef.current, {
+      const step = decideHistoryShortcut({
         key: e.key,
         withCommand: e.metaKey || e.ctrlKey,
         withShift: e.shiftKey,
@@ -794,16 +803,16 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
           }}
           // Escape belongs to the tile picker while the keyboard is in it, and
           // closes an open picker from anywhere else in the editor. While a rule
-          // is picked up it belongs to that rule, and the page gives it back to
-          // where it was picked up from. An open documentation panel takes it
-          // next and closes, leaving the editor open. Once nothing else claims
-          // it, it closes the editor, through the discard confirmation when a
-          // modal session holds user work.
+          // is marked it belongs to that rule, and the page puts the rule back.
+          // An open documentation panel takes it next and closes, leaving the
+          // editor open. Once nothing else claims it, it closes the editor,
+          // through the discard confirmation when a modal session holds user
+          // work.
           onEscapeKeyDown={(e) => {
             const isInDocs = isDocsOpen && !document.activeElement?.closest(`[${kEditorContentAttribute}]`);
-            if (rulePickup.pickup || (armedTarget.target && !isInDocs)) {
+            if ((ruleIsMarked || armedTarget.target) && !isInDocs) {
               e.preventDefault();
-              if (rulePickup.pickup === null && !keyboardIsInTilePicker()) disarmTileTarget();
+              if (armedTarget.target && !keyboardIsInTilePicker()) disarmTileTarget();
               return;
             }
             if (isDocsOpen) {
@@ -968,19 +977,22 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
                       <span className="w-px h-5 bg-border" aria-hidden="true" />
                     </>
                   )}
+                  {/* Undo and Redo keep the keyboard where the last step leaves them nothing to do. */}
                   <Button
-                    className="h-8 w-8 px-3 bg-secondary hover:bg-secondary/80 text-secondary-foreground rounded-md disabled:opacity-50"
+                    className="h-8 w-8 px-3 bg-secondary hover:bg-secondary/80 text-secondary-foreground rounded-md aria-disabled:cursor-default aria-disabled:opacity-50"
+                    {...{ [kHistoryStepAttribute]: "undo" }}
                     onClick={handleUndo}
-                    disabled={!canUndo}
+                    aria-disabled={!canUndo}
                     title="Undo (Ctrl/Cmd+Z)"
                     aria-label="Undo last action"
                   >
                     <Undo className="h-4 w-4" aria-hidden="true" />
                   </Button>
                   <Button
-                    className="h-8 w-8 px-3 bg-secondary hover:bg-secondary/80 text-secondary-foreground rounded-md disabled:opacity-50"
+                    className="h-8 w-8 px-3 bg-secondary hover:bg-secondary/80 text-secondary-foreground rounded-md aria-disabled:cursor-default aria-disabled:opacity-50"
+                    {...{ [kHistoryStepAttribute]: "redo" }}
                     onClick={handleRedo}
-                    disabled={!canRedo}
+                    aria-disabled={!canRedo}
                     title="Redo (Ctrl/Cmd+Shift+Z)"
                     aria-label="Redo last undone action"
                   >

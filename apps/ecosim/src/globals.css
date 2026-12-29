@@ -147,12 +147,17 @@
   --color-brain-desk-glow: transparent;
   --color-brain-rule-from: oklch(19% 0.045 262);
   --color-brain-rule-to: oklch(19% 0.045 262);
+  /* The rule holding the selection, and the rules nested under a marked one. */
+  --color-brain-rule-lit-from: oklch(38% 0.075 262);
+  --color-brain-rule-lit-to: oklch(38% 0.075 262);
+  --color-brain-rule-half-lit-from: oklch(29% 0.055 262);
+  --color-brain-rule-half-lit-to: oklch(29% 0.055 262);
   /* Candidate offering: a raised tray, clear of both the desk and its own cards. */
   --color-brain-panel: oklch(32% 0.05 262);
   /* Panels behind the tiles that belong together: violet on WHEN, blue on DO. */
   --color-brain-association-when: rgba(128, 70, 255, 0.27);
   --color-brain-association-do: rgba(38, 104, 255, 0.27);
-  --color-brain-armed: oklch(92% 0.012 262);
+  --color-brain-armed: oklch(97% 0.008 262);
   /* Editor accent, and the ink read on top of it: the app's blue. */
   --color-brain-accent: oklch(76% 0.15 258);
   --color-brain-on-accent: #000;

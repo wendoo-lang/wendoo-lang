@@ -17,6 +17,7 @@ import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import { availableTriggerModes } from "@wendoo/core/brain/language-service";
 import { BrainDef, type BrainPageDef, type BrainRuleDef } from "@wendoo/core/brain/model";
 import {
+  decideMarkedRuleKey,
   decidePageGridKey,
   decidePageKey,
   kAppendRuleCell,
@@ -411,25 +412,17 @@ describe("who the arrow keys belong to", () => {
     return { rules, rows, cursor: cursorAt(rows, { kind: "handle", ruleId: rules[1].ruleId() }) };
   }
 
-  test("with no rule held the arrows move the selection", () => {
+  test("the arrows move the selection", () => {
     const { rows, cursor } = handleCursor();
     for (const key of ["ArrowUp", "ArrowDown", "ArrowRight"]) {
-      assert.equal(decidePageKey(rows, cursor, onCell(key), undefined).kind, "select");
+      assert.equal(decidePageKey(rows, cursor, onCell(key)).kind, "select");
     }
   });
 
-  test("with a rule held the same arrows move that rule and the selection stays put", () => {
-    const { rules, rows, cursor } = handleCursor();
-    const held = rules[1].ruleId();
-    for (const [key, direction] of arrowMoves) {
-      assert.deepEqual(decidePageKey(rows, cursor, onCell(key), held), { kind: "move-rule", ruleId: held, direction });
-    }
-  });
-
-  test("with no rule held the modified arrows move the rule the selection stands on", () => {
+  test("the modified arrows move the rule the selection stands on", () => {
     const { rules, rows, cursor } = handleCursor();
     for (const [key, direction] of arrowMoves) {
-      assert.deepEqual(decidePageKey(rows, cursor, onCell(key, true), undefined), {
+      assert.deepEqual(decidePageKey(rows, cursor, onCell(key, true)), {
         kind: "move-rule",
         ruleId: rules[1].ruleId(),
         direction,
@@ -444,7 +437,7 @@ describe("who the arrow keys belong to", () => {
       { kind: "append", ruleId: rules[2].ruleId(), side: RuleSide.When },
       { kind: "trigger", ruleId: rules[2].ruleId() },
     ] satisfies PageGridCell[]) {
-      assert.deepEqual(decidePageKey(rows, cursorAt(rows, cell), onCell("ArrowUp", true), undefined), {
+      assert.deepEqual(decidePageKey(rows, cursorAt(rows, cell), onCell("ArrowUp", true)), {
         kind: "move-rule",
         ruleId: rules[2].ruleId(),
         direction: "up",
@@ -457,7 +450,7 @@ describe("who the arrow keys belong to", () => {
     const capsule = cursorAt(rows, { kind: "trigger", ruleId: rules[1].ruleId() });
 
     for (const key of ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]) {
-      assert.equal(decidePageKey(rows, capsule, onCell(key), undefined).kind, "select");
+      assert.equal(decidePageKey(rows, capsule, onCell(key)).kind, "select");
     }
   });
 
@@ -470,7 +463,7 @@ describe("who the arrow keys belong to", () => {
 
     assert.equal(triggerSwitchState(rules[1].trigger(), availableTriggerModes(rules[1])), "invalid");
     for (const key of ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]) {
-      assert.equal(decidePageKey(rows, capsule, onCell(key), undefined).kind, "select");
+      assert.equal(decidePageKey(rows, capsule, onCell(key)).kind, "select");
     }
   });
 
@@ -478,14 +471,14 @@ describe("who the arrow keys belong to", () => {
     const { rows } = handleCursor();
     const appendRule = cursorAt(rows, kAppendRuleCell);
     for (const [key] of arrowMoves) {
-      assert.deepEqual(decidePageKey(rows, appendRule, onCell(key, true), undefined), { kind: "consume" });
+      assert.deepEqual(decidePageKey(rows, appendRule, onCell(key, true)), { kind: "consume" });
     }
   });
 
   test("a step the rule cannot take is refused by the capabilities the move reads", () => {
     const { rules, rows } = handleCursor();
     const first = cursorAt(rows, { kind: "handle", ruleId: rules[0].ruleId() });
-    assert.deepEqual(decidePageKey(rows, first, onCell("ArrowUp", true), undefined), {
+    assert.deepEqual(decidePageKey(rows, first, onCell("ArrowUp", true)), {
       kind: "move-rule",
       ruleId: rules[0].ruleId(),
       direction: "up",
@@ -501,32 +494,77 @@ describe("who the arrow keys belong to", () => {
     );
   });
 
-  test("Enter sets the held rule down and Escape gives it back", () => {
-    const { rules, rows, cursor } = handleCursor();
-    assert.deepEqual(decidePageKey(rows, cursor, onCell("Enter"), rules[1].ruleId()), { kind: "drop" });
-    assert.deepEqual(decidePageKey(rows, cursor, onCell("Escape"), rules[1].ruleId()), { kind: "cancel" });
-  });
-
-  test("neither key does anything with no rule held", () => {
+  test("Enter and Escape do nothing", () => {
     const { rows, cursor } = handleCursor();
     for (const key of ["Enter", "Escape"]) {
-      assert.equal(decidePageKey(rows, cursor, onCell(key), undefined).kind, "inert");
+      assert.equal(decidePageKey(rows, cursor, onCell(key)).kind, "inert");
     }
   });
 
-  test("a held rule leaves every other key alone, the insertion chord included", () => {
-    const { rules, rows, cursor } = handleCursor();
-    for (const press of [onCell("Delete"), onCell("c", true), onCell("Enter", true), onCell("a")]) {
-      assert.equal(decidePageKey(rows, cursor, press, rules[1].ruleId()).kind, "inert");
-    }
-  });
-
-  test("a key arriving from inside a cell reaches neither the held rule nor the selection", () => {
-    const { rules, rows, cursor } = handleCursor();
+  test("a key arriving from inside a cell reaches no selection and no rule", () => {
+    const { rows, cursor } = handleCursor();
     for (const withCommand of [false, true]) {
       const inside: PageGridKeyPress = { key: "ArrowUp", withCommand, placement: "inside-cell" };
-      assert.equal(decidePageKey(rows, cursor, inside, rules[1].ruleId()).kind, "inert");
-      assert.equal(decidePageKey(rows, cursor, inside, undefined).kind, "inert");
+      assert.equal(decidePageKey(rows, cursor, inside).kind, "inert");
+    }
+  });
+});
+
+describe("the keys of the marked rule", () => {
+  const press = (key: string, withCommand = false) => ({ key, withCommand });
+  const places = ["number", "bar"] as const;
+
+  test("the arrows step it from its number and from the bar, with the modifier or without", () => {
+    const steps = [
+      ["ArrowUp", "up"],
+      ["ArrowDown", "down"],
+      ["ArrowLeft", "outdent"],
+      ["ArrowRight", "indent"],
+    ] as const;
+    for (const on of places) {
+      for (const [key, direction] of steps) {
+        assert.deepEqual(decideMarkedRuleKey(press(key), on), { kind: "step", direction });
+        assert.deepEqual(decideMarkedRuleKey(press(key, true), on), { kind: "step", direction });
+      }
+    }
+  });
+
+  test("the editing keys operate on the whole rule, a paste and a new rule going below it", () => {
+    const operations = [
+      [press("Delete"), "delete"],
+      [press("Backspace"), "delete"],
+      [press("c", true), "copy"],
+      [press("x", true), "cut"],
+      [press("v", true), "paste-below"],
+      [press("Enter", true), "insert-below"],
+    ] as const;
+    for (const on of places) {
+      for (const [pressed, operation] of operations) {
+        assert.deepEqual(decideMarkedRuleKey(pressed, on), { kind: "operate", operation });
+      }
+    }
+  });
+
+  test("Escape puts it back", () => {
+    for (const on of places) assert.deepEqual(decideMarkedRuleKey(press("Escape"), on), { kind: "put-back" });
+  });
+
+  test("Enter and Space let it go from its number, and are the control's own on the bar", () => {
+    for (const key of ["Enter", " "]) {
+      assert.deepEqual(decideMarkedRuleKey(press(key), "number"), { kind: "let-go" });
+      assert.equal(decideMarkedRuleKey(press(key), "bar"), undefined);
+    }
+  });
+
+  test("a held key repeats a step and nothing else", () => {
+    const held = (key: string) => decideMarkedRuleKey({ key, withCommand: false, isRepeat: true }, "number");
+    assert.deepEqual(held("ArrowDown"), { kind: "step", direction: "down" });
+    for (const key of ["Delete", "Enter", " ", "Escape"]) assert.deepEqual(held(key), { kind: "none" });
+  });
+
+  test("Tab and typed characters are left to the browser", () => {
+    for (const on of places) {
+      for (const key of ["Tab", "a"]) assert.equal(decideMarkedRuleKey(press(key), on), undefined);
     }
   });
 });

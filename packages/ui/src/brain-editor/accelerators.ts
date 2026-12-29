@@ -1,4 +1,4 @@
-import type { EditorMode } from "./editor-mode";
+import { type EditorMode, kEditorModes } from "./editor-mode";
 
 /**
  * Which platform's names a chord's modifiers are drawn with. `mac` draws them
@@ -140,9 +140,6 @@ const arrowChordBinding: AcceleratorBinding = { kind: "chord", modifiers: ["comm
 /** Every mode the keyboard stands in while it is in the tile picker. */
 const armedModes: readonly EditorMode[] = ["tray-armed", "tray-filtering"];
 
-/** Every mode the editor's command history is stepped from. */
-const historyModes: readonly EditorMode[] = ["grid-selection", "tray-armed", "tray-filtering"];
-
 /**
  * Every documented accelerator of the brain editor, filtered to the live set by
  * {@link acceleratorsForMode}.
@@ -151,7 +148,7 @@ export const kAcceleratorContributions: readonly AcceleratorContribution[] = [
   // -- The editor's history ------------------------------------------------
   {
     id: "history-undo",
-    when: historyModes,
+    when: kEditorModes,
     label: "Undo",
     note: "Works from anywhere in the editor.",
     bindings: [{ kind: "chord", modifiers: ["command"], keys: ["z"] }],
@@ -159,7 +156,7 @@ export const kAcceleratorContributions: readonly AcceleratorContribution[] = [
   },
   {
     id: "history-redo",
-    when: historyModes,
+    when: kEditorModes,
     label: "Redo",
     bindings: [
       { kind: "chord", modifiers: ["command", "shift"], keys: ["Z"] },
@@ -181,7 +178,7 @@ export const kAcceleratorContributions: readonly AcceleratorContribution[] = [
     id: "grid-open-cell",
     when: ["grid-selection"],
     label: "Activate",
-    note: "On a rule's number it picks the rule up.",
+    note: "On a rule's number it marks the rule, which opens the rule bar.",
     bindings: [{ kind: "chord", keys: ["Enter", " "] }],
     claims: [key("Enter"), key(" ")],
   },
@@ -225,10 +222,10 @@ export const kAcceleratorContributions: readonly AcceleratorContribution[] = [
     claims: [{ kind: "browser", key: "Tab" }],
   },
   {
-    id: "tile-menu-gesture",
-    when: ["grid-selection"],
-    label: "Tile menu",
-    note: "On a touch screen a long press is meant to do the same, but that has not been exercised here, so treat it as unverified.",
+    id: "menu-gesture",
+    when: ["grid-selection", "rule-marked"],
+    label: "Menu of a tile, or of a rule from its number",
+    note: "On a touch screen a long press does the same.",
     bindings: [
       { kind: "gesture", chip: "Right-click" },
       { kind: "gesture", chip: "Long press" },
@@ -236,33 +233,60 @@ export const kAcceleratorContributions: readonly AcceleratorContribution[] = [
     claims: [{ kind: "pointer" }],
   },
 
-  // -- A rule picked up ----------------------------------------------------
+  // -- A marked rule --------------------------------------------------------
   {
-    id: "held-step-rule",
-    when: ["rule-held"],
+    id: "marked-step-rule",
+    when: ["rule-marked"],
     label: "Move rule",
-    note: "Up and down past its neighbours, right to tuck it under the rule above, left to bring it back out. Its children travel with it.",
+    note: "Up and down past its neighbours, right to tuck it under the rule above, left to bring it back out. Its nested rules move with it.",
     bindings: [arrowBinding, arrowChordBinding],
     claims: [...arrowKeys, ...arrowChords],
   },
   {
-    id: "held-drop-rule",
-    when: ["rule-held"],
-    label: "Drop rule",
-    note: "Every step it took becomes one undo.",
-    bindings: [{ kind: "chord", keys: ["Enter"] }],
-    claims: [key("Enter")],
+    id: "marked-let-go",
+    when: ["rule-marked"],
+    label: "Leave the rule here",
+    note: "From the rule's number. Every step it took becomes one undo.",
+    bindings: [{ kind: "chord", keys: ["Enter", " "] }],
+    claims: [key("Enter"), key(" ")],
   },
   {
-    id: "held-cancel-rule",
-    when: ["rule-held"],
-    label: "Cancel move",
-    note: "Nothing is left to undo, and the change before it stays where it is.",
-    bindings: [
-      { kind: "chord", keys: ["Escape"] },
-      { kind: "chord", modifiers: ["command"], keys: ["z"] },
-    ],
-    claims: [key("Escape"), chord("z")],
+    id: "marked-put-back",
+    when: ["rule-marked"],
+    label: "Put the rule back",
+    note: "Takes back the steps since the rule was marked, and closes the rule bar.",
+    bindings: [{ kind: "chord", keys: ["Escape"] }],
+    claims: [key("Escape")],
+  },
+  {
+    id: "marked-delete-rule",
+    when: ["rule-marked"],
+    label: "Delete rule",
+    note: "Its nested rules go with it.",
+    bindings: [{ kind: "chord", keys: ["Delete", "Backspace"] }],
+    claims: [key("Delete"), key("Backspace")],
+  },
+  {
+    id: "marked-clipboard",
+    when: ["rule-marked"],
+    label: "Copy, Cut, Paste below",
+    bindings: [{ kind: "chord", modifiers: ["command"], keys: ["c", "x", "v"] }],
+    claims: [chord("c"), chord("x"), chord("v")],
+  },
+  {
+    id: "marked-insert-rule",
+    when: ["rule-marked"],
+    label: "New rule below",
+    bindings: [{ kind: "chord", modifiers: ["command"], keys: ["Enter"] }],
+    claims: [chord("Enter")],
+  },
+  {
+    id: "marked-tab-to-bar",
+    when: ["rule-marked"],
+    label: "Go to the rule bar",
+    note: "There, Enter and Space press the button.",
+    bindings: [{ kind: "chord", keys: ["Tab"] }],
+    claims: [{ kind: "browser", key: "Tab" }],
   },
 
   // -- The tile picker -----------------------------------------------------
@@ -319,7 +343,7 @@ export const kAcceleratorContributions: readonly AcceleratorContribution[] = [
     id: "picker-delete-tile",
     when: ["tray-armed"],
     label: "Delete tile",
-    note: "The ringed tile of the rule, in one undoable step. While the search box is open, both keys belong to the text in it.",
+    note: "The lit tile of the rule, in one undoable step. While the search box is open, both keys belong to the text in it.",
     bindings: [{ kind: "chord", keys: ["Delete", "Backspace"] }],
     claims: [key("Delete"), key("Backspace")],
   },

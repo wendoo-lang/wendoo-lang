@@ -1,6 +1,6 @@
 import { RuleSide } from "@wendoo/core/brain";
 import { createContext, useContext } from "react";
-import type { RuleCellDescriptor, RuleMoveDirection } from "./page-grid-model";
+import type { RuleCellDescriptor, RuleMoveDirection, RuleOperation } from "./page-grid-model";
 
 /**
  * What the page's selection grid offers the rules it is assembled from. The cell
@@ -23,16 +23,20 @@ export interface PageGridBinding {
   readonly ruleToArm: string | undefined;
   /** Asks that the tile picker open on `ruleId`, or gives the request back with undefined. */
   requestRuleArming(ruleId: string | undefined): void;
+  /** Marks `ruleId`, which opens the rule bar on it, or lets the marked rule go with undefined. */
+  markRule(ruleId: string | undefined): void;
+  /** Marks `ruleId` unless it is marked already, and opens its menu at `point` of the window. */
+  openRuleMenu(ruleId: string, point: { readonly x: number; readonly y: number }): void;
   /**
-   * Picks `ruleId` up: the arrow keys then move that rule until it is set down
-   * or given back. Does nothing while another rule is already held.
+   * Carries out `operation` on the rule `ruleId` and reads it out. On the marked
+   * rule it settles which rule is marked afterwards; on any other it marks none.
    */
-  grabRule(ruleId: string): void;
+  operateRule(ruleId: string, operation: RuleOperation): void;
   /**
    * Takes `ruleId` one step in `direction` and reads the step out, leaving the
-   * rule where it stands when the model refuses that step. A step of the rule
-   * the page has picked up joins the batch that pick-up opened; every other step
-   * is a history entry of its own.
+   * rule where it stands when the model refuses that step. The steps of the
+   * marked rule gather into one history entry; every other step is an entry of
+   * its own.
    */
   moveRule(ruleId: string, direction: RuleMoveDirection): void;
   /**
@@ -42,7 +46,7 @@ export interface PageGridBinding {
    */
   cycleTrigger(ruleId: string): void;
   /**
-   * The element the tile picker stands in, at the bottom of the rules and over
+   * The element the tile picker and the rule bar stand in, at the bottom of the rules and over
    * them. Null until the page has mounted it.
    */
   readonly pickerDock: HTMLElement | null;

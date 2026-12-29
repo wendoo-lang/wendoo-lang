@@ -41,8 +41,8 @@ function documentPageHideSource(): PageHideSource {
 
 /**
  * Count the edits made through `history` in bursts and report each burst as
- * one `brain.edits` event through `telemetry`. A burst counts each entry the
- * user or a tool call adds (a batch once, as it closes) and each undo either of
+ * one `brain.edits` event through `telemetry`. A burst counts each command the
+ * user or a tool call runs (a batch once, as it closes) and each undo either of
  * them runs; editor-origin changes, redos, clears and discarded batches count
  * nothing. It is reported when {@link kEditBurstIdleMs} pass with no counted
  * change, when the page is hidden, or on dispose; one counting nothing is not.

@@ -1,8 +1,29 @@
 import { RuleSide, type Span } from "@wendoo/core/brain";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { kAssociationPanelLayer, kRuleContentLayer } from "./editor-layers";
 import { kAssociationPanelAttribute } from "./rule-elements";
 import { kTileRowHeight } from "./tile-size";
+
+interface EditPointCaretProps {
+  /** The gap the caret stands in, by the index of the tile after it. */
+  gap: number;
+  /** Where in its positioned parent the caret stands, and how far up and down it reaches. */
+  className: string;
+  style?: CSSProperties;
+}
+
+/** The caret: one white bar in the gap the next tile goes in, out of flow so that nothing moves for it. */
+export function EditPointCaret({ gap, className, style }: EditPointCaretProps) {
+  return (
+    <div
+      data-edit-point-caret={gap}
+      // A forced palette drops every ground but one named by a system color.
+      className={`pointer-events-none absolute w-1 rounded-full bg-brain-armed forced-colors:bg-[CanvasText] ${className} ${kRuleContentLayer}`}
+      style={style}
+      aria-hidden="true"
+    />
+  );
+}
 
 interface SideTilesProps {
   /** The side the tiles stand on, whose hue the panels take. */
@@ -48,11 +69,10 @@ export function SideTiles({ side, tileCount, associations, caretGap, children }:
       ))}
       {children}
       {caretGap !== undefined && (
-        <div
-          data-edit-point-caret={caretGap}
-          className={`pointer-events-none absolute -inset-y-2 w-1 rounded-full bg-brain-armed ring-2 ring-brain-accent ${caretGap < tileCount ? "-left-1.5" : "-right-1.5"} ${kRuleContentLayer}`}
+        <EditPointCaret
+          gap={caretGap}
+          className={`-inset-y-2 ${caretGap < tileCount ? "-left-1.5" : "-right-1.5"}`}
           style={{ gridRow: 1, gridColumn: Math.min(caretGap, tileCount - 1) + 1 }}
-          aria-hidden="true"
         />
       )}
     </div>

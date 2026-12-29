@@ -21,7 +21,6 @@ import {
   DeleteRuleCommand,
   IndentRuleCommand,
   InsertTileCommand,
-  MoveRuleDownCommand,
   MoveRuleUpCommand,
   OutdentRuleCommand,
   PasteRulesCommand,
@@ -40,6 +39,7 @@ import {
   watchEditMarks,
 } from "./edit-marks";
 import { replaceBrainContent } from "./editor-session";
+import { MarkedRuleSteps } from "./marked-rule-steps";
 import { copyRuleToClipboard, deserializeAllRulesFromClipboard } from "./rule-clipboard";
 import { makeActuator, makeBrain, makeSensor } from "./test-only-rule-fixtures";
 import { EditPlacedLiteralCommand } from "./tile-menu-model";
@@ -253,16 +253,17 @@ describe("marks an edit reports", () => {
     assert.deepEqual(await marksOf(replace), ["+when:0"]);
   });
 
-  test("a rule held from the keyboard reports nothing as it moves, is set down, or is given back", async () => {
+  test("the marked rule reports nothing as it steps and as its steps are taken back", async () => {
     const { pageDef, ruleDef, history, marksOf } = watchedPage();
-    for (const release of [() => history.endBatch(), () => history.abortBatch()]) {
-      history.beginBatch("Move rule");
-      const from = pageDef.children().indexOf(ruleDef);
-      const step = from === 0 ? new MoveRuleDownCommand(ruleDef) : new MoveRuleUpCommand(ruleDef);
-      assert.equal(await marksOf(() => history.executeCommand(step)), undefined);
-      assert.notEqual(pageDef.children().indexOf(ruleDef), from);
-      assert.equal(await marksOf(release), undefined);
+    const steps = new MarkedRuleSteps(history);
+    const place = () => pageDef.children().indexOf(ruleDef);
+    const from = place();
+    for (const direction of ["down", "up", "down"] as const) {
+      assert.equal(await marksOf(() => steps.take(ruleDef, direction)), undefined);
     }
+    assert.notEqual(place(), from);
+    assert.equal(await marksOf(() => steps.takeBack()), undefined);
+    assert.equal(place(), from);
   });
 
   test("a batch opened after a literal was edited in place reports its steps", async () => {

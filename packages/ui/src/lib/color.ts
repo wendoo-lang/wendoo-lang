@@ -74,6 +74,17 @@ export function adjustColor(hex: string, percent: number): string {
   return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
 }
 
+/** Mix `share` (0 to 1) of the hex color `other` into `hex`, channel by channel. */
+export function mixColor(hex: string, other: string, share: number): string {
+  const channels = (color: string) => {
+    const num = Number.parseInt(color.replace("#", ""), 16);
+    return [(num >> 16) & 0xff, (num >> 8) & 0xff, num & 0xff];
+  };
+  const mixed = channels(other);
+  const [r, g, b] = channels(hex).map((channel, index) => Math.round(channel + (mixed[index] - channel) * share));
+  return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
+}
+
 /**
  * Adjust a hex color's saturation by a percentage (-1 to +1), preserving its
  * hue and lightness. A positive percent saturates; a negative percent mutes

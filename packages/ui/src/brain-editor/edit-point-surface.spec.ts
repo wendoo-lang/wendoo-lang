@@ -2,7 +2,7 @@
  * Pins the edit point's rendered surface: the position pivot and the menu
  * control, which stand at every armed position and are disabled on an empty
  * side, the pivot marking the armed position, each of its segments naming
- * itself, and in the rule the ring on the marked tile at every position and the
+ * itself, and in the rule the lit marked tile at every position and the
  * caret over the gap the next tile goes in.
  *
  * Structural assertions only: every value asserted here is a role, a state
@@ -23,6 +23,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { type ArmedTargetController, ArmedTargetProvider, type ArmedTileTarget } from "./ArmedTargetContext";
 import { type BrainEditorConfig, BrainEditorProvider } from "./BrainEditorContext";
 import { BrainRuleEditor } from "./BrainRuleEditor";
+import { kLitAttribute } from "./rule-elements";
 import {
   makeActuator as makeActuatorTile,
   makeBrain as makeRuleBrain,
@@ -275,7 +276,7 @@ describe("the position pivot", () => {
     assert.equal(countOf(markup, `id="${describedBy}"`), 1);
   });
 
-  test("the marked tile is ringed at every position, and a caret stands where no add-tile button marks the place", () => {
+  test("the marked tile is lit at every position, and one sign shows where the next tile lands", () => {
     const { ruleDef } = makeBrain([makeSensor("mark-a"), makeSensor("mark-b")], []);
     const at = (mode: "insert" | "replace" | "append", tileIndex?: number): string =>
       renderRuleCard(ruleDef, {
@@ -287,14 +288,27 @@ describe("the position pivot", () => {
         onTileSelected: () => {},
       });
     const caret = (markup: string) => attributeOf(markup, "data-edit-point-caret=", "data-edit-point-caret");
+    /** For each placed tile, in order, whether its button holds `sign`. */
+    const tilesWith = (markup: string, sign: string) =>
+      [...markup.matchAll(/<button[^>]*data-scrollable[^>]*>/g)].map((match) => match[0].includes(sign));
+    const line = "ring-brain-armed";
+
+    for (const markup of [at("insert", 1), at("replace", 1), at("append")]) {
+      assert.deepEqual(tilesWith(markup, kLitAttribute), [false, true]);
+    }
     assert.equal(caret(at("insert", 1)), "1", "before the marked tile");
-    assert.equal(caret(at("replace", 1)), undefined, "none at the tile's own place");
-    assert.equal(caret(at("append")), undefined, "none where the add-tile button stands");
-    /** How many placed tiles wear the ring painted in `token`. */
-    const ringed = (markup: string, token: string) =>
-      [...markup.matchAll(/<button[^>]*data-scrollable[^>]*>/g)].filter((match) => match[0].includes(token)).length;
-    assert.equal(ringed(at("replace", 1), "ring-brain-armed"), 1);
-    assert.equal(ringed(at("insert", 1), "ring-brain-accent"), 1);
-    assert.equal(ringed(at("append"), "ring-brain-accent"), 1);
+    assert.equal(caret(at("append")), "2", "at the side's end, beside the add-tile button");
+    assert.equal(caret(at("replace", 1)), undefined, "none where the tile itself is replaced");
+    assert.deepEqual(tilesWith(at("replace", 1), line), [false, true]);
+    assert.deepEqual(tilesWith(at("insert", 1), line), [false, false]);
+    assert.deepEqual(tilesWith(at("append"), line), [false, false]);
+  });
+
+  test("an empty side holds the caret at its one position, and the other side none", () => {
+    const { ruleDef } = makeBrain([], []);
+    const target: ArmedTileTarget = { ruleDef, side: RuleSide.Do, mode: "append", onTileSelected: () => {} };
+    const markup = renderRuleCard(ruleDef, target);
+    assert.equal(countOf(markup, "data-edit-point-caret="), 1);
+    assert.ok(markup.indexOf("data-edit-point-caret=") > markup.indexOf(`data-side-end="${RuleSide.Do}"`));
   });
 });
