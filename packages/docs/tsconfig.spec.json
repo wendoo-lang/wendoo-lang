@@ -3,6 +3,8 @@
   "compilerOptions": {
     "types": ["node"]
   },
-  "include": ["src"],
+  /* A spec's JSX is transformed under these options only where the file is included, so a
+     component of the shared UI package that a spec renders is listed too. */
+  "include": ["src", "../ui/src/brain-editor/SideTiles.tsx"],
   "exclude": ["node_modules"]
 }

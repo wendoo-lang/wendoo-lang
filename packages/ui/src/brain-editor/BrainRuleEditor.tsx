@@ -67,7 +67,7 @@ import {
   type PlacedTile,
   type TileGap,
 } from "./edit-point";
-import { kAssociationPanelLayer, kGrabbedRuleMarkerLayer, kRuleChromeLayer, kRuleContentLayer } from "./editor-layers";
+import { kGrabbedRuleMarkerLayer, kRuleChromeLayer, kRuleContentLayer } from "./editor-layers";
 import { useCandidateStrip } from "./hooks/useCandidateStrip";
 import { useTileSelection } from "./hooks/useTileSelection";
 import { literalNameBase, literalWord, takenLiteralNamesAround, unusedNumberedName } from "./literal-naming";
@@ -87,7 +87,7 @@ import { useRuleDragController } from "./RuleDragContext";
 import { useRulePickup } from "./RulePickupContext";
 import { useRuleSelection } from "./RuleSelectionContext";
 import { copyRuleToClipboard, deserializeAllRulesFromClipboard, hasRuleInClipboard } from "./rule-clipboard";
-import { kAssociationPanelAttribute, kSideEndAttribute } from "./rule-elements";
+import { kSideEndAttribute } from "./rule-elements";
 import {
   kRuleMoveMarkerCorners,
   kRuleMoveMarkerShape,
@@ -95,6 +95,7 @@ import {
   ruleMoveMarkerOverlayViewBox,
   ruleMoveMarkerPath,
 } from "./rule-move-marker";
+import { SideTiles } from "./SideTiles";
 import {
   applyBrokenTileBadges,
   buildNodeMap,
@@ -110,6 +111,7 @@ import {
 } from "./tile-clipboard";
 import { editLiteralValue, type LiteralValueEditor } from "./tile-menu-model";
 import { positionOffersTile, sideOffersAppendedTile } from "./tile-offering";
+import { kTileRowMinHeight } from "./tile-size";
 import { triggerModeLabel, triggerSwitchName, triggerSwitchState } from "./trigger-mode";
 
 /** Surface, hover, ink, and border of the rule row's round pills: the rule handle and each side's add-tile button. */
@@ -952,30 +954,11 @@ function BrainRuleEditorCard({
     performOperation(operation);
   };
 
-  /**
-   * The tiles of `side` on the row's baseline, with the panels behind those that
-   * belong together; nothing for a side holding no tile. The box is as tall as
-   * the tallest tile whatever it holds. Each tile stands in a grid column of its
-   * own, and a panel, laid out of flow, spans the columns of its tiles.
-   */
+  /** The tiles of `side`, with the panels behind those that belong together. */
   const sideTiles = (side: RuleSide, badges: ReadonlyMap<number, TileBadge>) => {
     const tiles = ruleDef.side(side).tiles().toArray();
-    if (tiles.length === 0) return null;
-    const panelFill = side === RuleSide.When ? "bg-brain-association-when" : "bg-brain-association-do";
     return (
-      <div
-        className="relative mx-1 grid h-27 shrink-0 gap-x-2"
-        style={{ gridTemplateColumns: `repeat(${tiles.length}, auto)` }}
-      >
-        {storedAssociationSpans(ruleDef, side).map(({ from, to }) => (
-          <div
-            key={`panel-${from}-${to}`}
-            {...{ [kAssociationPanelAttribute]: "" }}
-            className={`pointer-events-none absolute -inset-x-1 -inset-y-1.75 rounded-xl ${panelFill} ${kAssociationPanelLayer}`}
-            style={{ gridRow: 1, gridColumn: `${from + 1} / ${to + 1}` }}
-            aria-hidden="true"
-          />
-        ))}
+      <SideTiles side={side} tileCount={tiles.length} associations={storedAssociationSpans(ruleDef, side)}>
         {tiles.map((tileDef, idx) => (
           <BrainTileEditor
             // biome-ignore lint/suspicious/noArrayIndexKey: tiles have no stable IDs
@@ -990,7 +973,7 @@ function BrainRuleEditorCard({
             armEditPoint={(position) => armTileEditPoint(side, idx, position)}
           />
         ))}
-      </div>
+      </SideTiles>
     );
   };
 
@@ -1016,7 +999,7 @@ function BrainRuleEditorCard({
       >
         {/* As tall as a sensor or actuator tile whatever it holds, so placing one
             leaves the rule's height as it is. */}
-        <div className="flex min-h-27 flex-1 items-end gap-1">
+        <div className={`flex ${kTileRowMinHeight} flex-1 items-end gap-1`}>
           {/* this button is the rule handle */}
           <button
             type="button"

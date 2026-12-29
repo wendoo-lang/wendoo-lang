@@ -65,8 +65,11 @@ src/
   factory stands for it.
 - **Tile chrome**: `DocsRule.tsx` draws its own read-only tile and rule chrome, but
   from the same source as the editor -- the `--color-brain-*` tokens, which it picks
-  up by inheritance from whichever host app renders it, and the shared derivation in
-  `@wendoo/ui/brain-editor/tile-visual-utils`. See the color token contract
+  up by inheritance from whichever host app renders it, the shared derivation in
+  `@wendoo/ui/brain-editor/tile-visual-utils`, the tile sizes of
+  `@wendoo/ui/brain-editor/tile-size`, and the panels behind the tiles that
+  belong together, which `BrainCodeBlock.tsx` reads from core's own parse of
+  each side. See the color token contract
   in `ui.instructions.md`.
 
 ## Tab Taxonomy -- Three Collections and the Keyboard Category

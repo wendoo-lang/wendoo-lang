@@ -1,6 +1,7 @@
 import { type IBrainTileDef, type ITileCatalog, RuleSide, type RuleTriggerMode } from "@wendoo/core/brain";
 import type { TileCatalog } from "@wendoo/core/brain/tiles";
 import { createDefaultLocalizer } from "@wendoo/core/localization";
+import { kActionTileSize, placedTileSize, tileScaleStyle } from "@wendoo/ui/brain-editor/tile-size";
 import { kDefaultTileHue } from "@wendoo/ui/brain-editor/tile-visual-utils";
 import { triggerModeLabel } from "@wendoo/ui/brain-editor/trigger-mode";
 import type { TileVisual } from "@wendoo/ui/brain-editor/types";
@@ -41,7 +42,7 @@ function PrintTileChip({ tileDef, side }: PrintTileChipProps) {
   const baseColor = (side === RuleSide.When ? visual?.colorDef?.when : visual?.colorDef?.do) || kDefaultTileHue;
 
   return (
-    <div className="docs-print-tile" style={{ borderColor: baseColor }}>
+    <div className="docs-print-tile" style={{ ...tileScaleStyle(placedTileSize(tileDef)), borderColor: baseColor }}>
       {iconUrl && <img src={iconUrl} alt="" className="docs-print-tile-icon" aria-hidden="true" />}
       <span className="docs-print-tile-label">{label}</span>
     </div>
@@ -56,7 +57,6 @@ function PrintTileChip({ tileDef, side }: PrintTileChipProps) {
 const kPrintLocalizer = createDefaultLocalizer();
 
 interface PrintRuleRowProps {
-  comment?: string;
   trigger: RuleTriggerMode;
   whenTiles: IBrainTileDef[];
   doTiles: IBrainTileDef[];
@@ -64,11 +64,12 @@ interface PrintRuleRowProps {
   lineNumber: number;
 }
 
-function PrintRuleRow({ comment, trigger, whenTiles, doTiles, depth, lineNumber }: PrintRuleRowProps) {
+function PrintRuleRow({ trigger, whenTiles, doTiles, depth, lineNumber }: PrintRuleRowProps) {
   return (
     <div className="docs-print-rule" style={{ marginLeft: `${depth * 24}px` }}>
-      {comment && <div className="docs-print-rule-comment">{comment}</div>}
-      <div className="docs-print-rule-number">{lineNumber}</div>
+      <div className="docs-print-rule-number" style={tileScaleStyle(kActionTileSize)}>
+        {lineNumber}
+      </div>
       <div className="docs-print-chip docs-print-chip-when">
         {triggerModeLabel(trigger, kPrintLocalizer).toUpperCase()}
       </div>
@@ -92,7 +93,6 @@ function PrintRuleRow({ comment, trigger, whenTiles, doTiles, depth, lineNumber 
 // ---------------------------------------------------------------------------
 
 interface FlatPrintRule {
-  comment?: string;
   trigger: RuleTriggerMode;
   whenTiles: IBrainTileDef[];
   doTiles: IBrainTileDef[];
@@ -112,7 +112,6 @@ function flattenFenceRules(
   let line = startLine;
   for (const rule of rules) {
     result.push({
-      comment: rule.comment,
       trigger: brainFenceRuleTrigger(rule),
       whenTiles: resolveBrainFenceTiles(rule.when ?? [], tileCatalog, localCatalog),
       doTiles: resolveBrainFenceTiles(rule.do ?? [], tileCatalog, localCatalog),
@@ -159,7 +158,6 @@ function PrintBrainCodeBlock({ content, meta }: { content: string; meta: string 
       {flat.map((r) => (
         <PrintRuleRow
           key={r.lineNumber}
-          comment={r.comment}
           trigger={r.trigger}
           whenTiles={r.whenTiles}
           doTiles={r.doTiles}

@@ -1,4 +1,5 @@
-import type { BrainRuleDef } from "@wendoo/core/brain/model";
+import { RuleTriggerMode } from "@wendoo/core/brain";
+import type { BrainPageDef, BrainRuleDef } from "@wendoo/core/brain/model";
 
 /** One rule of a page, as its row in the page's list stands. */
 export interface FlattenedRule {
@@ -25,4 +26,15 @@ export function flattenRules(
     result.push(...flattenRules(children, depth + 1, startLineNumber + result.length));
   }
   return result;
+}
+
+/**
+ * The rules of `pageDef` a print shows, each at the depth and with the number
+ * the editor shows it. A blank rule is left out: one in the `when` mode with no
+ * tile on it or on any rule nested under it.
+ */
+export function printedRules(pageDef: BrainPageDef): FlattenedRule[] {
+  return flattenRules(pageDef.children().toArray() as BrainRuleDef[]).filter(
+    ({ ruleDef }) => ruleDef.trigger() !== RuleTriggerMode.When || !ruleDef.isEmpty(true)
+  );
 }

@@ -61,11 +61,12 @@ src/
     BrainPageEditor.tsx      Page rules list with depth flattening
     BrainRuleEditor.tsx      WHEN/DO rule row
     association-panels.ts    Which tiles of a side belong together, read from the side's parse, for the panels behind them
-    BrainTile.tsx            Individual tile button with marquee overflow; a placed sensor or actuator is larger than every other tile
+    SideTiles.tsx            One side's tiles on a baseline with the panels behind them, for the editor and the docs
+    BrainTile.tsx            Individual tile button with marquee overflow
     BrainTileEditor.tsx      Placed tile: tap arms the edit point, right-click/long-press opens its menu
     BrainCandidateStrip.tsx  Candidate offering laid over the rules below the armed one, with its filter box
     edit-point.ts            Edit-point positions around a placed tile and the arming each one takes
-    flatten-rules.ts         A page's rules as one list, each with its nesting depth and the number its row shows
+    flatten-rules.ts         A page's rules as one list, each with its nesting depth and the number its row shows, and those of them a print shows
     editor-layers.ts         The editor's stacking steps: association panels, rule content, card chrome, offering, side panel, dialog chrome
     TileValue.tsx            Renders literal values or variable names
     CreateVariableDialog.tsx   Dialog for naming a new variable
@@ -77,6 +78,7 @@ src/
     rule-clipboard.ts        Serialize/deserialize rules for clipboard
     tile-clipboard.ts        Serialize/deserialize tiles for clipboard
     tile-badges.ts           Tile badge rendering helpers
+    tile-size.ts             The two sizes a tile stands in a rule at, a sensor or an actuator the larger, for the editor, the docs and print
     rule-reveal.ts           Brings a rule asked for into view, and across to the tiles of it that were named
     edit-marks.ts            What an edit placed and removed, read by comparing the brain before and after it
     edit-mark-display.ts     Starts and ends the marks that fade where an edit placed or removed something

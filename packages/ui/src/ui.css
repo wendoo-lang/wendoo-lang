@@ -639,12 +639,11 @@
 
 .brain-print-rule {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: 4px;
   padding: 4px 6px;
   border: 1px solid #cbd5e1;
   border-radius: 6px;
-  min-height: 52px;
   flex-wrap: wrap;
   width: fit-content;
 }
@@ -661,18 +660,9 @@
   font-weight: 700;
   color: #334155;
   flex-shrink: 0;
-}
-
-.brain-print-rule-comment {
-  width: 100%;
-  font-size: 0.625rem;
-  font-style: italic;
-  color: #64748b;
-  font-family:
-    "Segoe UI",
-    system-ui,
-    -apple-system,
-    sans-serif;
+  /* Beside the middle of a standard tile, and with its margins as tall as the
+     largest tile, so every rule has one height. */
+  margin-block: calc(52px * var(--tile-scale) - 39px) 13px;
 }
 
 /* -- WHEN / DO chip -- */
@@ -681,7 +671,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 2px 6px;
+  height: 19px;
+  margin-bottom: 16.5px;
+  padding: 0 6px;
   border-radius: 4px;
   font-size: 0.625rem;
   font-weight: 700;
@@ -700,19 +692,19 @@
   margin-left: 8px;
 }
 
-/* -- Tile -- */
+/* -- Tile: `--tile-scale` is how much larger than the standard size it is drawn -- */
 
 .brain-print-tile {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  border: 1.5px solid;
-  border-radius: 6px;
-  padding: 4px 6px;
-  min-width: 56px;
-  max-width: 160px;
-  height: 52px;
+  border: calc(1.5px * var(--tile-scale)) solid;
+  border-radius: calc(6px * var(--tile-scale));
+  padding: calc(4px * var(--tile-scale)) calc(6px * var(--tile-scale));
+  min-width: calc(56px * var(--tile-scale));
+  max-width: calc(160px * var(--tile-scale));
+  height: calc(52px * var(--tile-scale));
   position: relative;
   background: transparent;
 }
@@ -732,13 +724,13 @@
   align-items: center;
   justify-content: center;
   flex: 1;
-  gap: 2px;
+  gap: calc(2px * var(--tile-scale));
   overflow: hidden;
   width: 100%;
 }
 
 .brain-print-tile-icon {
-  height: 24px;
+  height: calc(24px * var(--tile-scale));
   width: 100%;
   object-fit: contain;
 }
@@ -748,7 +740,8 @@
 }
 
 .brain-print-tile-label {
-  font-size: 0.625rem;
+  flex-shrink: 0;
+  font-size: calc(0.625rem * var(--tile-scale));
   font-weight: 600;
   text-align: center;
   white-space: nowrap;
@@ -767,6 +760,12 @@
   border: 1px solid #94a3b8;
   border-radius: 3px;
   padding: 1px 4px;
+}
+
+/* The value's text, set to leave the label under it its whole line. */
+.brain-print-tile-value > span {
+  font-size: 1rem;
+  line-height: 20px;
 }
 
 /* ==========================================================================
@@ -1019,12 +1018,11 @@
 
 .docs-print-rule {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: 4px;
   padding: 4px 6px;
   border: 1px solid #cbd5e1;
   border-radius: 6px;
-  min-height: 48px;
   flex-wrap: wrap;
   width: fit-content;
   background: transparent;
@@ -1042,13 +1040,18 @@
   font-weight: 700;
   color: #334155;
   flex-shrink: 0;
+  /* Beside the middle of a standard tile, and with its margins as tall as the
+     largest tile, so every rule has one height. */
+  margin-block: calc(48px * var(--tile-scale) - 36px) 12px;
 }
 
 .docs-print-chip {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 2px 6px;
+  height: 20px;
+  margin-bottom: 14px;
+  padding: 0 6px;
   border-radius: 4px;
   font-size: 0.625rem;
   font-weight: 700;
@@ -1068,36 +1071,41 @@
 }
 
 .docs-print-empty-hint {
+  display: flex;
+  align-items: center;
+  height: 48px;
   font-size: 0.75rem;
   font-style: italic;
   color: #94a3b8;
   padding: 0 4px;
 }
 
-/* -- Tile (print) -- */
+/* -- Tile (print): `--tile-scale` is how much larger than the standard size it is drawn -- */
 
 .docs-print-tile {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  border: 2px solid;
-  border-radius: 6px;
-  padding: 4px 6px;
-  min-width: 52px;
-  max-width: 140px;
-  height: 48px;
+  border: calc(2px * var(--tile-scale)) solid;
+  border-radius: calc(6px * var(--tile-scale));
+  padding: calc(4px * var(--tile-scale)) calc(6px * var(--tile-scale));
+  min-width: calc(52px * var(--tile-scale));
+  max-width: calc(140px * var(--tile-scale));
+  height: calc(48px * var(--tile-scale));
   background: transparent;
 }
 
 .docs-print-tile-icon {
-  height: 22px;
+  height: calc(22px * var(--tile-scale));
   width: 100%;
   object-fit: contain;
 }
 
 .docs-print-tile-label {
-  font-size: 0.625rem;
+  flex-shrink: 0;
+  line-height: 1.4;
+  font-size: calc(0.625rem * var(--tile-scale));
   font-weight: 600;
   text-align: center;
   white-space: nowrap;

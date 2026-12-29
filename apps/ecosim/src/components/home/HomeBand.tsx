@@ -17,10 +17,10 @@ function RulePicture() {
     <div
       role="img"
       aria-label="A rule: when it sees a carnivore, it moves away from it."
-      className="flow-root [zoom:1.2] min-[22.5rem]:[zoom:1.3333]"
+      className="flow-root [zoom:1.0667] min-[22.5rem]:[zoom:1.1667]"
     >
       <div inert className="-my-3 w-fit">
-        <BrainCodeBlock content={RULE_FENCE} meta="noframe" wrapSides />
+        <BrainCodeBlock content={RULE_FENCE} meta="noframe" standalone />
       </div>
     </div>
   );

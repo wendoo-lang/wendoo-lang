@@ -2,17 +2,20 @@
  * Pins that what the docs draw reads the token contract: the chips
  * documentation prose renders inline take their label ink from it and hold no
  * palette literal of their own, and an illustrated rule card wears the rule
- * card's shadow token. Also pins when an illustrated rule stands on two lines.
+ * card's shadow token. Also pins when an illustrated rule stands on two lines,
+ * that each line of it is as tall as the largest tile, and that a sensor is
+ * drawn larger than a shaper.
  */
 
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
-import { type BrainServices, RuleTriggerMode } from "@wendoo/core/brain";
-import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
+import { type BrainServices, type IBrainTileDef, RuleSide, RuleTriggerMode } from "@wendoo/core/brain";
+import { __test__createBrainServices, __test__mkShaperTileDef } from "@wendoo/core/brain/__test__";
 import { BrainTileSensorDef } from "@wendoo/core/brain/tiles";
 import { bag, CoreTypeIds, mkActionDescriptor, mkCallDef, NIL_VALUE } from "@wendoo/core/runtime";
+import { kActionTileSize, kStandardTileSize, kTileRowMinHeight } from "@wendoo/ui/brain-editor/tile-size";
 import { renderToStaticMarkup } from "react-dom/server";
-import { DocsRuleBlock, InlineTileIcon } from "./DocsRule";
+import { DocsRuleBlock, DocsTileChip, InlineTileIcon } from "./DocsRule";
 import { DocsSidebarProvider } from "./DocsSidebarContext";
 
 const INLINE_INK_TOKEN = "var(--color-brain-inline-ink)";
@@ -23,11 +26,15 @@ before(() => {
   services = __test__createBrainServices();
 });
 
-/** A sensor tile with no argument slot, enough for the inline chip to render. */
+let nextFnId = 5900;
+
+/** A sensor tile with no argument slot, enough for a chip to render. */
 function sensorTile(tileId: string): BrainTileSensorDef {
+  const fnId = nextFnId;
+  nextFnId += 1;
   const fnEntry = services.runtime.functions.register(
-    5900,
-    `${tileId}#5900`,
+    fnId,
+    `${tileId}#${fnId}`,
     false,
     { exec: () => NIL_VALUE },
     mkCallDef(bag())
@@ -63,22 +70,38 @@ describe("an illustrated rule card", () => {
 });
 
 describe("the DO side of an illustrated rule", () => {
-  const rowOf = (wrapSides?: boolean) =>
+  const rowOf = (standalone?: boolean) =>
     renderToStaticMarkup(
       <DocsSidebarProvider>
         <DocsRuleBlock
           rules={[{ trigger: RuleTriggerMode.When, whenTiles: [], doTiles: [], depth: 0, children: [] }]}
-          wrapSides={wrapSides}
+          standalone={standalone}
         />
       </DocsSidebarProvider>
     );
 
-  test("goes under the WHEN side only where the host asks for it, and the row then grows", () => {
+  test("goes under the WHEN side only where the rule stands on its own, and each side keeps the height of a row of tiles", () => {
     const beside = rowOf();
     assert.ok(!/\bflex-wrap\b/.test(beside), beside);
-    assert.ok(/ h-30\b/.test(beside), beside);
+    assert.equal(beside.split(kTileRowMinHeight).length - 1, 2, beside);
     const wrapping = rowOf(true);
     assert.ok(/\bflex-wrap\b/.test(wrapping), wrapping);
-    assert.ok(/ min-h-30\b/.test(wrapping) && !/ h-30\b/.test(wrapping), wrapping);
+    assert.equal(wrapping.split(kTileRowMinHeight).length - 1, 2, wrapping);
+  });
+});
+
+describe("the size a tile is drawn at", () => {
+  const chipOf = (tileDef: IBrainTileDef) =>
+    renderToStaticMarkup(
+      <DocsSidebarProvider>
+        <DocsTileChip tileDef={tileDef} side={RuleSide.When} />
+      </DocsSidebarProvider>
+    );
+
+  test("a sensor takes the larger size, and a shaper the standard one", () => {
+    const sensor = chipOf(sensorTile("docs-size-sensor"));
+    assert.ok(sensor.includes(kActionTileSize.frame), sensor);
+    const shaper = chipOf(__test__mkShaperTileDef("docs-size-shaper", { reads: "bit", produces: "bit" }));
+    assert.ok(shaper.includes(kStandardTileSize.frame), shaper);
   });
 });

@@ -1,8 +1,16 @@
 import { assertUnreachable } from "@wendoo/core";
-import { type IBrainTileDef, RuleSide, RuleTriggerMode } from "@wendoo/core/brain";
+import { type IBrainTileDef, RuleSide, RuleTriggerMode, type Span } from "@wendoo/core/brain";
 import type { BrainTileAccessorDef, BrainTileLiteralDef, BrainTileVariableDef } from "@wendoo/core/brain/tiles";
 import { createDefaultLocalizer } from "@wendoo/core/localization";
 import { adjustColor, cn, formatValue, readableInk, staticAssetUrl } from "@wendoo/ui";
+import { SideTiles } from "@wendoo/ui/brain-editor/SideTiles";
+import {
+  fitTileLabel,
+  kTileRowHeight,
+  kTileRowMinHeight,
+  kValueTileWidth,
+  placedTileSize,
+} from "@wendoo/ui/brain-editor/tile-size";
 import { kDefaultTileHue, tileBorderColor, valueTileCornerIconUrl } from "@wendoo/ui/brain-editor/tile-visual-utils";
 import { triggerModeLabel } from "@wendoo/ui/brain-editor/trigger-mode";
 import type { TileVisual } from "@wendoo/ui/brain-editor/types";
@@ -70,6 +78,7 @@ export function DocsTileChip({ tileDef, side }: DocsTileChipProps) {
   const isValueTile = value !== undefined;
   const displayValue = value?.text;
   const isItalic = value?.italic ?? false;
+  const size = placedTileSize(tileDef);
 
   const lighterColor2 = adjustColor(baseColor, 0.4);
   const darkerColor = adjustColor(baseColor, 0);
@@ -91,24 +100,13 @@ export function DocsTileChip({ tileDef, side }: DocsTileChipProps) {
     const labelWidth = tempSpan.offsetWidth;
     document.body.removeChild(tempSpan);
 
-    const defaultWidth = 96;
-    const maxWidth = isValueTile ? 288 : 192;
-    const labelPadding = isValueTile ? 24 : 16;
-    const neededWidth = labelWidth + labelPadding;
-
-    if (neededWidth > defaultWidth) {
-      setLabelBasedWidth(Math.min(neededWidth, maxWidth));
-    } else {
-      setLabelBasedWidth(undefined);
-    }
-  }, [label, isValueTile]);
+    setLabelBasedWidth(fitTileLabel(size, labelWidth, isValueTile).width);
+  }, [label, isValueTile, size]);
 
   return (
     <div
       role="img"
-      className={`relative flex flex-col border-2 h-24 min-h-24 max-h-24 ${
-        isValueTile ? "w-auto min-w-24 max-w-72 px-3 pb-2.5" : "w-24 min-w-24 max-w-48 px-1 pb-1.5"
-      } overflow-hidden rounded-lg pt-2 shrink-0`}
+      className={`relative flex flex-col ${size.frame} ${isValueTile ? kValueTileWidth : size.iconWidth} overflow-hidden ${size.corner} shrink-0`}
       aria-label={label}
       title={label}
       style={{
@@ -142,9 +140,9 @@ export function DocsTileChip({ tileDef, side }: DocsTileChipProps) {
             </div>
           </div>
         ) : (
-          <img src={iconUrl} alt="" className="h-16 w-full" aria-hidden="true" />
+          <img src={iconUrl} alt="" className={`${size.icon} w-full`} aria-hidden="true" />
         )}
-        <span className="flex-1 flex items-end w-full text-sm overflow-hidden justify-center">
+        <span className={`flex-1 flex items-end w-full ${size.label} overflow-hidden justify-center`}>
           <span
             className="whitespace-nowrap inline-block font-mono font-semibold"
             style={{ color: readableInk(darkerColor) }}
@@ -230,7 +228,7 @@ export function InlineTileChip({ label, iconUrl, baseColor = kDefaultTileHue, cl
  * row's sides. Fill, edge and letter ink are supplied by the call site.
  */
 const kCapsuleClasses =
-  "px-2 py-1 border-2 rounded-md rounded-l-2xl flex h-24 self-center items-center justify-center shadow-sm relative overflow-hidden shrink-0";
+  "px-2 py-1 border-2 rounded-md rounded-l-2xl flex h-24 self-end items-center justify-center shadow-sm relative overflow-hidden shrink-0";
 
 /** How a capsule's stacked-upright letters are set, in the ink the capsule around them carries. */
 const kCapsuleLettersClasses = "font-semibold text-sm uppercase cursor-default";
@@ -293,10 +291,12 @@ interface DocsRuleRowProps {
   trigger: RuleTriggerMode;
   whenTiles: IBrainTileDef[];
   doTiles: IBrainTileDef[];
+  whenAssociations?: readonly Span[];
+  doAssociations?: readonly Span[];
   depth?: number;
   lineNumber?: number;
-  /** Whether the DO side goes under the WHEN side where the row has no room for both side by side. */
-  wrapSides?: boolean;
+  /** As {@link DocsRuleBlockProps.standalone}. */
+  standalone?: boolean;
 }
 
 function DocsRuleRow({
@@ -304,9 +304,11 @@ function DocsRuleRow({
   trigger,
   whenTiles,
   doTiles,
+  whenAssociations = [],
+  doAssociations = [],
   depth = 0,
   lineNumber,
-  wrapSides = false,
+  standalone = false,
 }: DocsRuleRowProps) {
   const resolveTileVisual = useDocsResolveTileVisual();
   const whenLabel = whenTiles.map((t) => resolveTileVisual(t)?.label ?? t.tileId).join(", ");
@@ -315,34 +317,34 @@ function DocsRuleRow({
     ? `${kTriggerReadingConnective[trigger]} ${whenLabel}`
     : kBareTriggerReading[trigger];
   const reading = `${triggerReading}, do ${doLabel || ""}`;
-  const heightClass = comment ? "" : wrapSides ? " min-h-30" : " h-30";
   const rowLabel = lineNumber !== undefined ? `Rule ${lineNumber}: ${reading}` : reading;
 
   return (
     <div
       role="img"
-      className={`flex flex-col rounded-xl border border-border p-2 mb-1 shadow-(--shadow-brain-rule) overflow-x-auto${heightClass}`}
+      className={`flex flex-col rounded-xl border border-border px-2 ${standalone ? "py-3.5" : "py-2"} mb-1 shadow-(--shadow-brain-rule) overflow-x-auto`}
       aria-label={rowLabel}
       style={{
         marginLeft: depth * 32,
         background: "linear-gradient(55deg, var(--color-brain-rule-from) 0%, var(--color-brain-rule-to) 100%)",
       }}
     >
-      {comment && <span className="text-xs text-brain-ink/70 italic mb-1">{comment}</span>}
+      {comment && <span className="text-xs text-brain-ink/70 italic mb-3">{comment}</span>}
       <div className="flex flex-1 gap-1">
         {/* Line number badge -- aria-hidden because the number is already in the group aria-label */}
         {lineNumber !== undefined && (
-          <span
-            className="self-center shrink-0 h-9 w-9 rounded-full bg-brain-pill text-brain-pill-ink text-lg font-semibold flex items-center justify-center border-2 border-brain-pill-edge"
-            aria-hidden="true"
-          >
-            {lineNumber}
+          // A box as tall as the row's first line of tiles, holding the number
+          // at the middle of a standard tile standing on that line's baseline.
+          <span className={`flex ${kTileRowHeight} items-end pb-7.5 shrink-0`} aria-hidden="true">
+            <span className="h-9 w-9 rounded-full bg-brain-pill text-brain-pill-ink text-lg font-semibold flex items-center justify-center border-2 border-brain-pill-edge">
+              {lineNumber}
+            </span>
           </span>
         )}
 
-        <div className={`ml-2 self-center flex gap-x-4 gap-y-1${wrapSides ? " flex-wrap" : ""}`}>
+        <div className={`ml-2 flex ${standalone ? "flex-wrap " : ""}gap-x-4 gap-y-4.5`}>
           {/* The WHEN side, headed by the trigger capsule, which reads the rule's own mode */}
-          <div className="flex gap-1">
+          <div className={`flex ${kTileRowMinHeight} items-end gap-1`}>
             <div
               className={`${kCapsuleClasses} ${kTriggerCapsuleChrome[trigger]}`}
               style={{ writingMode: "vertical-rl" }}
@@ -352,16 +354,16 @@ function DocsRuleRow({
                 {stackedLetters(triggerModeLabel(trigger, kDocsLocalizer))}
               </span>
             </div>
-            <div className="self-center flex gap-1">
+            <SideTiles side={RuleSide.When} tileCount={whenTiles.length} associations={whenAssociations}>
               {whenTiles.map((tile, i) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: stable in read-only view
                 <DocsTileChip key={i} tileDef={tile} side={RuleSide.When} />
               ))}
-            </div>
+            </SideTiles>
           </div>
 
           {/* The DO side */}
-          <div className="flex gap-1">
+          <div className={`flex ${kTileRowMinHeight} items-end gap-1`}>
             <div
               className={`${kCapsuleClasses} ${kWhenCapsuleChrome}`}
               style={{ writingMode: "vertical-rl" }}
@@ -369,12 +371,12 @@ function DocsRuleRow({
             >
               <span className={kCapsuleLettersClasses}>{stackedLetters("Do")}</span>
             </div>
-            <div className="self-center flex gap-1">
+            <SideTiles side={RuleSide.Do} tileCount={doTiles.length} associations={doAssociations}>
               {doTiles.map((tile, i) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: stable in read-only view
                 <DocsTileChip key={i} tileDef={tile} side={RuleSide.Do} />
               ))}
-            </div>
+            </SideTiles>
           </div>
         </div>
       </div>
@@ -393,6 +395,10 @@ export interface DocsRuleData {
   trigger: RuleTriggerMode;
   whenTiles: IBrainTileDef[];
   doTiles: IBrainTileDef[];
+  /** The tiles of `whenTiles` that belong together, each drawn on a panel; absent for a side drawn without panels. */
+  whenAssociations?: readonly Span[];
+  /** As `whenAssociations`, for `doTiles`. */
+  doAssociations?: readonly Span[];
   depth: number;
   children: DocsRuleData[];
 }
@@ -403,8 +409,12 @@ export interface DocsRuleData {
 
 interface DocsRuleBlockProps {
   rules: DocsRuleData[];
-  /** Whether a rule's DO side goes under its WHEN side where there is no room beside it. Off, the row scrolls. */
-  wrapSides?: boolean;
+  /**
+   * Whether the rules stand on their own, outside a docs page: a row has more
+   * room above and below its tiles, and its DO side goes under its WHEN side
+   * where there is no room beside it. Off, such a row scrolls.
+   */
+  standalone?: boolean;
 }
 
 function flattenRules(rules: DocsRuleData[], startLine: number = 1): Array<DocsRuleData & { lineNumber: number }> {
@@ -422,7 +432,7 @@ function flattenRules(rules: DocsRuleData[], startLine: number = 1): Array<DocsR
 }
 
 /** Render a stack of read-only brain rules as numbered rows. */
-export function DocsRuleBlock({ rules, wrapSides }: DocsRuleBlockProps) {
+export function DocsRuleBlock({ rules, standalone }: DocsRuleBlockProps) {
   const flat = flattenRules(rules);
   return (
     <div className="rounded-lg overflow-hidden" style={{ zoom: 0.75 }}>
@@ -433,9 +443,11 @@ export function DocsRuleBlock({ rules, wrapSides }: DocsRuleBlockProps) {
           trigger={rule.trigger}
           whenTiles={rule.whenTiles}
           doTiles={rule.doTiles}
+          whenAssociations={rule.whenAssociations}
+          doAssociations={rule.doAssociations}
           depth={rule.depth}
           lineNumber={rule.lineNumber}
-          wrapSides={wrapSides}
+          standalone={standalone}
         />
       ))}
     </div>

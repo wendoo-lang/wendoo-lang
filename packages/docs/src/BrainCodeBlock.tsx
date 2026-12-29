@@ -1,6 +1,9 @@
-import type { ITileCatalog } from "@wendoo/core/brain";
+import { List } from "@wendoo/core";
+import type { BrainServices, IBrainTileDef, ITileCatalog, Span } from "@wendoo/core/brain";
+import { parseBrainTiles } from "@wendoo/core/brain/compiler";
 import type { TileCatalog } from "@wendoo/core/brain/tiles";
 import { toast } from "@wendoo/ui";
+import { associationSpans } from "@wendoo/ui/brain-editor/association-panels";
 import { setClipboardFromJson } from "@wendoo/ui/brain-editor/rule-clipboard";
 import { ClipboardCopy } from "lucide-react";
 import { useMemo } from "react";
@@ -16,20 +19,41 @@ import {
 import { DocsRuleBlock, type DocsRuleData, DocsTileChip } from "./DocsRule";
 import { useDocsBrainServices, useDocsSidebar, useDocsTileCatalog } from "./DocsSidebarContext";
 
-/** Resolve one fence rule and its children into the flat shape the rule rows draw. */
+/** The tiles of the side `tiles` that belong together, read from the parse core gives that side. */
+function sideAssociations(tiles: IBrainTileDef[], { shared, runtime, app }: BrainServices): Span[] {
+  return associationSpans(parseBrainTiles(List.from(tiles), shared.conversions, runtime.types, app.localizer));
+}
+
+/**
+ * Resolve one fence rule and its children into the flat shape the rule rows
+ * draw. A rule naming a tile that does not resolve, and any rule while there are
+ * no services to parse it with, carries no associations.
+ */
 function convertRule(
   plain: BrainFenceRule,
   tileCatalog: ITileCatalog | undefined,
   localCatalog: TileCatalog | undefined,
+  brainServices: BrainServices | undefined,
   depth = 0
 ): DocsRuleData {
+  const whenIds = plain.when ?? [];
+  const doIds = plain.do ?? [];
+  const whenTiles = resolveBrainFenceTiles(whenIds, tileCatalog, localCatalog);
+  const doTiles = resolveBrainFenceTiles(doIds, tileCatalog, localCatalog);
+  const isWhole = whenTiles.length === whenIds.length && doTiles.length === doIds.length;
   return {
     comment: plain.comment,
     trigger: brainFenceRuleTrigger(plain),
-    whenTiles: resolveBrainFenceTiles(plain.when ?? [], tileCatalog, localCatalog),
-    doTiles: resolveBrainFenceTiles(plain.do ?? [], tileCatalog, localCatalog),
+    whenTiles,
+    doTiles,
+    ...(isWhole && brainServices !== undefined
+      ? {
+          whenAssociations: sideAssociations(whenTiles, brainServices),
+          doAssociations: sideAssociations(doTiles, brainServices),
+        }
+      : {}),
     depth,
-    children: (plain.children ?? []).map((c) => convertRule(c, tileCatalog, localCatalog, depth + 1)),
+    children: (plain.children ?? []).map((c) => convertRule(c, tileCatalog, localCatalog, brainServices, depth + 1)),
   };
 }
 
@@ -42,8 +66,12 @@ interface BrainCodeBlockProps {
   content: string;
   /** Meta string from the code fence info (e.g., "noframe"). */
   meta?: string;
-  /** Whether a rule's DO side goes under its WHEN side where there is no room beside it. Off, the row scrolls. */
-  wrapSides?: boolean;
+  /**
+   * Whether the rules stand on their own, outside a docs page: a row has more
+   * room above and below its tiles, and its DO side goes under its WHEN side
+   * where there is no room beside it. Off, such a row scrolls.
+   */
+  standalone?: boolean;
 }
 
 /**
@@ -52,7 +80,7 @@ interface BrainCodeBlockProps {
  * rows. For rule blocks, also exposes a copy-to-clipboard action so the user
  * can paste the example into the brain editor.
  */
-export function BrainCodeBlock({ content, meta = "", wrapSides }: BrainCodeBlockProps) {
+export function BrainCodeBlock({ content, meta = "", standalone }: BrainCodeBlockProps) {
   const { close } = useDocsSidebar();
   const tileCatalog = useDocsTileCatalog();
   const brainServices = useDocsBrainServices();
@@ -67,7 +95,10 @@ export function BrainCodeBlock({ content, meta = "", wrapSides }: BrainCodeBlock
       const side = brainFenceTileSide(block.side, fenceMeta.side);
       return { kind: "tiles" as const, tiles: resolveBrainFenceTiles(block.tileIds, tileCatalog, localCatalog), side };
     }
-    return { kind: "rules" as const, rules: block.rules.map((r) => convertRule(r, tileCatalog, localCatalog)) };
+    return {
+      kind: "rules" as const,
+      rules: block.rules.map((r) => convertRule(r, tileCatalog, localCatalog, brainServices)),
+    };
   }, [content, fenceMeta.side, tileCatalog, brainServices]);
 
   const handleInsert = () => {
@@ -93,7 +124,7 @@ export function BrainCodeBlock({ content, meta = "", wrapSides }: BrainCodeBlock
   if (parsed.kind === "tiles") {
     if (fenceMeta.noFrame) {
       return (
-        <div className="my-3 flex flex-wrap gap-1" style={{ zoom: 0.75 }}>
+        <div className="my-3 flex flex-wrap items-end gap-1" style={{ zoom: 0.75 }}>
           {parsed.tiles.map((tile, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: stable in read-only view
             <DocsTileChip key={i} tileDef={tile} side={parsed.side} />
@@ -103,7 +134,7 @@ export function BrainCodeBlock({ content, meta = "", wrapSides }: BrainCodeBlock
     }
     return (
       <div className="my-3 rounded-lg border border-border overflow-hidden">
-        <div className="p-2 bg-muted/50 flex flex-wrap gap-1" style={{ zoom: 0.75 }}>
+        <div className="p-2 bg-muted/50 flex flex-wrap items-end gap-1" style={{ zoom: 0.75 }}>
           {parsed.tiles.map((tile, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: stable in read-only view
             <DocsTileChip key={i} tileDef={tile} side={parsed.side} />
@@ -117,7 +148,7 @@ export function BrainCodeBlock({ content, meta = "", wrapSides }: BrainCodeBlock
   if (fenceMeta.noFrame) {
     return (
       <div className="my-3">
-        <DocsRuleBlock rules={parsed.rules} wrapSides={wrapSides} />
+        <DocsRuleBlock rules={parsed.rules} standalone={standalone} />
       </div>
     );
   }
@@ -126,7 +157,7 @@ export function BrainCodeBlock({ content, meta = "", wrapSides }: BrainCodeBlock
     <div className="my-3 rounded-lg border border-slate-700 overflow-hidden">
       {/* Rendered tiles */}
       <div className="p-2 bg-muted/50">
-        <DocsRuleBlock rules={parsed.rules} wrapSides={wrapSides} />
+        <DocsRuleBlock rules={parsed.rules} standalone={standalone} />
       </div>
 
       {/* Insert button */}

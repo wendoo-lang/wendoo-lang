@@ -4,11 +4,16 @@
  * it does not hold prints as the id it names. Also pins how it resolves a tile
  * reference no catalog tile stands for: an entry carrying a label prints as
  * that label, and one carrying none as the id it names. A page's `assistant`
- * fence prints nothing.
+ * fence prints nothing. A rule's comment prints nothing either, and a sensor in
+ * a rule prints larger than a shaper.
  */
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { mkSensorTileId, mkShaperTileId } from "@wendoo/core/brain";
+import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
+import { CoreHostActions } from "@wendoo/core/runtime";
+import { kActionTileSize, kStandardTileSize } from "@wendoo/ui/brain-editor/tile-size";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DocsPrintView } from "./DocsPrintView";
 import { DocsRegistry } from "./DocsRegistry";
@@ -121,5 +126,33 @@ describe("an assistant fence in the print view", () => {
       [...html.matchAll(/<p class="docs-print-p">(.*?)<\/p>/g)].map((match) => match[1]),
       ["before-fence", "after-fence"]
     );
+  });
+});
+
+describe("the size a tile of a rule prints at", () => {
+  test("a sensor takes the scale of the larger size, and a shaper the standard one", () => {
+    const rule = [{ when: [mkSensorTileId(CoreHostActions.Random.key), mkShaperTileId(CoreHostActions.Once.key)] }];
+    const html = renderToStaticMarkup(
+      <DocsSidebarProvider registry={new DocsRegistry()} tileCatalog={__test__createBrainServices().edit.tiles}>
+        <DocsPrintView content={`\`\`\`brain\n${JSON.stringify(rule)}\n\`\`\`\n`} />
+      </DocsSidebarProvider>
+    );
+    assert.deepEqual(
+      [...html.matchAll(/class="docs-print-tile" style="--tile-scale:([\d.]+)/g)].map((match) => Number(match[1])),
+      [kActionTileSize.scale, kStandardTileSize.scale]
+    );
+  });
+});
+
+describe("a rule's comment in the print view", () => {
+  test("prints nothing, and the rule prints", () => {
+    const comment = "docs-print-comment";
+    const html = renderToStaticMarkup(
+      <DocsSidebarProvider registry={new DocsRegistry()}>
+        <DocsPrintView content={`\`\`\`brain\n${JSON.stringify([{ comment, when: [], do: [] }])}\n\`\`\`\n`} />
+      </DocsSidebarProvider>
+    );
+    assert.ok(html.includes('class="docs-print-rule"'), html);
+    assert.ok(!html.includes(comment), html);
   });
 });

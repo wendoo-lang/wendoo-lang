@@ -1,15 +1,24 @@
 /**
  * Pins that a fenced brain example draws each rule under the trigger mode the
  * fence declares, and that copying such an example carries the mode with it.
+ * Also pins the panels a rule draws behind the tiles that belong together.
  */
 
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
-import { type BrainServices, RuleTriggerMode } from "@wendoo/core/brain";
+import {
+  type BrainServices,
+  mkOperatorTileId,
+  mkSensorTileId,
+  mkShaperTileId,
+  RuleTriggerMode,
+} from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import { BrainDef } from "@wendoo/core/brain/model";
 import { createDefaultLocalizer } from "@wendoo/core/localization";
+import { CoreHostActions, CoreOpId } from "@wendoo/core/runtime";
 import { deserializeAllRulesFromClipboard, setClipboardFromJson } from "@wendoo/ui/brain-editor/rule-clipboard";
+import { kAssociationPanelAttribute } from "@wendoo/ui/brain-editor/rule-elements";
 import { triggerModeLabel } from "@wendoo/ui/brain-editor/trigger-mode";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BrainCodeBlock } from "./BrainCodeBlock";
@@ -114,5 +123,35 @@ describe("the rules a fence copies to the clipboard", () => {
     const pasted = deserializeAllRulesFromClipboard(new BrainDef(services), undefined, services);
     assert.equal(pasted.length, 1);
     assert.equal(pasted[0].trigger(), RuleTriggerMode.When);
+  });
+});
+
+describe("the panels a fenced rule draws", () => {
+  const random = mkSensorTileId(CoreHostActions.Random.key);
+  const lessThan = mkOperatorTileId(CoreOpId.LessThan);
+  const once = mkShaperTileId(CoreHostActions.Once.key);
+
+  /** How many panels and tiles the rule holding `when` draws, with or without the services that parse it. */
+  function drawn(when: string[], withServices = true): { panels: number; tiles: number } {
+    const html = renderToStaticMarkup(
+      <DocsSidebarProvider tileCatalog={services.edit.tiles} brainServices={withServices ? services : undefined}>
+        <BrainCodeBlock content={JSON.stringify([{ when }])} />
+      </DocsSidebarProvider>
+    );
+    // The row is an image of its own; every other image role is a tile.
+    return {
+      panels: html.split(kAssociationPanelAttribute).length - 1,
+      tiles: html.split('role="img"').length - 2,
+    };
+  }
+
+  test("one per association of the side's parse", () => {
+    assert.deepEqual(drawn([random, lessThan, random, once]), { panels: 1, tiles: 4 });
+    assert.deepEqual(drawn([random]), { panels: 0, tiles: 1 });
+  });
+
+  test("none where a tile does not resolve or no services are at hand, and the tiles that resolved still draw", () => {
+    assert.deepEqual(drawn([random, lessThan, "tile.sensor->gone", random]), { panels: 0, tiles: 3 });
+    assert.deepEqual(drawn([random, lessThan, random], false), { panels: 0, tiles: 3 });
   });
 });
