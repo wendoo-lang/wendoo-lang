@@ -4,15 +4,7 @@
 
 # Laugh
 
-Expresses that something is funny. The sound lasts 0.66 seconds.
-
----
-
-Use it for fun, or to answer another creature.
-
-Place `tile:tile.literal->struct:<Sound>->laugh` after `tile:tile.actuator->actuator.play_sound` to play it, or after `tile:tile.sensor->sensor.hear` to listen for it. The length is in seconds of simulation time.
-
-## Example
+A laughing sound, for fun or to answer another creature.
 
 ```brain
 {
@@ -42,4 +34,3 @@ Place `tile:tile.literal->struct:<Sound>->laugh` after `tile:tile.actuator->actu
 `tile:tile.actuator->actuator.play_sound`
 `tile:tile.sensor->sensor.hear`
 `tile:tile.literal->struct:<Sound>->happy`
-`tile:tile.literal->struct:<Sound>->hello`

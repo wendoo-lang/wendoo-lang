@@ -7,17 +7,7 @@
 
 # Immediately
 
-Makes an action start now, cutting off what the actor is already doing of the same kind.
-
----
-
-Place `tile:tile.modifier->modifier.immediately` on the **DO** side of a rule, after an action that takes it. `tile:tile.actuator->actuator.play_sound` does.
-
-Without immediately, a sound started while another is playing is dropped. With it, the new sound cuts off the one that is playing. Only a sound that was itself started with immediately cannot be cut off.
-
-Immediately does not make the rule wait. To wait until the new sound ends, add `tile:tile.modifier->modifier.until_done`.
-
-## Example
+Makes an action start now, cutting off what the actor is already doing of the same kind. Without it, a `play sound` that fires while another sound is playing is dropped.
 
 ```brain
 {
@@ -52,13 +42,12 @@ Immediately does not make the rule wait. To wait until the new sound ends, add `
 }
 ```
 
-Without immediately, ouch would almost never be played, because soar is nearly always playing.
+Without immediately, ouch would almost never be played here, because soar is nearly always playing.
 
 ## See Also
 
 `tile:tile.actuator->actuator.play_sound`
 `tile:tile.modifier->modifier.until_done`
-`tile:tile.shaper->once`
 `concept:rule-evaluation`
 
 ```assistant

@@ -4,15 +4,7 @@
 
 # Angry
 
-Expresses anger, or a threat. The sound lasts 0.68 seconds.
-
----
-
-Use it to warn others off, or for a hunter that is after its prey.
-
-Place `tile:tile.literal->struct:<Sound>->angry` after `tile:tile.actuator->actuator.play_sound` to play it, or after `tile:tile.sensor->sensor.hear` to listen for it. The length is in seconds of simulation time.
-
-## Example
+An angry sound, for warning others off or for a hunter that is after its prey.
 
 ```brain
 {

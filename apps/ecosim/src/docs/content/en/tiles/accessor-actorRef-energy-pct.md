@@ -4,32 +4,7 @@
 
 # Energy Pct
 
-Returns how full the energy of the actor before it is, as a number from 0 to 1: 0 when it has no energy left, 1 when its energy is at the most it can hold.
-
----
-
-Place `tile:tile.accessor->struct:<ActorRef>->energy pct` directly after an actor, on either side of a rule: `tile:tile.literal->struct:<ActorRef>->me`, `tile:tile.literal->struct:<ActorRef>->it`, or an actor variable created with `tile:tile.var.factory->struct:<ActorRef>`. It returns a number, which can go wherever a number can go, most often in a comparison on the **WHEN** side.
-
-## The Number
-
-The number is the actor's energy divided by the most energy it can hold, which is 100 for every kind of actor. So it is a fraction from 0 to 1, not a percentage from 0 to 100: an actor with 30 energy returns 0.3. To compare it with a percentage, compare with the percentage divided by 100: half full is 0.5.
-
-| Actor     | Starts with   | Over time                                    |
-| --------- | ------------- | -------------------------------------------- |
-| Carnivore | 0.8 (80 energy) | Loses 4 energy per second, more while moving |
-| Herbivore | 0.8 (80 energy) | Loses 1 energy per second, more while moving |
-| Plant     | 0.6 (60 energy) | Gains 2 energy per second, up to 100         |
-
-A bite from `tile:tile.actuator->actuator.eat` moves up to 30 energy from the actor eaten to the actor eating, and a hit by a blip from `tile:tile.actuator->actuator.shoot` takes 10. An actor whose energy reaches 0 dies.
-
-The value is read only: the editor does not offer `tile:tile.op->assign` after it.
-
-## Behavior
-
-- If the actor before it is a value that is **nothing**, which means there is no value at all, such as an actor variable holding nothing or an actor that has died, energy pct returns nothing, and a comparison with it is false. `concept:nothing` has the details.
-- An obstacle and a wall have no energy: after one of them, energy pct returns nothing too.
-
-## Examples
+Returns how full the energy of the actor before it is, as a number from 0 to 1. Half full is 0.5, not 50.
 
 ```brain
 {
@@ -108,6 +83,8 @@ The value is read only: the editor does not offer `tile:tile.op->assign` after i
   ]
 }
 ```
+
+An actor whose energy reaches 0 dies.
 
 ## See Also
 

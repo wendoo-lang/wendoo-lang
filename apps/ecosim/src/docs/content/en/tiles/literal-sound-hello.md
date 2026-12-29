@@ -4,15 +4,7 @@
 
 # Hello
 
-Greets another creature. The sound lasts 0.44 seconds.
-
----
-
-Use it when creatures meet, or to call others. It is also the sound that `tile:tile.actuator->actuator.play_sound` plays when no sound is placed after it.
-
-Place `tile:tile.literal->struct:<Sound>->hello` after `tile:tile.actuator->actuator.play_sound` to play it, or after `tile:tile.sensor->sensor.hear` to listen for it. The length is in seconds of simulation time.
-
-## Example
+A short greeting, for when creatures meet or to call others.
 
 ```brain
 {
@@ -42,4 +34,3 @@ Place `tile:tile.literal->struct:<Sound>->hello` after `tile:tile.actuator->actu
 `tile:tile.actuator->actuator.play_sound`
 `tile:tile.sensor->sensor.hear`
 `tile:tile.literal->struct:<Sound>->goodbye`
-`tile:tile.literal->struct:<Sound>->laugh`

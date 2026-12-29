@@ -4,15 +4,7 @@
 
 # Ouch
 
-Expresses a short pain. The sound lasts 0.275 seconds.
-
----
-
-Use it when a creature runs into something or is bitten.
-
-Place `tile:tile.literal->struct:<Sound>->ouch` after `tile:tile.actuator->actuator.play_sound` to play it, or after `tile:tile.sensor->sensor.hear` to listen for it. The length is in seconds of simulation time.
-
-## Example
+A very short sound of pain, for a creature that runs into something or is bitten.
 
 ```brain
 {
@@ -41,4 +33,3 @@ Place `tile:tile.literal->struct:<Sound>->ouch` after `tile:tile.actuator->actua
 `tile:tile.actuator->actuator.play_sound`
 `tile:tile.sensor->sensor.hear`
 `tile:tile.literal->struct:<Sound>->surprise`
-`tile:tile.literal->struct:<Sound>->sad`

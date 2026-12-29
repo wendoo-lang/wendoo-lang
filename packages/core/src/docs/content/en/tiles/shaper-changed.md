@@ -7,57 +7,7 @@
 
 # Changed
 
-Returns true on a frame where its input is different from the frame before, and false otherwise.
-
----
-
-Place `tile:tile.shaper->changed` directly after a value, such as a variable or a sensor. It can stand on the **WHEN** side or the **DO** side.
-
-## Input
-
-A number, a true/false value, text, or an enum value (one of a fixed set of options). A value of another type is converted to a number, a true/false value or text where it can be. Otherwise the editor reports a problem.
-
-If the input is nothing on a frame, `tile:tile.shaper->changed` does not run on that frame. It returns nothing and keeps its state, so the next frame compares with the last value it evaluated. A WHEN side that ends with it does not fire on that frame. `concept:nothing` has the details.
-
-## Output
-
-True or false.
-
-Without `tile:tile.parameter->by`:
-
-- False on the first frame after the brain starts or the page is entered. There is nothing yet to compare with.
-- After that, true on a frame where the input is different from the input on the frame before, and false where it is the same.
-- Values are compared exactly: text that differs only in capital letters is different.
-
-With `tile:tile.parameter->by` and a number input:
-
-- The first frame after the brain starts or the page is entered returns false, and its number becomes the reference.
-- True on a frame where the number is at least the `by` amount away from the reference, up or down. That number becomes the new reference.
-- False on every other frame. The reference stays where it is.
-
-Because the reference moves only when the output is true, slow movement adds up: a number that drifts steadily returns true once each time it has moved the amount.
-
-At the end of the **WHEN** side, the rule fires only on the frames where the output is true.
-
-## Parameters
-
-| Parameter                  | Type     | Description                                                                                                                       |
-| -------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `tile:tile.parameter->by` | `Number` | The smallest change that counts, in the unit of the input. Optional. No default: without it, any change from the frame before counts. |
-
-- With 0 or a negative number, any change from the reference counts.
-- It applies only when the input is a number; with any other input, it is ignored.
-- It is evaluated every frame, so it can be a variable.
-
-## Behavior
-
-- Entering the page from another page resets it, so the next frame is a first frame and returns false. Restarting the page (`tile:tile.actuator->switch-page` with `tile:tile.sensor->current-page`) does not reset it.
-- Each `tile:tile.shaper->changed` tile keeps its own state, even two that use the same value.
-- It evaluates its input only on frames where it runs, and compares with the input from the last frame it ran. On the **DO** side, that is only when its rule fires.
-- If the `by` amount is a value that is nothing on a frame, such as a variable holding nothing, it does not run on that frame and returns nothing.
-- When it ends the WHEN side, the **DO** side receives its output.
-
-## Example
+Returns true on a frame where the value before it is different from the frame before. It works with numbers, text, and true or false.
 
 ```brain
 {
@@ -94,7 +44,7 @@ At the end of the **WHEN** side, the rule fires only on the frames where the out
         "tile.literal->number:<number>->1"
       ],
       "children": [],
-      "comment": "Add 1 to steps for every 10 that noise moves, up or down."
+      "comment": "Add 1 to steps each time noise has moved by 10 or more, up or down."
     }
   ],
   "catalog": [
@@ -152,13 +102,22 @@ At the end of the **WHEN** side, the rule fires only on the frames where the out
 }
 ```
 
+## Parameters
+
+| Parameter | Type | Description |
+| --- | --- | --- |
+| `tile:tile.parameter->by` | `Number` | The smallest change of a number that counts. Optional. Without it, any change counts. |
+
+## Good to Know
+
+- With `tile:tile.parameter->by`, slow movement adds up. The change is measured from the number at the last time the result was true, not from the frame before.
+- On the first frame after the page is entered, the result is false, because there is nothing to compare with yet.
+
 ## See Also
 
-`tile:tile.shaper->threshold`
 `tile:tile.shaper->once`
-`tile:tile.parameter->by`
+`tile:tile.shaper->threshold`
 `concept:shapers`
-`concept:combining-shapers`
 
 ```assistant
 - Acts on a change: true on a think where its value differs from the think before, false while it stays the same. Reads a number, a Boolean, a string or an enum value, compared exactly; another kind is read where it converts to a number, a Boolean or a string; not-a-number is the same as not-a-number.

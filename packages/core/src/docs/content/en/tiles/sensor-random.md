@@ -7,32 +7,7 @@
 
 # Random Number
 
-Returns a random number from 0 up to, but not including, 1, a new one each time it is evaluated.
-
----
-
-Place `tile:tile.sensor->random` wherever a number can go, on either side of a rule.
-
-## Output
-
-A number that is 0 or more and less than 1. It can be 0.
-
-## Parameters
-
-None.
-
-## Behavior
-
-- Each time the tile is evaluated, it returns a new random number. On the **DO** side, that is each time its rule fires; on the **WHEN** side, each time the WHEN side is evaluated.
-- Each placed tile returns its own number. Two `tile:tile.sensor->random` tiles in one rule return two separate random numbers, not one number shared between them. To use one random number in two places, assign it to a variable first, and read the variable in both places.
-- It keeps no state between evaluations.
-
-## Using It
-
-- **A chance.** `tile:tile.sensor->random` less than 0.25 is true on about one evaluation in four, so a rule with that condition fires on about a quarter of the frames it is evaluated.
-- **A range.** Multiply it to get a number in a larger range: `tile:tile.sensor->random` multiplied by 10 returns a number from 0 up to, but not including, 10.
-
-## Examples
+Returns a random number from 0 up to, but not including, 1. It returns a new one each time it is evaluated.
 
 ```brain
 {
@@ -86,8 +61,6 @@ None.
 }
 ```
 
-The number tile `0.25` uses the **Percent** display format, so it shows as `25%`.
-
 ```brain
 {
   "ruleJsons": [
@@ -129,9 +102,13 @@ The number tile `0.25` uses the **Percent** display format, so it shows as `25%`
 }
 ```
 
+## Good to Know
+
+- On the **WHEN** side, it returns a new number on every frame, many times a second. Even a small chance comes up often.
+- To use the same random number in two places, store it in a variable first.
+
 ## See Also
 
-`tile:tile.op->lt`
 `tile:tile.op->mul`
-`tile:tile.shaper->threshold`
+`tile:tile.op->lt`
 `concept:variables`

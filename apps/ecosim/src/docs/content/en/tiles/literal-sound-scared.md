@@ -4,15 +4,7 @@
 
 # Scared
 
-Expresses fear. The sound lasts 0.6 seconds.
-
----
-
-Use it when danger is close. Others that hear it can run too, even when they do not see the danger.
-
-Place `tile:tile.literal->struct:<Sound>->scared` after `tile:tile.actuator->actuator.play_sound` to play it, or after `tile:tile.sensor->sensor.hear` to listen for it. The length is in seconds of simulation time.
-
-## Example
+A frightened sound, for when danger is close. Others that hear it can run too, even if they do not see the danger.
 
 ```brain
 {
@@ -41,4 +33,3 @@ Place `tile:tile.literal->struct:<Sound>->scared` after `tile:tile.actuator->act
 `tile:tile.actuator->actuator.play_sound`
 `tile:tile.sensor->sensor.hear`
 `tile:tile.literal->struct:<Sound>->surprise`
-`tile:tile.literal->struct:<Sound>->angry`

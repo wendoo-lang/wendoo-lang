@@ -4,15 +4,7 @@
 
 # Surprise
 
-Expresses that something is unexpected. The sound lasts 0.39 seconds.
-
----
-
-Use it for a sudden change, such as something that appears close by.
-
-Place `tile:tile.literal->struct:<Sound>->surprise` after `tile:tile.actuator->actuator.play_sound` to play it, or after `tile:tile.sensor->sensor.hear` to listen for it. The length is in seconds of simulation time.
-
-## Example
+A short, startled sound, for a sudden change, such as something that appears close by.
 
 ```brain
 {
@@ -40,4 +32,3 @@ Place `tile:tile.literal->struct:<Sound>->surprise` after `tile:tile.actuator->a
 `tile:tile.actuator->actuator.play_sound`
 `tile:tile.sensor->sensor.hear`
 `tile:tile.literal->struct:<Sound>->scared`
-`tile:tile.literal->struct:<Sound>->ouch`

@@ -7,50 +7,7 @@
 
 # Smoothed
 
-Returns a number that moves toward its input at a steady rate over a set time, instead of jumping when the input jumps.
-
----
-
-Place `tile:tile.shaper->smoothed` directly after a number, such as a variable or a sensor. It can stand on the **WHEN** side or the **DO** side. The duration goes directly after it.
-
-Use it to steady a noisy reading, so that a comparison after it does not turn on and off with every brief change, or to ease a change, so that a light fades or an actor speeds up instead of switching at once.
-
-## Input
-
-A number. A value of another type is converted to a number where it can be: true becomes 1, false becomes 0, and text such as `"42"` becomes the number it spells. Otherwise the editor reports a problem.
-
-If the input is nothing on a frame, `tile:tile.shaper->smoothed` does not run on that frame. It returns nothing and keeps its state, and a WHEN side that ends with it does not fire. The time keeps running, so on the next frame where it runs, the output is the value it has moved to by then. `concept:nothing` has the details.
-
-## Output
-
-A number.
-
-- On the first frame after the brain starts or the page is entered, the output is the input.
-- When the input changes, the output moves from its current value toward the new input at a constant rate, and equals the input exactly one duration after the change.
-- If the input changes again before the output reaches it, the output starts moving from its current value toward the newest input, and again takes one full duration.
-- Once the output has reached the input, it equals the input until the input changes.
-
-A longer duration makes the output change more slowly and steadily. An input that changes on every frame moves the output only part of the way on each frame, so a brief change barely moves it.
-
-## Parameters
-
-| Parameter   | Type     | Description                                                                   |
-| ----------- | -------- | ----------------------------------------------------------------------------- |
-| (anonymous) | `Number` | How long the output takes to reach a new input, in seconds. Optional. Default: `0.5`. |
-
-- With 0 or a negative number, the output always equals the input.
-- The duration is evaluated every frame, so it can be a variable.
-
-## Behavior
-
-- Timing uses elapsed time, not the number of frames. Between two frames where it runs, the output moves by the whole time that has passed, even when its rule was not evaluated or did not fire in between.
-- Entering the page from another page resets it, so the next frame returns the input as it is. Restarting the page (`tile:tile.actuator->switch-page` with `tile:tile.sensor->current-page`) does not reset it.
-- Each `tile:tile.shaper->smoothed` tile keeps its own state, even two that use the same number.
-- If the duration is a value that is nothing on a frame, such as a variable holding nothing, it does not run on that frame and returns nothing.
-- At the end of the **WHEN** side, the rule fires on every frame where the output is not 0. When the number before it is a single sensor that returns a value only when it finds something, the rule fires whenever the sensor finds something, even when the output is 0.
-- When it ends the WHEN side, the **DO** side receives its output.
-
-## Example
+Returns a number that moves gradually toward the number before it, instead of jumping when that number jumps. Use it to steady a reading that fluctuates, or to make a change gradual.
 
 ```brain
 {
@@ -140,9 +97,18 @@ A longer duration makes the output change more slowly and steadily. An input tha
 }
 ```
 
+## Parameters
+
+| Parameter | Type | Description |
+| --- | --- | --- |
+| (anonymous) | `Number` | How long the result takes to reach a new number, in seconds. Optional, defaults to `0.5`. |
+
+## Good to Know
+
+- A longer time makes the result steadier, but slower to follow a real change.
+
 ## See Also
 
-`tile:tile.shaper->changed`
 `tile:tile.shaper->threshold`
 `tile:tile.shaper->ramp`
 `concept:shapers`

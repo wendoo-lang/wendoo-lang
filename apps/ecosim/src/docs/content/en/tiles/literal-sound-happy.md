@@ -4,15 +4,7 @@
 
 # Happy
 
-Expresses joy. The sound lasts 0.48 seconds.
-
----
-
-Use it when something goes well: the creature has eaten, or has met one of its own kind.
-
-Place `tile:tile.literal->struct:<Sound>->happy` after `tile:tile.actuator->actuator.play_sound` to play it, or after `tile:tile.sensor->sensor.hear` to listen for it. The length is in seconds of simulation time.
-
-## Example
+A short, joyful sound, for when something goes well, such as finding food or meeting another of its kind.
 
 ```brain
 {
@@ -53,4 +45,3 @@ Place `tile:tile.literal->struct:<Sound>->happy` after `tile:tile.actuator->actu
 `tile:tile.actuator->actuator.play_sound`
 `tile:tile.sensor->sensor.hear`
 `tile:tile.literal->struct:<Sound>->yum`
-`tile:tile.literal->struct:<Sound>->win`

@@ -4,25 +4,60 @@
 
 # Create a Boolean Variable
 
-Opens a dialog for naming a new true/false variable, then creates the variable and places its tile where you were adding a tile.
+Creates a variable that holds `true` or `false`, under a name you choose. It starts as `false`.
 
----
+```brain
+{
+  "ruleJsons": [
+    {
+      "version": 1,
+      "when": [
+        "tile.var->xLives0000000001",
+        "tile.op->eq",
+        "tile.literal->number:<number>->0"
+      ],
+      "do": [
+        "tile.var->xOver00000000001",
+        "tile.op->assign",
+        "tile.literal->boolean:<boolean>->true"
+      ],
+      "children": [],
+      "comment": "When lives is 0, sets over to true."
+    }
+  ],
+  "catalog": [
+    {
+      "version": 1,
+      "kind": "variable",
+      "tileId": "tile.var->xLives0000000001",
+      "varName": "lives",
+      "varType": "number:<number>",
+      "uniqueId": "xLives0000000001"
+    },
+    {
+      "version": 1,
+      "kind": "variable",
+      "tileId": "tile.var->xOver00000000001",
+      "varName": "over",
+      "varType": "boolean:<boolean>",
+      "uniqueId": "xOver00000000001"
+    },
+    {
+      "version": 2,
+      "kind": "literal",
+      "tileId": "tile.literal->number:<number>->0",
+      "valueType": "number:<number>",
+      "value": 0,
+      "valueLabel": "0",
+      "displayFormat": "default"
+    }
+  ]
+}
+```
 
-## Steps
+Once created, the variable is in the tile picker under its name. It keeps its value when the brain goes to another page.
 
-1. In the tile picker, choose `tile:tile.var.factory->boolean`.
-2. In the dialog that opens, type the variable's name in the **Name** box. A name is required, and spaces at the start and end of it are removed.
-3. Choose **Create**. The variable's tile is placed where you were adding a tile. **Cancel** closes the dialog without creating a variable.
-
-From then on, the tile picker offers the new variable by its name, wherever a true/false value can go. If the brain already has a true/false variable with the same name, that variable is placed instead of a new one. If the brain already has a variable of another type with that name, the name is not accepted: the dialog says so, and **Create** cannot be chosen until you type another name.
-
-## What the Variable Holds
-
-A true/false variable holds `true` or `false`; the editor calls this type **boolean**. When the brain starts, it holds `false`, until a rule assigns it another value with `tile:tile.op->assign`. It keeps its value from one frame to the next, and when the brain goes to another page or restarts a page.
-
-A true/false variable can be the whole **WHEN** side of a rule: the rule fires on the frames where it holds true.
-
-`concept:variables` has the details on reading, assigning and renaming variables.
+A true/false variable can be the whole **WHEN** side of a rule: the rule fires while the variable is true.
 
 ## See Also
 

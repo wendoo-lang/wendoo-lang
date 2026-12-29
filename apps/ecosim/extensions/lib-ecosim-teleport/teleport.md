@@ -1,4 +1,4 @@
-```brain noframe when
+```brain noframe do
 {
   "tileId": "${tileId}",
   "catalog": []
@@ -7,14 +7,38 @@
 
 # Teleport
 
-Teleports the actor to a new location
+Moves the actor to another place at once, without crossing the space between. It goes to the rule's target, unless you place another destination after it.
 
----
+```brain
+{
+  "ruleJsons": [
+    {
+      "version": 1,
+      "when": [
+        "tile.sensor->sensor.see",
+        "tile.modifier->modifier.actor_kind.plant"
+      ],
+      "do": [
+        "${tileId}"
+      ],
+      "children": [],
+      "comment": "When a plant is in sight, jumps to the nearest one."
+    }
+  ],
+  "catalog": []
+}
+```
 
-Place `tile:${tileId}` on the **DO** side of a rule, with the place to go directly after it: a vector2, or an actor, an obstacle or a wall, such as `tile:tile.literal->struct:<ActorRef>->it` or an actor variable. With nothing placed after it, the actor goes to the rule's target, and stays where it is when the rule has no target.
+## Parameters
 
-- **An actor.** The actor goes to that actor's center.
-- **An obstacle.** Placed after `tile:${tileId}`, it takes the actor to its center, and the actor is then pushed out at one of its sides. As the rule's target, with nothing placed after `tile:${tileId}`, it takes the actor to the point of its surface that is nearest to the actor.
-- **A wall.** The actor goes to the point of the wall that is nearest to it, and is placed against the wall, inside the world.
+| Parameter | Type | Description |
+| --- | --- | --- |
+| (anonymous) | `Vector2` or `Actor` | The place to go: a position, or an actor, an obstacle or a wall. Optional, defaults to the rule's target: what `see`, `bump` or `hear` found. |
 
-`tile:tile.accessor->struct:<ActorRef>->position` describes what else happens to an actor that is moved to a place.
+With no target and no destination, the actor stays where it is.
+
+## See Also
+
+`tile:tile.accessor->struct:<ActorRef>->position`
+`tile:tile.literal->struct:<ActorRef>->it`
+`tile:tile.sensor->sensor.see`

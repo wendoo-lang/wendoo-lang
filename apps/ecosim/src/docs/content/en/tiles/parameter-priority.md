@@ -7,33 +7,7 @@
 
 # Priority
 
-Sets how much a `move` or `turn` counts when other moves and turns act on the same frame. A higher number counts more, in proportion to its square.
-
----
-
-Place `tile:tile.parameter->parameter.priority` after `tile:tile.actuator->actuator.move` or `tile:tile.actuator->actuator.turn`, followed by a number. No other tile takes it. On its own, with no number after it, the editor reports it as a problem.
-
-The number is optional and defaults to 0.5. It has no unit. It can also be a variable or any other value that returns a number.
-
-## How Priorities Combine
-
-On each frame, every move and turn whose rule fires adds a request, and the requests are combined into one movement. No request replaces another: each counts in proportion to the square of its priority.
-
-| Priorities on one frame | How much each counts |
-| ----------------------- | -------------------- |
-| 0.5 and 0.5             | Half each            |
-| 1 and 0.5               | 4 to 1               |
-| 2 and 1                 | 4 to 1               |
-| 10 and 0.5              | 400 to 1             |
-
-The turning, the push forward, and the speed set by quickly and slowly are each averaged this way. A move forward and a turn left at the same priority make the actor turn at half its turn speed and push forward half as hard.
-
-- A priority of 0 or less makes that move or turn have no effect.
-- If the priority is a value that is **nothing**, which means there is no value at all, such as a variable holding nothing, the move or turn does not act on that frame.
-- With `tile:tile.modifier->modifier.movement.wander`, the priority covers the whole move: heading for the place it chose, and steering away from the walls and obstacles that are close.
-- With avoid, the priority counts in full while the target is within 40 pixels, and less the farther the target is, and not at all from 120 pixels.
-
-## Example
+Sets how much a `move` or `turn` counts when several fire on the same frame. Doubling the number makes it count four times as much. Optional, defaults to 0.5.
 
 ```brain
 {
@@ -77,6 +51,8 @@ The turning, the push forward, and the speed set by quickly and slowly are each 
   ]
 }
 ```
+
+Moves and turns on the same frame are combined, and none replaces another. To make one win, give it a much higher priority than the rest.
 
 ## See Also
 

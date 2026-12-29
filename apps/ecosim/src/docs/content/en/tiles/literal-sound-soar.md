@@ -4,15 +4,7 @@
 
 # Soar
 
-Goes with a long, smooth movement. The sound lasts 1.2 seconds.
-
----
-
-Use it when a creature wanders freely or sets off for a place far away. It is the longest of the sounds.
-
-Place `tile:tile.literal->struct:<Sound>->soar` after `tile:tile.actuator->actuator.play_sound` to play it, or after `tile:tile.sensor->sensor.hear` to listen for it. The length is in seconds of simulation time.
-
-## Example
+A long, smooth sound, for a creature that wanders freely or sets off for a place far away.
 
 ```brain
 {
@@ -52,4 +44,3 @@ Place `tile:tile.literal->struct:<Sound>->soar` after `tile:tile.actuator->actua
 `tile:tile.actuator->actuator.play_sound`
 `tile:tile.sensor->sensor.hear`
 `tile:tile.literal->struct:<Sound>->zoom`
-`tile:tile.literal->struct:<Sound>->sparkle`

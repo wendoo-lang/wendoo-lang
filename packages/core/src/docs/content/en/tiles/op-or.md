@@ -4,34 +4,7 @@
 
 # Or
 
-Returns true when the value on its left or the value on its right is true, or both are, and false when both are false. It evaluates the value on its right only when the value on its left is false.
-
----
-
-Place `tile:tile.op->or` between two values, on either side of a rule. Most often it joins two conditions on the **WHEN** side, so that the rule fires when either one is true. The editor offers it after a true/false value, such as a comparison, a true/false variable, or a sensor that returns true or false.
-
-## Data Types
-
-| Left                 | Right                | Returns                                                       |
-| -------------------- | -------------------- | ------------------------------------------------------------- |
-| True/false           | True/false           | True when either one is true. False when both are false.      |
-
-A value that is not a true/false value is converted to true or false on its own before OR uses it: the number 0 counts as false and any other number as true, and empty text counts as false and any other text as true. A value of a type an app adds is converted where the app provides a conversion to a true/false value; where it does not, the editor reports a problem. `concept:data-types` lists every conversion.
-
-## Behavior
-
-OR evaluates the value on its left first.
-
-- If the value on its left counts as true, OR returns true, and the value on its right is not evaluated at all.
-- Otherwise, OR evaluates the value on its right and returns it, converted to true or false.
-
-Because the value on the right is evaluated only on frames where the value on the left counts as false, a tile on the right that keeps track of time or of earlier frames, such as `tile:tile.sensor->sensor.timeout` or a shaper placed after a value, is evaluated only on those frames. `concept:shapers` has the details.
-
-**Nothing**, which means there is no value at all, counts as false. When the value on the right decides the result and is nothing, OR returns nothing instead of false: if `ready` holds nothing, false OR `ready` returns nothing, `ready` OR false returns false, and `ready` OR true returns true. A WHEN side whose value is nothing does not fire, as with false, but a true/false variable assigned that result holds nothing. `concept:nothing` has the details. Placing the `tile:tile.literal->nil:<nil>->nil` tile itself on either side of OR is reported by the editor as a problem.
-
-OR is applied after `tile:tile.op->and`: true OR false AND false is read as true OR (false AND false), which returns true. To apply OR first, put it in parentheses: ( true OR false ) AND false returns false. `concept:operators` has the order of all operators.
-
-## Example
+Returns true when the value on either side is true, or both are. The value on its right is evaluated only when the value on its left is false.
 
 ```brain
 {
@@ -93,6 +66,12 @@ OR is applied after `tile:tile.op->and`: true OR false AND false is read as true
   ]
 }
 ```
+
+## Good to Know
+
+- Write a whole condition on each side. `lives` equal to 1 OR 2 is always true, because the number 2 by itself counts as true. Write `lives` equal to 1 OR `lives` equal to 2.
+- A timer or a shaper on the right is evaluated only on frames where the left side is false. To have it evaluated on every frame, put it on the left.
+- AND comes before OR: `a` OR `b` AND `c` means `a` OR ( `b` AND `c` ).
 
 ## See Also
 

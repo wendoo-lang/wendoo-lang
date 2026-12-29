@@ -7,32 +7,7 @@
 
 # This Page Starts
 
-Returns true the first time it is evaluated after its page is entered, and false every time after that, until the page is entered again.
-
----
-
-Place `tile:tile.sensor->on-page-entered` wherever a true/false value can go. Most often it is the whole **WHEN** side of a rule at the top level of the page, where it is evaluated on the first frame after the page is entered, and the rule fires on that frame only. Use such a rule to set things up each time the page starts, such as setting a variable to a starting value.
-
-## Output
-
-True or false.
-
-- True the first time the tile is evaluated after its page is entered.
-- False every time after that, until the page is entered again.
-
-## Parameters
-
-None.
-
-## Behavior
-
-- Starting the brain counts as entering its first page.
-- Entering a page from another page counts, each time it happens.
-- Restarting the page does not count, so after a restart it stays false. That includes `tile:tile.actuator->switch-page` with the active page placed after it, which restarts it.
-- Each placed tile keeps its own state, even two on the same page.
-- It returns true the first time it is evaluated, which is not always the first frame. In a child rule, it is evaluated only when the parent rule fires; in an ELSE or THEN rule, only when that rule is evaluated; on the **DO** side, only when its rule fires. There it returns true on the first of those times, however many frames after the page was entered.
-
-## Example
+Returns true the first time it is evaluated after its page is entered, and false from then on, until the page is entered again. Use it to set things up, such as a variable's starting value.
 
 ```brain
 {
@@ -73,10 +48,13 @@ None.
 }
 ```
 
+## Good to Know
+
+- Starting the brain counts as entering its first page. Restarting a page does not count as entering it.
+- In a child rule, that first time may come well after the page is entered: a child rule is evaluated only when its parent fires.
+
 ## See Also
 
 `tile:tile.actuator->switch-page`
-`tile:tile.sensor->current-page`
-`tile:tile.sensor->sensor.timeout`
 `tile:tile.shaper->once`
 `concept:pages`
