@@ -9,7 +9,11 @@ export interface Voice {
   readonly startTick: number;
   /** Simulation time in ms at which it ends. */
   readonly endsAt: number;
-  /** Called when the sound has been played to its end. */
+  /** Whether it cuts off a sound that is not immediate itself. An immediate one is never cut off. */
+  readonly immediate: boolean;
+  /** The playing it cut off, which is heard in its place in the tick it started in. Set by {@link Voices.start}. */
+  readonly cutOff?: Voice;
+  /** Called when the sound has been played to its end, or another has cut it off. */
   readonly onEnd?: () => void;
 }
 
@@ -22,15 +26,21 @@ export class Voices {
     return this.byActor.get(actor);
   }
 
-  /** Every sound playing, in the order they started. */
+  /** Every sound playing, in the order they started; one that cut another off stands in the place of that one. */
   playing(): Iterable<Voice> {
     return this.byActor.values();
   }
 
-  /** Start `voice`. Returns false, and changes nothing, while its creature is making a sound already. */
+  /**
+   * Start `voice`. When it is immediate, it cuts off a sound of its creature
+   * that is not, whose {@link Voice.onEnd} is called. Returns false, and changes
+   * nothing, while the creature is making a sound that `voice` does not cut off.
+   */
   start(voice: Voice): boolean {
-    if (this.byActor.has(voice.actor)) return false;
-    this.byActor.set(voice.actor, voice);
+    const playing = this.byActor.get(voice.actor);
+    if (playing && (playing.immediate || !voice.immediate)) return false;
+    this.byActor.set(voice.actor, { ...voice, cutOff: playing });
+    playing?.onEnd?.();
     return true;
   }
 

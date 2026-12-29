@@ -65,6 +65,12 @@ export interface UnlinkedBrainProgram extends Program {
    * empty.
    */
   pinnedTypeIndices?: UniqueSet<number>;
+
+  /**
+   * The type each variable of {@link Program.variableNames} is declared at, by
+   * name. Compile-pipeline internal; never serialized.
+   */
+  variableTypes?: Dict<string, TypeId>;
 }
 
 /** Brain-side action metadata associated with a compiled bytecode action artifact. */

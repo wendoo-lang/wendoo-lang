@@ -507,6 +507,13 @@ function isLeadingPosition(target: ArmedTileTarget): boolean {
   return tileSet.tiles().size() === 0;
 }
 
+/** The tile right before the armed position on its side, or undefined at the start of the side. */
+function precedingTile(target: ArmedTileTarget): IBrainTileDef | undefined {
+  const tiles = target.ruleDef.side(target.side).tiles();
+  const index = target.mode === "append" ? tiles.size() : (target.tileIndex ?? 0);
+  return index > 0 ? tiles.get(index - 1) : undefined;
+}
+
 /** The group that leads the offering at `target`, or undefined when the position is not a leading one. */
 function leadingGroupFor(target: ArmedTileTarget | null): TileCandidateGroup | undefined {
   if (!target || !isLeadingPosition(target)) return undefined;
@@ -634,11 +641,31 @@ function leadWithFieldValues(
   return [...candidates.slice(0, start), ...rest.filter(hasFields), ...rest.filter((c) => !hasFields(c))];
 }
 
+/** True when the tile places a value that fits directly, or makes a literal that does. Nothing is no value here. */
+function placesDirectValue(candidate: TileCandidate): boolean {
+  if (candidate.viaConversion || isVariableFactoryTileId(candidate.tileDef.tileId)) return false;
+  if (candidate.group !== "literal" && candidate.group !== "variable") return false;
+  return placedValueType(candidate.tileDef) !== CoreTypeIds.Nil;
+}
+
+/** Moves the values that fit directly ahead of the modifiers and parameters, and of what stands among them. */
+function leadWithActionValues(candidates: readonly TileCandidate[]): readonly TileCandidate[] {
+  const start = candidates.findIndex((c) => c.group === "parameter+modifier");
+  if (start < 0) return candidates;
+  const rest = candidates.slice(start);
+  return [
+    ...candidates.slice(0, start),
+    ...rest.filter(placesDirectValue),
+    ...rest.filter((c) => !placesDirectValue(c)),
+  ];
+}
+
 /**
  * The order the suggestions are taken in, over the offering `ranked` for
  * `target`. A WHEN side puts comparisons ahead of arithmetic, and values read
- * through their fields ahead of other values where a boolean fits; any other
- * target keeps the order of `ranked`. `fieldTypes` comes from
+ * through their fields ahead of other values where a boolean fits. Right after
+ * an actuator, the values it takes come ahead of its modifiers and parameters.
+ * Any other target keeps the order of `ranked`. `fieldTypes` comes from
  * {@link typesReadThroughFields}. The rules are set out in
  * `docs/devs/dial-picker.md`.
  */
@@ -647,7 +674,9 @@ export function orderBestNext(
   target: ArmedTileTarget | null,
   fieldTypes: ReadonlySet<TypeId>
 ): readonly TileCandidate[] {
-  if (target?.side !== RuleSide.When) return ranked;
+  if (!target) return ranked;
+  if (precedingTile(target)?.kind === "actuator") return leadWithActionValues(ranked);
+  if (target.side !== RuleSide.When) return ranked;
   return leadWithFieldValues(orderOperators(ranked), leadingGroupFor(target), fieldTypes);
 }
 

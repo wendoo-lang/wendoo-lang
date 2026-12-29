@@ -354,7 +354,7 @@ export class Engine {
 
   /**
    * Replace the archetype's brain def and push it onto every live actor of
-   * that archetype. Does nothing until {@link loadBrains} has run.
+   * that archetype, which keeps its variables ({@link Actor.replaceBrain}). Does nothing until {@link loadBrains} has run.
    *
    * @param archetype - The archetype whose brain changes.
    * @param newBrainDef - The replacement brain.
@@ -441,34 +441,45 @@ export class Engine {
 
   /**
    * Have `actor` make `sound`, for its length in simulation time. Returns
-   * false, and changes nothing, while it is making one already.
+   * false, and changes nothing, while it is making one that this one does not
+   * cut off.
    *
    * @param actor - The creature that makes the sound.
    * @param sound - The sound to make.
-   * @param onEnd - Called ahead of the first tick after the sound has ended;
-   *   never when the actor dies before that.
+   * @param onEnd - Called ahead of the first tick after the sound has ended, or
+   *   at once when another cuts it off; never when the actor dies before that.
+   * @param immediately - Whether the sound cuts off one the actor is making, and
+   *   cannot be cut off itself. One that was started so plays on.
    */
-  playSound(actor: Actor, sound: SoundDef, onEnd?: () => void): boolean {
-    const started = this.voices.start({
+  playSound(actor: Actor, sound: SoundDef, onEnd?: () => void, immediately = false): boolean {
+    const voice = this.voices.start({
       actor,
       sound,
       startTick: this.tickCount,
       endsAt: this.simTime + sound.ms,
+      immediate: immediately,
       onEnd,
     });
-    if (started) {
-      actor.visuals.setSound(sound.name);
-      this.soundOutput.started(actor, sound);
-    }
-    return started;
+    if (!voice) return false;
+    if (voice.cutOff) this.soundEnded(actor);
+    actor.visuals.setSound(sound.name);
+    this.soundOutput.started(actor, sound);
+    voice.cutOff?.onEnd?.();
+    return true;
   }
 
   /**
    * The sounds an actor can hear in this tick: those playing that started in an
-   * earlier one. All actors get the same, in whatever order they think.
+   * earlier one, and in place of one that cut another off in this tick, the one
+   * it cut off. All actors get the same, in whatever order they think.
    */
   audibleVoices(): readonly Voice[] {
-    return this.voices.playing().filter(({ startTick }) => startTick < this.tickCount);
+    const audible: Voice[] = [];
+    for (const voice of this.voices.playing()) {
+      const heard = voice.startTick < this.tickCount ? voice : voice.cutOff;
+      if (heard && heard.startTick < this.tickCount) audible.push(heard);
+    }
+    return audible;
   }
 
   private endDueSounds(): void {

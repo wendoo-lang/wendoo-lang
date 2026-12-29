@@ -159,6 +159,26 @@ function persistHomeWorldPaused(value: boolean): void {
   }
 }
 
+// -- Muted sounds of the simulation (global, not per-project) --
+
+const SOUNDS_MUTED_KEY = `${simName}:sounds-muted`;
+
+function loadSoundsMuted(): boolean {
+  try {
+    return localStorage.getItem(SOUNDS_MUTED_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function persistSoundsMuted(value: boolean): void {
+  try {
+    localStorage.setItem(SOUNDS_MUTED_KEY, String(value));
+  } catch {
+    // storage full or unavailable
+  }
+}
+
 function loadUiPreferences(projectId: string): UiPreferences {
   try {
     const raw = localStorage.getItem(`${UI_PREFS_KEY_PREFIX}${projectId}`);
@@ -223,6 +243,7 @@ export class EcosimEnvironmentStore {
   private _collapsedSections: Record<string, boolean> = loadCollapsedSections();
   private _devPanelCollapsed: boolean = loadDevPanelCollapsed();
   private _homeWorldPaused: boolean = loadHomeWorldPaused();
+  private _soundsMuted: boolean = loadSoundsMuted();
 
   private readonly _desiredCounts: DesiredCounts;
 
@@ -905,6 +926,17 @@ export class EcosimEnvironmentStore {
   updateHomeWorldPaused(value: boolean): void {
     this._homeWorldPaused = value;
     persistHomeWorldPaused(value);
+  }
+
+  // -- Muted sounds of the simulation (global) --
+
+  getSoundsMuted(): boolean {
+    return this._soundsMuted;
+  }
+
+  updateSoundsMuted(value: boolean): void {
+    this._soundsMuted = value;
+    persistSoundsMuted(value);
   }
 
   // -- Desired population counts (per-project) --

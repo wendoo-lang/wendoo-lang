@@ -15,7 +15,7 @@ import type { ObstaclePlacement } from "../world-definition";
 const { findSound } = await import("../sounds");
 const { mkSoundValue } = await import("../type-system");
 
-const { hear, playSound, carnivore, plant, nearby, farAway, it, assign } = word;
+const { hear, playSound, immediately, carnivore, plant, nearby, farAway, it, assign } = word;
 
 let stage: SoundStage;
 afterEach(endStages);
@@ -155,6 +155,38 @@ describe("hear", () => {
       heardAfter.push(ticks);
     }
     assert.deepEqual(heardAfter, [1, 1]);
+  });
+
+  // The creatures of one kind think ahead of those of another, so one maker cuts its sound off before the listener
+  // thinks in that tick and the other after it.
+  test("hears a sound to the end of the tick it is cut off in, and the one in its place from the next", async () => {
+    for (const kind of ["carnivore", "plant"] as const) {
+      stage = await stageSounds({
+        creatures: [
+          ["herbivore", 200, 400],
+          [kind, 300, 400],
+        ],
+        rules: {
+          herbivore: [{ when: [hear, soundTile("sad")] }, { when: [hear, soundTile("ouch")] }, { when: [hear] }],
+          [kind]: [{ do: [playSound, soundTile("sad")] }, { when: ["$sound"], do: [playSound, "$sound", immediately] }],
+        },
+      });
+      const [listener, maker] = stage.creatures;
+      let fired: boolean[] = [];
+      listener!.brain.events().on("rule_when_evaluated", (rule) => fired.push(rule.fired));
+      /** Whether the listener hears sad, ouch and any sound in the next tick. */
+      const listenOnce = () => {
+        fired = [];
+        stage.tick();
+        return fired;
+      };
+      stage.tick();
+      assert.deepEqual(listenOnce(), [true, false, true], kind);
+      maker!.brain.setVariable("sound", mkSoundValue("ouch"));
+      assert.deepEqual(listenOnce(), [true, false, true], kind);
+      assert.equal(stage.played.length, 2);
+      assert.deepEqual(listenOnce(), [false, true, true], kind);
+    }
   });
 
   test("no longer hears a creature that has died", async () => {

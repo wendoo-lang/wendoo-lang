@@ -261,8 +261,16 @@ const target = getRuleTarget(ctx);
   about as wide as the square, since the sound bubble shows it in one. `Engine.playSound` and
   `Engine.audibleVoices` keep who is making which in simulation time, and nothing a brain does depends on whether a
   sound is audible
+- Audible sounds: `game/sound-player.ts` follows the engine's sounds once a frame and plays them on a `SoundOutput`,
+  whose one real implementation is `openSpeakers` (`game/sound-output.ts`). `StartGame` puts it in the game's registry;
+  a game without one is silent, as the headless game and the home screen's world are. Play no audio past it, and
+  test over `game/test-only-sound-output.ts`. The behavior is in `docs/specs/apps/ecosystem-sim.md` ("Audible Sounds")
 - Nearby and far away: `brain/actions/distance.ts` holds the call-spec part, the limits and the choice of the nearest
   that `see` and `hear` share. The Detect library states the same limits for itself
+- Actions that take time: `brain/actions/timing.ts` defines `until done` and `immediately` for any asynchronous action,
+  and `brain/index.ts` registers their tiles. An action lists the ones it takes in its call spec and reads their slots; a comment or a docs page
+  of either states the general meaning, and the action's own page says what it cuts off and what it does not. `play sound`
+  cuts off a sound started without `immediately`, never one started with it
 - Library API: what user TypeScript reaches is registered in `brain/type-system.ts`, `engine-context.ts` and
   `brain-context.ts`; run `npm run generate:ambient` after changing it, and describe it in `docs/specs/apps/ecosystem-sim.md`
   ("Library API"). A sensor sets its target through `setRuleTarget` / `clearRuleTarget`, and a library through
@@ -300,7 +308,7 @@ session contract is in `bridge-app.instructions.md` and the host end in
   external `wendoo.json` write also reconciles the brain cache, reloads the desired counts
   and obstacles, and notifies `onExternalProjectDataChange` listeners when a brain or the
   obstacles changed; the Playground scene swaps changed brains onto live actors
-  (`Engine.reloadBrain`) and restarts when the obstacles changed.
+  (`Engine.reloadBrain`), which keep their variables, and restarts when the obstacles changed.
 - Each compile's diagnostics go to the host (`createFolderCompileDiagnosticsPublisher`), and the
   compiler-controlled files are published at startup and on every change.
 - Printing routes to the host (`store.printTransport`), which opens the document in the system

@@ -158,9 +158,16 @@ A variable keeps its value:
 - from one frame to the next;
 - when the brain goes to another page, and when it restarts a page: every page of the brain reads
   and assigns the same variables;
+- when the brain changes while it runs: when you save an edited brain, or when the code of one of its
+  tiles changes. The brain starts again from its first page, and its variables keep their values;
 - until a rule assigns it a new value.
 
-Each time the brain starts, every variable starts again at its starting value. To set a variable
+After such a change, a variable starts at its starting value when it is new, when it has a new name,
+or when its value does not fit its data type any more. Deleting a variable and creating one with the
+same name and data type keeps the value.
+
+Each time a new brain starts, such as the brain of a new character, every variable starts at its
+starting value. To set a variable
 back to a value of your own when a page is entered, assign it in a rule with
 `tile:tile.sensor->on-page-entered`.
 

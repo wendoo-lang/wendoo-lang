@@ -1,19 +1,20 @@
 /**
- * `play sound`: when a sound begins, when a call is dropped, and what the rule
- * that plays it does meanwhile.
+ * `play sound`: when a sound begins, when a call is dropped, what the rule that
+ * plays it does meanwhile, and what `immediately` cuts off.
  */
 
 import assert from "node:assert/strict";
 import { afterEach, describe, test } from "node:test";
 import { RuleTriggerMode } from "@wendoo/core/brain";
 import { mkStringValue } from "@wendoo/core/runtime";
+import type { Actor } from "../actor";
 import { endStages, type SoundRule, type SoundStage, soundTile, stageSounds, word } from "../test-only-sound-stage";
 
 // Loading the stage first makes `phaser`, which the engine's modules import, load in Node.
 const { findSound, SOUNDS } = await import("../sounds");
 const { mkSoundValue } = await import("../type-system");
 
-const { playSound, untilDone, assign } = word;
+const { playSound, untilDone, immediately, assign } = word;
 const [happy, sad, scared] = [soundTile("happy"), soundTile("sad"), soundTile("scared")];
 const lengthOf = (name: string) => findSound(name)!.ms;
 /** One tick of the stage, in ms. */
@@ -118,6 +119,73 @@ describe("a rule that plays a sound", () => {
     stage.tick(3);
     assert.deepEqual(creature.brain.getVariable("text"), mkStringValue("happy"));
     assert.deepEqual(names(), ["bored"]);
+  });
+});
+
+describe("play sound immediately", () => {
+  /** Have the creature make the sound called `name` before its rules first run, as `play sound` does without a modifier. */
+  const alreadyPlaying = (creature: Actor, name: string) => stage.engine.playSound(creature, findSound(name)!);
+  const sounding = () => [...stage.engine.audibleVoices()].map(({ sound }) => sound.name);
+
+  test("cuts off a sound that was started without it", async () => {
+    const creature = await oneCreature({ do: [playSound, scared, immediately] });
+    alreadyPlaying(creature, "sad");
+    stage.tick(2);
+    assert.deepEqual(names(), ["sad", "scared"]);
+    assert.deepEqual(sounding(), ["scared"]);
+  });
+
+  test("is not cut off, by a call without it or with it: of two rules that fire on every tick the upper one is heard", async () => {
+    await oneCreature(
+      { do: [playSound, happy, immediately] },
+      { do: [playSound, scared, immediately] },
+      { do: [playSound, sad] }
+    );
+    stage.tick(60);
+    assert.deepEqual(names(), ["happy", "happy", "happy"]);
+    assertFollows("happy", 1);
+  });
+
+  test("lets a rule that waits for the sound it cuts off go on", async () => {
+    const creature = await oneCreature(
+      { do: [playSound, sad, untilDone] },
+      { trigger: RuleTriggerMode.Then, do: ["$text", assign, happy] },
+      { when: ["$sound"], do: [playSound, "$sound", immediately] }
+    );
+    stage.tick(3);
+    assert.deepEqual(creature.brain.getVariable("text"), mkStringValue(""));
+    creature.brain.setVariable("sound", mkSoundValue("scared"));
+    stage.tick(3);
+    assert.deepEqual(names(), ["sad", "scared"]);
+    assert.deepEqual(creature.brain.getVariable("text"), mkStringValue("happy"));
+  });
+
+  test("cuts nothing off for a variable that holds none or a name that is of no sound", async () => {
+    const creature = await oneCreature({ do: [playSound, "$sound", immediately] });
+    alreadyPlaying(creature, "sad");
+    stage.tick(2);
+    creature.brain.setVariable("sound", mkSoundValue("kazoo"));
+    stage.tick(2);
+    assert.deepEqual(names(), ["sad"]);
+    assert.deepEqual(sounding(), ["sad"]);
+  });
+
+  test("with until done cuts off and then waits for its own end, in either order", async () => {
+    for (const modifiers of [
+      [immediately, untilDone],
+      [untilDone, immediately],
+    ]) {
+      const creature = await oneCreature(
+        { do: [playSound, happy, ...modifiers] },
+        // Started so itself, since the rule above fires again right after it and would cut it off.
+        { trigger: RuleTriggerMode.Then, do: [playSound, scared, immediately] }
+      );
+      alreadyPlaying(creature, "sad");
+      stage.tick(40);
+      assert.deepEqual(names(), ["sad", "happy", "scared"]);
+      const late = stage.played[2]!.at - stage.played[1]!.at - lengthOf("happy");
+      assert.ok(late > -1e-6 && late < 2 * TICK + 1e-6, `${late} ms after the end`);
+    }
   });
 });
 

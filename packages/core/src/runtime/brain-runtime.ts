@@ -22,8 +22,9 @@ import {
 } from "./rule-services";
 import { createRuntimeServices } from "./runtime-services";
 import type { PlatformServices } from "./services";
-import { NativeType } from "./type-defs";
+import { NativeType, type StructTypeDef, type TypeId } from "./type-defs";
 import { isStructValue, NIL_VALUE, type Value } from "./value";
+import { copyWithContainers, declaredStructTypes, isPortableValue, type VariableSnapshot } from "./variable-snapshot";
 import { DEFAULT_SCHEDULER_CONFIG, FiberScheduler, type SchedulerConfig, VM } from "./vm";
 import type { VmConfig } from "./vm-types";
 import { FiberState, VmStatus } from "./vm-types";
@@ -70,6 +71,14 @@ export class BrainRuntime implements IBrainRuntime {
    * by name only (no bytecode operand can target them).
    */
   private varSlotByName: Dict<string, number> = new Dict<string, number>();
+
+  /**
+   * The program-declared struct types the values of this runtime are made as:
+   * those of its program and those of the values it was given, as they were
+   * declared at construction. A later compile can declare one again with other
+   * fields.
+   */
+  private readonly structTypes: Dict<TypeId, StructTypeDef>;
 
   /**
    * Brain-global System state storage, indexed by the linker-assigned store
@@ -164,9 +173,9 @@ export class BrainRuntime implements IBrainRuntime {
    *   `shared`, `app`). The runtime builds the `brain` tier internally.
    * @param contextData - Application-specific data attached to the
    *   brain's `ExecutionContext`. Host functions read this via `ctx.data`.
-   * @param previousVariables - Optional snapshot of the prior runtime's
-   *   variable storage, used to carry variable values across a
-   *   re-initialization (hot reload).
+   * @param previousVariables - Optional snapshot of the variables of the
+   *   runtime this one replaces. Each value is taken over by the variable of
+   *   its name; one whose name the program does not declare is dropped.
    * @param schedulerConfig - Optional scheduler tunables for this brain
    *   (fiber slice budget, hook budget, fiber cap). Omitted fields fall
    *   back to {@link DEFAULT_SCHEDULER_CONFIG}. Device profiles pin these
@@ -195,6 +204,10 @@ export class BrainRuntime implements IBrainRuntime {
     this.callsiteStore = callsiteStore;
     this.ruleVariableStores = ruleVariableStores;
 
+    this.structTypes = declaredStructTypes(program, hostServices.runtime.types);
+    previousVariables?.structTypes.forEach((def, typeId) => {
+      this.structTypes.set(typeId, def);
+    });
     this.installVariableTable(previousVariables);
 
     for (let i = 0; i < pageMetadata.size(); i++) {
@@ -427,14 +440,20 @@ export class BrainRuntime implements IBrainRuntime {
   }
 
   /**
-   * Returns a snapshot of the current variable storage for carry-forward
-   * across a re-initialization. The snapshot holds live references to the
-   * current `variables` list and `varSlotByName` map; the caller consumes
-   * it immediately to construct the next runtime and then drops the old
-   * runtime.
+   * Copy the variables for a runtime that replaces this one. A variable that
+   * holds nothing, or a value that means something in this runtime alone
+   * ({@link isPortableValue}), is left out. Call {@link stop} first, so that
+   * what the page's deactivation hooks write is in the snapshot.
    */
   snapshotVariables(): VariableSnapshot {
-    return { values: this.variables, slotsByName: this.varSlotByName };
+    const values = new Dict<string, Value>();
+    const copies = new Dict<Value, Value>();
+    this.varSlotByName.forEach((slotId, name) => {
+      const value = this.variables.get(slotId);
+      if (value === EMPTY_SLOT || !isPortableValue(value)) return;
+      values.set(name, copyWithContainers(value, copies));
+    });
+    return { values, structTypes: this.structTypes };
   }
 
   // -------------------------------------------------------------------------
@@ -563,18 +582,12 @@ export class BrainRuntime implements IBrainRuntime {
 
   /**
    * Wire variable storage to the program's `variableNames` pool.
-   * Allocates one slot per pool entry, builds a fresh name->slot map,
-   * seeds each slot new to the program with a fresh copy of its starting value,
-   * and copies any previously-set values forward by name -- preserving values
-   * for variables that exist in both the previous and the new program.
-   * Variables present only in the previous program are dropped; variables
-   * new to the program start at their type's starting value, or hold no value
-   * when the type declares none.
+   * Allocates one slot per pool entry and builds a fresh name->slot map. A slot
+   * takes the value `previousVariables` holds under its name. Every other slot
+   * starts at a fresh copy of its type's starting value, or holds no value when
+   * the type declares none.
    */
   private installVariableTable(previousVariables?: VariableSnapshot): void {
-    const previousValues = previousVariables?.values ?? List.empty<Value>();
-    const previousSlots = previousVariables?.slotsByName ?? new Dict<string, number>();
-
     const programVariableNames = this.program.variableNames;
     const newSize = programVariableNames.size();
     const newValues = List.empty<Value>();
@@ -582,12 +595,7 @@ export class BrainRuntime implements IBrainRuntime {
     for (let i = 0; i < newSize; i++) {
       const name = programVariableNames.get(i)!;
       newSlots.set(name, i);
-      const oldSlot = previousSlots.get(name);
-      if (oldSlot !== undefined && oldSlot < previousValues.size()) {
-        newValues.push(previousValues.get(oldSlot));
-      } else {
-        newValues.push(this.seedForSlot(i));
-      }
+      newValues.push(previousVariables?.values.get(name) ?? this.seedForSlot(i));
     }
 
     this.variables = newValues;
@@ -706,16 +714,22 @@ export class BrainRuntime implements IBrainRuntime {
     }
   }
 
-  /**
-   * Halt execution. Runs deactivation hooks for the current page, cancels
-   * all active fibers, and clears callsite and variable state.
-   */
+  /** {@link stop}, and return every variable to its starting value. */
   shutdown(): void {
+    this.stop();
+    this.clearVariables();
+  }
+
+  /**
+   * Halt execution and keep the brain variables. Runs deactivation hooks for
+   * the current page, cancels all active fibers, and clears callsite state and
+   * rule variables.
+   */
+  stop(): void {
     this.deactivateCurrentPage();
     this.vm.shutdown();
     this.callsiteStore.clearAll();
     this.ruleVariableStores.clear();
-    this.clearVariables();
   }
 
   /**
@@ -971,23 +985,6 @@ export class BrainRuntime implements IBrainRuntime {
   private isValidPageIndex(pageIndex: number): boolean {
     return pageIndex >= 0 && pageIndex < this.pageMetadata.size() && MathOps.floor(pageIndex) === pageIndex;
   }
-}
-
-/**
- * Snapshot of a {@link BrainRuntime}'s variable storage. Carries forward
- * variable values across a re-initialization: the next runtime's
- * constructor receives this snapshot and keeps every value whose
- * variable name still exists in the new `program.variableNames`.
- *
- * Slots in `values` are indexed by the slot id assigned by the prior
- * program; `slotsByName` maps each variable name to its slot id in that
- * snapshot. Both sides are needed because slot ids are program-local
- * and not stable across recompiles. A slot that held nothing carries an
- * element private to this module, so read a variable through a runtime.
- */
-export interface VariableSnapshot {
-  values: List<Value>;
-  slotsByName: Dict<string, number>;
 }
 
 /**

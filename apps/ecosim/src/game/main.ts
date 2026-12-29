@@ -4,11 +4,15 @@ import type { EcosimEnvironmentStore } from "@/services/ecosim-environment-store
 import { keepCanvasFitted } from "./canvas-fit";
 import { Boot } from "./scenes/Boot";
 import { Playground, SCENE_BRAIN_STATE_KEY, type SceneBrainState } from "./scenes/Playground";
+import { openSpeakers } from "./sound-output";
 import { worldLook } from "./world-look";
 
 export { SCENE_BRAIN_STATE_KEY };
 
 export const STORE_REGISTRY_KEY = "__simStore";
+
+/** Registry key of the `SoundOutput` the sounds of the creatures are heard from. A game without one is silent. */
+export const SOUND_OUTPUT_REGISTRY_KEY = "__soundOutput";
 
 /** Configuration of the game: its size, its physics and its scenes. */
 export const gameConfig: Phaser.Types.Core.GameConfig = {
@@ -17,6 +21,8 @@ export const gameConfig: Phaser.Types.Core.GameConfig = {
   height: WORLD_HEIGHT,
   parent: "game-container",
   ...worldLook,
+  // The sounds are played by `SoundPlayer`, not by Phaser.
+  audio: { noAudio: true },
   fps: { target: WORLD_FPS },
   scale: {
     mode: Scale.NONE,
@@ -42,6 +48,9 @@ const StartGame = (
 ) => {
   const game = new Game({ ...gameConfig, parent });
   game.registry.set(STORE_REGISTRY_KEY, store);
+  const speakers = openSpeakers();
+  game.registry.set(SOUND_OUTPUT_REGISTRY_KEY, speakers);
+  game.events.once("destroy", () => speakers.close());
   if (onSceneBrainState) {
     game.registry.set(SCENE_BRAIN_STATE_KEY, onSceneBrainState);
   }

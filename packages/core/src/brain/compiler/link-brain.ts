@@ -1,5 +1,6 @@
+import type { Dict } from "../../platform/dict";
 import { List, type ReadonlyList } from "../../platform/list";
-import type { BrainLinkEnvironment, IConversionRegistry } from "../../runtime";
+import type { BrainLinkEnvironment, IConversionRegistry, TypeId } from "../../runtime";
 import type { IBrainDef } from "../interfaces";
 import { compileBrain } from "./brain-compiler";
 import type { BrainBuildDiagnostic, BrainBuildResult } from "./diagnostics";
@@ -23,7 +24,8 @@ function appendAll(target: List<BrainBuildDiagnostic>, source: ReadonlyList<Brai
 
 /**
  * Runs the brain compile -> link -> treeshake pipeline once and returns the
- * linked program with any diagnostics.
+ * linked program with any diagnostics, and the type the brain declares each of
+ * its variables at, by name.
  *
  * @param brainDef - Brain definition to compile and link.
  * @param linkEnvironment - Tile catalogs and action resolver used for linking.
@@ -33,7 +35,7 @@ export function runBrainLinkPipeline(
   brainDef: IBrainDef,
   linkEnvironment: BrainLinkEnvironment,
   conversions: IConversionRegistry
-): BrainBuildResult {
+): BrainBuildResult & { readonly variableTypes?: Dict<string, TypeId> } {
   const diagnostics = List.empty<BrainBuildDiagnostic>();
 
   const compiled = compileBrain(
@@ -60,5 +62,9 @@ export function runBrainLinkPipeline(
     return { diagnostics };
   }
 
-  return { program: treeshakeProgram(linked.program, compiled.program.pinnedTypeIndices), diagnostics };
+  return {
+    program: treeshakeProgram(linked.program, compiled.program.pinnedTypeIndices),
+    diagnostics,
+    variableTypes: compiled.program.variableTypes,
+  };
 }

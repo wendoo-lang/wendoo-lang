@@ -622,18 +622,39 @@ type holding no native handle -- carried like any other zero; every other
 type starts `NIL`.
 
 A re-initialization that replaces a brain's running program with a
-revision of it -- a hot reload -- installs the revision's slots by name
-from the replaced program's value list instead of seeding them all. A
-slot whose variable name the replaced list held keeps that value, the same
-value and not a copy, with no check of its type against the type the
-revision gives the variable; a slot a host write allocated carries the
-same way into a revision declaring its name. A slot whose name is new to
-the revision is seeded with its starting value as at program load, and a
-name the revision does not declare is dropped with its value. Every other
-start of a program -- its first load on a brain, or a brain switching to a
-different program -- carries nothing and seeds every slot. The C++ MCU
-port never hot-reloads: a device takes a new program by flashing, which is
-a fresh start.
+revision of it -- a hot reload, or an edited brain saved while the brain it
+replaces runs -- installs the revision's slots by name from the replaced
+program's value list instead of seeding them all. The list is read after the
+replaced program has stopped and its deactivation hooks have run, and a
+revision that does not build leaves it as it is for the next one that does.
+
+A slot takes the value the replaced list held under its variable name when
+all of these hold, and is seeded with its starting value as at program load
+otherwise:
+
+- The value fits the type the revision gives the variable. Nil fits every
+  type; a struct fits a type it is structurally compatible with; a list or a
+  map fits when its type is the variable's or each of its elements fits.
+- Every struct in the value is of a type whose fields have the names, ids and
+  types they had in the replaced program, and every enum value names a symbol
+  its type still has.
+- Nothing in the value belongs to the replaced program or its run: no
+  function value, handle, error value or context struct, at any depth.
+
+The slot holds a copy, made with every struct, list and map in the value and
+with their sharing among the carried values, so no slot refers to a constant
+of the replaced program. The native handle of a struct is the host's and
+carries as it is. A slot a host write allocated carries the same way into a
+revision declaring its name, and a name the revision does not declare is
+dropped with its value: a renamed variable starts at its starting value.
+Nothing else carries over. The brain starts on its first page, and callsite
+state, rule variables and System state start as on a first load.
+
+The type of each variable comes from the compile that produced the revision;
+the program does not carry it. Every other start of a program -- its first
+load on a brain, or a brain switching to a different program -- carries
+nothing and seeds every slot. The C++ MCU port never hot-reloads: a device
+takes a new program by flashing, which is a fresh start.
 
 Each seed stores a fresh deep copy of the referenced constant: a struct
 constant materializes into a new struct cell, field by field, at every seed

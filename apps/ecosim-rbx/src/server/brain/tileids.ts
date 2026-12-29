@@ -27,6 +27,7 @@ export const TileIds = {
     Quickly: "modifier.quickly",
     Slowly: "modifier.slowly",
     UntilDone: "modifier.until_done",
+    Immediately: "modifier.immediately",
   } as const,
   Parameter: {
     AnonymousActorRef: "anon.ActorRef",

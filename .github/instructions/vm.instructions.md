@@ -35,6 +35,7 @@ All files below are under `packages/core/src/runtime/` unless noted otherwise.
 - `type-system.ts` - `TypeRegistry`
 - `value.ts` - `Value` tagged-union and singleton constants
 - `context-types.ts` - Context, SelfContext, EngineContext struct type registration
+- `variable-snapshot.ts` - What a runtime's variables carry into the runtime that replaces it
 - `callsite-store.ts` - Per-call-site state store (`ICallsiteStore`); its host-state methods raise on an undefined call site
 - `runtime-services.ts` / `rule-services.ts` - Factory helpers that build the `PlatformServices` adapters
 - `packages/core/src/brain/compiler/tree-shaker.ts` - `treeshakeProgram` (dead-code elimination on linked programs)
@@ -153,7 +154,7 @@ Variable access is **slot-keyed at dispatch time**. The `LOAD_VAR_SLOT` and `STO
 `Brain` owns the value list:
 
 - `Brain.variables: List<Value>` -- one entry per slot. A slot that holds no value holds the private `EMPTY_SLOT` element, told apart by identity: bytecode reads observe `NIL_VALUE`, and `getVariable` returns `undefined`. At program load each slot is seeded with its type's starting value from `Program.variableInitValues`, so only a slot whose type declares none starts empty.
-- `Brain.varSlotByName: Dict<string, number>` -- name -> slot map, rebuilt at program load from `Program.variableNames` via the private `installVariableTable(program)` helper. Hot-reload copies values forward by name; variables present only in the previous program are dropped.
+- `Brain.varSlotByName: Dict<string, number>` -- name -> slot map, rebuilt at program load from `Program.variableNames` via the private `installVariableTable(program)` helper. A program that replaces a running one takes the values over by name, from the copies `snapshotVariables` makes (`variable-snapshot.ts`): `Brain.initialize` snapshots the runtime it replaces, keeps what fits the new program (`fitVariableSnapshot`) and builds the new runtime with it. The replaced runtime is halted with `stop()`, which keeps the variables, and never with `shutdown()`, which clears them. Variables present only in the replaced program are dropped. "Variable access" of the VM contract states what carries over.
 
 Starting values are resolved entirely by the brain compiler: it reads the slot type's `TypeDef.zero`, interns the value into `constantPools.values`, and records the pool index per slot in `Program.variableInitValues`. `Number`, `Boolean`, and `String` declare a zero (`0`, `false`, `""`); a struct type may declare one at registration (`defineType`'s `zero`, a plain value of the type); every other type starts nil. No VM applies a zero policy of its own -- each only seeds from that list, so all VMs agree by construction. Every seed (load, `clearVariable(s)`, a slot new to a hot-reloaded program) stores a fresh deep copy of the pooled constant, never the constant itself, so no two slots share a struct cell.
 

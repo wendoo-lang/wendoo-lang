@@ -135,6 +135,7 @@ apps/ecosim/
           see.ts                 # Vision query with distance and archetype/obstacle/wall filters
           hear.ts                # Sounds of others, with sound, distance and archetype filters
           distance.ts            # The nearby and far away filter see and hear share
+        timing.ts                # until done and immediately, for any action that takes time
       tiles/                     # Tile definitions and visual config
         index.ts                 # Barrel: registerTiles()
         types.ts                 # TileVisual, TileColorDef types
@@ -167,6 +168,9 @@ apps/ecosim/
       obstacle-block.ts          # Draws an obstacle as a solid block
       energy-gauge.ts            # The gauge that shows a hungry creature's energy
       sound-bubble.ts            # The picture beside a creature that makes a sound
+      sound-synthesis.ts         # Makes the samples of a sound from its notes
+      sound-player.ts            # Has the person hear the sounds the creatures make
+      sound-output.ts            # The computer's speakers, through Web Audio
 
     services/
       ecosim-environment-store.ts # The page's projects, environment and settings
@@ -296,7 +300,7 @@ near, plants sway where they stand, and no two bodies touch.
 The `PhaserGame` component creates the Phaser game instance in a `useLayoutEffect` and registers a `SCENE_READY_KEY` callback in Phaser's registry. When the Playground scene initializes, it invokes this callback, passing a reference to itself back to React. App.tsx then holds this scene reference in state and uses it to:
 
 - Call `scene.setTimeSpeed(speed)` when the time slider changes
-- Call `scene.getBrainDef(archetype)` / `scene.updateBrainDef(archetype, def)` for brain editing
+- Call `scene.getBrainDef(archetype)` / `scene.updateBrainDef(archetype, def)` for brain editing; each live actor of the archetype starts the new brain on its first page and keeps its variables
 - Call `scene.setDesiredCount(archetype, count)` for population sliders
 - Call `scene.toggleDebugMode()` for debug visualization
 - Poll `scene.getScoreSnapshot()` every 250ms with dedup logic
@@ -602,10 +606,24 @@ Blips are fast, pooled projectiles fired by the Shoot actuator.
 A creature can make one of 16 sounds: happy, sad, angry, scared, surprise, bored, hello, goodbye, laugh, win, lose, yum, ouch, zoom, soar and sparkle. `sounds.ts` holds the notes of each: shape of the wave, pitch at the start and at the end, length, loudness and wobble. A sound is as long as its notes together, 0.3 to 1.2 seconds. The set is only ever added to, since a sound's tile id is made from its name.
 
 - **One at a time**: `Engine.playSound` starts a sound for a creature that is silent and refuses one for a creature that is making a sound. In a tick, the highest rule that fires so has the choice.
+- **Cutting off**: a sound started with `immediately` cuts off the one its creature is making, and starts in the same tick. It cuts off only a sound started without `immediately`; one started with it plays to its end, and a further call is refused, with `immediately` too. Two rules that fire on every tick so never cut each other off.
 - **Time**: a sound lasts its length in simulation time. It ends at the top of the first tick at or after that, before any brain thinks, for a creature that is being dragged too. A paused world holds it.
-- **Breaking off**: a sound breaks off when its creature dies and when the engine shuts down. A change of page or a new brain lets it go on.
-- **Being heard**: a sound can be heard from the tick after the one it started in, so every creature hears the same, whatever order they think in.
-- The app shows sounds as pictures (see Actor Rendering) and makes none audible.
+- **Breaking off**: a sound breaks off when its creature dies, when another cuts it off, and when the engine shuts down. A change of page or a new brain lets it go on.
+- **Being heard**: a sound can be heard from the tick after the one it started in, so every creature hears the same, whatever order they think in. One that is cut off can be heard to the end of the tick it is cut off in, so there is no gap between it and the one in its place. One whose creature dies is gone at once.
+- **To the person**: the app shows each sound as a picture (see Actor Rendering) and plays it on the computer (see Audible Sounds). Neither changes anything a brain does.
+
+#### Audible Sounds
+
+`SoundPlayer` (`game/sound-player.ts`) plays what the creatures of the open project make. The Playground scene shows it the engine's sounds once for each screen refresh, after the physics steps; it reads the engine and changes nothing there. A sound is heard from its start or not at all.
+
+- **Samples**: `game/sound-synthesis.ts` makes them from the notes in `sounds.ts`, so no audio files are loaded. Every sound comes out about equally loud. Pitches are multiplied by 0.72 for a carnivore, 1 for a herbivore and 1.4 for a plant. The time scale makes a sound longer or shorter and leaves its pitch, between 0.5x and 2x; below 0.5x it is over before its time in the simulation is. Samples are made when first needed, and kept until the time scale changes.
+- **Following the simulation**: a sound that ends, is cut off or loses its creature fades out within 8ms. While the simulation is paused, at 0x and while the page is hidden, all sounds are held and then go on from where they were.
+- **Place**: a sound comes from the side its creature is on when it starts, at most 0.4 of the way to one speaker.
+- **Many at once**: at most 8 sounds play. While they do, a further one is not heard. Equal sounds of one kind of creature that start within 50ms play as one, until the last of them ends. A limiter keeps the sum below clipping.
+- **Behind a brain editor**: the world runs on while an editor is open, and its sounds are heard as if from behind a wall. The mix of all sounds, those under way too, goes through a high shelf that takes 14dB off the tones above about 500Hz, and is turned down to 0.4. The change takes 200ms each way. A shelf rather than a low-pass filter, which would make sparkle, all high tones, inaudible. Holding and muting work as with the editor closed.
+- **Silence**: with the sounds muted, what plays fades out within 80ms and no new sound is played.
+- **Leave to play**: a browser plays no audio before the person has clicked or pressed a key on the page. Sounds that start before are missed, not played later. Where a browser has no audio, the app is silent and reports nothing.
+- **Output**: `game/sound-output.ts` holds the page's audio context, one for each game, and closes it with the game. The context is made at the first moment the browser allows it. Phaser's own sound manager is off: it resumes a suspended context on every step, which a held world must not do, and has no limiter. The live world of the home screen and the headless runs have no sound output.
 
 ### Scoring
 
@@ -698,9 +716,9 @@ Fires a blip projectile. Checks rate-based cooldown (default 2/sec, configurable
 
 #### Play Sound
 
-Makes the actor play a sound, which other actors can hear (see Sounds). Takes an optional Sound and optional `until done`. With no sound placed it plays hello. A placed value that holds nothing plays nothing, as does a name that is of no sound. Costs no energy. Returns void.
+Makes the actor play a sound, which other actors can hear (see Sounds). Takes an optional Sound, optional `until done` and optional `immediately`. With no sound placed it plays hello. A placed value that holds nothing plays nothing, as does a name that is of no sound. Costs no energy. Returns void.
 
-It is asynchronous. The call settles at once, so the rule goes on while the sound plays; with `until done` it settles when the sound ends, and a child rule or a THEN rule waits for that. A call made while the actor is making a sound is dropped and settles at once, with `until done` too.
+It is asynchronous. The call settles at once, so the rule goes on while the sound plays; with `until done` it settles when the sound ends or is cut off, and a child rule or a THEN rule waits for that. A call made while the actor is making a sound is dropped and settles at once, with `until done` too. With `immediately` it cuts that sound off instead, unless that one was started with `immediately` (see Sounds). A sound that is nothing, and a name that is of no sound, cut nothing off.
 
 ### Sensors
 
@@ -741,7 +759,7 @@ Move, Eat, Say, Turn, Shoot, Play Sound
 
 Bump, See, Hear
 
-### Modifier Tiles (28)
+### Modifier Tiles (29)
 
 **Movement direction**: Forward, Toward, AwayFrom, Avoid, Wander, TurnAround, TurnLeft, TurnRight, DirectionNorth, DirectionSouth, DirectionEast, DirectionWest
 
@@ -755,7 +773,7 @@ Bump, See, Hear
 
 **Speed**: Quickly, Slowly
 
-**Waiting**: UntilDone
+**Actions that take time**: UntilDone (the rule waits until the action has finished), Immediately (the action starts now, cutting off what the creature is doing of the same kind). Any asynchronous action can take them, and says itself what counts as the same kind and what it does not cut off. Play Sound takes both
 
 **Time units**: Milliseconds, Seconds
 
@@ -891,7 +909,7 @@ On mobile (below md breakpoint): Sidebar is a fixed right-side panel (z-50) with
 Top to bottom:
 
 1. **Toolbar**: the profile chip at the left, About and Documentation at the right. It stays while the rest scrolls
-2. **Playback**: round play/pause button, labeled with what pressing it does, and the Time Scale slider, 0-2x (0.1 steps), with its value, in one row
+2. **Playback**: round play/pause button and beside it the speaker button, which mutes the sounds of the creatures and turns them on again, each labeled with what pressing it does; then the Time Scale slider, 0-2x (0.1 steps), under its name and value
 3. **Liveliness**: the ecosystem score as a large figure, the chart of the populations, elapsed time (M:SS) and total death count. Its name is the control that folds it down to the name and the score. The history goes on while it is folded
 4. **Card per archetype** (carnivore, herbivore, plant):
    - The archetype's tile art, name and alive count, which together are the control that folds the card, and the "Edit Brain" button. A folded card keeps these
@@ -901,7 +919,7 @@ Top to bottom:
 5. **Dev Panel**, folding: the Debug Draw switch, and the VS Code bridge with its build issues where the host and the settings show it
 6. **GitHub link**
 
-What is folded is kept in the browser, for all projects. With nothing kept, the Dev Panel is folded and the rest is unfolded. An alert stands above the cards when the brains could not be loaded, since Edit Brain is unavailable then.
+What is folded and whether the sounds are muted are kept in the browser, for all projects. With nothing kept, the Dev Panel is folded, the rest is unfolded and the sounds are on. An alert stands above the cards when the brains could not be loaded, since Edit Brain is unavailable then.
 
 The chart shows how many of each archetype were alive over the last 60 seconds of simulation time, one line each in the archetype's color, named at its end by a letter. Its scale runs from 0 to the largest number in the history. The lines are set apart by a line's width, so equal counts do not hide each other. The history is built from the score snapshots the panel is given: it stands still while no simulation time passes and starts over when the time goes back, as it does with another project or a rebuilt world. The chart has a text alternative with the current numbers.
 

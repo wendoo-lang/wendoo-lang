@@ -275,6 +275,10 @@ export function ProjectView({
     scene?.setPaused(!isPlaying);
   }, [scene, isPlaying]);
 
+  useEffect(() => {
+    scene?.setBrainEditorOpen(isBrainEditorOpen);
+  }, [scene, isBrainEditorOpen]);
+
   // Restore persisted population counts when the scene becomes available, and
   // re-push them whenever a different project is loaded.
   useEffect(() => {

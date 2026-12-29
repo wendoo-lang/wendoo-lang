@@ -91,7 +91,7 @@ To make one move win over another, set its priority much higher.
 
 ## Behavior
 
-- Move acts only on frames its rule fires, and finishes on that frame. To keep the actor moving, its rule has to fire on every frame. A rule waiting for a sound with `tile:tile.modifier->modifier.until_done` does not fire meanwhile.
+- Move acts only on frames its rule fires, and finishes on that frame. To keep the actor moving, its rule has to fire on every frame. A rule waiting for an action with `tile:tile.modifier->modifier.until_done` does not fire meanwhile.
 - **Energy.** Moving costs energy, in proportion to how hard the actor pushes forward. Moving straight ahead costs a carnivore 1 energy per second and a herbivore 2.5 energy per second, multiplied by 1.5, 2 or 2.5 for one, two or three quickly, and by 1/2, 1/3 or 1/4 for one, two or three slowly. That is on top of the energy every carnivore loses (4 per second) and every herbivore loses (1 per second) whether it moves or not. An actor whose energy reaches 0 dies.
 - If the actor placed after the modifier is a value that is **nothing**, which means there is no value at all, such as an actor variable holding nothing or an actor that has died, move does not act on that frame. If the priority is nothing, move does not act either. `concept:nothing` has the details.
 

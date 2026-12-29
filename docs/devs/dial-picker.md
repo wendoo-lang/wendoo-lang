@@ -109,8 +109,8 @@ the cell of the page's selection grid in the armed rule, or to the rule's handle
 
 The suggestions are the six leading tiles of the offering. The offering is ranked
 by tile kind, then by the layer a tile is defined at
-(`categoryPriorityCandidateRanker`), and the groups keep that order. On a WHEN
-side the suggestions are taken after `orderBestNext` applies these rules:
+(`categoryPriorityCandidateRanker`), and the groups keep that order. The
+suggestions are taken after `orderBestNext` applies its rules. On a WHEN side:
 
 - Comparisons come before arithmetic operators.
 - AND and OR come before comparisons, except where an ordering comparison (less
@@ -123,8 +123,12 @@ side the suggestions are taken after `orderBestNext` applies these rules:
   catalog holds an accessor tile for its type. Such a value cannot be the answer
   itself, so it begins a condition. On an empty WHEN side sensors still lead.
 
-Operators that fit directly stay ahead of operators that fit by conversion. The
-DO side takes the first six of the ranking as it stands.
+Operators that fit directly stay ahead of operators that fit by conversion.
+
+Right after an actuator, the values that fit directly, and the tiles that make a
+literal that does, come before the actuator's modifiers and parameters: an
+action's main value comes before a word that qualifies it. Nothing is not moved
+up. Everywhere else the DO side takes the first six of the ranking as it stands.
 
 Inside a group the application's own tiles come first, then those of each
 installed library by the library's name, then the core built-ins. In each of

@@ -234,6 +234,7 @@ export class BrainCompiler {
       actionRefs: this.actionRefs,
       pages: this.pages,
       pinnedTypeIndices: this.pinnedTypeIndices,
+      variableTypes: this.variableTypes,
     };
   }
 

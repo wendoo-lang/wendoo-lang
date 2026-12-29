@@ -14,6 +14,7 @@ local SECOND_MS = 1000
 
 local PLAY = "tile.actuator->actuator.play_sound"
 local UNTIL_DONE = "tile.modifier->modifier.until_done"
+local IMMEDIATELY = "tile.modifier->modifier.immediately"
 local HEAR = "tile.sensor->sensor.hear"
 local CARNIVORE = "tile.modifier->modifier.actor_kind.carnivore"
 local HERBIVORE = "tile.modifier->modifier.actor_kind.herbivore"
@@ -171,6 +172,68 @@ function Suite.run(world, expect)
 	expect:equal("sounds: until done does not wait for a call that is dropped", app.extractStringValue(s.actors[1].brain:getVariable("text")), "happy")
 	expect:equal("sounds: nor does the dropped one play", logged(s), "+bored")
 
+	-- Cutting off --------------------------------------------------------
+
+	s = stage({ { "herbivore", 500, { rule({}, { PLAY, soundTile("scared"), IMMEDIATELY }) } } })
+	s.engine:playSound(s.actors[1], sounds.findSound("sad"))
+	s.tick(2)
+	expect:equal("sounds: immediately cuts off one started without it", logged(s), "+sad - +scared")
+	expect:equal("sounds: the name of the new one shows", s.actors[1].visuals.sound, "scared")
+
+	s = stage({
+		{
+			"herbivore",
+			500,
+			{
+				rule({}, { PLAY, soundTile("happy"), IMMEDIATELY }),
+				rule({}, { PLAY, soundTile("scared"), IMMEDIATELY }),
+				rule({}, { PLAY, soundTile("sad") }),
+			},
+		},
+	})
+	s.tick(60)
+	expect:equal("sounds: one started immediately is not cut off", logged(s), "+happy - +happy - +happy")
+
+	s = stage({
+		{
+			"herbivore",
+			500,
+			{
+				rule({}, { PLAY, soundTile("sad"), UNTIL_DONE }),
+				rule({}, { TEXT, ASSIGN, soundTile("happy") }, "then"),
+				rule({ SOUND }, { PLAY, SOUND, IMMEDIATELY }),
+			},
+		},
+	})
+	s.tick(3)
+	expect:equal("sounds: a rule waits for its sound", app.extractStringValue(s.actors[1].brain:getVariable("text")), "")
+	s.actors[1].brain:setVariable("sound", types.mkSoundValue("scared"))
+	s.tick(3)
+	expect:equal("sounds: until it is cut off", logged(s), "+sad - +scared")
+	expect:equal("sounds: and goes on then", app.extractStringValue(s.actors[1].brain:getVariable("text")), "happy")
+
+	s = stage({ { "herbivore", 500, { rule({}, { PLAY, SOUND, IMMEDIATELY }) } } })
+	s.engine:playSound(s.actors[1], sounds.findSound("sad"))
+	s.tick(2)
+	s.actors[1].brain:setVariable("sound", types.mkSoundValue("kazoo"))
+	s.tick(2)
+	expect:equal("sounds: neither nothing nor a name of no sound cuts one off", logged(s), "+sad")
+
+	-- The THEN is immediate itself, since the rule above fires again right after it and would cut it off.
+	s = stage({
+		{
+			"herbivore",
+			500,
+			{
+				rule({}, { PLAY, soundTile("happy"), IMMEDIATELY, UNTIL_DONE }),
+				rule({}, { PLAY, soundTile("sad"), IMMEDIATELY }, "then"),
+			},
+		},
+	})
+	s.engine:playSound(s.actors[1], sounds.findSound("bored"))
+	s.tick(40)
+	expect:equal("sounds: immediately until done cuts off, then waits", logged(s), "+bored - +happy - +sad")
+
 	-- Ending -----------------------------------------------------------
 
 	s = stage({ { "herbivore", 500 } })
@@ -268,6 +331,31 @@ function Suite.run(world, expect)
 		s.tick()
 		expect:equal(`hear: in the next, maker {maker}`, targetOf(listener), maker)
 		expect:equal(`hear: never oneself, maker {maker}`, targetOf(s.actors[maker]), nil)
+	end
+
+	-- A maker that cuts its sound off thinks ahead of the listener, then after it.
+	for maker = 1, 2 do
+		local makes = { rule({}, { PLAY, soundTile("sad") }), rule({ SOUND }, { PLAY, SOUND, IMMEDIATELY }) }
+		--- In which of four ticks the listener hears with `filters`. The sound is cut off in the third.
+		local function hears(...)
+			local listens = { rule({ HEAR, ... }, {}) }
+			local first, second = if maker == 1 then makes else listens, if maker == 1 then listens else makes
+			local staged = stage({ { "herbivore", 200, first }, { "herbivore", 300, second } })
+			local listener = staged.actors[3 - maker]
+			local heard = {}
+			for tick = 1, 4 do
+				if tick == 3 then
+					staged.actors[maker].brain:setVariable("sound", types.mkSoundValue("ouch"))
+				end
+				staged.tick()
+				heard[tick] = targetOf(listener) ~= nil
+			end
+			return heard
+		end
+		local sad, ouch, any = hears(soundTile("sad")), hears(soundTile("ouch")), hears()
+		expect:ok(`hear: a sound to the end of the tick it is cut off in, maker {maker}`, sad[2] and sad[3] and not sad[4])
+		expect:ok(`hear: then the one in its place, from the next tick, maker {maker}`, not ouch[3] and ouch[4])
+		expect:ok(`hear: without a gap between them, maker {maker}`, any[2] and any[3] and any[4])
 	end
 
 	-- The value ----------------------------------------------------------

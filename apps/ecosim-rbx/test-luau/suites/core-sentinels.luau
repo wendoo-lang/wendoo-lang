@@ -137,11 +137,11 @@ local function runVariableRules(world, expect)
 		expect:equal(name .. ": a sound holds nothing", brain:getVariable("sound"), nil)
 		expect:equal(name .. ": a text starts empty", app.extractStringValue(brain:getVariable("text")), "")
 
-		-- A rebuild shuts the brain down first, which clears its variables.
+		-- A rebuild carries what a variable holds, and seeds one that holds nothing.
 		brain:setVariable("text", app.mkStringValue("written"))
 		brain:rebuild()
 		expect:equal(name .. ": after a rebuild an actor holds nothing", brain:getVariable("actor"), nil)
-		expect:equal(name .. ": after a rebuild a text is empty", app.extractStringValue(brain:getVariable("text")), "")
+		expect:equal(name .. ": after a rebuild a text is kept", app.extractStringValue(brain:getVariable("text")), "written")
 	end)
 end
 

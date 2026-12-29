@@ -9,30 +9,44 @@ export interface Voice {
   readonly startTick: number;
   /** Simulation time in ms at which it ends. */
   readonly endsAt: number;
-  /** Called when the sound has been played to its end. */
+  /** Whether it cuts off a sound that is not immediate itself. An immediate one is never cut off. */
+  readonly immediate: boolean;
+  /** The playing it cut off, which is heard in its place in the tick it started in. Set by {@link Voices.start}. */
+  readonly cutOff?: Voice;
+  /** Called when the sound has been played to its end, or another has cut it off. */
   readonly onEnd?: () => void;
 }
 
 /** The sounds playing in a world, at most one for each creature. */
 export class Voices {
-  /** In the order they started. */
+  /** In the order they started; one that cut another off stands in the place of that one. */
   private voices: Voice[] = [];
 
-  /** Every sound playing, in the order they started. */
+  /** Every sound playing, in the order they started; one that cut another off stands in the place of that one. */
   playing(): readonly Voice[] {
     return this.voices;
   }
 
   /**
-   * Start `voice`. Returns false, and changes nothing, while its creature is
-   * making a sound already.
+   * Start `voice`. When it is immediate, it cuts off a sound of its creature
+   * that is not. Returns undefined, and changes nothing, while the creature is
+   * making a sound that `voice` does not cut off.
    *
    * @param voice - The playing to start.
+   * @returns The playing as it started. The caller calls the
+   *   {@link Voice.onEnd} of its {@link Voice.cutOff}.
    */
-  start(voice: Voice): boolean {
-    if (this.voices.some(({ actor }) => actor === voice.actor)) return false;
-    this.voices.push(voice);
-    return true;
+  start(voice: Voice): Voice | undefined {
+    const index = this.voices.findIndex(({ actor }) => actor === voice.actor);
+    if (index < 0) {
+      this.voices.push(voice);
+      return voice;
+    }
+    const cutOff = this.voices[index];
+    if (cutOff.immediate || !voice.immediate) return undefined;
+    const started: Voice = { ...voice, cutOff };
+    this.voices[index] = started;
+    return started;
   }
 
   /**

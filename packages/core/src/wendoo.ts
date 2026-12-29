@@ -403,13 +403,26 @@ export interface CreateBrainOptions {
   catalogs?: readonly WendooCatalog[];
   /** Optional lifecycle observers attached to the underlying VM instance. */
   vmEvents?: VmEvents;
+  /**
+   * The brain the new one takes the place of, such as the one that ran an
+   * earlier edit of the same definition. It is disposed, and each variable the
+   * new brain declares under the same name keeps its value where the value fits
+   * the variable's type. Nothing else carries over.
+   */
+  replaces?: WendooBrain;
 }
 
 /** A brain instance produced by {@link WendooEnvironment.createBrain}. */
 export interface WendooBrain extends IBrain {
   readonly definition: IBrainDef;
   readonly status: "active" | "invalidated" | "disposed";
-  /** Recompile and rebuild this brain against the current environment. */
+  /**
+   * Recompile and rebuild this brain against the current environment. A started
+   * brain starts again on its first page, with the variables it had, each where
+   * its value fits the type the variable has now. Throws a
+   * {@link BrainBuildError} when the brain does not build: it is then stopped,
+   * and a later rebuild that succeeds starts it with those variables.
+   */
   rebuild(): void;
   /** Dispose this brain, releasing its runtime state. */
   dispose(): void;
@@ -1085,6 +1098,13 @@ class WendooEnvironmentImpl implements WendooEnvironment {
   createBrain(definition: IBrainDef, options?: CreateBrainOptions): WendooBrain {
     const overlayCatalogs = this.resolveOverlayCatalogs(options?.catalogs);
     const brain = new ManagedWendooBrain(this, definition, overlayCatalogs);
+    const replaced = options?.replaces;
+    if (replaced) {
+      if (!(replaced instanceof ManagedWendooBrain)) {
+        throw new Error("Unsupported WendooBrain implementation");
+      }
+      replaced.handOverTo(brain);
+    }
     this.trackBrain(brain);
     try {
       brain.initialize(options?.context, options?.vmEvents);
@@ -1381,7 +1401,10 @@ class ManagedWendooBrain extends Brain implements WendooBrain {
   private readonly overlayCatalogs: List<ITileCatalog>;
   private contextData: unknown;
   private vmEvents?: VmEvents;
+  /** Whether the host has started the brain. Holds through a rebuild that fails. */
   private started = false;
+  /** Whether the current runtime is started. False for a started brain while it does not build. */
+  private running = false;
 
   constructor(
     private readonly environment: WendooEnvironmentImpl,
@@ -1403,12 +1426,7 @@ class ManagedWendooBrain extends Brain implements WendooBrain {
       return;
     }
 
-    const shouldRestart = this.started;
-    if (this.isInitialized()) {
-      super.shutdown();
-      this.started = false;
-    }
-
+    this.stop();
     this.contextData = contextData;
     this.vmEvents = vmEvents;
     this.refreshLinkEnvironment();
@@ -1416,9 +1434,8 @@ class ManagedWendooBrain extends Brain implements WendooBrain {
     this.refreshLinkedActionRevisions();
     this.status = "active";
 
-    if (shouldRestart) {
-      super.startup();
-      this.started = true;
+    if (this.started) {
+      this.startup();
     }
   }
 
@@ -1428,37 +1445,42 @@ class ManagedWendooBrain extends Brain implements WendooBrain {
     }
     super.startup();
     this.started = true;
+    this.running = this.isInitialized();
+  }
+
+  /** Halt the runtime if it runs, and keep the variables. */
+  override stop(): void {
+    if (this.running) {
+      super.stop();
+      this.running = false;
+    }
   }
 
   override shutdown(): void {
-    if (this.status === "disposed" && !this.isInitialized()) {
-      return;
-    }
     super.shutdown();
     this.started = false;
+  }
+
+  override think(currentTime: number): void {
+    if (this.started && !this.running) {
+      return;
+    }
+    super.think(currentTime);
   }
 
   rebuild(): void {
     if (this.status === "disposed") {
       return;
     }
-
-    const shouldRestart = this.started;
-    if (this.isInitialized()) {
-      super.shutdown();
-      this.started = false;
-    }
-
-    this.refreshLinkEnvironment();
-    super.initialize(this.contextData, this.vmEvents);
-    this.refreshLinkedActionRevisions();
-
-    if (shouldRestart) {
-      super.startup();
-      this.started = true;
-    }
-
+    this.initialize(this.contextData, this.vmEvents);
     this.environment.markBrainActive(this);
+  }
+
+  /** Give this brain's variables to `successor`, which has no runtime yet, and dispose this brain. */
+  handOverTo(successor: ManagedWendooBrain): void {
+    this.stop();
+    successor.takeOverVariables(this);
+    this.dispose();
   }
 
   dispose(): void {
@@ -1466,11 +1488,8 @@ class ManagedWendooBrain extends Brain implements WendooBrain {
       return;
     }
 
-    if (this.isInitialized()) {
-      super.shutdown();
-    }
+    this.shutdown();
     this.linkedActionRevisions.clear();
-    this.started = false;
     this.status = "disposed";
     this.environment.removeBrain(this);
   }

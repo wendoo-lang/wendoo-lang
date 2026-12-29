@@ -15,6 +15,11 @@
 
 - A creature that plays a sound with `tile:tile.actuator->actuator.play_sound` shows the sound's picture in a small bubble beside it.
 - Other creatures hear it with `tile:tile.sensor->sensor.hear`, up to 600 pixels away, on every side and through obstacles.
+- You hear the sounds from your computer: lower from a carnivore, higher from a plant, and a little to the left or right, as the creature stands in the world.
+- The speaker button beside **Pause** mutes the sounds and turns them on again. The choice is kept in this browser, for all projects. Muted sounds still show their pictures, and other creatures still hear them.
+- A web browser plays no sound until you have clicked or pressed a key on the page. A sound that starts before that is not played later.
+- While the simulation is paused, the sounds stop where they are, and then go on from there. While a brain editor is open, the sounds are quieter and duller, as if they came from behind a wall.
+- At most 8 sounds play at once. When more creatures make a sound, you do not hear all of them.
 
 ## Energy
 
@@ -58,7 +63,8 @@ A number below the name counts the problems in the brain. Select it to list them
 
 ## Saving a Brain
 
-- **OK** saves. Every living creature of that kind starts the saved brain from its first page, with every variable at its starting value.
+- **OK** saves. Every living creature of that kind starts the saved brain from its first page. Its variables keep their values, as `concept:variables` describes. Its timers and shapers start over.
+- A new creature starts with every variable at its starting value.
 - **Cancel** closes the editor without saving, and asks first when the brain has changes.
 
 ## Debug Draw

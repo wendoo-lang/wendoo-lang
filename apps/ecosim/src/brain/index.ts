@@ -3,10 +3,11 @@ import fnBump, { modifiers as bumpModifiers } from "./actions/bump";
 import fnEat, { parameters as eatParameters } from "./actions/eat";
 import fnHear, { modifiers as hearModifiers, parameters as hearParameters } from "./actions/hear";
 import fnMove, { modifiers as moveModifiers, parameters as moveParameters } from "./actions/move";
-import fnPlaySound, { modifiers as playSoundModifiers, parameters as playSoundParameters } from "./actions/play-sound";
+import fnPlaySound, { parameters as playSoundParameters } from "./actions/play-sound";
 import fnSay, { parameters as sayParameters } from "./actions/say";
 import fnSee, { modifiers as seeModifiers } from "./actions/see";
 import fnShoot, { outputTiles as shootOutputTiles, parameters as shootParameters } from "./actions/shoot";
+import { timingModifiers } from "./actions/timing";
 import fnTurn, { modifiers as turnModifiers, parameters as turnParameters } from "./actions/turn";
 import { registerBrainContext } from "./brain-context";
 import { registerEngineContext } from "./engine-context";
@@ -43,7 +44,7 @@ export function createEcosimModule(): WendooModule {
         ...hearModifiers,
         ...moveModifiers,
         ...turnModifiers,
-        ...playSoundModifiers,
+        ...timingModifiers,
       ]);
       api.registerParameters([
         ...eatParameters,

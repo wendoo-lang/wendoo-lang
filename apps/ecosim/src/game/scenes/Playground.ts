@@ -31,9 +31,11 @@ import {
 import { EnergyGauge } from "@/game/energy-gauge";
 import { takeGamePicture } from "@/game/game-picture";
 import { Ground } from "@/game/ground";
-import { STORE_REGISTRY_KEY } from "@/game/main";
+import { SOUND_OUTPUT_REGISTRY_KEY, STORE_REGISTRY_KEY } from "@/game/main";
 import { ObstacleBlock } from "@/game/obstacle-block";
 import { SoundBubble } from "@/game/sound-bubble";
+import type { SoundOutput } from "@/game/sound-output";
+import { SoundPlayer } from "@/game/sound-player";
 import type { EcosimEnvironmentStore } from "@/services/ecosim-environment-store";
 /**
  * Registry key where `StartGame` stores its brain-state callback.
@@ -74,6 +76,9 @@ export class Playground extends Scene {
   private engine: Engine;
   private ground: Ground;
   private gameplayPaused: boolean = false;
+  private isBrainEditorOpen = false;
+  /** Makes the sounds of the creatures audible; undefined in a game with no sound output. */
+  private soundPlayer?: SoundPlayer;
   private withdrawPictureSource?: () => void;
   private unsubProjectUnloading?: () => void;
   private unsubProjectLoaded?: () => void;
@@ -138,6 +143,9 @@ export class Playground extends Scene {
     }
 
     this.engine = new Engine(this, this.obstacleBodies, store);
+
+    const soundOutput = this.registry.get(SOUND_OUTPUT_REGISTRY_KEY) as SoundOutput | undefined;
+    this.soundPlayer = soundOutput && new SoundPlayer(soundOutput);
 
     // Pointer drag for actors and obstacles. The pointer
     // constraint is a soft spring (low stiffness, zero angularStiffness)
@@ -345,6 +353,7 @@ export class Playground extends Scene {
     this.steppedWorld?.off("beforeupdate", this.tickGameplay, this);
     this.steppedWorld = undefined;
     this.engine.shutdown();
+    this.soundPlayer?.silence();
   }
 
   /**
@@ -368,10 +377,11 @@ export class Playground extends Scene {
   }
 
   /**
-   * Move the ground and redraw what follows the obstacles and the actors, once
-   * for each screen refresh, after its physics steps and before it is drawn.
+   * Move the ground, redraw what follows the obstacles and the actors, and play
+   * their sounds, once for each screen refresh, after its physics steps and
+   * before it is drawn.
    */
-  update(_time: number, delta: number): void {
+  update(time: number, delta: number): void {
     if (!this.gameplayPaused) this.ground.advance(delta, this.matter.world.engine.timing.timeScale);
 
     for (const block of this.obstacleBlocks) block.follow();
@@ -380,11 +390,25 @@ export class Playground extends Scene {
     this.engine.placeChatBubbles(this.cameras.main.zoom);
 
     this.engine.placeSoundBubbles();
+    this.playSounds(time);
 
     this.engine.updateEnergyGauges(delta);
 
     // Always update debug vision cones (clears them when debug is off)
     this.engine.drawDebugVisionCones();
+  }
+
+  /** Have what is heard follow the sounds being made. `time` is the clock time of the frame in ms. */
+  private playSounds(time: number): void {
+    if (!this.soundPlayer) return;
+    const store = this.registry.get(STORE_REGISTRY_KEY) as EcosimEnvironmentStore;
+    this.soundPlayer.update({
+      voices: this.engine.soundsPlaying(),
+      time,
+      speed: this.gameplayPaused ? 0 : this.matter.world.engine.timing.timeScale,
+      isAudible: !store.getSoundsMuted(),
+      isMuffled: this.isBrainEditorOpen,
+    });
   }
 
   private lookupActorByBody(body: MatterJS.BodyType): Actor | undefined {
@@ -523,6 +547,11 @@ export class Playground extends Scene {
 
   setPaused(paused: boolean) {
     this.gameplayPaused = paused;
+  }
+
+  /** Tell the scene whether a brain editor is open over it. The world runs on behind one, and its sounds are muffled. */
+  setBrainEditorOpen(isOpen: boolean): void {
+    this.isBrainEditorOpen = isOpen;
   }
 
   /** Set how much simulation time each physics step, and the gameplay tick ahead of it, covers: 1 is real time. */

@@ -35,6 +35,7 @@ export * from "./tile-ids";
 export * from "./type-defs";
 export * from "./type-system";
 export * from "./value";
+export * from "./variable-snapshot";
 export * from "./vm";
 export * from "./vm-types";
 

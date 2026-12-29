@@ -83,6 +83,11 @@ export function Sidebar({
       store.updateDevPanelCollapsed(next);
       return next;
     });
+  const [soundsMuted, setSoundsMuted] = useState(() => store.getSoundsMuted());
+  const muteSounds = (muted: boolean) => {
+    setSoundsMuted(muted);
+    store.updateSoundsMuted(muted);
+  };
   useSyncExternalStore(store.subscribeToBrainDiagnostics, store.getBrainDiagnosticsRevision);
   const bridgeEnabled = useSyncExternalStore(
     store.subscribeToUiPreferences,
@@ -137,6 +142,8 @@ export function Sidebar({
         <PlaybackSection
           isPlaying={isPlaying}
           onTogglePlay={onTogglePlay}
+          soundsMuted={soundsMuted}
+          onMuteSounds={muteSounds}
           timeSpeed={timeSpeed}
           onTimeSpeedChange={onTimeSpeedChange}
         />

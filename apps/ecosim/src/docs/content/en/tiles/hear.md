@@ -14,10 +14,10 @@ Place `tile:tile.sensor->sensor.hear` at the start of the **WHEN** side of a rul
 
 True or false.
 
-- True on every frame on which another actor within reach is playing a sound that counts. It stays true for as long as the sound plays, so a rule that moves toward the sound keeps moving. A sound is heard from the frame after the one it starts on.
+- True on every frame on which another actor within reach is playing a sound that counts. It stays true for as long as the sound plays, so a rule that moves toward the sound keeps moving. A sound is heard from the frame after the one it starts on. When an actor cuts off its own sound with `tile:tile.modifier->modifier.immediately`, the old sound is heard up to the frame on which it is cut off, and the new one from the next frame. When an actor dies, its sound is no longer heard.
 - False on every other frame.
 
-To act one time for a sound, and not on every frame it lasts, place `tile:tile.shaper->once` at the end of the WHEN side. Sounds that overlap keep hear true without a break, so once counts them as one.
+To act one time for a sound, and not on every frame it lasts, place `tile:tile.shaper->once` at the end of the WHEN side. Sounds of different actors that overlap keep hear true without a break, and so does a sound that cuts off another, so once counts them as one. When an actor starts a sound after its last one has ended, there is at least one frame between them on which neither is heard, so once counts them as two.
 
 When it returns true, it also sets the rule's **target**: the actor playing the sound, or the nearest of them when several are. The **DO** side receives true. The target is what `tile:tile.literal->struct:<ActorRef>->it` stands for, in the rule and in its child rules, and what `tile:tile.actuator->actuator.move`, `tile:tile.actuator->actuator.turn`, `tile:tile.actuator->actuator.eat` and `tile:tile.actuator->actuator.shoot` act on when no actor is placed after them.
 

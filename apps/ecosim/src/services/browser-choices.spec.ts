@@ -1,6 +1,7 @@
 /**
- * Whether the world of the home screen is paused and whether the Dev Panel is
- * folded belong to the browser: the store of a later page reads them.
+ * Whether the world of the home screen is paused, whether the Dev Panel is
+ * folded and whether the sounds are muted belong to the browser: the store of a
+ * later page reads them.
  */
 
 import "fake-indexeddb/auto";
@@ -59,6 +60,20 @@ test("the Dev Panel is folded until it is unfolded, and each choice holds on the
     assert.equal(store.getDevPanelCollapsed(), before);
     store.updateDevPanelCollapsed(choice);
     assert.equal(store.getDevPanelCollapsed(), choice);
+    store.dispose();
+  }
+});
+
+test("the sounds are on until they are muted, and each choice holds on the next page", async () => {
+  for (const [before, choice] of [
+    [false, true],
+    [true, false],
+    [false, false],
+  ] as const) {
+    const store = await storeOfNewPage();
+    assert.equal(store.getSoundsMuted(), before);
+    store.updateSoundsMuted(choice);
+    assert.equal(store.getSoundsMuted(), choice);
     store.dispose();
   }
 });

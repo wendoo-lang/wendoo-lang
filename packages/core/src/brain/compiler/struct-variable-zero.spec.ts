@@ -328,7 +328,7 @@ describe("a struct type's starting value: reseeding", () => {
     assert.notEqual(first.getVariable("spot"), second.getVariable("spot"));
   });
 
-  test("rebuilding a running brain reseeds every slot, the new one included, with a fresh copy", () => {
+  test("rebuilding a running brain keeps a written struct, and seeds a new slot with a fresh copy", () => {
     const authoring = newBrain();
     const spot = variable(authoring.brainDef, "spot", kSpotTypeId);
     append(authoring.rule.do(), spot, authoring.spotX, authoring.assign, number(authoring, 5));
@@ -342,7 +342,8 @@ describe("a struct type's starting value: reseeding", () => {
     const program = brain.getProgram();
     assert.ok(program, "the rebuilt brain has a linked program");
 
-    assert.equal(xOf(brain.getVariable("spot")), 0, "the rebuild's shutdown cleared the written value");
+    assert.equal(xOf(brain.getVariable("spot")), 5, "the written value carries over");
+    assert.notEqual(brain.getVariable("spot"), pooledZeroOf(program, "spot"));
     assert.equal(xOf(brain.getVariable("added")), 0);
     assert.notEqual(brain.getVariable("added"), brain.getVariable("spot"));
     assert.notEqual(brain.getVariable("added"), pooledZeroOf(program, "added"));

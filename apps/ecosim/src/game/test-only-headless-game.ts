@@ -14,6 +14,7 @@ import type { Engine } from "@/brain/engine";
 import { createEcosimModule } from "@/brain/index";
 import type { ObstaclePlacement } from "@/brain/world-definition";
 import type { Playground } from "@/game/scenes/Playground";
+import type { SoundOutput } from "@/game/sound-output";
 import type { EcosimEnvironmentStore } from "@/services/ecosim-environment-store";
 
 // Node resolves `phaser` to its CommonJS sources, one of whose dependencies is
@@ -146,7 +147,7 @@ phaser.Loader.FileTypesManager.register(
     return this;
   }
 );
-const { gameConfig, SCENE_BRAIN_STATE_KEY, STORE_REGISTRY_KEY } = await import("./main");
+const { gameConfig, SCENE_BRAIN_STATE_KEY, SOUND_OUTPUT_REGISTRY_KEY, STORE_REGISTRY_KEY } = await import("./main");
 
 /** What the headless game opens as its project. */
 export interface HeadlessGameOptions {
@@ -158,6 +159,8 @@ export interface HeadlessGameOptions {
   readonly timeScale?: number;
   /** Settles before the project's brains can be read; at once when absent. */
   readonly brainsReadable?: Promise<void>;
+  /** What the sounds are played on, and whether the person has muted them. The game has no sound output when absent. */
+  readonly sound?: { readonly output: SoundOutput; isMuted(): boolean };
 }
 
 /** The running game, and the hand on its screen's refreshes. */
@@ -185,6 +188,7 @@ export async function startHeadlessGame(options: HeadlessGameOptions): Promise<H
     getObstacles: () => options.obstacles ?? [],
     getDesiredCounts: () => options.counts,
     getUiPreferences: () => ({ timeScale: options.timeScale ?? 1 }),
+    getSoundsMuted: () => options.sound?.isMuted() ?? false,
     loadBrainFromProject: async (archetype: Archetype) => {
       await options.brainsReadable;
       return brains[archetype]?.clone();
@@ -196,20 +200,23 @@ export async function startHeadlessGame(options: HeadlessGameOptions): Promise<H
     onExternalProjectDataChange: subscribe,
     setPictureSource: () => () => {},
   } as unknown as EcosimEnvironmentStore;
-  return startHeadlessGameOver(store);
+  return startHeadlessGameOver(store, options.sound?.output);
 }
 
-/** Boot the app's game over the project open in `store`, and refresh the screen twice. */
-export async function startHeadlessGameOver(store: EcosimEnvironmentStore): Promise<HeadlessGame> {
+/** Boot the app's game over the project open in `store`, with `soundOutput` if any, and refresh the screen twice. */
+export async function startHeadlessGameOver(
+  store: EcosimEnvironmentStore,
+  soundOutput?: SoundOutput
+): Promise<HeadlessGame> {
   const game = new phaser.Game({
     ...gameConfig,
     type: phaser.HEADLESS,
     parent: undefined,
     banner: false,
-    audio: { noAudio: true },
   });
   game.registry.set(STORE_REGISTRY_KEY, store);
   game.registry.set(SCENE_BRAIN_STATE_KEY, () => {});
+  game.registry.set(SOUND_OUTPUT_REGISTRY_KEY, soundOutput);
   const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
   const refresh = (hz: number, count: number): void => {
     for (let i = 0; i < count; i++) {

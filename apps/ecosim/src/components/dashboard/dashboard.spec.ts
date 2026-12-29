@@ -47,9 +47,11 @@ const slider = (node: ReactNode) => only(node, ({ onValueChange }) => onValueCha
 const foldButton = (node: ReactNode) => only(node, (props) => props["aria-expanded"] !== undefined);
 
 describe("playback", () => {
-  const playback = (isPlaying: boolean, asked: unknown[]) =>
+  const playback = (isPlaying: boolean, asked: unknown[], soundsMuted = false) =>
     PlaybackSection({
       isPlaying,
+      soundsMuted,
+      onMuteSounds: (muted) => asked.push(["muted", muted]),
       onTogglePlay: (playing) => asked.push(playing),
       timeSpeed: 1.5,
       onTimeSpeedChange: (speed) => asked.push(speed),
@@ -58,9 +60,20 @@ describe("playback", () => {
   test("the button pauses a running simulation and resumes a paused one", () => {
     const asked: unknown[] = [];
     for (const isPlaying of [true, false]) {
-      only(playback(isPlaying, asked), ({ onClick }) => onClick !== undefined).onClick?.();
+      only(playback(isPlaying, asked), (props) => props["data-testid"] === "play-toggle").onClick?.();
     }
     assert.deepEqual(asked, [false, true]);
+  });
+
+  test("the speaker button mutes sounds that are on and turns muted ones on", () => {
+    const asked: unknown[] = [];
+    for (const soundsMuted of [false, true]) {
+      only(playback(true, asked, soundsMuted), (props) => props["data-testid"] === "mute-toggle").onClick?.();
+    }
+    assert.deepEqual(asked, [
+      ["muted", true],
+      ["muted", false],
+    ]);
   });
 
   test("the slider stands at the time scale and sets it", () => {

@@ -34,7 +34,7 @@ abi-ids.ts  tileids.ts  type-system.ts  engine-context.ts  brain-context.ts
 execution-context-types.ts  migrations.ts  index.ts  archetypes.ts
 movement.ts  vision.ts  sight-side.ts  barrier.ts  actor.ts  engine.ts  blip.ts
 sounds.ts  voices.ts
-actions/{see,hear,bump,eat,move,turn,shoot,say,play-sound,distance,utils}.ts
+actions/{see,hear,bump,eat,move,turn,shoot,say,play-sound,distance,timing,utils}.ts
 tiles/{index,literals}.ts
 ```
 
@@ -134,6 +134,8 @@ walls through the compiled `barrier.ts` and `sight-side.ts`. `suites/brain-libra
 calls the host functions user TypeScript reaches the world and the rule's target
 through. `suites/brain-sounds.luau` runs brains that play and hear sounds through the
 compiled `engine.ts`, and checks where the label of a sound stands.
+`suites/brain-variables.luau` gives living creatures an edited brain through the same
+`engine.ts`, and checks that they keep their variables, and neither page nor timers.
 `suites/blips.luau` flies blips through the compiled `engine.ts`, past
 creatures and crates, turned ones and long frames included.
 
@@ -262,7 +264,7 @@ mirror stays free of them:
   `SetNetworkOwner(undefined)` keeps physics server-authoritative.
 - `visuals.ts` -- the BillboardGui energy bar, speech bubble, and sound label.
 - `sound-output.ts` -- `SoundOutput`, told when a creature's sound starts and
-  ends. A stub: it makes no audible sound.
+  ends; one that is cut off ends before the next starts. A stub: it makes no audible sound.
 - `color.ts` -- `heatColor`, ported from ecosim's `src/lib/color.ts`, plus the
   packed-int to `Color3` conversion.
 - `arena.ts` -- ground, walls, crates, spawn. The crate rectangles are the

@@ -1,11 +1,15 @@
+import { Dict } from "../platform/dict";
 import { EventEmitter } from "../platform/event-emitter";
 import { List } from "../platform/list";
 import {
   type BrainEvents,
   type BrainLinkEnvironment,
   BrainRuntime,
+  fitVariableSnapshot,
   type IBrain,
   type PageMetadata,
+  type TypeId,
+  type VariableSnapshot,
   type VmEvents,
 } from "../runtime";
 import type { Program } from "../runtime/program";
@@ -27,6 +31,13 @@ export class Brain implements IBrain {
 
   /** `BrainRuntime` instance constructed by {@link initialize}. */
   private runtime: BrainRuntime | undefined;
+
+  /**
+   * Variables taken over from the brain this one replaces, held from
+   * {@link takeOverVariables} until the first {@link initialize} that builds a
+   * runtime. From then on the runtime holds the variables.
+   */
+  private inheritedVariables: VariableSnapshot | undefined;
 
   /** Unsubscribe callbacks for the page-lifecycle event bridge registered in {@link initialize}. */
   private readonly unsubs: List<() => void> = new List<() => void>();
@@ -58,11 +69,13 @@ export class Brain implements IBrain {
 
   /**
    * Compile the brain, link its actions, and initialize the VM.
-   * Must be called before think() can execute rules.
+   * Must be called before think() can execute rules. Called again, it replaces
+   * the running program, and each variable the new program declares keeps its
+   * value where the value fits its type; call {@link stop} first. When the
+   * build fails it throws a {@link BrainBuildError}, and the runtime and its
+   * variables stay as they are.
    */
   initialize(contextData?: unknown, vmEvents?: VmEvents): void {
-    const previousVariables = this.runtime?.snapshotVariables();
-
     const result = runBrainLinkPipeline(this.brainDef, this.getLinkEnvironment(), this.services.shared.conversions);
     if (!result.program) {
       throw new BrainBuildError(summarizeBrainBuildDiagnostics(result.diagnostics), result.diagnostics);
@@ -80,7 +93,17 @@ export class Brain implements IBrain {
       shared: this.services.shared,
       app: this.services.app,
     };
-    this.runtime = new BrainRuntime(program, pageMetadata, hostServices, contextData, previousVariables, vmEvents);
+    const previousVariables = this.snapshotVariables();
+    const carriedVariables =
+      previousVariables &&
+      fitVariableSnapshot(
+        previousVariables,
+        result.variableTypes ?? new Dict<string, TypeId>(),
+        this.services.runtime.types
+      );
+    this.dropRuntimeSubscriptions();
+    this.runtime = new BrainRuntime(program, pageMetadata, hostServices, contextData, carriedVariables, vmEvents);
+    this.inheritedVariables = undefined;
 
     this.unsubs.push(
       this.runtime.events().on("page_activated", ({ pageIndex }) => {
@@ -163,6 +186,20 @@ export class Brain implements IBrain {
    */
   clearVariables(): void {
     this.runtime?.clearVariables();
+    this.inheritedVariables = undefined;
+  }
+
+  /**
+   * Start with the variables `brain` holds now, each where the value fits the
+   * type this brain gives the variable of its name. Call before the first
+   * {@link initialize}.
+   */
+  takeOverVariables(brain: Brain): void {
+    this.inheritedVariables = brain.snapshotVariables();
+  }
+
+  private snapshotVariables(): VariableSnapshot | undefined {
+    return this.runtime ? this.runtime.snapshotVariables() : this.inheritedVariables;
   }
 
   setEnabled(enabled: boolean): void {
@@ -214,7 +251,17 @@ export class Brain implements IBrain {
   }
 
   shutdown(): void {
-    this.runtime?.shutdown();
+    this.stop();
+    this.clearVariables();
+  }
+
+  /** Halt execution as {@link shutdown} does, and keep the brain variables. */
+  stop(): void {
+    this.runtime?.stop();
+    this.dropRuntimeSubscriptions();
+  }
+
+  private dropRuntimeSubscriptions(): void {
     this.unsubs.forEach((fn) => {
       fn();
     });

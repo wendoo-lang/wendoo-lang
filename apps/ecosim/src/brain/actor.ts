@@ -226,8 +226,10 @@ export class Actor {
    * action the active bundle does not provide, the returned brain is tracked
    * and invalidated by the environment; the per-tick rebuild revives it once
    * the action becomes available.
+   *
+   * @param replaces - The brain the actor runs now, which the new one takes the place and the variables of.
    */
-  private createBrain(): WendooBrain {
+  private createBrain(replaces?: WendooBrain): WendooBrain {
     const env = this.engine.env;
     const brainOptions: CreateBrainOptions = {
       context: this,
@@ -242,15 +244,22 @@ export class Actor {
           });
         },
       },
+      replaces,
     };
     return env.createBrain(this.brainDef, brainOptions);
   }
 
+  /**
+   * Run `brainDef` in place of the current brain, which is disposed. The new
+   * brain starts on its first page. Each variable keeps its value where the
+   * new brain has one of its name that can hold it.
+   *
+   * @param brainDef - The new def; defaults to re-instantiating the current one.
+   */
   replaceBrain(brainDef: IBrainDef = this.brainDef) {
     this.brainDef = brainDef;
     this.brain.events().removeAllListeners();
-    this.brain.dispose();
-    this.brain = this.createBrain();
+    this.brain = this.createBrain(this.brain);
     this.brain.events().on("page_activated", this.pageActivated);
     this.brain.events().on("page_deactivated", this.pageDeactivated);
     this.brain.startup();

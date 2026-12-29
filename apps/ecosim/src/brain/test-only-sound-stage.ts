@@ -26,6 +26,7 @@ const { Modifier } = TileIds;
 export const word = {
   playSound: mkActuatorTileId(EcosimHostActions.PlaySound.key),
   untilDone: mkModifierTileId(Modifier.UntilDone),
+  immediately: mkModifierTileId(Modifier.Immediately),
   move: mkActuatorTileId(EcosimHostActions.Move.key),
   hear: mkSensorTileId(EcosimHostActions.Hear.key),
   carnivore: mkModifierTileId(Modifier.ActorKindCarnivore),
@@ -168,9 +169,9 @@ export async function stageSounds({
   const played: PlayedSound[] = [];
   const start = engine.simTime;
   const playSound = engine.playSound.bind(engine);
-  engine.playSound = (actor: Actor, sound: SoundDef, onEnd?: () => void): boolean => {
+  engine.playSound = (actor: Actor, sound: SoundDef, onEnd?: () => void, immediately?: boolean): boolean => {
     const at = engine.simTime - start;
-    const began = playSound(actor, sound, onEnd);
+    const began = playSound(actor, sound, onEnd, immediately);
     if (began) played.push({ at, actor, name: sound.name });
     return began;
   };

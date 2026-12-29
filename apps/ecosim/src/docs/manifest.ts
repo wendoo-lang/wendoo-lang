@@ -166,12 +166,18 @@ export const appTileDocs: readonly AppTileDocMeta[] = [
     contentKey: "parameter-rate",
   },
 
-  // -- Parameters & Modifiers: sound modifiers -------------------------------
+  // -- Parameters & Modifiers: modifiers of actions that take time -----------
   {
     tileId: "tile.modifier->modifier.until_done",
-    tags: ["wait", "sound", "sequence", "then", "play sound"],
+    tags: ["wait", "finish", "sequence", "then", "sound", "play sound"],
     category: "Parameters & Modifiers",
     contentKey: "modifier-until-done",
+  },
+  {
+    tileId: "tile.modifier->modifier.immediately",
+    tags: ["now", "interrupt", "cut off", "sound", "play sound"],
+    category: "Parameters & Modifiers",
+    contentKey: "modifier-immediately",
   },
 
   // -- Variables: app-type variable factories --------------------------------

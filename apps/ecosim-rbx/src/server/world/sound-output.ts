@@ -18,7 +18,8 @@ export class SoundOutput {
 
   /**
    * The sound `actor` was making is over, or was broken off by the creature's
-   * death. The creature's part still exists.
+   * death or by another sound, which {@link started} then tells of. The
+   * creature's part still exists.
    *
    * @param _actor - The creature that made it.
    */

@@ -2,8 +2,8 @@
  * Pins what the tile picker offers at a position: what the oracle's suggestions
  * flatten into, how search text ranks the offering, how the default ranker
  * orders the offering by category priority and then by provenance, how the
- * suggestions order operators and values on a WHEN side, which candidate leads
- * the offering, that typed digits, a `$name` and an unknown word match no tile,
+ * suggestions order operators and values on a WHEN side and values and modifiers
+ * after an actuator, which candidate leads the offering, that typed digits, a `$name` and an unknown word match no tile,
  * that a later word of a label reaches its tile, that an operator symbol
  * reaches its operator, and that matching folds the query and the candidate
  * text alike.
@@ -22,6 +22,7 @@ import {
   LiteralDisplayFormats,
   mkControlFlowTileId,
   mkLiteralFactoryTileId,
+  mkLiteralTileId,
   mkModifierTileId,
   mkOperatorTileId,
   mkVariableFactoryTileId,
@@ -63,6 +64,7 @@ import {
   mkShaperTileId,
   mod,
   optional,
+  param,
   type ShaperSignature,
   type TypeId,
   VOID_VALUE,
@@ -813,7 +815,12 @@ describe("orderBestNext", () => {
   let animalVariable: BrainTileVariableDef;
   /** A variable of a struct type no accessor tile reads. */
   let opaqueVariable: BrainTileVariableDef;
-  let accessorCatalog: ITileCatalog;
+  /** An actuator that takes a bare number and the modifier `briskly`. */
+  let act: BrainTileActuatorDef;
+  let briskly: BrainTileModifierDef;
+  let nil: BrainTileLiteralDef;
+  /** Holds the accessor and `briskly`. */
+  let ownCatalog: ITileCatalog;
 
   before(() => {
     const animalType = services.runtime.types.addStructType("OfferingAnimal", {
@@ -826,8 +833,15 @@ describe("orderBestNext", () => {
     animalLiteral = new BrainTileLiteralDef(animalType, null, { valueLabel: "offering-animal" }, services);
     animalVariable = new BrainTileVariableDef("offering.pet", "pet", animalType, "offering-pet");
     opaqueVariable = new BrainTileVariableDef("offering.box", "box", opaqueType, "offering-box");
-    accessorCatalog = new TileCatalog();
-    accessorCatalog.registerTileDef(createAccessorTileDef(animalType, "energy", CoreTypeIds.Number));
+    ownCatalog = new TileCatalog();
+    ownCatalog.registerTileDef(createAccessorTileDef(animalType, "energy", CoreTypeIds.Number));
+    briskly = new BrainTileModifierDef("offering.briskly");
+    ownCatalog.registerTileDef(briskly);
+    const callDef = mkCallDef(
+      bag(optional(param("anon.number", { anonymous: true })), optional(mod("offering.briskly")))
+    );
+    act = new BrainTileActuatorDef("offering-act", { key: "offering-act", kind: "actuator", callDef, isAsync: false });
+    nil = coreTile(mkLiteralTileId(CoreTypeIds.Nil, "nil")) as BrainTileLiteralDef;
   });
 
   /** The ranked offering after `tiles` on `side`, in a brain holding the values above, and the row's order of it. */
@@ -838,7 +852,7 @@ describe("orderBestNext", () => {
     }
     const ruleDef = brain.pages().get(0).children().get(0) as BrainRuleDef;
     for (const tileDef of tiles) __test__appendTile(ruleDef.side(side), tileDef);
-    const catalogs = List.from<ITileCatalog>([services.edit.tiles, accessorCatalog, brain.catalog()]).asReadonly();
+    const catalogs = List.from<ITileCatalog>([services.edit.tiles, ownCatalog, brain.catalog()]).asReadonly();
     const context = buildInsertionContext({ side, existingTiles: ruleDef.side(side).tiles(), ruleDef });
     const target: ArmedTileTarget = { ruleDef, side, mode: "append", onTileSelected: () => true };
     const ranked = categoryPriorityCandidateRanker(
@@ -904,7 +918,14 @@ describe("orderBestNext", () => {
     assertOrder(ordered, one.tileId, animalVariable.tileId);
   });
 
-  test("the DO side keeps the ranked order", () => {
+  test("right after an actuator, the values it takes come before its modifiers, and nothing stays behind them", () => {
+    const { ordered } = orderedAfter(RuleSide.Do, [act]);
+
+    assertOrder(ordered, one.tileId, briskly.tileId);
+    assertOrder(ordered, briskly.tileId, nil.tileId);
+  });
+
+  test("the DO side keeps the ranked order where no actuator stands right before", () => {
     for (const tiles of [[], [one]]) {
       const { ranked, ordered } = orderedAfter(RuleSide.Do, tiles);
 

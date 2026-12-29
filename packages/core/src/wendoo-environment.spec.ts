@@ -616,6 +616,48 @@ describe("wendoo environment", () => {
     assert.equal(badBrain.status, "invalidated");
   });
 
+  test("a brain that does not build keeps its variables for the build that succeeds, and starts then", () => {
+    const environment = createWendooEnvironment({ modules: [coreModule()] });
+    const sensor = createBundleSensor("bundle.sensor");
+    const installed = createActionBundle("bundle.rev1", [sensor]);
+    const definition = () => {
+      const def = createSensorBrainDef(getEnvironmentServices(environment), "Scoring Brain", sensor.tile);
+      const score = new BrainTileVariableDef(mkVariableTileId("score"), "score", CoreTypeIds.Number, "score");
+      def.catalog().registerTileDef(score);
+      def.pages().get(0)!.appendNewRule()!.when().appendTile(score);
+      return def;
+    };
+    environment.replaceActionBundle(installed);
+    const rebuilt = environment.createBrain(definition());
+    const replaced = environment.createBrain(definition());
+    for (const brain of [rebuilt, replaced]) {
+      brain.startup();
+      brain.setVariable("score", mkNumberValue(7));
+    }
+
+    // Without the sensor neither builds: one was running, the other never has.
+    environment.replaceActionBundle(createActionBundle("bundle.rev2", []));
+    environment.rebuildInvalidatedBrains();
+    environment.rebuildInvalidatedBrains();
+    const first = environment.createBrain(definition(), { replaces: replaced });
+    const second = environment.createBrain(definition(), { replaces: first });
+    second.startup();
+    for (const brain of [rebuilt, second]) assert.equal(brain.status, "invalidated");
+
+    environment.replaceActionBundle(installed);
+    environment.rebuildInvalidatedBrains();
+    for (const brain of [rebuilt, second]) {
+      assert.equal(brain.status, "active");
+      assert.deepEqual(brain.getVariable("score"), mkNumberValue(7));
+      const pages: number[] = [];
+      brain.events().on("page_deactivated", ({ pageIndex }) => {
+        pages.push(pageIndex);
+      });
+      brain.shutdown();
+      assert.deepEqual(pages, [0], "it runs again, so it leaves its page when it is shut down");
+    }
+  });
+
   test("rebuildInvalidatedBrains without args rebuilds all brains invalidated across overlapping replacements", () => {
     const environment = createWendooEnvironment({ modules: [coreModule()] });
     const alpha = createBundleSensor("bundle.alpha");
