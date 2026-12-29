@@ -37,8 +37,8 @@ export interface TileMenuActions {
   editFormat: () => void;
   /** Opens the value editor. */
   editValue: () => void;
-  /** Opens the value editor seeded for a fork of the literal. */
-  duplicateValue: () => void;
+  /** Opens the value editor seeded for a fork of the literal, and is left out where no fork may be placed. */
+  duplicateValue?: () => void;
   /** Opens the rename form. */
   renameVariable: () => void;
   /** Opens the tile's documentation, and is left out where the host wires none up. */
@@ -114,7 +114,7 @@ export function buildTileMenuEntries(
   if (valueEditor?.editable) {
     entries.push({ key: TileMenuEntryKeys.Value, label: "Edit Value...", run: actions.editValue });
   }
-  if (valueEditor) {
+  if (valueEditor && actions.duplicateValue) {
     entries.push({ key: TileMenuEntryKeys.Duplicate, label: "Duplicate...", run: actions.duplicateValue });
   }
   if (tileDef.kind === "variable") {

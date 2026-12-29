@@ -165,7 +165,7 @@ function heldOutcome(press: Press): string {
 
 /** What the strip makes of `press` in `mode`. */
 function stripOutcome(mode: EditorMode, press: Press): string {
-  const tray = stripTrayToken(press.key, mode, kArmedElement) ?? null;
+  const tray = stripTrayToken(press.key, mode, kArmedElement, kStripState.filter) ?? null;
   const token = stripTokenForKey(press.key, "filter", press.withCommand) ?? null;
   const reduced = token === null ? [] : reduceStripInput(kStripState, token, facts).effects;
   return JSON.stringify([tray, token, reduced]);
@@ -203,7 +203,7 @@ function isLive(mode: EditorMode, press: Press): boolean {
     const cursor = resolvePageGridCursor(rows, kCells[0]);
     return decidePageKey(rows, cursor, { ...press, placement: "on-cell" }, "r1").kind !== "inert";
   }
-  if (stripTrayToken(press.key, mode, kArmedElement) !== undefined) return true;
+  if (stripTrayToken(press.key, mode, kArmedElement, kStripState.filter) !== undefined) return true;
   const token = stripTokenForKey(press.key, "filter", press.withCommand);
   if (token === undefined) return false;
   return reduceStripInput(kStripState, token, facts).effects.length > 0;

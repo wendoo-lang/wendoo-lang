@@ -62,7 +62,7 @@ export type StripInputToken =
  * What the strip asks its driver to do, carried out in the order listed. Every
  * member is a description; the model performs none of it. `consume-key` keeps
  * the keystroke from the browser; `delete-tile` takes a placed tile out and
- * `arm-gap` arms the picker in the gap it left; `close-strip` closes the strip
+ * `arm-gap` arms the picker beside the gap it left; `close-strip` closes the strip
  * placing nothing; the rest set the filter text, the cursor, the accordion and
  * the keyboard's place, place a tile, run a command, announce a placement, or
  * step the armed rule. The vocabulary is listed in `docs/devs/candidate-strip.md`.
@@ -174,18 +174,21 @@ export function stripHeadingToken(key: string, sectionKey: string): StripInputTo
  * The token a press of `key` means in the filter box while it is hidden, or
  * undefined when the press means nothing there.
  *
- * Delete yields a `delete-tile` token taking out `armedTile`, the placed tile
- * the offering's position stands on. Every other key, a `mode` other than
- * `tray-armed`, and an `armedTile` of undefined -- what a position standing on
- * no placed tile carries -- each yield undefined.
+ * Delete yields a `delete-tile` token taking out `marked`, the marked tile, and
+ * so does Backspace while the box holds no text, `filter` being what it holds.
+ * A press the held key repeats (`isRepeat`), every other key, a `mode` other than `tray-armed`, and a `marked` of
+ * undefined -- what an empty side carries -- each yield undefined.
  */
 export function stripTrayToken(
   key: string,
   mode: EditorMode,
-  armedTile: PlacedTile | undefined
+  marked: PlacedTile | undefined,
+  filter: string,
+  isRepeat = false
 ): StripInputToken | undefined {
-  if (key !== "Delete" || mode !== "tray-armed" || armedTile === undefined) return undefined;
-  return { kind: "delete-tile", tile: armedTile };
+  if (isRepeat || mode !== "tray-armed" || marked === undefined) return undefined;
+  const removes = key === "Delete" || (key === "Backspace" && filter === "");
+  return removes ? { kind: "delete-tile", tile: marked } : undefined;
 }
 
 /**

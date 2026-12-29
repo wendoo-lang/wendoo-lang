@@ -87,9 +87,10 @@ function tapTarget(ruleDef: BrainRuleDef, tileIndex: number): ArmedTileTarget {
   };
 }
 
-/** Whether the offering panel stands its removal control. */
+/** Whether the offering panel's removal control can be pressed. */
 function offersRemoval(markup: string): boolean {
-  return markup.includes('data-strip-delete=""');
+  const tag = /<button[^>]*data-strip-delete=""[^>]*>/.exec(markup)?.[0];
+  return tag !== undefined && !tag.includes('disabled=""');
 }
 
 /** The rule and its history after step two of the recipe, with the tile ids it stands. */

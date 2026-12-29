@@ -1,12 +1,8 @@
 /**
- * Pins the offering's removal control: it stands exactly while the position
- * pivot stands and the armed position addresses a placed tile, so it is offered
- * for a position armed on a placed tile in the tile row, and nowhere else --
- * not at a position armed with no pivot, not in a gap, and not on a rule
- * holding no tiles. Pins with it that the control is its own control, outside
- * the pivot's set of positions; that it is rendered before the pivot, so a
- * pivot that leaves takes only content standing after the control; and that
- * the row the control stands in is rendered whether or not the control is.
+ * Pins the offering's removal control: it stands in the bar at every armed
+ * position, takes out the marked tile whichever position of it is armed, and is
+ * disabled where the side holds no tile. Pins with it that the control is its
+ * own, outside the pivot's set of positions, and stands ahead of the pivot.
  *
  * Structural assertions only: every value asserted here is a role, a marker
  * attribute, or the touch size of the control. Its label is display prose and
@@ -105,17 +101,7 @@ function pivotAfterLastTarget(ruleDef: BrainRuleDef, side: RuleSide): ArmedTileT
   };
 }
 
-/** A target replacing the tile at `tileIndex` of `side` with no edit point opened on it. */
-function unanchoredReplaceTarget(ruleDef: BrainRuleDef, side: RuleSide, tileIndex: number): ArmedTileTarget {
-  return { ruleDef, side, mode: "replace", tileIndex, onTileSelected: () => true };
-}
-
-/** The target the gap before the tile at `tileIndex` of `side` arms, which a removed tile leaves. */
-function gapTarget(ruleDef: BrainRuleDef, side: RuleSide, tileIndex: number): ArmedTileTarget {
-  return { ruleDef, side, mode: "insert", tileIndex, onTileSelected: () => true };
-}
-
-/** The target the add-tile button of `side` arms. */
+/** The target the add-tile button of an empty `side` arms. */
 function endTarget(ruleDef: BrainRuleDef, side: RuleSide): ArmedTileTarget {
   return { ruleDef, side, mode: "append", onTileSelected: () => true };
 }
@@ -125,7 +111,13 @@ function countOf(markup: string, pattern: string): number {
   return markup.split(pattern).length - 1;
 }
 
-/** The opening tag of the removal control, or undefined when the panel offers none. */
+/** True when the panel stands its removal control and the control can be pressed. */
+function offersRemoval(markup: string): boolean {
+  const tag = removalTag(markup);
+  return tag !== undefined && !tag.includes('disabled=""');
+}
+
+/** The opening tag of the removal control, or undefined when no panel stands. */
 function removalTag(markup: string): string | undefined {
   return /<button[^>]*data-strip-delete=""[^>]*>/.exec(markup)?.[0];
 }
@@ -137,22 +129,13 @@ describe("removing the tile the armed position stands on", () => {
     assert.ok(removalTag(markup), "the panel offers the removal");
   });
 
-  test("a position armed with no pivot does not offer it", () => {
-    const { ruleDef } = makeBrain(
-      [makeSensor(services, "removal-word-see"), makeSensor(services, "removal-word-hear")],
-      [makeActuator(services, "removal-word-move")]
-    );
-    const unanchored: readonly ArmedTileTarget[] = [
-      unanchoredReplaceTarget(ruleDef, RuleSide.When, 0),
-      gapTarget(ruleDef, RuleSide.When, 1),
-      endTarget(ruleDef, RuleSide.When),
-      unanchoredReplaceTarget(ruleDef, RuleSide.Do, 0),
-      endTarget(ruleDef, RuleSide.Do),
-    ];
-    for (const target of unanchored) {
-      const markup = renderRuleCard(ruleDef, target);
-      assert.equal(removalTag(markup), undefined, "the position offers no removal");
-      assert.equal(countOf(markup, "data-edit-point-pivot="), 0, "and no pivot stands at it");
+  test("a side holding no tile stands the removal disabled, and the pivot with it", () => {
+    const { ruleDef } = makeBrain([], []);
+    for (const side of [RuleSide.When, RuleSide.Do]) {
+      const markup = renderRuleCard(ruleDef, endTarget(ruleDef, side));
+      assert.ok(removalTag(markup), "the bar keeps the control in its place");
+      assert.equal(offersRemoval(markup), false, "with no tile to take out");
+      assert.equal(countOf(markup, "data-edit-point-pivot="), 1, "and the pivot stands beside it");
     }
   });
 
@@ -173,37 +156,23 @@ describe("removing the tile the armed position stands on", () => {
     assert.ok(removal < pivot, "the removal stands ahead of the pivot");
   });
 
-  test("a pivot standing in a gap offers no removal", () => {
+  test("every position of the edit point offers the removal of the marked tile", () => {
     const { ruleDef } = makeBrain(
       [makeSensor(services, "removal-gap-see"), makeSensor(services, "removal-gap-hear")],
       []
     );
-    const markup = renderRuleCard(ruleDef, pivotBeforeTarget(ruleDef, RuleSide.When, 1));
-    assert.equal(countOf(markup, "data-edit-point-pivot="), 1, "the pivot stands there");
-    assert.equal(removalTag(markup), undefined, "and the gap it stands in offers no removal");
+    for (const target of [
+      pivotBeforeTarget(ruleDef, RuleSide.When, 1),
+      tileTarget(ruleDef, RuleSide.When, 1),
+      pivotAfterLastTarget(ruleDef, RuleSide.When),
+    ]) {
+      assert.ok(offersRemoval(renderRuleCard(ruleDef, target)), target.mode);
+    }
   });
 
-  test("a pivot standing at a side's end offers no removal", () => {
-    const { ruleDef } = makeBrain([makeSensor(services, "removal-end-see")], []);
-    const markup = renderRuleCard(ruleDef, pivotAfterLastTarget(ruleDef, RuleSide.When));
-    assert.equal(countOf(markup, "data-edit-point-pivot="), 1, "the pivot stands there");
-    assert.equal(removalTag(markup), undefined, "and the side's end offers no removal");
-  });
-
-  test("a rule holding no tiles offers no removal wherever it is armed", () => {
+  test("a rule nothing is armed on stands no removal", () => {
     const { ruleDef } = makeBrain([], []);
-    assert.equal(removalTag(renderRuleCard(ruleDef, endTarget(ruleDef, RuleSide.When))), undefined);
-    assert.equal(removalTag(renderRuleCard(ruleDef, null)), undefined, "and none while nothing is armed");
-  });
-
-  test("the row it stands in is rendered whether or not it is", () => {
-    const { ruleDef } = makeBrain([makeSensor(services, "removal-row-see")], []);
-    const onElement = renderRuleCard(ruleDef, tileTarget(ruleDef, RuleSide.When, 0));
-    const inGap = renderRuleCard(ruleDef, pivotAfterLastTarget(ruleDef, RuleSide.When));
-    assert.ok(removalTag(onElement), "a position on a tile offers the removal");
-    assert.equal(removalTag(inGap), undefined, "a position in a gap offers none");
-    assert.equal(countOf(onElement, "data-strip-position-row="), 1);
-    assert.equal(countOf(inGap, "data-strip-position-row="), 1, "and the row stands in both");
+    assert.equal(removalTag(renderRuleCard(ruleDef, null)), undefined);
   });
 
   test("the control is finger-sized", () => {

@@ -1,20 +1,11 @@
 import type { IBrainTileDef, RuleSide } from "@wendoo/core/brain";
 import type { BrainRuleDef } from "@wendoo/core/brain/model";
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
+import type { PlacedTile } from "./edit-point";
 import type { EditorMode } from "./editor-mode";
 
 /** How the armed target consumes the chosen tile: append to a side, insert before a tile, or replace a tile. */
 export type ArmedTargetMode = "append" | "insert" | "replace";
-
-/**
- * True when a placement made at a target of `mode` leaves the picker armed at
- * the next position of the same side: an append does, and an insert or a
- * replace ends with its placement. Every placement path reads this, a tile
- * chosen from the offering and a tile made in a create dialog alike.
- */
-export function armingContinuesAfterPlacement(mode: ArmedTargetMode): boolean {
-  return mode === "append";
-}
 
 /** The value and name a deferred literal creation opens its editor on. */
 export interface LiteralCreationSeed {
@@ -40,28 +31,19 @@ export interface ArmedTileTarget {
   /** Index of the targeted tile for insert/replace; undefined for append. */
   tileIndex?: number;
   /**
-   * Index of the placed tile an edit point was opened on, which its position
-   * pivot moves around. Undefined for a target armed anywhere but on a placed
-   * tile, and the only way to recover the tile once the pivot's last position
-   * has collapsed to an append.
+   * Index of the marked tile: the placed tile the edit point stands on, which
+   * Before, Replace and After are read against. Undefined on an empty side
+   * alone, which holds no tile to mark.
    */
   anchorTileIndex?: number;
+  /** True for the target a placement leaves armed, which ends the search the tile was found by. */
+  followsPlacement?: boolean;
   /**
    * Receives the chosen tile, and for a literal factory whose create dialog the
-   * choice defers to, the seed that dialog opens on. Returns true when the
-   * selection completed and the picker should close.
+   * choice defers to, the seed that dialog opens on. The placement it comes to
+   * arms the picker again, on the tile placed.
    */
-  onTileSelected: (tileDef: IBrainTileDef, seed?: LiteralCreationSeed) => boolean;
-}
-
-/**
- * What a placement of a tile made in a create dialog leaves armed: for a
- * `target` that continues ({@link armingContinuesAfterPlacement}), a fresh copy
- * of it, whose new identity takes the picker's keyboard back as it is armed;
- * for an insert or a replace, null, which ends the arming.
- */
-export function armingAfterCreatedPlacement(target: ArmedTileTarget): ArmedTileTarget | null {
-  return armingContinuesAfterPlacement(target.mode) ? { ...target } : null;
+  onTileSelected: (tileDef: IBrainTileDef, seed?: LiteralCreationSeed) => void;
 }
 
 /**
@@ -167,14 +149,14 @@ export function isAppendTargetForRule(target: ArmedTileTarget | null, ruleDef: B
 }
 
 /**
- * True when `target` is an edit point opened on a placed tile from the tile row:
- * it carries the `anchorTileIndex` of that tile. It holds at every position of
- * the edit point's pivot.
+ * The marked tile of `target`: the placed tile its edit point stands on, which
+ * the picker's bar acts on. Undefined while nothing is armed, on an empty side,
+ * and where the side no longer holds the tile.
  */
-export function isTrayEditPoint(
-  target: ArmedTileTarget | null
-): target is ArmedTileTarget & { readonly anchorTileIndex: number } {
-  return target !== null && target.anchorTileIndex !== undefined;
+export function markedTile(target: ArmedTileTarget | null): PlacedTile | undefined {
+  if (target === null || target.anchorTileIndex === undefined) return undefined;
+  if (target.anchorTileIndex >= target.ruleDef.side(target.side).tiles().size()) return undefined;
+  return { side: target.side, tileIndex: target.anchorTileIndex };
 }
 
 /**

@@ -17,10 +17,10 @@ import { BrainTileLiteralDef } from "@wendoo/core/brain/tiles";
 import { CoreTypeIds } from "@wendoo/core/runtime";
 import {
   armEditPoint,
-  armTileGap,
   type EditPointPosition,
   editPointPositionOf,
   kEditPointPositions,
+  markAtGap,
 } from "./edit-point";
 
 let services: BrainServices;
@@ -168,20 +168,29 @@ describe("the offering each position asks for", () => {
   });
 });
 
-describe("armTileGap", () => {
-  test("a gap before a tile inserts at that tile's index", () => {
-    assert.deepEqual(armTileGap(0, 2), { mode: "insert", tileIndex: 0 });
-    assert.deepEqual(armTileGap(1, 2), { mode: "insert", tileIndex: 1 });
+describe("markAtGap", () => {
+  test("a gap past a tile marks that tile at after", () => {
+    assert.deepEqual(markAtGap(1, 2), { tileIndex: 0, position: "after" });
+    assert.deepEqual(markAtGap(2, 2), { tileIndex: 1, position: "after" }, "the side's end included");
   });
 
-  test("the gap at a side's end appends", () => {
-    assert.deepEqual(armTileGap(2, 2), { mode: "append" });
-    assert.deepEqual(armTileGap(0, 0), { mode: "append" });
+  test("the gap ahead of the first tile marks it at before", () => {
+    assert.deepEqual(markAtGap(0, 2), { tileIndex: 0, position: "before" });
   });
 
-  test("the gap a tile leaves arms what the edit point before its successor arms", () => {
-    // Removing the tile at index 1 of three leaves two tiles, and the gap at
-    // index 1 stands before the tile that slid into the removed one's place.
-    assert.deepEqual(armTileGap(1, 2), armEditPoint("before", 1, 2));
+  test("an empty side holds nothing to mark", () => {
+    assert.equal(markAtGap(0, 0), undefined);
+  });
+
+  test("the mark of a gap arms that same gap", () => {
+    for (const [gap, count, arming] of [
+      [0, 2, { mode: "insert", tileIndex: 0 }],
+      [1, 2, { mode: "insert", tileIndex: 1 }],
+      [2, 2, { mode: "append" }],
+    ] as const) {
+      const mark = markAtGap(gap, count);
+      assert.ok(mark);
+      assert.deepEqual(armEditPoint(mark.position, mark.tileIndex, count), arming);
+    }
   });
 });

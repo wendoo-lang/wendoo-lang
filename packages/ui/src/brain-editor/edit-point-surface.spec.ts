@@ -1,10 +1,9 @@
 /**
- * Pins the edit point's rendered surface: the position pivot the strip shows
- * for a target armed on a placed tile from the tile row and shows for no
- * other target, the pivot marking the armed position, each of its segments
- * naming itself so a glyph alone still reads, which of the two controls that
- * row stands for the anchor tile -- its documentation directly, or its menu --
- * and the ring staying on the anchor tile through every position.
+ * Pins the edit point's rendered surface: the position pivot and the menu
+ * control, which stand at every armed position and are disabled on an empty
+ * side, the pivot marking the armed position, each of its segments naming
+ * itself, and in the rule the ring on the marked tile at every position and the
+ * caret over the gap the next tile goes in.
  *
  * Structural assertions only: every value asserted here is a role, a state
  * flag, or a marker attribute. Pivot labels are display prose and are never
@@ -54,11 +53,15 @@ const editorConfig: BrainEditorConfig = {
 /** A host wiring up tile documentation, which every tile's menu then offers an entry of. */
 const documentingConfig: BrainEditorConfig = { ...editorConfig, onTileDocs: () => {} };
 
-/** Marks the control the position row stands to open the anchor tile's menu. */
+/** Marks the control the bar stands to open the marked tile's menu. */
 const kTileMenuControl = "data-strip-tile-menu=";
 
-/** Marks the control the position row stands to open the anchor tile's documentation directly. */
-const kTileDocsControl = "data-strip-tile-docs=";
+/** True when the control opening the marked tile's menu can be pressed. */
+function menuOpens(markup: string): boolean {
+  const tag = /<button[^>]*data-strip-tile-menu=""[^>]*>/.exec(markup)?.[0];
+  assert.ok(tag, "the bar stands the control");
+  return !tag.includes('disabled=""');
+}
 
 /** A brain whose first rule holds `whenTiles` and `doTiles`. */
 function makeBrain(whenTiles: readonly IBrainTileDef[], doTiles: readonly IBrainTileDef[]) {
@@ -134,10 +137,15 @@ describe("the position pivot", () => {
     assert.equal(countOf(renderRuleCard(ruleDef, target), "data-edit-point-pivot="), 1);
   });
 
-  test("a target armed from the add-tile button shows none", () => {
-    const { ruleDef } = makeBrain([makeSensor("pivot-hear")], []);
+  test("an empty side shows it disabled, with no position current", () => {
+    const { ruleDef } = makeBrain([], []);
     const target: ArmedTileTarget = { ruleDef, side: RuleSide.When, mode: "append", onTileSelected: () => true };
-    assert.equal(countOf(renderRuleCard(ruleDef, target), "data-edit-point-pivot="), 0);
+    const tags = pivotTags(renderRuleCard(ruleDef, target));
+    assert.equal(tags.length, 3);
+    for (const tag of tags) {
+      assert.ok(tag.includes('disabled=""'), tag);
+      assert.ok(tag.includes('aria-pressed="false"'), tag);
+    }
   });
 
   test("it offers all three positions, one of them checked", () => {
@@ -155,7 +163,7 @@ describe("the position pivot", () => {
     assert.equal(tags.filter((tag) => tag.includes('aria-pressed="true"')).length, 1);
   });
 
-  test("every position carries an accessible name, which the narrow row's glyph leaves as the only one", () => {
+  test("every position carries an accessible name", () => {
     const { ruleDef } = makeBrain([makeSensor("pivot-named")], []);
     const target: ArmedTileTarget = {
       ruleDef,
@@ -199,7 +207,7 @@ describe("the position pivot", () => {
     assert.equal(attributeOf(markup, "data-edit-point-pivot=", "data-edit-point-pivot"), "after");
   });
 
-  test("a tile offering only its documentation stands the control opening it, and no menu", () => {
+  test("a tile offering only its documentation stands the menu, as every other tile does", () => {
     const { ruleDef } = makeBrain([makeSensor("pivot-menu")], []);
     const target: ArmedTileTarget = {
       ruleDef,
@@ -210,11 +218,11 @@ describe("the position pivot", () => {
       onTileSelected: () => true,
     };
     const markup = renderCardWith(documentingConfig, ruleDef, target);
-    assert.equal(countOf(markup, kTileDocsControl), 1);
-    assert.equal(countOf(markup, kTileMenuControl), 0);
+    assert.equal(countOf(markup, kTileMenuControl), 1);
+    assert.ok(menuOpens(markup));
   });
 
-  test("a tile offering more than its documentation stands the menu instead", () => {
+  test("a tile offering more than its documentation stands the same control", () => {
     const { ruleDef } = makeBrain([makeNumericLiteral(7)], []);
     const target: ArmedTileTarget = {
       ruleDef,
@@ -226,10 +234,10 @@ describe("the position pivot", () => {
     };
     const markup = renderCardWith(documentingConfig, ruleDef, target);
     assert.equal(countOf(markup, kTileMenuControl), 1);
-    assert.equal(countOf(markup, kTileDocsControl), 0);
+    assert.ok(menuOpens(markup));
   });
 
-  test("a tile whose menu offers nothing stands no such control", () => {
+  test("a tile whose menu offers nothing stands the control disabled", () => {
     const { ruleDef } = makeBrain([makeSensor("pivot-menu-empty")], []);
     const target: ArmedTileTarget = {
       ruleDef,
@@ -240,16 +248,14 @@ describe("the position pivot", () => {
       onTileSelected: () => true,
     };
     const markup = renderRuleCard(ruleDef, target);
-    assert.equal(countOf(markup, kTileMenuControl), 0);
-    assert.equal(countOf(markup, kTileDocsControl), 0);
+    assert.equal(menuOpens(markup), false);
   });
 
-  test("a target standing on no placed tile stands none either", () => {
-    const { ruleDef } = makeBrain([makeSensor("pivot-menu-append")], []);
+  test("an empty side stands the control disabled", () => {
+    const { ruleDef } = makeBrain([], []);
     const target: ArmedTileTarget = { ruleDef, side: RuleSide.When, mode: "append", onTileSelected: () => true };
     const markup = renderCardWith(documentingConfig, ruleDef, target);
-    assert.equal(countOf(markup, kTileMenuControl), 0);
-    assert.equal(countOf(markup, kTileDocsControl), 0);
+    assert.equal(menuOpens(markup), false);
   });
 
   test("the anchor tile carries the armed description through the position that appends", () => {
@@ -267,5 +273,28 @@ describe("the position pivot", () => {
     const describedBy = /aria-describedby="([^"]+)"/.exec(tileTag)?.[1];
     assert.ok(describedBy, "the armed tile names its description");
     assert.equal(countOf(markup, `id="${describedBy}"`), 1);
+  });
+
+  test("the marked tile is ringed at every position, and a caret stands where no add-tile button marks the place", () => {
+    const { ruleDef } = makeBrain([makeSensor("mark-a"), makeSensor("mark-b")], []);
+    const at = (mode: "insert" | "replace" | "append", tileIndex?: number): string =>
+      renderRuleCard(ruleDef, {
+        ruleDef,
+        side: RuleSide.When,
+        mode,
+        tileIndex,
+        anchorTileIndex: 1,
+        onTileSelected: () => {},
+      });
+    const caret = (markup: string) => attributeOf(markup, "data-edit-point-caret=", "data-edit-point-caret");
+    assert.equal(caret(at("insert", 1)), "1", "before the marked tile");
+    assert.equal(caret(at("replace", 1)), undefined, "none at the tile's own place");
+    assert.equal(caret(at("append")), undefined, "none where the add-tile button stands");
+    /** How many placed tiles wear the ring painted in `token`. */
+    const ringed = (markup: string, token: string) =>
+      [...markup.matchAll(/<button[^>]*data-scrollable[^>]*>/g)].filter((match) => match[0].includes(token)).length;
+    assert.equal(ringed(at("replace", 1), "ring-brain-armed"), 1);
+    assert.equal(ringed(at("insert", 1), "ring-brain-accent"), 1);
+    assert.equal(ringed(at("append"), "ring-brain-accent"), 1);
   });
 });

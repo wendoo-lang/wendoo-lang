@@ -4,12 +4,7 @@ import { buildInsertionContext, suggestTiles, type TileSuggestion } from "@wendo
 import type { BrainRuleDef } from "@wendoo/core/brain/model";
 import type { TypeId } from "@wendoo/core/runtime";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  type ArmedTileTarget,
-  armingContinuesAfterPlacement,
-  isTrayEditPoint,
-  useArmedTargetActions,
-} from "../ArmedTargetContext";
+import type { ArmedTileTarget } from "../ArmedTargetContext";
 import { useBrainEditorConfig, useLocalizer } from "../BrainEditorContext";
 import {
   arrangeCandidateSubcategories,
@@ -80,14 +75,6 @@ export interface CandidateStripState {
   /** The current filter text; every keystroke narrows the offering. */
   readonly filter: string;
   /**
-   * True while the strip's panel stands. It stands at every position of an edit
-   * point opened on a placed tile from the tile row, offering or not, and at
-   * every other armed position exactly while
-   * {@link CandidateStripState.positionOffersTile} holds.
-   * False while nothing is armed.
-   */
-  readonly panelStands: boolean;
-  /**
    * True while the armed position offers at least one tile, filter text aside.
    * False while nothing is armed and at a position the oracle offers nothing
    * at; true throughout for a host that supplies no brain services, which
@@ -114,11 +101,7 @@ export interface CandidateStripState {
  * Query the suggestion oracle for the armed position and expose the filter and
  * commit surface the strip renders. A commit routes through the target's
  * selection callback, so it runs the command and factory deferral the caller
- * armed with, and an append re-arms its target so the picker continues at the
- * next position. `positionOffersTile` is read off that same query;
- * `panelStands` follows it, save at an edit point opened on a placed tile from
- * the tile row, whose panel stands for as long as that edit point is armed,
- * offering or not.
+ * armed with. `positionOffersTile` is read off that same query.
  */
 export function useCandidateStrip({
   ruleDef,
@@ -129,9 +112,7 @@ export function useCandidateStrip({
 }: UseCandidateStripOptions): CandidateStripState {
   const editorConfig = useBrainEditorConfig();
   const { brainServices } = editorConfig;
-  const armedTarget = useArmedTargetActions();
   const [filter, setFilter] = useState("");
-  const [commitCounter, setCommitCounter] = useState(0);
 
   // Re-arming for a different position starts with empty filter text.
   // biome-ignore lint/correctness/useExhaustiveDependencies: target is an intentional trigger signal
@@ -150,7 +131,7 @@ export function useCandidateStrip({
   const localizer = useLocalizer();
   const foldText = useCallback((text: string) => localizer.foldForSearch(text), [localizer]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: revision and commitCounter are intentional re-query signals
+  // biome-ignore lint/correctness/useExhaustiveDependencies: revision is an intentional re-query signal
   const { candidates, pagesFirst, fieldTypes } = useMemo(() => {
     if (!target) return { candidates: [] as StripCandidate[], pagesFirst: false, fieldTypes: new Set<TypeId>() };
     const tileSet = target.side === RuleSide.When ? ruleDef.when() : ruleDef.do();
@@ -176,13 +157,12 @@ export function useCandidateStrip({
       pagesFirst: shouldOrderPagesFirst(existingTiles.toArray(), positionIndex),
       fieldTypes: typesReadThroughFields(catalogs),
     };
-  }, [ruleDef, target, catalogs, brainServices, labelOf, revision, commitCounter]);
+  }, [ruleDef, target, catalogs, brainServices, labelOf, revision]);
 
   // Whether the armed position offers a tile is read off the same query the
   // chips are built from. A host that supplies no brain services cannot be
   // asked, so every position offers a tile there.
   const positionOffersTile = target !== null && (brainServices === undefined || candidates.length > 0);
-  const panelStands = positionOffersTile || isTrayEditPoint(target);
 
   const ranked = useMemo(
     () => categoryPriorityCandidateRanker(candidates, target, { projectNamespace: editorConfig.projectNamespace }),
@@ -217,9 +197,8 @@ export function useCandidateStrip({
     });
   }, [offered, visible, pagesFirst, editorConfig.projectNamespace, editorConfig.libraries]);
 
-  // The tile the offering's commands act on: the one being replaced, and the
-  // one an edit point's insert positions turn about.
-  const anchorTileIndex = target?.anchorTileIndex ?? (target?.mode === "replace" ? target.tileIndex : undefined);
+  // The tile the offering's commands act on: the marked one.
+  const anchorTileIndex = target?.anchorTileIndex;
   const anchorTileDef =
     target !== null && anchorTileIndex !== undefined
       ? ruleDef.side(target.side).tiles().at(anchorTileIndex)
@@ -267,15 +246,10 @@ export function useCandidateStrip({
   const commit = useCallback(
     (candidate: StripCandidate) => {
       if (!target) return;
-      const completed = target.onTileSelected(candidate.tileDef);
+      target.onTileSelected(candidate.tileDef);
       setFilter("");
-      if (!completed) return;
-      setCommitCounter((count) => count + 1);
-      // A placement that continues re-arms the same target, so the strip
-      // re-queries the oracle and stays open at the next position.
-      if (armingContinuesAfterPlacement(target.mode)) armedTarget.arm(target);
     },
-    [target, armedTarget]
+    [target]
   );
 
   const commitByKey = useCallback(
@@ -292,7 +266,6 @@ export function useCandidateStrip({
     commands,
     runCommand,
     filter,
-    panelStands,
     positionOffersTile,
     isUnknown: offering.isUnknown,
     setFilter,

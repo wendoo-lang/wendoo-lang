@@ -474,7 +474,7 @@ describe("taking out the tile the position stands on", () => {
     const trace = new StripTrace({ whenTiles: 2 });
     const remaining = trace.tileIds(RuleSide.When)[0];
     const tile: PlacedTile = { side: RuleSide.When, tileIndex: 1 };
-    const token = stripTrayToken("Delete", "tray-armed", tile);
+    const token = stripTrayToken("Delete", "tray-armed", tile, "");
     assert.ok(token, "Delete in the tray names the tile the position stands on");
 
     assert.deepEqual(trace.press(token), [

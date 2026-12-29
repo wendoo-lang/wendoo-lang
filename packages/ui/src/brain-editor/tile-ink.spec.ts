@@ -107,7 +107,6 @@ function renderStrip(color: string | undefined, tileDef: IBrainTileDef): string 
     bestNext: entries,
     sections: [section(entries)],
     filter: "",
-    panelStands: true,
     positionOffersTile: true,
     isUnknown: false,
     setFilter: () => {},

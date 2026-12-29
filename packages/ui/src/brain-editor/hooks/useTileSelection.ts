@@ -11,13 +11,6 @@ import { createdVariableNameClash } from "../variable-naming";
 
 interface UseTileSelectionOptions {
   ruleDef: BrainRuleDef;
-  /** Called when a selection ends, which closes the picker. */
-  onComplete?: () => void;
-  /**
-   * Called once a tile named in a create dialog has been placed, in place of
-   * `onComplete`. Defaults to `onComplete`.
-   */
-  onCreated?: () => void;
 }
 
 /**
@@ -38,9 +31,8 @@ export interface TileSelectionDeferralEffects {
  * Route a picked tile to its selection action. Variable and literal factory
  * tiles defer: the matching effect receives the factory tile, the pending
  * action, and for a literal the `seed` its dialog opens on, and false is
- * returned so the picker stays open. Nothing is placed and nothing is minted
- * until that dialog is submitted. Any other tile runs `action` immediately and
- * returns true (the selection completed).
+ * returned. Nothing is placed and nothing is minted until that dialog is
+ * submitted. Any other tile runs `action` immediately and returns true.
  */
 export function routeTileSelection(
   tileDef: IBrainTileDef,
@@ -62,16 +54,11 @@ export function routeTileSelection(
  * Hook to handle tile selection flow, including variable creation for factory
  * tiles.
  *
- * A selection that completes outright calls `onComplete`. A factory tile defers
- * to a create dialog: submitting it places the tile the dialog names and calls
- * `onCreated`, and abandoning it places nothing and calls `onComplete`. Either
- * way the create dialog hands the keyboard back through
- * `handleCreateDialogCloseAutoFocus`, which the dialog takes as its
- * `onCloseAutoFocus`.
+ * A factory tile defers to a create dialog: submitting it runs the selection's
+ * action with the tile the dialog names, and abandoning it runs nothing.
  */
-export function useTileSelection({ ruleDef, onComplete, onCreated }: UseTileSelectionOptions) {
+export function useTileSelection({ ruleDef }: UseTileSelectionOptions) {
   const editorConfig = useBrainEditorConfig();
-  const completeCreation = onCreated ?? onComplete;
 
   const [showCreateVariableDialog, setShowCreateVariableDialog] = useState(false);
   const [showCreateLiteralDialog, setShowCreateLiteralDialog] = useState(false);
@@ -87,24 +74,18 @@ export function useTileSelection({ ruleDef, onComplete, onCreated }: UseTileSele
     ruleDefRef.current = ruleDef;
   }, [ruleDef]);
 
-  // The element holding the keyboard as a create dialog opened, which takes it
-  // back as that dialog closes.
-  const creationOpenerRef = useRef<HTMLElement | null>(null);
-
   const handleTileSelected = useCallback(
     (tileDef: IBrainTileDef, action: (tileDef: IBrainTileDef) => void, seed?: LiteralCreationSeed) => {
-      const completed = routeTileSelection(
+      routeTileSelection(
         tileDef,
         action,
         {
           deferVariableCreation: (factoryTileDef, pendingAction) => {
-            creationOpenerRef.current = document.activeElement as HTMLElement | null;
             setPendingFactoryTile(factoryTileDef);
             setPendingTileAction(() => pendingAction);
             setShowCreateVariableDialog(true);
           },
           deferLiteralCreation: (factoryTileDef, pendingAction, pendingSeed) => {
-            creationOpenerRef.current = document.activeElement as HTMLElement | null;
             setPendingFactoryTile(factoryTileDef);
             setPendingTileAction(() => pendingAction);
             setLiteralSeed(pendingSeed);
@@ -113,12 +94,8 @@ export function useTileSelection({ ruleDef, onComplete, onCreated }: UseTileSele
         },
         seed
       );
-      if (completed) {
-        onComplete?.();
-      }
-      return completed;
     },
-    [onComplete]
+    []
   );
 
   const handleVariableNameSubmit = useCallback(
@@ -135,9 +112,8 @@ export function useTileSelection({ ruleDef, onComplete, onCreated }: UseTileSele
       setShowCreateVariableDialog(false);
       setPendingFactoryTile(null);
       setPendingTileAction(null);
-      completeCreation?.();
     },
-    [pendingFactoryTile, pendingTileAction, completeCreation]
+    [pendingFactoryTile, pendingTileAction]
   );
 
   /** The variable refusing `varName` for the variable being named, as the create dialog's `nameClash`. */
@@ -149,13 +125,12 @@ export function useTileSelection({ ruleDef, onComplete, onCreated }: UseTileSele
     [pendingFactoryTile]
   );
 
-  /** Abandons the variable being named: nothing is placed, and the selection ends. */
+  /** Abandons the variable being named: nothing is placed. */
   const handleVariableDialogClose = useCallback(() => {
     setShowCreateVariableDialog(false);
     setPendingFactoryTile(null);
     setPendingTileAction(null);
-    onComplete?.();
-  }, [onComplete]);
+  }, []);
 
   const handleLiteralValueSubmit = useCallback(
     (value: unknown, displayFormat?: LiteralDisplayFormat, displayName?: string) => {
@@ -172,29 +147,16 @@ export function useTileSelection({ ruleDef, onComplete, onCreated }: UseTileSele
       setPendingFactoryTile(null);
       setPendingTileAction(null);
       setLiteralSeed(undefined);
-      completeCreation?.();
     },
-    [pendingFactoryTile, pendingTileAction, completeCreation]
+    [pendingFactoryTile, pendingTileAction]
   );
 
-  /** Abandons the literal being entered: nothing is placed, and the selection ends. */
+  /** Abandons the literal being entered: nothing is placed. */
   const handleLiteralDialogClose = useCallback(() => {
     setShowCreateLiteralDialog(false);
     setPendingFactoryTile(null);
     setPendingTileAction(null);
     setLiteralSeed(undefined);
-    onComplete?.();
-  }, [onComplete]);
-
-  // Hands the keyboard back to the element that held it as the create dialog
-  // opened. An element no longer rendering leaves the hand-back to the dialog's
-  // own restoration.
-  const handleCreateDialogCloseAutoFocus = useCallback((event: Event) => {
-    const returnTo = creationOpenerRef.current;
-    creationOpenerRef.current = null;
-    if (returnTo === null || !returnTo.isConnected) return;
-    event.preventDefault();
-    returnTo.focus({ preventScroll: true });
   }, []);
 
   const variableDialogTitle = pendingFactoryTile
@@ -220,6 +182,5 @@ export function useTileSelection({ ruleDef, onComplete, onCreated }: UseTileSele
     handleVariableDialogClose,
     handleLiteralValueSubmit,
     handleLiteralDialogClose,
-    handleCreateDialogCloseAutoFocus,
   };
 }

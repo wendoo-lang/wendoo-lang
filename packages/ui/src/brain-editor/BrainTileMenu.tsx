@@ -2,8 +2,8 @@ import type { IBrainTileDef, LiteralDisplayFormat, RuleSide } from "@wendoo/core
 import type { BrainCommandHistory, BrainRuleDef } from "@wendoo/core/brain/model";
 import { RenameVariableCommand } from "@wendoo/core/brain/model";
 import { BrainTileLiteralDef, type BrainTileVariableDef } from "@wendoo/core/brain/tiles";
-import { BookOpen, MoreHorizontal } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { MoreHorizontal } from "lucide-react";
+import { type ButtonHTMLAttributes, forwardRef, type ReactNode, useRef, useState } from "react";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../ui/context-menu";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
 import { kStripPopupAttribute } from "./BrainCandidateStrip";
@@ -12,6 +12,7 @@ import { CreateLiteralDialog } from "./CreateLiteralDialog";
 import { EditLiteralFormatDialog } from "./EditLiteralFormatDialog";
 import { literalWord, takenLiteralNamesAround } from "./literal-naming";
 import { RenameVariableDialog } from "./RenameVariableDialog";
+import { StripBarButton } from "./StripBarButton";
 import { literalForkSeed } from "./strip-commands";
 import {
   buildTileMenuEntries,
@@ -21,16 +22,20 @@ import {
   type LiteralValueSubmitOptions,
   literalValueEditor,
   type TileMenuEntry,
-  TileMenuEntryKeys,
 } from "./tile-menu-model";
 import { renamedVariableNameClash } from "./variable-naming";
 
 /** `MouseEvent.button` of the press a right-click reports. */
 const kSecondaryMouseButton = 2;
 
-/** The box the offering's position row draws the tile's own control in. */
-const kRowControlClasses =
-  "inline-flex min-h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg border-2 border-brain-ink/15 bg-brain-recess/30 text-brain-ink/70 transition-colors hover:border-brain-ink/40 hover:text-brain-ink";
+/** How the menu of the marked tile duplicates it at the armed position. */
+export interface MarkedTileDuplication {
+  /**
+   * Duplicates the tile where the picker is armed, or undefined where that
+   * position takes no value of the tile's type, which leaves the entry out.
+   */
+  readonly run: (() => void) | undefined;
+}
 
 /** What a placed tile's menu is built for: the tile, and where in the rule it stands. */
 interface BrainTileMenuProps {
@@ -44,6 +49,8 @@ interface BrainTileMenuProps {
   ruleDef: BrainRuleDef;
   /** History every edit the menu makes is recorded on. */
   commandHistory: BrainCommandHistory;
+  /** How Duplicate places its copy, for the marked tile; left out for any other tile, whose place the copy takes. */
+  markedDuplication?: MarkedTileDuplication;
 }
 
 /**
@@ -61,7 +68,7 @@ function useTileMenu(
   props: BrainTileMenuProps,
   menuTrigger: () => HTMLElement | null
 ): { entries: TileMenuEntry[]; dialogs: ReactNode } {
-  const { tileDef, side, tileIndex, ruleDef, commandHistory } = props;
+  const { tileDef, side, tileIndex, ruleDef, commandHistory, markedDuplication } = props;
   const [showEditFormatDialog, setShowEditFormatDialog] = useState(false);
   const [showEditValueDialog, setShowEditValueDialog] = useState(false);
   const [showDuplicateValueDialog, setShowDuplicateValueDialog] = useState(false);
@@ -143,7 +150,7 @@ function useTileMenu(
   const entries: TileMenuEntry[] = buildTileMenuEntries(tileDef, valueEditor, {
     editFormat: () => setShowEditFormatDialog(true),
     editValue: () => setShowEditValueDialog(true),
-    duplicateValue: () => setShowDuplicateValueDialog(true),
+    duplicateValue: markedDuplication ? markedDuplication.run : () => setShowDuplicateValueDialog(true),
     renameVariable: () => setShowRenameVariableDialog(true),
     openDocs: onTileDocs ? () => onTileDocs(tileDef) : undefined,
   });
@@ -277,47 +284,32 @@ export function BrainTileMenu({
 }
 
 /**
- * The control the offering's position row stands for the tile, which is where
- * the keyboard and touch both reach it without a gesture. A tile offering only
- * its documentation stands a button opening it directly, marked
- * `data-strip-tile-docs`; a tile offering more stands the menu, marked
- * `data-strip-tile-menu`. Renders nothing for a tile offering no entry.
+ * The control in the tile picker's bar that opens the marked tile's menu, which
+ * is where the keyboard and touch both reach it without a gesture. `tile` is
+ * undefined on an empty side. It is disabled there, and for a tile whose menu
+ * offers no entry.
  */
-export function BrainTileMenuButton(props: BrainTileMenuProps) {
+export function BrainTileMenuButton({ tile }: { tile: BrainTileMenuProps | undefined }) {
+  return tile === undefined ? <MenuControl disabled /> : <MarkedTileMenu {...tile} />;
+}
+
+/** The bar's "..." button, which the menu opens from. */
+const MenuControl = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement>>((props, ref) => (
+  <StripBarButton ref={ref} icon={MoreHorizontal} name="Tile actions" data-strip-tile-menu="" {...props} />
+));
+
+MenuControl.displayName = "MenuControl";
+
+/** {@link BrainTileMenuButton} for a tile, with the dialogs its entries open. */
+function MarkedTileMenu(props: BrainTileMenuProps) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const { entries, dialogs } = useTileMenu(props, () => triggerRef.current);
-  if (entries.length === 0) return null;
-  const docsOnly = entries.length === 1 && entries[0].key === TileMenuEntryKeys.Docs ? entries[0] : undefined;
-  if (docsOnly) {
-    return (
-      <button
-        ref={triggerRef}
-        type="button"
-        data-strip-tile-docs=""
-        aria-label="Tile documentation"
-        title="Tile documentation"
-        onClick={docsOnly.run}
-        className={kRowControlClasses}
-      >
-        <BookOpen className="h-5 w-5 shrink-0" aria-hidden="true" />
-      </button>
-    );
-  }
   return (
     <>
       {/* The open menu takes no pointer events from the rest of the page, so the rules keep scrolling under it. */}
       <DropdownMenu modal={false}>
-        <DropdownMenuTrigger asChild>
-          <button
-            ref={triggerRef}
-            type="button"
-            data-strip-tile-menu=""
-            aria-label="Tile actions"
-            title="Tile actions"
-            className={kRowControlClasses}
-          >
-            <MoreHorizontal className="h-5 w-5 shrink-0" aria-hidden="true" />
-          </button>
+        <DropdownMenuTrigger asChild disabled={entries.length === 0}>
+          <MenuControl ref={triggerRef} />
         </DropdownMenuTrigger>
         <DropdownMenuContent {...{ [kStripPopupAttribute]: "" }}>
           {entries.map((entry) => (

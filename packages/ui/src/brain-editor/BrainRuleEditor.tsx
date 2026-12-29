@@ -9,16 +9,13 @@ import {
 } from "@wendoo/core/brain";
 import type { TypecheckResult } from "@wendoo/core/brain/compiler";
 import { availableTriggerModes } from "@wendoo/core/brain/language-service";
-import type { BrainCommand, BrainCommandHistory, BrainRuleDef, RulePlacement } from "@wendoo/core/brain/model";
+import type { BrainCommandHistory, BrainRuleDef, RulePlacement } from "@wendoo/core/brain/model";
 import {
-  AddTileCommand,
   DeleteRuleCommand,
   InsertRuleCommand,
-  InsertTileCommand,
   PasteRulesCommand,
   PasteTileBeforeCommand,
   RemoveTileCommand,
-  ReplaceTileCommand,
 } from "@wendoo/core/brain/model";
 import { CircleAlert, Plus } from "lucide-react";
 import {
@@ -38,10 +35,8 @@ import { toast } from "sonner";
 import {
   type ArmedTileTarget,
   armedTargetForRule,
-  armingAfterCreatedPlacement,
   isAppendTargetForRule,
-  isTrayEditPoint,
-  type LiteralCreationSeed,
+  markedTile,
   useArmedTargetActions,
   useArmedTargetController,
 } from "./ArmedTargetContext";
@@ -55,18 +50,10 @@ import {
 } from "./BrainCandidateStrip";
 import { useBrainEditorConfig, useLocalizer } from "./BrainEditorContext";
 import { BrainTileEditor } from "./BrainTileEditor";
-import { BrainTileMenuButton } from "./BrainTileMenu";
+import { BrainTileMenuButton, type MarkedTileDuplication } from "./BrainTileMenu";
 import { CreateLiteralDialog } from "./CreateLiteralDialog";
 import { CreateVariableDialog } from "./CreateVariableDialog";
-import {
-  armEditPoint,
-  armTileGap,
-  type EditPointArming,
-  type EditPointPosition,
-  editPointPositionOf,
-  type PlacedTile,
-  type TileGap,
-} from "./edit-point";
+import { type EditPointPosition, editPointPositionOf, type PlacedTile } from "./edit-point";
 import { kGrabbedRuleMarkerLayer, kRuleChromeLayer, kRuleContentLayer } from "./editor-layers";
 import { useCandidateStrip } from "./hooks/useCandidateStrip";
 import { useTileSelection } from "./hooks/useTileSelection";
@@ -86,6 +73,7 @@ import { type PageGridSelectionShape, pageGridSelectionProps } from "./page-grid
 import { useRuleDragController } from "./RuleDragContext";
 import { useRulePickup } from "./RulePickupContext";
 import { useRuleSelection } from "./RuleSelectionContext";
+import { armRuleGap, armRuleSide, armRuleSideEnd } from "./rule-arming";
 import { copyRuleToClipboard, deserializeAllRulesFromClipboard, hasRuleInClipboard } from "./rule-clipboard";
 import { kSideEndAttribute } from "./rule-elements";
 import {
@@ -96,6 +84,7 @@ import {
   ruleMoveMarkerPath,
 } from "./rule-move-marker";
 import { SideTiles } from "./SideTiles";
+import { StripCommandKinds } from "./strip-commands";
 import {
   applyBrokenTileBadges,
   buildNodeMap,
@@ -129,7 +118,15 @@ const pillTransitionClasses = "transition-[scale,background-color,border-color,c
  * glyph centring. Every control that adds something wears it: each side's
  * add-tile button, and the page's add-rule button.
  */
-export const kAddButtonClasses = `relative rounded-full w-9 h-9 ${pillChromeClasses} hover:scale-105 ${pillTransitionClasses} font-semibold cursor-pointer flex items-center justify-center`;
+export const kAddButtonClasses = addButtonClasses(pillChromeClasses);
+
+/** The add-tile button's look while the picker is armed at the side's end, which marks the place the next tile goes. */
+const kArmedAddButtonClasses = addButtonClasses("bg-brain-accent text-brain-on-accent border-2 border-brain-armed");
+
+/** The shape, size and motion of a round `+` button painted in `chrome`. */
+function addButtonClasses(chrome: string): string {
+  return `relative rounded-full w-9 h-9 ${chrome} hover:scale-105 ${pillTransitionClasses} font-semibold cursor-pointer flex items-center justify-center`;
+}
 
 /**
  * Shape, spacing and shadow of a capsule at the head of a rule side. Its fill
@@ -237,23 +234,6 @@ function clipboardReport(verb: keyof typeof kClipboardReports, subject: PageGrid
   return kClipboardReports[verb][subject.kind === "rule" ? "rule" : "tile"];
 }
 
-/** The command that places `tileDef` where `arming` addresses on `side` of `ruleDef`. */
-function editPointCommand(
-  arming: EditPointArming,
-  ruleDef: BrainRuleDef,
-  side: RuleSide,
-  tileDef: IBrainTileDef
-): BrainCommand {
-  switch (arming.mode) {
-    case "append":
-      return new AddTileCommand(ruleDef, side, tileDef);
-    case "insert":
-      return new InsertTileCommand(ruleDef, side, arming.tileIndex, tileDef);
-    case "replace":
-      return new ReplaceTileCommand(ruleDef, side, arming.tileIndex, tileDef);
-  }
-}
-
 /** The placed literal a rule's value-editor dialog stands open on. */
 interface LiteralEditTarget {
   /** The value editor that literal offers. */
@@ -336,7 +316,8 @@ function BrainRuleEditorCard({
     [dragController, ruleDef]
   );
   const armedTarget = useArmedTargetActions();
-  const appendTarget = isAppendTargetForRule(stripTarget, ruleDef) ? stripTarget : null;
+  // The side whose end the picker is armed at, where its add-tile button marks the place.
+  const armedEndSide = isAppendTargetForRule(stripTarget, ruleDef) ? stripTarget?.side : undefined;
   const stripId = useId();
   const [whenBadges, setWhenBadges] = useState<Map<number, TileBadge>>(new Map());
   // The badge the trigger switch carries, read from the same typecheck result
@@ -390,22 +371,6 @@ function BrainRuleEditorCard({
     onEditLiteral: openLiteralEditor,
   });
 
-  // The side whose add-tile button has the strip's panel standing under it.
-  const offeredAppendSide = candidateStrip.panelStands ? appendTarget?.side : undefined;
-
-  /**
-   * A tile named in a create dialog has been placed. An append carries on at
-   * the side's next position, as a tile chosen from the offering does: the
-   * target is armed again, which re-queries the offering and hands the keyboard
-   * back to the picker. An insert or a replace ends with its placement.
-   */
-  const handleTileCreated = useCallback(() => {
-    if (stripTarget === null) return;
-    const next = armingAfterCreatedPlacement(stripTarget);
-    if (next === null) armedTarget.disarm();
-    else armedTarget.arm(next);
-  }, [armedTarget, stripTarget]);
-
   // Use the tile selection hook
   const {
     showCreateVariableDialog,
@@ -414,18 +379,13 @@ function BrainRuleEditorCard({
     literalDialogTitle,
     literalType,
     literalSeed,
-    handleTileSelected: handleTileSelectedWithVariable,
+    handleTileSelected,
     handleVariableNameSubmit,
     variableNameClash,
     handleVariableDialogClose,
     handleLiteralValueSubmit,
     handleLiteralDialogClose,
-    handleCreateDialogCloseAutoFocus,
-  } = useTileSelection({
-    ruleDef,
-    onComplete: armedTarget.disarm,
-    onCreated: handleTileCreated,
-  });
+  } = useTileSelection({ ruleDef });
 
   // An edit that puts another tile of the same id in place, such as renaming a
   // variable, leaves `revision` as it was; the rule's own report renders it.
@@ -513,74 +473,13 @@ function BrainRuleEditorCard({
     return placedCount > 0;
   };
 
-  const armAppendTarget = useCallback(
-    (side: RuleSide) => {
-      armedTarget.arm({
-        ruleDef,
-        side,
-        mode: "append",
-        onTileSelected: (tileDef: IBrainTileDef, seed?: LiteralCreationSeed) =>
-          handleTileSelectedWithVariable(
-            tileDef,
-            (tile) => {
-              const command = new AddTileCommand(ruleDef, side, tile);
-              commandHistory.executeCommand(command);
-            },
-            seed
-          ),
-      });
-    },
-    [armedTarget, ruleDef, handleTileSelectedWithVariable, commandHistory]
+  // What every arming of the picker on this rule works through.
+  const arming = useMemo(
+    () => ({ ruleDef, commandHistory, arm: armedTarget.arm, select: handleTileSelected }),
+    [ruleDef, commandHistory, armedTarget, handleTileSelected]
   );
 
-  const handleAppendTileClick = (side: RuleSide) => () => armAppendTarget(side);
-
-  // The edit point on a placed tile: one arming per pivot position, each asking
-  // the oracle its own question and each placing with its own command.
-  const armTileEditPoint = useCallback(
-    (side: RuleSide, anchorTileIndex: number, position: EditPointPosition) => {
-      const arming = armEditPoint(position, anchorTileIndex, ruleDef.side(side).tiles().size());
-      armedTarget.arm({
-        ruleDef,
-        side,
-        mode: arming.mode,
-        tileIndex: arming.mode === "append" ? undefined : arming.tileIndex,
-        anchorTileIndex,
-        onTileSelected: (tileDef: IBrainTileDef, seed?: LiteralCreationSeed) =>
-          handleTileSelectedWithVariable(
-            tileDef,
-            (tile) => {
-              commandHistory.executeCommand(editPointCommand(arming, ruleDef, side, tile));
-            },
-            seed
-          ),
-      });
-    },
-    [armedTarget, ruleDef, handleTileSelectedWithVariable, commandHistory]
-  );
-
-  /** Arm the picker at `gap`, the insertion point it names on its side. */
-  const armGap = useCallback(
-    (gap: TileGap) => {
-      const side = gap.side;
-      const arming = armTileGap(gap.tileIndex, ruleDef.side(side).tiles().size());
-      armedTarget.arm({
-        ruleDef,
-        side,
-        mode: arming.mode,
-        tileIndex: arming.mode === "append" ? undefined : arming.tileIndex,
-        onTileSelected: (tileDef: IBrainTileDef, seed?: LiteralCreationSeed) =>
-          handleTileSelectedWithVariable(
-            tileDef,
-            (tile) => {
-              commandHistory.executeCommand(editPointCommand(arming, ruleDef, side, tile));
-            },
-            seed
-          ),
-      });
-    },
-    [armedTarget, ruleDef, handleTileSelectedWithVariable, commandHistory]
-  );
+  const handleAppendTileClick = (side: RuleSide) => () => armRuleSideEnd(arming, side);
 
   // An insertion asks for the tile picker to open on the rule it made; that
   // rule's card takes the request up once as it renders, arming the end of its
@@ -591,8 +490,8 @@ function BrainRuleEditorCard({
     const side = insertedRuleArmingSide(ruleToArm, ruleId);
     if (side === undefined || requestRuleArming === undefined) return;
     requestRuleArming(undefined);
-    armAppendTarget(side);
-  }, [ruleToArm, ruleId, requestRuleArming, armAppendTarget]);
+    armRuleSideEnd(arming, side);
+  }, [ruleToArm, ruleId, requestRuleArming, arming]);
 
   /**
    * True when the copied tile belongs at `tileIndex` of `side`, which the
@@ -706,29 +605,24 @@ function BrainRuleEditorCard({
     }
   };
 
-  // The strip's position pivot, present only for a target armed on a placed tile
-  // from the tile row. The tile the pivot turns about is the one whose menu the row
-  // stands the control for.
-  const editPointAnchor = stripTarget?.anchorTileIndex;
-  const anchorTileDef =
-    stripTarget !== null && editPointAnchor !== undefined
-      ? ruleDef.side(stripTarget.side).tiles().at(editPointAnchor)
+  // The marked tile, which the picker's bar acts on, and the edit point on it.
+  const marked = markedTile(stripTarget);
+  const markedTileDef = marked && ruleDef.side(marked.side).tiles().at(marked.tileIndex);
+  const editPoint: StripEditPointBinding | undefined =
+    stripTarget !== null && marked !== undefined
+      ? {
+          position: editPointPositionOf(stripTarget, marked.tileIndex),
+          arm: (position: EditPointPosition) =>
+            armRuleSide(arming, marked.side, { tileIndex: marked.tileIndex, position }),
+        }
       : undefined;
-  const editPoint: StripEditPointBinding | undefined = isTrayEditPoint(stripTarget)
-    ? {
-        position: editPointPositionOf(stripTarget, stripTarget.anchorTileIndex),
-        arm: (position: EditPointPosition) => armTileEditPoint(stripTarget.side, stripTarget.anchorTileIndex, position),
-        menu: anchorTileDef && (
-          <BrainTileMenuButton
-            tileDef={anchorTileDef}
-            side={stripTarget.side}
-            tileIndex={stripTarget.anchorTileIndex}
-            ruleDef={ruleDef}
-            commandHistory={commandHistory}
-          />
-        ),
-      }
-    : undefined;
+
+  // The marked tile's menu duplicates it by the same command the offering's
+  // duplicate chip runs, which is offered where the position takes the copy.
+  const duplicateCommand = candidateStrip.commands.find((command) => command.kind === StripCommandKinds.Duplicate);
+  const markedDuplication: MarkedTileDuplication = {
+    run: duplicateCommand && (() => candidateStrip.runCommand(duplicateCommand)),
+  };
 
   const deleteTile = useCallback(
     (tile: PlacedTile): void => {
@@ -746,7 +640,7 @@ function BrainRuleEditorCard({
     stripTarget === null
       ? undefined
       : {
-          armGap,
+          armGap: (gap) => armRuleGap(arming, gap),
           deleteTile,
           moveRule: (direction) => pageGrid?.moveRule(ruleId, direction),
           exitCellKey: () => pageGridCellKey(selectedCell ?? { kind: "handle", ruleId }),
@@ -803,7 +697,29 @@ function BrainRuleEditorCard({
     onDismiss: handleTilePickerCancel,
     rule,
     editPoint,
+    tileMenu: (
+      <BrainTileMenuButton
+        tile={
+          marked &&
+          markedTileDef && {
+            tileDef: markedTileDef,
+            side: marked.side,
+            tileIndex: marked.tileIndex,
+            ruleDef,
+            commandHistory,
+            markedDuplication,
+          }
+        }
+      />
+    ),
   });
+
+  // The create dialog stands over an armed picker, which takes the keyboard back
+  // as the dialog closes, submitted or not. With nothing armed any more the
+  // hand-back is left to the dialog's own restoration.
+  const handleCreateDialogCloseAutoFocus = (event: Event) => {
+    if (strip.takeKeyboard()) event.preventDefault();
+  };
 
   // Reports the context this rule's armed strip holds the keyboard in to the
   // armed target. An unarmed strip names no mode and reports nothing.
@@ -954,11 +870,30 @@ function BrainRuleEditorCard({
     performOperation(operation);
   };
 
+  /**
+   * The gap of `side`, which holds `tileCount` tiles, the caret is drawn over:
+   * the one the next tile goes in, before or after the marked tile. Undefined
+   * for any other side, at Replace, and at a side's end whose add-tile button
+   * stands, which marks the place itself.
+   */
+  const caretGapOf = (side: RuleSide, tileCount: number): number | undefined => {
+    if (marked === undefined || marked.side !== side || editPoint === undefined || editPoint.position === "replace")
+      return undefined;
+    const gap = editPoint.position === "before" ? marked.tileIndex : marked.tileIndex + 1;
+    const buttonStands = side === RuleSide.When ? appendable.whenSide : appendable.doSide;
+    return gap === tileCount && buttonStands ? undefined : gap;
+  };
+
   /** The tiles of `side`, with the panels behind those that belong together. */
   const sideTiles = (side: RuleSide, badges: ReadonlyMap<number, TileBadge>) => {
     const tiles = ruleDef.side(side).tiles().toArray();
     return (
-      <SideTiles side={side} tileCount={tiles.length} associations={storedAssociationSpans(ruleDef, side)}>
+      <SideTiles
+        side={side}
+        tileCount={tiles.length}
+        associations={storedAssociationSpans(ruleDef, side)}
+        caretGap={caretGapOf(side, tiles.length)}
+      >
         {tiles.map((tileDef, idx) => (
           <BrainTileEditor
             // biome-ignore lint/suspicious/noArrayIndexKey: tiles have no stable IDs
@@ -970,7 +905,8 @@ function BrainRuleEditorCard({
             commandHistory={commandHistory}
             badge={badges.get(idx)}
             stripTarget={stripTarget}
-            armEditPoint={(position) => armTileEditPoint(side, idx, position)}
+            armEditPoint={(position) => armRuleSide(arming, side, { tileIndex: idx, position })}
+            markedDuplication={marked?.side === side && marked.tileIndex === idx ? markedDuplication : undefined}
           />
         ))}
       </SideTiles>
@@ -1079,12 +1015,12 @@ function BrainRuleEditorCard({
           <div {...{ [kSideEndAttribute]: RuleSide.When }} className="relative flex h-24 items-center">
             <button
               type="button"
-              className={`${kAddButtonClasses}${appendable.whenSide ? "" : " invisible"}`}
+              className={`${armedEndSide === RuleSide.When ? kArmedAddButtonClasses : kAddButtonClasses}${appendable.whenSide ? "" : " invisible"}`}
               data-append-tile={RuleSide.When}
               onClick={handleAppendTileClick(RuleSide.When)}
               aria-label="Add tile to when condition"
-              aria-expanded={offeredAppendSide === RuleSide.When}
-              aria-controls={offeredAppendSide === RuleSide.When ? stripId : undefined}
+              aria-expanded={armedEndSide === RuleSide.When}
+              aria-controls={armedEndSide === RuleSide.When ? stripId : undefined}
               {...(appendable.whenSide
                 ? cellProps({ kind: "append", ruleId, side: RuleSide.When }, "circle")
                 : { tabIndex: -1 })}
@@ -1110,12 +1046,12 @@ function BrainRuleEditorCard({
             <div {...{ [kSideEndAttribute]: RuleSide.Do }} className="relative flex h-24 items-center">
               <button
                 type="button"
-                className={kAddButtonClasses}
+                className={armedEndSide === RuleSide.Do ? kArmedAddButtonClasses : kAddButtonClasses}
                 data-append-tile={RuleSide.Do}
                 onClick={handleAppendTileClick(RuleSide.Do)}
                 aria-label="Add tile to do action"
-                aria-expanded={offeredAppendSide === RuleSide.Do}
-                aria-controls={offeredAppendSide === RuleSide.Do ? stripId : undefined}
+                aria-expanded={armedEndSide === RuleSide.Do}
+                aria-controls={armedEndSide === RuleSide.Do ? stripId : undefined}
                 {...cellProps({ kind: "append", ruleId, side: RuleSide.Do }, "circle")}
               >
                 <Plus className={`h-4 w-4 relative ${kRuleContentLayer}`} aria-hidden="true" />

@@ -189,7 +189,7 @@
      panels behind the tiles of each side that belong together, alpha included:
      every panel takes the same fill, so one inside another reads stronger.
      --color-brain-armed is the ring drawn around the tile the tile picker is
-     armed on; it must stay clear of every hue a tile fill can take.
+     armed to replace; it must stay clear of every hue a tile fill can take.
      --color-brain-edit-mark is what fades for a moment where an edit was made:
      the outline around a tile just placed, and the bar where a tile or a rule
      was removed. It is drawn on the rule card and on the desk, beside any ring a
@@ -215,7 +215,9 @@
   /* The editor's accent, worn by FILLS AND RINGS: the ring around the band the
      keyboard is walking, the filter box's focus border, the pivot's current
      position, and the page grid's selection -- both the selected cell's ring and
-     the ring around the grid while it holds the keyboard.
+     the ring around the grid while it holds the keyboard -- and, while the tile
+     picker is armed beside a tile, that tile's ring and the caret or the add
+     button marking the place.
      --color-brain-on-accent is the ink read on top of an accent fill. */
   --color-brain-accent: oklch(70.2% 0.183 293.541);
   --color-brain-on-accent: #000;
@@ -492,8 +494,8 @@
     --brain-edit-mark-offset: var(--brain-selection-ring-width);
   }
 
-  /* An armed tile carries a 3px ring, with the selection's outside it. */
-  [data-edit-placed]:has(> .ring-brain-armed) {
+  /* The marked tile carries a ring up to 3px wide, with the selection's outside it. */
+  [data-edit-placed]:has(> :is(.ring-brain-armed, .ring-brain-accent)) {
     --brain-edit-mark-offset: calc(3px + var(--brain-selection-ring-width));
   }
 

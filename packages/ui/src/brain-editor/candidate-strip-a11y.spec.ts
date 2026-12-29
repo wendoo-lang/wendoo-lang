@@ -159,7 +159,6 @@ function stripState(overrides: Partial<CandidateStripState>): CandidateStripStat
     bestNext: [],
     sections: [],
     filter: "",
-    panelStands: true,
     positionOffersTile: true,
     isUnknown: false,
     setFilter: () => {},
@@ -924,7 +923,7 @@ describe("BrainCandidateStrip focus marks", () => {
           state: offering,
           target,
           onDismiss: () => {},
-          editPoint: { position: "replace", arm: () => {}, menu: undefined },
+          editPoint: { position: "replace", arm: () => {} },
         })
       )
     );

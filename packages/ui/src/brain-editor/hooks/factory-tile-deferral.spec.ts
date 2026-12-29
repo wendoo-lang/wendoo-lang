@@ -1,15 +1,10 @@
 /**
  * Characterization suite for the tile selection flow's factory deferral.
  *
- * Pins that selecting a variable or literal factory tile returns false (the
- * picker stays open), does not run the selection action, and hands the same
- * pending action to the matching deferral effect -- so the command eventually
- * executed for the manufactured tile is the same AddTileCommand a direct
- * selection would execute.
- *
- * Pins with it where the picker stands once that manufactured tile has been
- * placed: armed again at the next position of the side for an append, as a tile
- * chosen from the offering leaves it, and ended for an insert or a replace.
+ * Pins that selecting a variable or literal factory tile returns false, does
+ * not run the selection action, and hands the same pending action to the
+ * matching deferral effect -- so the command eventually executed for the
+ * manufactured tile is the same AddTileCommand a direct selection would execute.
  */
 
 import assert from "node:assert/strict";
@@ -28,12 +23,6 @@ import { AddTileCommand, BrainCommandHistory, BrainDef, type BrainRuleDef } from
 import type { BrainTileFactoryDef, BrainTileVariableDef } from "@wendoo/core/brain/tiles";
 import { registerLiteralFactoryTileDef } from "@wendoo/core/brain/tiles";
 import { TARGET_TYPE_ATOM_BASE } from "@wendoo/core/runtime";
-import {
-  type ArmedTargetMode,
-  type ArmedTileTarget,
-  armingAfterCreatedPlacement,
-  armingContinuesAfterPlacement,
-} from "../ArmedTargetContext";
 import { routeTileSelection, type TileSelectionDeferralEffects } from "./useTileSelection";
 
 /** Factory id of the literal factory these specs register outside the core set. */
@@ -192,36 +181,6 @@ describe("routeTileSelection", () => {
     assert.equal(deferredRule.do().tiles().get(0), deferredVar);
     deferredHistory.undo();
     assert.equal(deferredRule.do().tiles().size(), 0, "the deferred command undoes like a direct one");
-  });
-});
-
-describe("where a placed created tile leaves the picker", () => {
-  /** A target of `mode` on the WHEN side of a fresh brain's first rule. */
-  function targetOf(mode: ArmedTargetMode): ArmedTileTarget {
-    const ruleDef = firstRule(BrainDef.emptyBrainDef(services));
-    return {
-      ruleDef,
-      side: RuleSide.When,
-      mode,
-      tileIndex: mode === "append" ? undefined : 0,
-      onTileSelected: () => true,
-    };
-  }
-
-  test("an appending picker stays armed at the side's next position, as a chosen tile leaves it", () => {
-    const target = targetOf("append");
-    const next = armingAfterCreatedPlacement(target);
-    assert.ok(next !== null, "the picker stays armed");
-    assert.notEqual(next, target, "under a fresh identity, which takes the keyboard back");
-    assert.deepEqual({ ...next }, { ...target }, "at the same append");
-    assert.ok(armingContinuesAfterPlacement("append"), "the rule a chosen tile follows agrees");
-  });
-
-  test("an inserting or a replacing picker ends with the placement, as a chosen tile ends it", () => {
-    for (const mode of ["insert", "replace"] as const) {
-      assert.equal(armingAfterCreatedPlacement(targetOf(mode)), null, mode);
-      assert.equal(armingContinuesAfterPlacement(mode), false, `the rule a chosen tile follows agrees for ${mode}`);
-    }
   });
 });
 

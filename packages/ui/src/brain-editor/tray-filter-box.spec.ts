@@ -2,9 +2,9 @@
  * Pins the tray's filter box as an opt-in: a position armed from the tile row
  * opens on its chips, with the box rendered but not shown and the position row
  * standing the control that shows it. Pins with it the on-screen keyboard the
- * box asks for, which follows whether the box is shown; the key the closed box
- * serves for the tray -- Delete, which takes out the tile the position was
- * opened on.
+ * box asks for, which follows whether the box is shown, and the keys the closed
+ * box serves for the tray: Delete, and Backspace while it holds no text, each of
+ * which takes out the marked tile.
  *
  * Structural assertions only: every value asserted here is a marker attribute,
  * an id reference, a state flag, or a class token carrying the box's
@@ -168,30 +168,43 @@ describe("the tray's filter box is opt-in", () => {
   });
 });
 
-describe("the closed box serves Delete for the tray", () => {
+describe("the closed box serves Delete and Backspace for the tray", () => {
   const element: PlacedTile = { side: RuleSide.When, tileIndex: 1 };
 
-  test("Delete takes out the tile the position was opened on", () => {
-    assert.deepEqual(stripTrayToken("Delete", "tray-armed", element), { kind: "delete-tile", tile: element });
+  test("Backspace takes out the marked tile while the box is empty, and edits the text it holds", () => {
+    assert.deepEqual(stripTrayToken("Backspace", "tray-armed", element, ""), { kind: "delete-tile", tile: element });
+    assert.equal(stripTrayToken("Backspace", "tray-armed", element, "se"), undefined);
+    assert.equal(stripTrayToken("Backspace", "tray-filtering", element, ""), undefined);
+  });
+
+  test("a held key takes out one tile: its repeats remove nothing", () => {
+    for (const key of ["Delete", "Backspace"]) {
+      assert.ok(stripTrayToken(key, "tray-armed", element, "", false), key);
+      assert.equal(stripTrayToken(key, "tray-armed", element, "", true), undefined, key);
+    }
+  });
+
+  test("Delete takes out the marked tile", () => {
+    assert.deepEqual(stripTrayToken("Delete", "tray-armed", element, ""), { kind: "delete-tile", tile: element });
   });
 
   test("an open box keeps the key, which edits the text in it", () => {
-    assert.equal(stripTrayToken("Delete", "tray-filtering", element), undefined);
+    assert.equal(stripTrayToken("Delete", "tray-filtering", element, ""), undefined);
   });
 
   test("every mode but the tray's own leaves the key alone", () => {
     for (const mode of ["grid-selection", "rule-held", "tray-filtering"] as const) {
-      assert.equal(stripTrayToken("Delete", mode, element), undefined, `the tray takes Delete in ${mode}`);
+      assert.equal(stripTrayToken("Delete", mode, element, ""), undefined, `the tray takes Delete in ${mode}`);
     }
   });
 
   test("a position standing on no placed tile has no tile to take out", () => {
-    assert.equal(stripTrayToken("Delete", "tray-armed", undefined), undefined);
+    assert.equal(stripTrayToken("Delete", "tray-armed", undefined, ""), undefined);
   });
 
   test("every other key is left alone", () => {
-    for (const key of ["Backspace", "Enter", "d", " ", "ArrowDown", "Escape"]) {
-      assert.equal(stripTrayToken(key, "tray-armed", element), undefined, `the tray takes ${JSON.stringify(key)}`);
+    for (const key of ["Enter", "d", " ", "ArrowDown", "Escape"]) {
+      assert.equal(stripTrayToken(key, "tray-armed", element, ""), undefined, `the tray takes ${JSON.stringify(key)}`);
     }
   });
 });

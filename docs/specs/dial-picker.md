@@ -134,8 +134,11 @@ Delete, Before / Replace / After and the menu always act on the marked tile.
 - Arming a side's end marks its last tile, at After.
 - On an empty side there is no tile to mark, and these controls are disabled.
 - REPLACE also marks the same tile on the dial, wherever the dial offers it.
-- BEFORE and AFTER draw a caret over the gap the next tile goes in. The caret
-  moves nothing in the rule.
+- In the rule, the marked tile is ringed: the armed ring at Replace, and a ring
+  in the accent color at Before and After.
+- BEFORE and AFTER draw a caret over the gap the next tile goes in. At a side's
+  end where the add button stands, the button's armed look marks the place
+  instead of a caret. The rings and the caret move nothing in the rule.
 
 ### Placing and deleting
 
@@ -268,14 +271,12 @@ unless they start with `packages/`.
 | Best-next row of six | the suggestions part |
 | Accordion of groups, with counts | groups along the list, the track and the group names; no counts |
 | Library headings inside a group | gone; the library stays in the tile's accessible name |
-| The position's name in the position row | the ring and the caret in the rule |
-| Before / replace / after pivot, removal, menu button | the bar, at every position with a marked tile |
+| The bar, with the ring and the caret in the rule | the same, without the search control |
 | Edit and duplicate command chips | Edit Value and Duplicate in the tile's menu; Duplicate follows Before / Replace / After |
 | Search control and filter box | the search button and box, in the place of the group names |
 | Dragging a chip onto the armed rule | gone; a drag turns the dial |
-| Insert and replace end with their placement | the picker stays open |
 | The keyboard leaving the strip closes it | the picker stays open |
-| Factory chips and create dialogs | factory tiles and the same dialogs; an abandoned dialog leaves the picker open |
+| Factory chips and create dialogs | factory tiles and the same dialogs |
 
 Dragging placed tiles is unaffected.
 

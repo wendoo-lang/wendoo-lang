@@ -117,7 +117,6 @@ function renderStrip(tileDef: IBrainTileDef, isUnknown = false): string {
     bestNext: entries,
     sections: [section(entries)],
     filter: isUnknown ? "nothing fits" : "",
-    panelStands: true,
     positionOffersTile: true,
     isUnknown,
     setFilter: () => {},
@@ -162,7 +161,6 @@ function renderEditPointStrip(): string {
     bestNext: entries,
     sections: [section(entries)],
     filter: "",
-    panelStands: true,
     positionOffersTile: true,
     isUnknown: false,
     setFilter: () => {},
@@ -178,7 +176,7 @@ function renderEditPointStrip(): string {
         state,
         target,
         onDismiss: () => {},
-        editPoint: { position: "replace", arm: () => {}, menu: undefined },
+        editPoint: { position: "replace", arm: () => {} },
       })
     )
   );

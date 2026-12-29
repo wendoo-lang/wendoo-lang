@@ -65,7 +65,9 @@ src/
     BrainTile.tsx            Individual tile button with marquee overflow
     BrainTileEditor.tsx      Placed tile: tap arms the edit point, right-click/long-press opens its menu
     BrainCandidateStrip.tsx  Candidate offering laid over the rules below the armed one, with its filter box
-    edit-point.ts            Edit-point positions around a placed tile and the arming each one takes
+    StripBarButton.tsx       One icon button of the tile picker's bar
+    edit-point.ts            Edit-point positions around a placed tile, the arming each one takes, and what a gap or a placement marks
+    rule-arming.ts           Arms the picker on a rule: at an edit point, a gap or a side's end, and again after each placement
     flatten-rules.ts         A page's rules as one list, each with its nesting depth and the number its row shows, and those of them a print shows
     editor-layers.ts         The editor's stacking steps: association panels, rule content, card chrome, offering, side panel, dialog chrome
     TileValue.tsx            Renders literal values or variable names
@@ -232,28 +234,22 @@ out, and 30px of width before the tile widens toward `max-w-72` to carry it.
 
 ### When the candidate strip's panel stands
 
-`CandidateStripState` carries two facts, and neither is read in place of the
-other: `positionOffersTile`, whether the armed position offers at least one tile
-(true throughout for a host that supplies no brain services), and `panelStands`,
-whether the offering panel stands.
+The offering panel stands for as long as the picker is armed, and at no other
+time. `CandidateStripState.positionOffersTile` says whether the armed position
+offers at least one tile (true throughout for a host that supplies no brain
+services). Never gate the panel on it: the panel's bar acts on the marked tile
+whether or not a tile fits, so where the position offers nothing the panel keeps
+the bar and shows one line saying so (`data-strip-empty`). The empty line, its
+place in the filter box's description, and its announcement are what read
+`positionOffersTile`.
 
-- At an edit point opened on a placed tile from the tile row (`isTrayEditPoint`
-  in `brain-editor/ArmedTargetContext.tsx`), the panel stands at every position
-  of the pivot for as long as the edit point is armed, offering or not. Its
-  position row holds the controls on that tile -- the pivot, the tile's menu,
-  and at the tile's own place the removal -- so where the position offers
-  nothing the panel keeps that row and shows one line saying no tile fits there
-  (`data-strip-empty`). The pivot binding the rule card hands the strip is built
-  for exactly these targets, from the same predicate.
-- At every other armed position -- an append from the add-tile button, an
-  insert at the gap a removed tile left -- the panel stands exactly while the
-  position offers a tile.
-- What reads which: the panel's rendering, the reveal of the filter box, the
-  ending of an arming whose panel closed, the filter box's `aria-expanded`,
-  `aria-controls`, `aria-activedescendant` and `aria-describedby`, and the
-  add-tile button's `aria-expanded` and `aria-controls`, read `panelStands`; the
-  empty line, its place in the filter box's description, and its announcement
-  read `positionOffersTile`.
+On a side that holds tiles every target carries the marked tile's index
+(`anchorTileIndex`), and only an empty side's target carries none. Build targets
+with `armRuleSide`, `armRuleGap` or `armRuleSideEnd` in
+`brain-editor/rule-arming.ts`, which keep that so and arm the picker again after
+each placement, and read the marked tile with `markedTile` in
+`brain-editor/ArmedTargetContext.tsx`. A control of the bar that has nothing to
+act on is disabled, never left out.
 
 The strip's placements, filter text, keys and cursor are described in
 `docs/devs/candidate-strip.md`.
@@ -727,9 +723,8 @@ The documentation sidebar, registry, markdown renderer, and standalone docs page
 
 The brain editor integrates with docs via two optional `BrainEditorConfig` fields:
 
-- `onTileDocs` -- callback invoked when a user opens a placed tile's documentation, either
-  from the docs button the offering's position row stands or by selecting Docs in the
-  tile's menu (right-click, or long-press on touch); see `BrainTileMenu.tsx`
+- `onTileDocs` -- callback invoked when a user opens a placed tile's documentation, by
+  selecting Docs in the tile's menu (the picker's bar, right-click, or long-press on touch); see `BrainTileMenu.tsx`
 - `docsIntegration` -- `{ isOpen, toggle, close }` for the docs toggle button in the
   brain editor toolbar, for Escape closing an open panel instead of the editor, and
   for close-on-exit behavior (used by `BrainEditorDialog.tsx`)

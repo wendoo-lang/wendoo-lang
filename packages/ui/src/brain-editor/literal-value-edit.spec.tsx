@@ -233,6 +233,21 @@ describe("the entries a placed tile's menu offers", () => {
     ]);
   });
 
+  test("a position that takes no copy of the literal leaves the duplicate out", () => {
+    const { brainDef, placed } = placedLiteral(kPointFactoryId, point(1, 2));
+    const editor = literalValueEditor(placed, [pointLiteralType()], services.edit.tiles, brainDef.catalog());
+    const entries = buildTileMenuEntries(placed, editor, {
+      editFormat: () => {},
+      editValue: () => {},
+      renameVariable: () => {},
+    });
+
+    assert.deepEqual(
+      entries.map((entry) => entry.key),
+      [TileMenuEntryKeys.Value]
+    );
+  });
+
   test("a literal an environment catalog provides offers duplicating it alone", () => {
     const provided = new BrainTileLiteralDef(
       pointTypeId,

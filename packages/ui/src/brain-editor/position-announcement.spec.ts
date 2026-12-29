@@ -87,7 +87,6 @@ function stripState(overrides: Partial<CandidateStripState> = {}): CandidateStri
     bestNext: [],
     sections: [],
     filter: "",
-    panelStands: true,
     positionOffersTile: true,
     isUnknown: false,
     setFilter: () => {},
@@ -122,7 +121,7 @@ function tileTarget(ruleDef: BrainRuleDef, tileIndex: number): ArmedTileTarget {
 }
 
 /** The pivot binding a target armed in the tile row stands the strip's position pivot on. */
-const tileRowPivot: StripEditPointBinding = { position: "replace", arm: () => {}, menu: undefined };
+const tileRowPivot: StripEditPointBinding = { position: "replace", arm: () => {} };
 
 /**
  * The offering panel rendered for `target` from `state`, with every lookup
@@ -246,12 +245,7 @@ describe("the offering's other prose", () => {
   test("the line saying the position offers no tile is read from the offering's context", () => {
     const { ruleDef } = makeBrain(services, [makeSensor(services, "position-name-empty")], []);
     const calls: TrCall[] = [];
-    const markup = renderStrip(
-      tileTarget(ruleDef, 0),
-      calls,
-      tileRowPivot,
-      stripState({ panelStands: true, positionOffersTile: false })
-    );
+    const markup = renderStrip(tileTarget(ruleDef, 0), calls, tileRowPivot, stripState({ positionOffersTile: false }));
     const line = /<p[^>]*data-strip-empty=""[^>]*>([\s\S]*?)<\/p>/.exec(markup);
     assert.ok(line, "the panel shows the line");
     const call = lookupBehind(calls, line[1]);

@@ -1,6 +1,6 @@
 import { RuleSide, type Span } from "@wendoo/core/brain";
 import type { ReactNode } from "react";
-import { kAssociationPanelLayer } from "./editor-layers";
+import { kAssociationPanelLayer, kRuleContentLayer } from "./editor-layers";
 import { kAssociationPanelAttribute } from "./rule-elements";
 import { kTileRowHeight } from "./tile-size";
 
@@ -11,6 +11,11 @@ interface SideTilesProps {
   tileCount: number;
   /** The tiles that belong together, as `associationSpans` reads them. */
   associations: readonly Span[];
+  /**
+   * The gap the caret is drawn over, by the index of the tile after it, which is
+   * `tileCount` for the side's end. Left out, no caret is drawn.
+   */
+  caretGap?: number;
   /** One element per tile, in order. */
   children: ReactNode;
 }
@@ -21,9 +26,10 @@ interface SideTilesProps {
  * box is as tall as the largest tile whatever it holds, and the panels reach 7px
  * past it above and below. Each tile stands in a grid column of its own, as wide
  * as the tile whatever room there is, so a box around the side is never narrower
- * than its tiles. A panel, laid out of flow, spans the columns of its tiles.
+ * than its tiles. A panel, laid out of flow, spans the columns of its tiles, and
+ * the caret, also out of flow, stands beside the column of the tile at its gap.
  */
-export function SideTiles({ side, tileCount, associations, children }: SideTilesProps) {
+export function SideTiles({ side, tileCount, associations, caretGap, children }: SideTilesProps) {
   if (tileCount === 0) return null;
   const panelFill = side === RuleSide.When ? "bg-brain-association-when" : "bg-brain-association-do";
   return (
@@ -41,6 +47,14 @@ export function SideTiles({ side, tileCount, associations, children }: SideTiles
         />
       ))}
       {children}
+      {caretGap !== undefined && (
+        <div
+          data-edit-point-caret={caretGap}
+          className={`pointer-events-none absolute -inset-y-2 w-1 rounded-full bg-brain-armed ring-2 ring-brain-accent ${caretGap < tileCount ? "-left-1.5" : "-right-1.5"} ${kRuleContentLayer}`}
+          style={{ gridRow: 1, gridColumn: Math.min(caretGap, tileCount - 1) + 1 }}
+          aria-hidden="true"
+        />
+      )}
     </div>
   );
 }

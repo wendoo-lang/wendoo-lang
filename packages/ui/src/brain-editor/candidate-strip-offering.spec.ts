@@ -1,16 +1,10 @@
 /**
- * Pins the offering panel's visibility as a reading of the armed position, as
- * two facts the strip's state carries apart: whether the position offers a
- * tile, and whether the panel stands. At an edit point opened on a placed tile
- * from the tile row the panel stands at each of the pivot's positions, offering
- * or not, and where the position offers nothing it keeps its position row --
- * the pivot, and at the tile's own place the removal -- and shows a line saying
- * no tile fits there. At every other position -- an append from the add-tile
- * button, an insert at the gap a removed tile left -- the panel stands exactly
- * where the position offers a tile, and that answer agrees with the offering the
- * position would build. Pins with it that a closed offering renders nothing,
- * that the panel references no element it does not render, and the panel's
- * place out of the rule card's flow.
+ * Pins that the offering panel stands for as long as a position is armed,
+ * whether or not the position offers a tile: where it offers none, the panel
+ * keeps its bar and shows a line saying no tile fits there. Pins with it that
+ * the answer agrees with the offering the position would build, that nothing
+ * stands while nothing is armed, that the panel references no element it does
+ * not render, and the panel's place out of the rule card's flow.
  *
  * A host supplying no brain services cannot ask the oracle, so its offering
  * stands open; the probes that supply none rely on that.
@@ -167,7 +161,6 @@ function stripState(overrides: Partial<CandidateStripState>): CandidateStripStat
     bestNext: [],
     sections: [],
     filter: "",
-    panelStands: true,
     positionOffersTile: true,
     isUnknown: false,
     setFilter: () => {},
@@ -177,7 +170,7 @@ function stripState(overrides: Partial<CandidateStripState>): CandidateStripStat
   };
 }
 
-function renderStrip(state: CandidateStripState, target: ArmedTileTarget): string {
+function renderStrip(state: CandidateStripState, target: ArmedTileTarget | null): string {
   return renderToStaticMarkup(
     createElement(
       BrainEditorProvider,
@@ -220,6 +213,11 @@ function attributeOf(tag: string | undefined, attribute: string): string | undef
  */
 function hasOfferingPanel(markup: string): boolean {
   return countOf(markup, 'aria-live="polite"') === 1;
+}
+
+/** True when the panel shows its line saying the armed position offers no tile. */
+function saysNothingFits(markup: string): boolean {
+  return countOf(markup, 'data-strip-empty=""') === 1;
 }
 
 /** Every id `markup` points at that no element of `markup` carries. */
@@ -270,7 +268,7 @@ describe("arming a position offers the tiles that fit it", () => {
   });
 });
 
-describe("the panel stands exactly where the position offers a tile, at every position but a tile-row edit point's", () => {
+describe("the panel stands at every armed position, and says so where no tile fits", () => {
   /** A rule whose two sides each read as complete, so each side's end offers nothing. */
   function completeRule(name: string) {
     const brain = makeBrain(services, [makeSensor(services, `${name}-see`)], [makeActuator(services, `${name}-move`)]);
@@ -278,20 +276,16 @@ describe("the panel stands exactly where the position offers a tile, at every po
     return brain;
   }
 
-  test("a position the oracle offers nothing at never opens one", () => {
+  test("a position the oracle offers nothing at stands the panel, saying no tile fits", () => {
     const { ruleDef } = completeRule("dead-end");
     for (const side of [RuleSide.When, RuleSide.Do]) {
       const target = appendTarget(ruleDef, side);
       assert.equal(candidateCountAt(target), 0, "the position under test offers nothing");
-      assert.equal(hasOfferingPanel(renderAskedRuleCard(ruleDef, target)), false);
+      const markup = renderAskedRuleCard(ruleDef, target);
+      assert.ok(hasOfferingPanel(markup));
+      assert.ok(saysNothingFits(markup));
+      assert.equal(countOf(markup, 'data-strip-filter=""'), 1, "the filter box stands with it");
     }
-  });
-
-  test("the strip renders nothing of its own there, not even its filter box", () => {
-    const { ruleDef } = completeRule("dead-tray");
-    const markup = renderAskedRuleCard(ruleDef, appendTarget(ruleDef, RuleSide.Do));
-    assert.equal(hasOfferingPanel(markup), false);
-    assert.equal(countOf(markup, "data-strip-filter"), 0);
   });
 
   test("a position that offers opens one", () => {
@@ -313,22 +307,24 @@ describe("the panel stands exactly where the position offers a tile, at every po
     const past = insertTarget(ruleDef, RuleSide.Do, 1);
     assert.ok(candidateCountAt(opening) > 0);
     assert.equal(candidateCountAt(past), 0);
-    assert.ok(hasOfferingPanel(renderAskedRuleCard(ruleDef, opening)));
-    assert.equal(hasOfferingPanel(renderAskedRuleCard(ruleDef, past)), false);
+    assert.equal(saysNothingFits(renderAskedRuleCard(ruleDef, opening)), false);
+    assert.ok(saysNothingFits(renderAskedRuleCard(ruleDef, past)));
   });
 
-  test("a placement that completes the side closes the offering standing there", () => {
+  test("a placement that completes the side leaves the panel standing, saying no tile fits", () => {
     const { ruleDef } = makeBrain(services, [], []);
     const open = appendTarget(ruleDef, RuleSide.When);
-    assert.ok(hasOfferingPanel(renderAskedRuleCard(ruleDef, open)));
+    assert.equal(saysNothingFits(renderAskedRuleCard(ruleDef, open)), false);
     ruleDef.when().appendTile(makeSensor(services, "completing-see"));
     ruleDef.typecheck();
     const settled = appendTarget(ruleDef, RuleSide.When);
     assert.equal(candidateCountAt(settled), 0);
-    assert.equal(hasOfferingPanel(renderAskedRuleCard(ruleDef, settled)), false);
+    const markup = renderAskedRuleCard(ruleDef, settled);
+    assert.ok(hasOfferingPanel(markup));
+    assert.ok(saysNothingFits(markup));
   });
 
-  test("the panel agrees with the offering that position would build", () => {
+  test("the line saying no tile fits agrees with the offering that position would build", () => {
     const { ruleDef } = completeRule("agreement");
     const empty = makeBrain(services, [], []);
     const targets = [
@@ -339,13 +335,13 @@ describe("the panel stands exactly where the position offers a tile, at every po
     ];
     for (const target of targets) {
       assert.equal(
-        hasOfferingPanel(renderAskedRuleCard(ruleDef, target)),
-        candidateCountAt(target) > 0,
+        saysNothingFits(renderAskedRuleCard(ruleDef, target)),
+        candidateCountAt(target) === 0,
         `${target.mode} ${target.side} ${target.tileIndex ?? "end"}`
       );
     }
     const opening = appendTarget(empty.ruleDef, RuleSide.When);
-    assert.equal(hasOfferingPanel(renderAskedRuleCard(empty.ruleDef, opening)), candidateCountAt(opening) > 0);
+    assert.equal(saysNothingFits(renderAskedRuleCard(empty.ruleDef, opening)), candidateCountAt(opening) === 0);
   });
 
   test("a placed tile armed from the tile row stands the panel where its position offers tiles", () => {
@@ -480,34 +476,23 @@ describe("an edit point's panel at a position offering no tile", () => {
     }
   });
 
-  test("the side's end reached through the pivot stands the panel; reached from the add-tile button it stands none", () => {
+  test("the side's end stands the panel, reached through the pivot or from the add-tile button", () => {
     const { ruleDef } = valuesInARow();
-    const throughPivot = renderAskedRuleCard(ruleDef, editPointTarget(ruleDef, 2, "after"));
-    assert.ok(hasOfferingPanel(throughPivot));
-    assert.equal(countOf(throughPivot, 'data-strip-empty=""'), 1);
-    const fromButton = renderAskedRuleCard(ruleDef, appendTarget(ruleDef, RuleSide.When));
-    assert.equal(hasOfferingPanel(fromButton), false);
-    assert.equal(countOf(fromButton, "data-strip-filter"), 0);
+    for (const target of [editPointTarget(ruleDef, 2, "after"), appendTarget(ruleDef, RuleSide.When)]) {
+      const markup = renderAskedRuleCard(ruleDef, target);
+      assert.ok(hasOfferingPanel(markup));
+      assert.ok(saysNothingFits(markup));
+    }
   });
 
-  test("through the real picker, the two facts part at the edit point and agree everywhere else", () => {
+  test("through the real picker, the state says whether the position offers a tile", () => {
     const { ruleDef } = valuesInARow();
     const replaced = askedStripState(ruleDef, editPointTarget(ruleDef, 2, "replace"));
-    assert.equal(replaced.positionOffersTile, false, "the position offers no tile");
-    assert.equal(replaced.panelStands, true, "and the panel stands, so the arming is not ended");
+    assert.equal(replaced.positionOffersTile, false);
     assert.equal(offeredChipCount(replaced), 0);
-
-    const appended = askedStripState(ruleDef, appendTarget(ruleDef, RuleSide.When));
-    assert.equal(appended.positionOffersTile, false);
-    assert.equal(appended.panelStands, false, "an append from the add-tile button stands no panel");
-
-    const gap = askedStripState(ruleDef, insertTarget(ruleDef, RuleSide.When, 2));
-    assert.equal(gap.positionOffersTile, false);
-    assert.equal(gap.panelStands, false, "an insert at the gap a removed tile left stands no panel");
 
     const offering = askedStripState(ruleDef, editPointTarget(ruleDef, 1, "replace"));
     assert.equal(offering.positionOffersTile, true);
-    assert.equal(offering.panelStands, true);
     assert.ok(offeredChipCount(offering) > 0);
   });
 
@@ -528,37 +513,18 @@ describe("an edit point's panel at a position offering no tile", () => {
   });
 });
 
-describe("the offering closed at an armed position", () => {
-  test("no panel and no chip stand while the offering is closed", () => {
-    const { ruleDef } = makeBrain(services, [makeSensor(services, "offering-closed-see")], []);
-    const target = appendTarget(ruleDef, RuleSide.When);
-    const offering = { bestNext: offeredEntries() };
-    assert.ok(hasOfferingPanel(renderStrip(stripState(offering), target)));
-    const closed = renderStrip(stripState({ ...offering, panelStands: false, positionOffersTile: false }), target);
-    assert.equal(hasOfferingPanel(closed), false);
-    assert.equal(countOf(closed, 'role="option"'), 0);
-    assert.equal(countOf(closed, 'role="listbox"'), 0);
+describe("the offering while nothing is armed", () => {
+  test("nothing is rendered, whatever the state offers", () => {
+    assert.equal(renderStrip(stripState({ bestNext: offeredEntries() }), null), "");
   });
 
-  test("a closed offering renders nothing", () => {
-    const { ruleDef } = makeBrain(services, [makeSensor(services, "offering-closed-smell")], []);
-    const target = appendTarget(ruleDef, RuleSide.When);
-    assert.equal(
-      renderStrip(stripState({ bestNext: offeredEntries(), panelStands: false, positionOffersTile: false }), target),
-      ""
-    );
-  });
-
-  test("reopening at the same position offers every chip again", () => {
+  test("an armed position offers every chip", () => {
     const { ruleDef } = makeBrain(services, [makeSensor(services, "offering-closed-reopen")], []);
     const target = appendTarget(ruleDef, RuleSide.When);
     const entries = offeredEntries();
-    const reopened = renderStrip(
-      stripState({ bestNext: entries, panelStands: true, positionOffersTile: true }),
-      target
-    );
+    const armed = renderStrip(stripState({ bestNext: entries }), target);
     assert.deepEqual(
-      [...reopened.matchAll(/<button\s[^>]*role="option"[^>]*>/g)].map((match) => attributeOf(match[0], "id")),
+      [...armed.matchAll(/<button\s[^>]*role="option"[^>]*>/g)].map((match) => attributeOf(match[0], "id")),
       visibleStripOptions(kStripId, [{ key: kBestNextBandKey, entries }]).map((option) => option.optionId)
     );
   });
@@ -573,15 +539,14 @@ describe("the offering panel's place", () => {
     assert.ok(!tokens.includes("absolute"), "and takes its place from whatever renders it");
   });
 
-  test("the close button stands over the panel, which positions it", () => {
+  test("the close button stands in the bar, after its other controls", () => {
     const { ruleDef } = makeBrain(services, [makeSensor(services, "panel-close")], []);
     const markup = renderStrip(stripState({ bestNext: offeredEntries() }), appendTarget(ruleDef, RuleSide.When));
-    const close = /<button[^>]*data-strip-close=""[^>]*>/.exec(markup)?.[0] ?? "";
-    const tokens = /class="([^"]*)"/.exec(close)?.[1].split(" ") ?? [];
-    assert.ok(tokens.includes("absolute"), "the close button is laid over its panel");
-    assert.ok(
-      markup.indexOf("data-strip-close") > markup.indexOf("<section"),
-      "and stands inside the panel it is positioned against"
+    const order = ["data-strip-position-row", "data-strip-delete", "data-edit-point-pivot", "data-strip-search"].map(
+      (marker) => markup.indexOf(marker)
     );
+    const close = markup.indexOf("data-strip-close");
+    assert.ok(order.every((at) => at >= 0 && at < close));
+    assert.ok(close < markup.indexOf('data-strip-filter=""'), "ahead of what stands below the bar");
   });
 });

@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { type ArmedTileTarget, isTileTargetForTile } from "./ArmedTargetContext";
 import { useBrainEditorConfig } from "./BrainEditorContext";
 import { BrainTile } from "./BrainTile";
-import { BrainTileMenu } from "./BrainTileMenu";
+import { BrainTileMenu, type MarkedTileDuplication } from "./BrainTileMenu";
 import type { EditPointPosition } from "./edit-point";
 import { editPointPositionOf } from "./edit-point";
 import { usePageGrid } from "./PageGridContext";
@@ -21,6 +21,17 @@ const editPointHints: Record<EditPointPosition, string> = {
   after: "armed to insert a tile after it",
 };
 
+/**
+ * The ring the marked tile wears at each position of its edit point. It is
+ * painted as a shadow, so it takes no room, and the selection's outline stands
+ * outside it.
+ */
+const markRingClasses: Record<EditPointPosition, string> = {
+  before: "ring-2 ring-brain-accent outline-offset-[3px]",
+  replace: "ring-[3px] ring-brain-armed outline-offset-[3px]",
+  after: "ring-2 ring-brain-accent outline-offset-[3px]",
+};
+
 interface BrainTileEditorProps {
   tileDef: IBrainTileDef;
   tileIndex: number;
@@ -35,6 +46,8 @@ interface BrainTileEditorProps {
   stripTarget: ArmedTileTarget | null;
   /** Arms the edit point on this tile at `position`, which the candidate strip then serves. */
   armEditPoint: (position: EditPointPosition) => void;
+  /** How the tile's menu duplicates it, passed for the marked tile alone. */
+  markedDuplication?: MarkedTileDuplication;
 }
 
 /**
@@ -51,8 +64,10 @@ export function BrainTileEditor({
   badge,
   stripTarget,
   armEditPoint,
+  markedDuplication,
 }: BrainTileEditorProps) {
   const tileTarget = isTileTargetForTile(stripTarget, ruleDef, side, tileIndex) ? stripTarget : null;
+  const position = tileTarget === null ? undefined : editPointPositionOf(tileTarget, tileIndex);
   const armedHintId = useId();
   const [menuOpen, setMenuOpen] = useState(false);
   const editorConfig = useBrainEditorConfig();
@@ -88,6 +103,7 @@ export function BrainTileEditor({
         tileIndex={tileIndex}
         ruleDef={ruleDef}
         commandHistory={commandHistory}
+        markedDuplication={markedDuplication}
         onOpenChange={setMenuOpen}
       >
         <BrainTile
@@ -96,18 +112,16 @@ export function BrainTileEditor({
           badge={badge}
           placed
           aria-label={cellName}
-          aria-describedby={tileTarget ? armedHintId : undefined}
+          aria-describedby={position ? armedHintId : undefined}
           onClick={handleTileTap}
-          // An armed tile carries its ring at the tile's edge, and stands the
-          // selection's outline outside it.
-          className={tileTarget ? "ring-[3px] ring-brain-armed outline-offset-[3px]" : ""}
+          className={position ? markRingClasses[position] : ""}
           {...cellProps}
         />
       </BrainTileMenu>
 
-      {tileTarget && (
+      {position && (
         <span id={armedHintId} className="sr-only">
-          {editPointHints[editPointPositionOf(tileTarget, tileIndex)]}
+          {editPointHints[position]}
         </span>
       )}
     </>

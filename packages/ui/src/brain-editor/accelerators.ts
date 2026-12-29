@@ -327,9 +327,9 @@ export const kAcceleratorContributions: readonly AcceleratorContribution[] = [
     id: "tray-delete-tile",
     when: ["tray-armed"],
     label: "Delete tile",
-    note: "One undoable step. Once the search box is open, Delete belongs to the text in it.",
-    bindings: [{ kind: "chord", keys: ["Delete"] }],
-    claims: [key("Delete")],
+    note: "The ringed tile, in one undoable step. Once the search box is open, both keys belong to the text in it.",
+    bindings: [{ kind: "chord", keys: ["Delete", "Backspace"] }],
+    claims: [key("Delete"), key("Backspace")],
   },
   {
     id: "armed-move-rule",
