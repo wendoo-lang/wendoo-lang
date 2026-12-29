@@ -1,6 +1,7 @@
 declare module "wendoo" {
   interface WendooTypeMap {
     Vector2: Vector2;
+    Page: Page;
     ActorRef: ActorRef;
     "Vector2?": Vector2 | null;
     "ActorRef?": ActorRef | null;
@@ -22,6 +23,11 @@ declare module "wendoo" {
     angle(other: Vector2): number;
     rotate(angle: number): Vector2;
   }
+  export interface Page {
+    readonly __brand: unique symbol;
+    readonly name: string;
+    readonly number: number;
+  }
   export interface ActorRef {
     readonly __brand: unique symbol;
     readonly id: number;
@@ -30,6 +36,7 @@ declare module "wendoo" {
     readonly "energy pct"?: number;
     readonly forward: Vector2;
     readonly kind: string;
+    readonly "current page"?: Page;
     nearestPointOn(target: ActorRef, side?: string): Vector2 | null;
   }
   export interface BrainContext {

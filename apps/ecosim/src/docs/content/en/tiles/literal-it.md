@@ -27,7 +27,7 @@ The sensor sets the target on every frame it is evaluated. On a frame where it r
 ## What It Is Used For
 
 - **After an action.** After toward, away from or avoid of `tile:tile.actuator->actuator.move`, toward or away from of `tile:tile.actuator->actuator.turn`, `tile:tile.actuator->actuator.eat`, and `tile:tile.actuator->actuator.shoot`, placing `it` is the same as placing no actor: each of them acts on the rule's target. One exception: `tile:tile.actuator->actuator.move` with away from, after `tile:tile.sensor->sensor.see`, moves away from the point midway between the two nearest actors, obstacles or walls seen when no actor is placed, and away from the target alone when `it` is placed.
-- **Reading the target's values.** Followed by `tile:tile.accessor->struct:<ActorRef>->energy pct`, `tile:tile.accessor->struct:<ActorRef>->position` or `tile:tile.accessor->struct:<ActorRef>->id`, it returns that value of the target.
+- **Reading the target's values.** Followed by `tile:tile.accessor->struct:<ActorRef>->energy pct`, `tile:tile.accessor->struct:<ActorRef>->position`, `tile:tile.accessor->struct:<ActorRef>->id` or `tile:tile.accessor->struct:<ActorRef>->current page`, it returns that value of the target.
 - **Remembering the target.** Assigned to an actor variable with `tile:tile.op->assign`, it stores that actor, obstacle or wall: the variable keeps holding it after the rule's target changes, and after it is out of sight.
 
 Placed where a number is expected, `it` is converted to the target's id; where a vector2 is expected, to its position; and where text is expected, to its kind and its id, separated by a space, such as `herbivore 12`. So `tile:tile.actuator->actuator.say` followed by `it` shows what the rule's target is.
@@ -37,7 +37,7 @@ Placed where a number is expected, `it` is converted to the target's id; where a
 `it` can go everywhere it can go when it stands for an actor.
 
 - `tile:tile.actuator->actuator.move`, `tile:tile.actuator->actuator.turn` and `tile:tile.actuator->actuator.shoot` act on the point of the obstacle's or wall's surface that is nearest to the acting actor's center. `tile:tile.actuator->actuator.eat` has no effect on it.
-- Its position is the center of an obstacle, and for a wall the point of the wall nearest to the actor running the brain. Its id is a negative number, which no actor has. Its energy pct is **nothing**. Assigning to its position has no effect.
+- Its position is the center of an obstacle, and for a wall the point of the wall nearest to the actor running the brain. Its id is a negative number, which no actor has. Its energy pct and its current page are **nothing**. Assigning to its position has no effect.
 - Where text is expected, it is converted to `obstacle` or `wall` and a number, such as `obstacle 3` or `wall 2`. The obstacles are numbered from 1. Wall 1 is the left edge of the world, 2 the right, 3 the top and 4 the bottom.
 - An obstacle or a wall never dies, so a variable that holds one keeps holding it.
 

@@ -42,6 +42,18 @@ export enum EcosimFuncId {
   EngineContextGetWalls = 1052,
   ActorRefNearestPointOn = 1053,
   BrainContextSetTargetActor = 1054,
+  ConvPageToString = 1055,
+  ConvPageToNumber = 1056,
+  OpEqualToPageString = 1057,
+  OpEqualToStringPage = 1058,
+  OpEqualToPageNumber = 1059,
+  OpEqualToNumberPage = 1060,
+  OpEqualToPagePage = 1061,
+  OpNotEqualToPageString = 1062,
+  OpNotEqualToStringPage = 1063,
+  OpNotEqualToPageNumber = 1064,
+  OpNotEqualToNumberPage = 1065,
+  OpNotEqualToPagePage = 1066,
 }
 
 /**
@@ -53,6 +65,7 @@ export enum EcosimFuncId {
 export enum EcosimTypeAtomId {
   Vector2 = 1024,
   ActorRef = 1025,
+  Page = 1026,
 }
 
 /**

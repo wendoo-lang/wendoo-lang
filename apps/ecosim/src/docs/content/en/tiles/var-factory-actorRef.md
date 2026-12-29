@@ -34,7 +34,7 @@ Place the variable wherever an actor can go, on either side of a rule:
 
 - after `tile:tile.modifier->modifier.movement.toward`, `tile:tile.modifier->modifier.movement.awayfrom` or `tile:tile.modifier->modifier.movement.avoid` of `tile:tile.actuator->actuator.move`, and after toward or away from of `tile:tile.actuator->actuator.turn`;
 - after `tile:tile.actuator->actuator.eat` or `tile:tile.actuator->actuator.shoot`;
-- followed by `tile:tile.accessor->struct:<ActorRef>->id`, `tile:tile.accessor->struct:<ActorRef>->position` or `tile:tile.accessor->struct:<ActorRef>->energy pct`, to read that value of the actor it holds.
+- followed by `tile:tile.accessor->struct:<ActorRef>->id`, `tile:tile.accessor->struct:<ActorRef>->position`, `tile:tile.accessor->struct:<ActorRef>->energy pct` or `tile:tile.accessor->struct:<ActorRef>->current page`, to read that value of the actor it holds.
 
 As the whole **WHEN** side, the variable is true while it holds an actor that is alive, an obstacle or a wall, and false while it holds nothing or an actor that has died.
 
@@ -47,7 +47,7 @@ When the variable holds an obstacle or a wall, these values and the actions act 
 An actor dies when its energy reaches 0. From then on, a variable holding it is treated as holding **nothing**, which means there is no value at all:
 
 - a WHEN side made of the variable is false;
-- `tile:tile.accessor->struct:<ActorRef>->id`, `tile:tile.accessor->struct:<ActorRef>->position` and `tile:tile.accessor->struct:<ActorRef>->energy pct` after it return nothing;
+- `tile:tile.accessor->struct:<ActorRef>->id`, `tile:tile.accessor->struct:<ActorRef>->position`, `tile:tile.accessor->struct:<ActorRef>->energy pct` and `tile:tile.accessor->struct:<ActorRef>->current page` after it return nothing;
 - a move, turn, eat or shoot with the variable placed after it does not act on that frame.
 
 None of these is an error: the rule continues, and the brain keeps running. A new actor that appears in the world later is a different actor, so the variable does not hold it until a rule assigns it. `concept:nothing` has the details.

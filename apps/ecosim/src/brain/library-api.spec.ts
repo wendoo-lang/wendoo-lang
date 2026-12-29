@@ -1,14 +1,15 @@
 /**
  * What user TypeScript reads of the world: `getObstacles` and `getWalls` of
- * `ctx.engine`, and `kind`, `energy pct` and `nearestPointOn` of an
- * `ActorRef`. The creature that looks stands at (500, 384) heading 0, so +x is
- * ahead of it and +y to its right.
+ * `ctx.engine`, and `kind`, `energy pct`, `current page` and `nearestPointOn`
+ * of an `ActorRef`. The creature that looks stands at (500, 384) heading 0, so
+ * +x is ahead of it and +y to its right.
  */
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { List } from "@wendoo/core/app";
 import { mkModifierTileId } from "@wendoo/core/brain";
+import { BrainDef, type BrainPageDef } from "@wendoo/core/brain/model";
 import {
   type ExecutionContext,
   extractStringValue,
@@ -56,7 +57,24 @@ export default Sensor({
 });
 `;
 
-const environment = libraryEnvironment({ "survey.ts": SURVEY });
+/** A sensor that puts the pages of the first plant and the first obstacle in the brain variable `pages`. */
+const PAGES = `import { type Context, Sensor } from "wendoo";
+export default Sensor({
+  name: "pages",
+  id: "pagesStageTile01",
+  onExecute(ctx: Context): boolean {
+    const plant = ctx.engine.getActorsByArchetype("plant")[0];
+    const obstacle = ctx.engine.getObstacles()[0];
+    const name = plant["current page"]?.name ?? "none";
+    const number = plant["current page"]?.number ?? 0;
+    const missing = obstacle["current page"]?.name ?? "none";
+    ctx.brain.setVariable("pages", name + (number === 1 ? ", first, " : ", later, ") + missing);
+    return true;
+  },
+});
+`;
+
+const environment = libraryEnvironment({ "survey.ts": SURVEY, "pages.ts": PAGES });
 
 describe("a sensor in user TypeScript", () => {
   // The plant is 100 pixels to the right and the rock's nearest point 100 ahead, their middle at (550, 434).
@@ -76,6 +94,22 @@ describe("a sensor in user TypeScript", () => {
       "plant half full, obstacle, wall, wall, wall, wall, nobody, not left"
     );
     assert.equal(steering[0].turn, -1, "away from the middle of the two, 135 degrees to the left");
+  });
+});
+
+describe("current page in user TypeScript", () => {
+  test("is a page with a name and a number, and undefined for an obstacle", () => {
+    const def = BrainDef.emptyBrainDef(environment.brainServices, "Paged Brain");
+    (def.pages().get(0) as BrainPageDef).setName("Grow");
+    const plant = creatureAt(2, "plant", 500, 484);
+    plant.brain = environment.createBrain(def, { context: plant });
+    plant.brain.startup();
+    const self = creatureAt(1, "herbivore", 500, 384);
+    placeInWorld(self, [plant], [obstacleAt(1, 620, 384, 40, 40)]);
+
+    const { variable } = runRules(environment, self, [{ when: [projectSensorTile("pagesStageTile01")], do: [] }])();
+
+    assert.equal(extractStringValue(variable("pages")), "Grow, first, none");
   });
 });
 

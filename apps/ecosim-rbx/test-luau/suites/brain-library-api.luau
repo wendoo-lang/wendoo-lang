@@ -87,6 +87,52 @@ function Suite.run(world, expect)
 	expect:equal("library api: the kind of an obstacle", app.extractStringValue(field(ref(rock), "kind")), "obstacle")
 	expect:equal("library api: the kind of a plant", app.extractStringValue(field(ref(plant), "kind")), "plant")
 
+	-- The plant's brain has the pages Grow and Frozen, and is on Frozen.
+	local pages = List:from({
+		{ pageIndex = 0, pageId = "pGrow", pageName = "Grow" },
+		{ pageIndex = 1, pageId = "pFrozen", pageName = "Frozen" },
+	})
+	plant.brain = {
+		getCurrentPageId = function()
+			return "pFrozen"
+		end,
+		getPages = function()
+			return pages
+		end,
+	}
+	dead.brain = plant.brain
+	local page = field(ref(plant), "current page")
+	local pageType = runtime.types:get(types.EcosimTypeIds.Page)
+	local function pageField(name)
+		return pageType.fieldGetter(page, pageType.fieldIndexByName:get(name), ctx)
+	end
+	expect:equal("current page: its name", app.extractStringValue(pageField("name")), "Frozen")
+	expect:equal("current page: its number", app.extractNumberValue(pageField("number")), 2)
+	expect:equal("current page: none for an obstacle", field(ref(rock), "current page"), nil)
+	expect:equal("current page: none for a dead creature", field(ref(dead), "current page"), nil)
+
+	local pageTypeId, stringTypeId, numberTypeId =
+		types.EcosimTypeIds.Page, app.CoreTypeIds.String, app.CoreTypeIds.Number
+	-- Checks `equal to` and `not equal to`, each with the page first and then second.
+	local function compares(name, operandTypeId, operand, equal, notEqual)
+		for op, expected in { eq = equal, ne = notEqual } do
+			local function verdict(leftTypeId, rightTypeId, left, right)
+				local fn = `$$op_{op}_{leftTypeId}_{rightTypeId}_to_{app.CoreTypeIds.Boolean}`
+				return call(fn, left, right).v
+			end
+			expect:equal(`current page: {op} {name}`, verdict(pageTypeId, operandTypeId, page, operand), expected)
+			expect:equal(`current page: {name} {op}`, verdict(operandTypeId, pageTypeId, operand, page), expected)
+		end
+	end
+	compares("its id", stringTypeId, app.mkStringValue("pFrozen"), true, false)
+	compares("its name", stringTypeId, app.mkStringValue("Frozen"), true, false)
+	compares("another name", stringTypeId, app.mkStringValue("Grow"), false, true)
+	compares("its position", numberTypeId, app.mkNumberValue(2), true, false)
+	compares("another position", numberTypeId, app.mkNumberValue(1), false, true)
+	compares("not-a-number", numberTypeId, app.mkNumberValue(0 / 0), false, false)
+	compares("itself", pageTypeId, page, true, false)
+	compares("nothing", pageTypeId, NIL, false, false)
+
 	-- A plant's body is 7.5 pixels in radius, and the world is 1600 by 1200.
 	local function placedAt(name, x, y, expectedX, expectedY)
 		local mover = creature(4, 400, 300)

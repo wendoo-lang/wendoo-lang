@@ -98,4 +98,5 @@ export const tileVisuals = new Map<string, Partial<TileVisual>>([
   [mkAccessorTileId(EcosimTypeIds.Vector2, "y"), { iconUrl: `${ICON_BASE}/vector2_y.svg` }],
   [mkAccessorTileId(EcosimTypeIds.ActorRef, "energy pct"), { iconUrl: `${ICON_BASE}/energy_pct.svg` }],
   [mkAccessorTileId(EcosimTypeIds.ActorRef, "id"), { iconUrl: `${ICON_BASE}/id.svg` }],
+  [mkAccessorTileId(EcosimTypeIds.ActorRef, "current page"), { iconUrl: `${ICON_BASE}/current_page.svg` }],
 ]);

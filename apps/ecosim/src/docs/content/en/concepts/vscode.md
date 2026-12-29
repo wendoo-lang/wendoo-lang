@@ -37,6 +37,7 @@ VS Code lists what your code can use as you type `ctx.`. These calls reach the t
 
 - `ctx.engine.getActorsByArchetype("plant")` returns every actor of one kind, and `ctx.engine.getObstacles()` and `ctx.engine.getWalls()` every obstacle and the four walls. All of them are values of the type `ActorRef`.
 - The `kind` of such a value is `"carnivore"`, `"herbivore"`, `"plant"`, `"obstacle"` or `"wall"`. An obstacle and a wall have no `"energy pct"`: it is `undefined`.
+- The `"current page"` of a creature is the page its brain is on, with a `name` and a `number`, its position counting from 1: `actor["current page"]?.name`. It is `undefined` for an obstacle and a wall.
 - `ctx.self.nearestPointOn(target)` returns the point to measure a distance to: the center of an actor, or the nearest point of an obstacle's or a wall's surface. With `"front"`, `"left"` or `"right"` after the target, it looks only at what is on that side of the actor, all the way to its back, and returns `null` when nothing of the target is there.
 - `ctx.brain.setTargetActor(target, found)` makes `target` the rule's target, which move, turn, eat and shoot act on. `found` is a list of everything your sensor found, which move away from uses. You can leave it out when that is only the target. Actors, obstacles and walls can be in one list.
 

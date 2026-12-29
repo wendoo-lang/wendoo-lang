@@ -201,6 +201,12 @@ export const appTileDocs: readonly AppTileDocMeta[] = [
     category: "Accessors",
     contentKey: "accessor-actorRef-energy-pct",
   },
+  {
+    tileId: "tile.accessor->struct:<ActorRef>->current page",
+    tags: ["actor", "page", "state", "compare", "page name"],
+    category: "Accessors",
+    contentKey: "accessor-actorRef-current-page",
+  },
 
   // -- Literals: actor references --------------------------------------------
   {

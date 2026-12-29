@@ -733,11 +733,11 @@ AnonymousActorRef (hidden), DelayMs, Duration, Priority, Rate
 
 Vector2 (user-creatable), ActorRef (user-creatable)
 
-### Accessor Tiles (5)
+### Accessor Tiles (6)
 
 **Vector2 fields**: x (Number), y (Number)
 
-**ActorRef fields**: id (Number, read-only), position (Vector2), energy pct (Number, read-only)
+**ActorRef fields**: id (Number, read-only), position (Vector2), energy pct (Number, read-only), current page (Page, read-only)
 
 ---
 
@@ -753,7 +753,7 @@ Custom literal editor in brain editor: two number input fields in a grid, valida
 
 ### ActorRef
 
-Struct type with fields `id: Number`, `position: Vector2`, `rotation: Number`, `energy pct: Number` (optional), `forward: Vector2` and `kind: String`. Only id, position and energy pct have accessor tiles. References an actor in the world, or a barrier.
+Struct type with fields `id: Number`, `position: Vector2`, `rotation: Number`, `energy pct: Number` (optional), `forward: Vector2`, `kind: String` and `current page: Page` (optional). Only id, position, energy pct and current page have accessor tiles. References an actor in the world, or a barrier.
 
 Can be backed by either:
 
@@ -762,9 +762,27 @@ Can be backed by either:
 
 Conversions: ActorRef -> Number yields actor ID (or 0). ActorRef -> Vector2 yields position (or origin).
 
+`current page` is the page the creature's brain is on when it is read. It is nil for a dead creature and for one whose brain is on no page.
+
 Writing an actor's position moves it to the nearest place where its whole body is inside the world: each coordinate is kept at least the body's radius from the edges. A coordinate that is not a number leaves the actor's own as it was. Obstacles are not considered; the physics pushes an actor out of one.
 
-A barrier reads as follows: id and Number, its negative id; position and Vector2, an obstacle's center or the wall's point nearest the reading actor; String, its kind and number (`obstacle 3`, `wall 2`); kind, `obstacle` or `wall`; energy pct, nil. Writing its position or rotation is accepted and changes nothing. It always exists.
+A barrier reads as follows: id and Number, its negative id; position and Vector2, an obstacle's center or the wall's point nearest the reading actor; String, its kind and number (`obstacle 3`, `wall 2`); kind, `obstacle` or `wall`; energy pct and current page, nil. Writing its position or rotation is accepted and changes nothing. It always exists.
+
+### Page
+
+Struct type with the read-only fields `name: String` and `number: Number`, the page's position in its brain counting from 1. Read from an actor's `current page`, it is a snapshot: a stored value does not change when the actor changes page. It has no accessor tiles and no variable factory.
+
+Conversions: Page -> String yields the name, Page -> Number the position. The one to String costs less, so a reader that takes either, such as `switch page`, reads the name.
+
+`equal to` and `not equal to` compare a Page, on either side, by the three forms `switch page` accepts:
+
+| Compared with | Same page when |
+| --- | --- |
+| String | it is the page's id, which a page tile and core's `current page` sensor hold, or the page's name, exactly as written |
+| Number | it is the page's position, counting from 1 |
+| Page | both are one page, or have one name |
+
+Page ids differ from brain to brain, so a page tile matches only creatures that run the same brain, while a name or a position matches creatures of any kind. When either side is nil or not-a-number, both operators yield false.
 
 ---
 
@@ -779,6 +797,7 @@ What user TypeScript reaches of this app, declared in `lib/wendoo.ecosim.d.ts`, 
 | `ctx.engine.getActorById(id)` | The actor or barrier of that id, or null |
 | `ctx.engine.getObstacles()`, `ctx.engine.getWalls()` | Every barrier of that kind, in the order of their numbers |
 | `actorRef.kind` | `carnivore`, `herbivore`, `plant`, `obstacle` or `wall` |
+| `actorRef["current page"]` | The page the actor's brain is on, with `name` and `number`; undefined for a barrier |
 | `actorRef.nearestPointOn(target, side?)` | The point of `target` nearest to `actorRef`, or null |
 | `ctx.brain.getTargetActor()`, `ctx.brain.getTargetPosition()` | The rule's target and the point actions act on, or null |
 | `ctx.brain.setTargetActor(target, found?)` | Sets or clears the rule's target |

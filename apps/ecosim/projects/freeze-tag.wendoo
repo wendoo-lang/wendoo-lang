@@ -36,6 +36,14 @@
           {
             "version": 2,
             "kind": "literal",
+            "valueType": "string:<string>",
+            "value": "Frozen",
+            "valueLabel": "Frozen",
+            "displayFormat": "default"
+          },
+          {
+            "version": 2,
+            "kind": "literal",
             "valueType": "number:<number>",
             "value": 1,
             "valueLabel": "1",
@@ -95,7 +103,12 @@
                 "version": 1,
                 "when": [
                   "tile.sensor->sensor.see",
-                  "tile.modifier->modifier.actor_kind.herbivore"
+                  "tile.modifier->modifier.actor_kind.herbivore",
+                  "tile.op->and",
+                  "tile.literal->struct:<ActorRef>->it",
+                  "tile.accessor->struct:<ActorRef>->current page",
+                  "tile.op->ne",
+                  "tile.literal->string:<string>->Frozen"
                 ],
                 "do": [
                   "tile.actuator->actuator.move",
@@ -180,6 +193,14 @@
             "version": 2,
             "kind": "literal",
             "valueType": "number:<number>",
+            "value": 5,
+            "valueLabel": "5",
+            "displayFormat": "default"
+          },
+          {
+            "version": 2,
+            "kind": "literal",
+            "valueType": "number:<number>",
             "value": 0.8,
             "valueLabel": "0.8",
             "displayFormat": "percent"
@@ -253,6 +274,27 @@
                 ],
                 "children": [],
                 "ruleId": "6eV765c0NYqMlvyv"
+              },
+              {
+                "version": 1,
+                "when": [
+                  "tile.sensor->sensor.see",
+                  "tile.modifier->modifier.actor_kind.herbivore",
+                  "tile.op->and",
+                  "tile.literal->struct:<ActorRef>->it",
+                  "tile.accessor->struct:<ActorRef>->current page",
+                  "tile.op->eq",
+                  "tile.page->qJTNvfnS8sbbfjEJ"
+                ],
+                "do": [
+                  "tile.actuator->actuator.move",
+                  "tile.modifier->modifier.movement.toward",
+                  "tile.modifier->modifier.quickly",
+                  "tile.parameter->parameter.priority",
+                  "tile.literal->number:<number>->5"
+                ],
+                "children": [],
+                "ruleId": "Wd3hRk8ZbTq5NyXa"
               },
               {
                 "version": 1,

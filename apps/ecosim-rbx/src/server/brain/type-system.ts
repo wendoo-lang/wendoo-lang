@@ -1,13 +1,17 @@
 import {
   ContextTypeIds,
+  CoreOpId,
   CoreTypeIds,
   Dict,
   type ExecutionContext,
   extractNumberValue,
   extractStringValue,
+  FALSE_VALUE,
   getClosedStructFieldByName,
+  isStructValue,
   List,
   MathOps,
+  mkBooleanValue,
   mkCallDef,
   mkClosedStructValue,
   mkClosedStructValueByName,
@@ -37,12 +41,14 @@ import { isSightSide } from "./sight-side";
 /** Names of the native struct types this module registers. */
 export const EcosimTypeNames = {
   ActorRef: "ActorRef",
+  Page: "Page",
   Vector2: "Vector2",
 };
 
 /** Registered type ids of the module's native struct types. */
 export const EcosimTypeIds = {
   ActorRef: mkTypeId(NativeType.Struct, EcosimTypeNames.ActorRef),
+  Page: mkTypeId(NativeType.Struct, EcosimTypeNames.Page),
   Vector2: mkTypeId(NativeType.Struct, EcosimTypeNames.Vector2),
 };
 
@@ -63,6 +69,13 @@ enum ActorRefField {
   EnergyPct = 3,
   Forward = 4,
   Kind = 5,
+  CurrentPage = 6,
+}
+
+/** Field ids for the `Page` struct, for both the registered `fieldIndex` and the getter dispatch. */
+enum PageField {
+  Name = 0,
+  Number = 1,
 }
 
 /**
@@ -141,6 +154,79 @@ export function extractVector2(value: StructValue): Vector2 | undefined {
 }
 
 // -------------------------------------------------------
+// Page helpers
+// -------------------------------------------------------
+
+/** The native handle of a `Page` value: which page a brain was on when the value was read. */
+interface PageSnapshot {
+  /** The page's stable id, as a page tile holds it. */
+  readonly pageId: string;
+  readonly name: string;
+  /** The page's position in its brain, counting from 1. */
+  readonly number: number;
+}
+
+/** The page `actor`'s brain is on now, as a `Page` value; undefined when it is on none. */
+function currentPageOf(actor: Actor): StructValue | undefined {
+  const pageId = actor.brain.getCurrentPageId();
+  const pages = actor.brain.getPages();
+  for (let i = 0; i < pages.size(); i++) {
+    const page = pages.get(i);
+    if (page.pageId === pageId) {
+      const snapshot: PageSnapshot = { pageId, name: page.pageName, number: page.pageIndex + 1 };
+      return mkNativeStructValue(EcosimTypeIds.Page, snapshot);
+    }
+  }
+  return undefined;
+}
+
+/** The page a `Page` value holds; undefined for any other value. */
+function extractPage(value: Value | undefined): PageSnapshot | undefined {
+  return isStructValue(value) && value.typeId === EcosimTypeIds.Page ? (value.native as PageSnapshot) : undefined;
+}
+
+/** Field getter for the `Page` native struct type. */
+function pageFieldGetter(source: StructValue, fieldId: number): Value | undefined {
+  const page = extractPage(source);
+  if (!page) return undefined;
+  switch (fieldId) {
+    case PageField.Name:
+      return mkStringValue(page.name);
+    case PageField.Number:
+      return mkNumberValue(page.number);
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Whether `page` is the page `other` names: by its id or its name in text, by
+ * its position in a number, or as another `Page` of the same id or name.
+ * Undefined when `other` is nothing, not-a-number, or a value of another kind.
+ */
+function isSamePage(page: PageSnapshot, other: Value | undefined): boolean | undefined {
+  const otherPage = extractPage(other);
+  if (otherPage) return page.pageId === otherPage.pageId || page.name === otherPage.name;
+  const text = extractStringValue(other);
+  if (text !== undefined) return page.pageId === text || page.name === text;
+  const position = extractNumberValue(other);
+  return position === undefined || MathOps.isNaN(position) ? undefined : page.number === position;
+}
+
+/**
+ * Compare the two operands in `args`, a `Page` on either side: whether their
+ * being the same page is `expected`. False when either cannot be compared.
+ */
+function comparePage(args: ReadonlyList<Value>, expected: boolean): Value {
+  const left = args.at(0);
+  const right = args.at(1);
+  const leftPage = extractPage(left);
+  const page = leftPage ?? extractPage(right);
+  const same = page && isSamePage(page, leftPage ? right : left);
+  return same === undefined ? FALSE_VALUE : mkBooleanValue(same === expected);
+}
+
+// -------------------------------------------------------
 // ActorRef helpers
 // -------------------------------------------------------
 
@@ -202,7 +288,8 @@ function actorRefExists(source: StructValue, ctx: ExecutionContext): boolean {
 }
 
 /**
- * Field getter for the actorRef native struct type. A barrier has no energy.
+ * Field getter for the actorRef native struct type. A barrier has no energy
+ * and is on no page.
  */
 function actorRefFieldGetter(source: StructValue, fieldId: number, ctx: ExecutionContext): Value | undefined {
   const referent = resolveReferent(source, ctx);
@@ -223,6 +310,8 @@ function actorRefFieldGetter(source: StructValue, fieldId: number, ctx: Executio
       return mkVector2Value(new Vector2(math.cos(rotation), math.sin(rotation)));
     case ActorRefField.Kind:
       return mkStringValue(referentKind(referent));
+    case ActorRefField.CurrentPage:
+      return referent instanceof Barrier ? undefined : currentPageOf(referent);
     default:
       return undefined;
   }
@@ -295,9 +384,43 @@ export function mkActorRefDirect(referent: Referent): StructValue {
   return mkNativeStructValue(EcosimTypeIds.ActorRef, referent);
 }
 
+/** The function ids of one comparison operator's `Page` overloads, named by their operand types in order. */
+interface PageComparisonIds {
+  readonly pageString: EcosimFuncId;
+  readonly stringPage: EcosimFuncId;
+  readonly pageNumber: EcosimFuncId;
+  readonly numberPage: EcosimFuncId;
+  readonly pagePage: EcosimFuncId;
+}
+
 /**
- * Registers the module's `Vector2` and `ActorRef` types, their conversions and
- * methods, and the `Context.self` field.
+ * Give core's comparison operator `op` its overloads for a `Page` with text, a
+ * number or another `Page`, true when the operands' being the same page is
+ * `expected`.
+ */
+function registerPageComparison(api: WendooModuleApi, op: string, expected: boolean, ids: PageComparisonIds): void {
+  const spec = api.brainServices.runtime.operatorTable.get(op);
+  if (!spec) {
+    throw `operator '${op}' is not registered`;
+  }
+  const { Page } = EcosimTypeIds;
+  const { String: Text, Number: Num, Boolean: resultType } = CoreTypeIds;
+  const fn = { exec: (_ctx: ExecutionContext, args: ReadonlyList<Value>) => comparePage(args, expected) };
+  api.registerOperator({
+    spec,
+    overloads: [
+      { argTypes: [Page, Text], resultType, fnId: ids.pageString, fn },
+      { argTypes: [Text, Page], resultType, fnId: ids.stringPage, fn },
+      { argTypes: [Page, Num], resultType, fnId: ids.pageNumber, fn },
+      { argTypes: [Num, Page], resultType, fnId: ids.numberPage, fn },
+      { argTypes: [Page, Page], resultType, fnId: ids.pagePage, fn },
+    ],
+  });
+}
+
+/**
+ * Registers the module's `Vector2`, `Page` and `ActorRef` types, their
+ * conversions, comparisons and methods, and the `Context.self` field.
  *
  * @param api - The module registration API.
  */
@@ -319,6 +442,18 @@ export function registerTypes(api: WendooModuleApi) {
 
   api.defineType({
     coreType: NativeType.Struct,
+    typeId: EcosimTypeIds.Page,
+    name: EcosimTypeNames.Page,
+    atomId: EcosimTypeAtomId.Page,
+    fields: List.from([
+      { name: "name", typeId: CoreTypeIds.String, readOnly: true, fieldIndex: PageField.Name },
+      { name: "number", typeId: CoreTypeIds.Number, readOnly: true, fieldIndex: PageField.Number },
+    ]),
+    fieldGetter: pageFieldGetter,
+  });
+
+  api.defineType({
+    coreType: NativeType.Struct,
     typeId: EcosimTypeIds.ActorRef,
     name: EcosimTypeNames.ActorRef,
     atomId: EcosimTypeAtomId.ActorRef,
@@ -335,12 +470,19 @@ export function registerTypes(api: WendooModuleApi) {
       },
       { name: "forward", typeId: EcosimTypeIds.Vector2, readOnly: true, fieldIndex: ActorRefField.Forward },
       { name: "kind", typeId: CoreTypeIds.String, readOnly: true, fieldIndex: ActorRefField.Kind },
+      {
+        name: "current page",
+        typeId: EcosimTypeIds.Page,
+        readOnly: true,
+        optional: true,
+        fieldIndex: ActorRefField.CurrentPage,
+      },
     ]),
     fieldGetter: actorRefFieldGetter,
     fieldSetter: actorRefFieldSetter,
     snapshotNative: actorRefSnapshotNative,
     exists: actorRefExists,
-    accessors: ["id", "energy pct", "position"],
+    accessors: ["id", "energy pct", "position", "current page"],
     variableFactory: true,
   });
 
@@ -405,6 +547,42 @@ export function registerTypes(api: WendooModuleApi) {
         };
       },
     },
+  });
+
+  // The page's name. Costs less than the conversion to a number, so a reader
+  // taking the cheapest conversion reads a page as its name.
+  api.registerConversion({
+    id: EcosimFuncId.ConvPageToString,
+    fromType: EcosimTypeIds.Page,
+    toType: CoreTypeIds.String,
+    cost: 2,
+    fn: {
+      exec: (_ctx: ExecutionContext, args: ReadonlyList<Value>) => mkStringValue(extractPage(args.at(0))?.name ?? ""),
+    },
+  });
+  api.registerConversion({
+    id: EcosimFuncId.ConvPageToNumber,
+    fromType: EcosimTypeIds.Page,
+    toType: CoreTypeIds.Number,
+    cost: 3,
+    fn: {
+      exec: (_ctx: ExecutionContext, args: ReadonlyList<Value>) => mkNumberValue(extractPage(args.at(0))?.number ?? 0),
+    },
+  });
+
+  registerPageComparison(api, CoreOpId.EqualTo, true, {
+    pageString: EcosimFuncId.OpEqualToPageString,
+    stringPage: EcosimFuncId.OpEqualToStringPage,
+    pageNumber: EcosimFuncId.OpEqualToPageNumber,
+    numberPage: EcosimFuncId.OpEqualToNumberPage,
+    pagePage: EcosimFuncId.OpEqualToPagePage,
+  });
+  registerPageComparison(api, CoreOpId.NotEqualTo, false, {
+    pageString: EcosimFuncId.OpNotEqualToPageString,
+    stringPage: EcosimFuncId.OpNotEqualToStringPage,
+    pageNumber: EcosimFuncId.OpNotEqualToPageNumber,
+    numberPage: EcosimFuncId.OpNotEqualToNumberPage,
+    pagePage: EcosimFuncId.OpNotEqualToPagePage,
   });
 
   // -------------------------------------------------------
