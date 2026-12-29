@@ -11,7 +11,12 @@ import {
   kValueTileWidth,
   placedTileSize,
 } from "@wendoo/ui/brain-editor/tile-size";
-import { kDefaultTileHue, tileBorderColor, valueTileCornerIconUrl } from "@wendoo/ui/brain-editor/tile-visual-utils";
+import {
+  kDefaultTileHue,
+  tileBorderColor,
+  tileFaceKind,
+  valueTileCornerIconUrl,
+} from "@wendoo/ui/brain-editor/tile-visual-utils";
 import { triggerModeLabel } from "@wendoo/ui/brain-editor/trigger-mode";
 import type { TileVisual } from "@wendoo/ui/brain-editor/types";
 import { useLayoutEffect, useState } from "react";
@@ -74,7 +79,8 @@ export function DocsTileChip({ tileDef, side }: DocsTileChipProps) {
   const iconUrl = visual?.iconUrl || staticAssetUrl("assets/brain/icons/question_mark.svg");
   const baseColor = (side === RuleSide.When ? visual?.colorDef?.when : visual?.colorDef?.do) || kDefaultTileHue;
 
-  const value = docsTileValue(tileDef);
+  const isValueArt = tileFaceKind(tileDef, visual) === "value-art";
+  const value = isValueArt ? undefined : docsTileValue(tileDef);
   const isValueTile = value !== undefined;
   const displayValue = value?.text;
   const isItalic = value?.italic ?? false;
@@ -115,7 +121,7 @@ export function DocsTileChip({ tileDef, side }: DocsTileChipProps) {
         ...(labelBasedWidth !== undefined ? { minWidth: labelBasedWidth } : {}),
       }}
     >
-      {isValueTile && (
+      {(isValueTile || isValueArt) && (
         <img
           src={valueTileCornerIconUrl(dataTypeIcons, tileDef, iconUrl)}
           alt=""

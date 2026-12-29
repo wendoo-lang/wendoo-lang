@@ -115,6 +115,8 @@ apps/ecosim/
       spatial-grid.ts            # Uniform grid for O(K) proximity queries
       score.ts                   # ScoreTracker class + ScoreSnapshot type
       blip.ts                    # Pooled projectile system
+      sounds.ts                  # The sounds a creature can make, with their notes and lengths
+      voices.ts                  # Which creature is making which sound, and until when
       tileids.ts                 # Centralized tile ID string constants
       type-system.ts             # App-specific types: ActorRef, Vector2
       fns/                       # Host function implementations
@@ -127,9 +129,12 @@ apps/ecosim/
           say.ts                 # Chat bubble display
           turn.ts                # Rotation: toward, away, compass, spin
           shoot.ts               # Blip projectile with recoil and energy cost
+          play-sound.ts          # A sound that others can hear
         sensors/
           bump.ts                # Collision with an actor, or touch of an obstacle or wall
           see.ts                 # Vision query with distance and archetype/obstacle/wall filters
+          hear.ts                # Sounds of others, with sound, distance and archetype filters
+          distance.ts            # The nearby and far away filter see and hear share
       tiles/                     # Tile definitions and visual config
         index.ts                 # Barrel: registerTiles()
         types.ts                 # TileVisual, TileColorDef types
@@ -138,8 +143,8 @@ apps/ecosim/
         modifiers.ts             # Modifier tile registration (18 tiles)
         parameters.ts            # Parameter tile registration (5 tiles)
         accessors.ts             # Accessor tile registration (5 tiles)
-        literals.ts              # Literal tile registration ("me", "it")
-        variables.ts             # Variable factory tile registration (Vector2, ActorRef)
+        literals.ts              # Literal tile registration ("me", "it", the sounds)
+        variables.ts             # Variable factory tile registration (Vector2, ActorRef, Sound)
         tile-colors.ts           # Tile kind -> color mapping
         tile-visuals.ts          # Tile ID -> visual (label, icon) mapping
         visual-provider.ts       # genVisualForTile() assembler
@@ -155,12 +160,13 @@ apps/ecosim/
         home-world.ts            # The live world of the home screen, a game of its own
         home-drift.ts            # The calm motion of its creatures
       scenes/
-        Boot.ts                  # Minimal boot -> starts Playground
+        Boot.ts                  # Loads the pictures of the sounds -> starts Playground
         Playground.ts            # Main scene: spawning, rendering, collisions, input
       game-picture.ts            # Takes a picture of the game canvas
       ground.ts                  # The ground of the world: drifting blobs and dots
       obstacle-block.ts          # Draws an obstacle as a solid block
       energy-gauge.ts            # The gauge that shows a hungry creature's energy
+      sound-bubble.ts            # The picture beside a creature that makes a sound
 
     services/
       ecosim-environment-store.ts # The page's projects, environment and settings
@@ -308,7 +314,7 @@ The sim app depends on `@wendoo/core` for the brain language runtime. This secti
 At app startup, `bootstrap.ts` runs:
 
 1. `registerCoreBrainComponents()` -- registers core types (Number, String, Boolean), operators (+, -, \*, /, comparisons), core sensors (OnPageEntered, Timeout), core actuators (SwitchPage), and core tile definitions.
-2. `registerBrainComponents()` -- registers the sim app's custom types (Vector2, ActorRef), host functions (Move, Eat, Say, Turn, Shoot, Bump, See), and tile definitions (modifiers, parameters, accessors, literals, variable factories).
+2. `registerBrainComponents()` -- registers the sim app's custom types (Vector2, ActorRef, Page, Sound), host functions (Move, Eat, Say, Turn, Shoot, Play Sound, Bump, See, Hear), and tile definitions (modifiers, parameters, accessors, literals, variable factories).
 3. Registers `genVisualForTile()` as the tile visual provider for the brain editor UI.
 
 ### Brain Lifecycle
@@ -334,10 +340,11 @@ Host functions receive `(ctx: ExecutionContext, args: MapValue) -> Value`:
 
 The brain editor UI (`@wendoo/ui`) is decoupled from app-specific data via a config object built by `brain-editor-config.tsx`:
 
-- `dataTypeIcons`: maps type IDs to SVG icon paths (Boolean, Number, String, Vector2, ActorRef)
-- `dataTypeNames`: maps type IDs to display names ("boolean", "number", "text", "vec2", "actor")
+- `dataTypeIcons`: maps type IDs to SVG icon paths (Boolean, Number, String, Vector2, ActorRef, Sound)
+- `dataTypeNames`: maps type IDs to display names ("boolean", "number", "text", "vec2", "actor", "sound")
 - `isAppVariableFactoryTileId`: predicate identifying app-specific variable factory tiles
 - `customLiteralTypes`: array containing the Vector2 custom literal type (X/Y number inputs, validation, parsing)
+- `resolveTileVisual`: each tile's label, icon and colors. It has a Sound literal drawn as its own picture with the type's icon in the corner, where other values stand in a frame, and leaves the clock badge of asynchronous actions off Play Sound
 - `getDefaultBrain()`: a copy of the starter project's brain for the archetype
 
 ---
@@ -356,7 +363,7 @@ The brain editor UI (`@wendoo/ui`) is decoupled from app-specific data via a con
 - World bounds: 32px wall margin on all 4 sides (static boundary bodies)
 - Rectangular obstacles as the project stores them; a project may have none. The starter project has four
 - An obstacle is drawn as a solid block (`game/obstacle-block.ts`) of two parts: a blue-gray top face (0x8f9abb) and a darker side (0x4e5878). The top face carries the physics body, a sharp rectangle, and stands exactly over it, with corners rounded by at most 3px. The side is the area the top covers as it slides 8px straight down the screen. Only the top turns with the obstacle: the scene puts the side where the top stands on every frame, after the physics steps, and works out its outline again when the top has turned
-- Layers, from the bottom: ground, sides of obstacles, their tops, energy gauges, creatures and blips, chat bubbles
+- Layers, from the bottom: ground, sides of obstacles, their tops, energy gauges, creatures and blips, sound bubbles, chat bubbles
 
 ### Collision Categories
 
@@ -472,6 +479,7 @@ Additional per-actor visuals:
 
 - **Energy gauge** (`game/energy-gauge.ts`): a short arc below the actor, centered straight under it, 7px out from the body of a carnivore or herbivore and 6px from that of a plant. A track (0x141a38 at 60% opacity), 6px wide with round ends, reaches 0.88 radians to either side of the lowest point, 1.05 for a plant. On it lies a fill 3.6px wide that begins at the left end and covers the part of the gauge that energy is of `maxEnergy`, at least 6%. The fill is green (0x5ee078) from 54% energy up, passes to yellow (0xffd652) by 40%, and is red (0xff5258) at 30% and under. The gauge shows from 60% energy down for a carnivore or herbivore and from 50% for a plant, and hides once energy is 3% over that. It fades in and out over 0.3 seconds. When energy jumps, the fill runs to the new value in a fraction of a second. The gauge does not turn with the actor.
 - **Chat bubble**: White rounded-rect with text + triangle pointer below. Its tip is 20px above the center of the actor. Auto-dismisses after 5 seconds (or custom duration). Triggered by the Say actuator. Its text is drawn at the density of the canvas, and again when that changes.
+- **Sound bubble** (`game/sound-bubble.ts`): while an actor makes a sound, the picture of the sound's tile stands beside it in a round white bubble, 33px across, whose tail points at the actor. It stands at the upper right; straight at the right while the actor's chat bubble is open, clear of it; and on the left where the right would reach over the edge of the world. It is always whole inside the world.
 
 ### Tick Loop
 
@@ -479,9 +487,10 @@ The world advances in physics steps of 1/60 second. Phaser's Matter runner takes
 
 ```
 Engine.tick(time, dt):   // dt: the simulation time of the step, in ms
-  1. Rebuild spatial grid (clear + re-insert all actors, O(N))
-  2. Increment tickCount (monotonic, for vision phase staggering)
-  3. For each actor, call actor.tick(time, dt):
+  1. End the sounds that are over, and settle the calls that wait for them
+  2. Rebuild spatial grid (clear + re-insert all actors, O(N))
+  3. Increment tickCount (monotonic, for vision phase staggering)
+  4. For each actor, call actor.tick(time, dt):
      a. Update energy: apply passive regen/decay based on archetype rates
      b. Vision check (IF tickCount % VISION_PHASES === actorId % VISION_PHASES):
         Run queryVisibleActors() -> populate sightQueue
@@ -491,18 +500,19 @@ Engine.tick(time, dt):   // dt: the simulation time of the step, in ms
         - AnimalComp: Mover.step(steeringQueue) -> apply forces
         - PlantComp: spring oscillator tick
      e. Clear bumpQueue
-  4. Death detection: snapshot entities, remove those with energy <= 0,
-     record death stats, schedule respawns
-  5. Process respawn queue: fire delayed respawns after archetype's respawnDelay
-  6. Immediate spawn: if archetype below desired count and no pending
+  5. Death detection: snapshot entities, remove those with energy <= 0,
+     break off their sounds, record death stats, schedule respawns
+  6. Process respawn queue: fire delayed respawns after archetype's respawnDelay
+  7. Immediate spawn: if archetype below desired count and no pending
      respawns cover deficit, spawn up to MAX_SPAWNS_PER_TICK (3)
-  7. Score tracker update: tally alive counts, energy sums, elapsed time
-  8. Blip tick: expire blips older than BLIP_MAX_LIFETIME_MS (3000ms)
+  8. Score tracker update: tally alive counts, energy sums, elapsed time
+  9. Blip tick: expire blips older than BLIP_MAX_LIFETIME_MS (3000ms)
 ```
 
 Once per screen refresh, after the refresh's physics steps, the Playground scene calls:
 
 - `engine.placeChatBubbles()` -- puts each open chat bubble above its actor
+- `engine.placeSoundBubbles()` -- puts a bubble beside each actor that makes a sound
 - `engine.updateEnergyGauges(delta)` -- puts each energy gauge under its actor and draws the actor's energy
 - `engine.drawDebugVisionCones()` -- renders debug overlays if enabled
 
@@ -586,6 +596,16 @@ Blips are fast, pooled projectiles fired by the Shoot actuator.
 **Lifecycle**: Brain calls shoot -> engine spawns blip at actor position with velocity along facing or toward target -> blip travels straight -> on collision with actor (not shooter), drains BLIP_DAMAGE energy and releases to pool -> on collision with a wall or an obstacle, releases to pool -> if lifetime exceeded, releases to pool.
 
 **Recoil**: Shooting applies a backwards impulse of `1.5 / body.mass` to the shooter. For plants, this routes through the spring integrator.
+
+### Sounds
+
+A creature can make one of 16 sounds: happy, sad, angry, scared, surprise, bored, hello, goodbye, laugh, win, lose, yum, ouch, zoom, soar and sparkle. `sounds.ts` holds the notes of each: shape of the wave, pitch at the start and at the end, length, loudness and wobble. A sound is as long as its notes together, 0.3 to 1.2 seconds. The set is only ever added to, since a sound's tile id is made from its name.
+
+- **One at a time**: `Engine.playSound` starts a sound for a creature that is silent and refuses one for a creature that is making a sound. In a tick, the highest rule that fires so has the choice.
+- **Time**: a sound lasts its length in simulation time. It ends at the top of the first tick at or after that, before any brain thinks, for a creature that is being dragged too. A paused world holds it.
+- **Breaking off**: a sound breaks off when its creature dies and when the engine shuts down. A change of page or a new brain lets it go on.
+- **Being heard**: a sound can be heard from the tick after the one it started in, so every creature hears the same, whatever order they think in.
+- The app shows sounds as pictures (see Actor Rendering) and makes none audible.
 
 ### Scoring
 
@@ -676,6 +696,12 @@ Parameters: Priority, Quickly/Slowly. Returns void.
 
 Fires a blip projectile. Checks rate-based cooldown (default 2/sec, configurable 0-5 via Rate parameter). Costs 5 energy. Direction: toward the target, or a barrier's nearest point, if there is one, else along facing. Applies recoil impulse. Returns Boolean (success/failure: rate limit, insufficient energy, or blip cap reached).
 
+#### Play Sound
+
+Makes the actor play a sound, which other actors can hear (see Sounds). Takes an optional Sound and optional `until done`. With no sound placed it plays hello. A placed value that holds nothing plays nothing, as does a name that is of no sound. Costs no energy. Returns void.
+
+It is asynchronous. The call settles at once, so the rule goes on while the sound plays; with `until done` it settles when the sound ends, and a child rule or a THEN rule waits for that. A call made while the actor is making a sound is dropped and settles at once, with `until done` too.
+
 ### Sensors
 
 #### Bump
@@ -697,19 +723,25 @@ For a barrier the positions are resolved from the ids when an action runs, since
 
 Returns Boolean. Provides TargetActor capability.
 
+#### Hear
+
+Fires on every tick in which another actor's sound can be heard (see Sounds), up to 600px away between the centers of the two, all round and through obstacles. An actor does not hear itself. Optional Sound, to hear that sound alone; optional archetype filter (Carnivore/Herbivore/Plant); and the optional distance filter of See, with the same limits. A Sound placed that is nothing hears nothing.
+
+Finds the nearest actor whose sound passes, and sets the same rule variables as See, with every actor whose sound passes as a match. Returns Boolean. Provides TargetActor capability.
+
 ---
 
 ## Tile Manifest
 
-### Actuator Tiles (5)
+### Actuator Tiles (6)
 
-Move, Eat, Say, Turn, Shoot
+Move, Eat, Say, Turn, Shoot, Play Sound
 
-### Sensor Tiles (2)
+### Sensor Tiles (3)
 
-Bump, See
+Bump, See, Hear
 
-### Modifier Tiles (27)
+### Modifier Tiles (28)
 
 **Movement direction**: Forward, Toward, AwayFrom, Avoid, Wander, TurnAround, TurnLeft, TurnRight, DirectionNorth, DirectionSouth, DirectionEast, DirectionWest
 
@@ -723,20 +755,23 @@ Bump, See
 
 **Speed**: Quickly, Slowly
 
+**Waiting**: UntilDone
+
 **Time units**: Milliseconds, Seconds
 
-### Parameter Tiles (5)
+### Parameter Tiles (6)
 
-AnonymousActorRef (hidden), DelayMs, Duration, Priority, Rate
+AnonymousActorRef (hidden), AnonymousSound (hidden), DelayMs, Duration, Priority, Rate
 
-### Literal Tiles (2)
+### Literal Tiles (18)
 
 - `me` -- returns the executing actor as ActorRef
-- `it` -- returns the rule's target, an actor or a barrier (requires TargetActor capability from Bump/See sensor)
+- `it` -- returns the rule's target, an actor or a barrier (requires TargetActor capability from Bump/See/Hear sensor)
+- One for each of the 16 sounds, by its name
 
-### Variable Factory Tiles (2)
+### Variable Factory Tiles (3)
 
-Vector2 (user-creatable), ActorRef (user-creatable)
+Vector2 (user-creatable), ActorRef (user-creatable), Sound (user-creatable)
 
 ### Accessor Tiles (6)
 
@@ -788,6 +823,12 @@ Conversions: Page -> String yields the name, Page -> Number the position. The on
 | Page | both are one page, or have one name |
 
 Page ids differ from brain to brain, so a page tile matches only creatures that run the same brain, while a name or a position matches creatures of any kind. When either side is nil or not-a-number, both operators yield false.
+
+### Sound
+
+Struct type with the field `name: String`, the name of one of the sounds (see Sounds). It has no accessor tile. A variable of the type holds nil until a brain assigns it.
+
+Conversions: Sound -> String yields the name. `equal to` and `not equal to` compare two Sounds by name; when either side is nil, both yield false.
 
 ---
 

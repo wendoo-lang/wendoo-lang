@@ -8,6 +8,7 @@ const manifest: TargetManifest = {
   thing: "their creature",
   provides: [
     "A creature can see other creatures in front of it and can feel a bump when one touches it.",
+    "A creature can play a short sound, such as happy or scared, and can hear the sounds other creatures play.",
     "A creature can move, turn, eat, shoot, and say something out loud.",
     "Creatures come in three kinds: carnivores, herbivores, and plants.",
   ],

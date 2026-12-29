@@ -1,0 +1,164 @@
+/**
+ * `play sound`: when a sound begins, when a call is dropped, and what the rule
+ * that plays it does meanwhile.
+ */
+
+import assert from "node:assert/strict";
+import { afterEach, describe, test } from "node:test";
+import { RuleTriggerMode } from "@wendoo/core/brain";
+import { mkStringValue } from "@wendoo/core/runtime";
+import { endStages, type SoundRule, type SoundStage, soundTile, stageSounds, word } from "../test-only-sound-stage";
+
+// Loading the stage first makes `phaser`, which the engine's modules import, load in Node.
+const { findSound, SOUNDS } = await import("../sounds");
+const { mkSoundValue } = await import("../type-system");
+
+const { playSound, untilDone, assign } = word;
+const [happy, sad, scared] = [soundTile("happy"), soundTile("sad"), soundTile("scared")];
+const lengthOf = (name: string) => findSound(name)!.ms;
+/** One tick of the stage, in ms. */
+const TICK = 1000 / 60;
+
+let stage: SoundStage;
+afterEach(endStages);
+
+/** Stage one herbivore that runs `rules`. */
+async function oneCreature(...rules: SoundRule[]) {
+  stage = await stageSounds({ creatures: [["herbivore", 500, 400]], rules: { herbivore: rules } });
+  return stage.creatures[0]!;
+}
+
+const names = () => stage.played.map(({ name }) => name);
+
+/** Assert that the second sound began within `ticks` ticks of the end of the first, which is `first` and began at 0. */
+function assertFollows(first: string, ticks: number): void {
+  const late = stage.played[1]!.at - lengthOf(first);
+  assert.ok(late > -1e-6 && late < ticks * TICK + 1e-6, `${late} ms after the end`);
+}
+
+describe("play sound", () => {
+  test("plays the sound placed, over and over while its rule fires, each to its end", async () => {
+    await oneCreature({ do: [playSound, happy] });
+    stage.tick(60);
+    assert.deepEqual(names(), ["happy", "happy", "happy"]);
+    assertFollows("happy", 1);
+  });
+
+  test("plays hello when no sound is placed", async () => {
+    await oneCreature({ do: [playSound] });
+    stage.tick();
+    assert.deepEqual(names(), ["hello"]);
+  });
+
+  test("is dropped while the creature makes a sound: of two rules the upper one is heard", async () => {
+    await oneCreature({ do: [playSound, sad] }, { do: [playSound, scared] });
+    stage.tick(120);
+    assert.deepEqual([...new Set(names())], ["sad"]);
+  });
+
+  test("plays nothing for a variable that holds none, and what it holds once it does", async () => {
+    const creature = await oneCreature({ do: [playSound, "$sound"] });
+    stage.tick(5);
+    assert.deepEqual(names(), []);
+    creature.brain.setVariable("sound", mkSoundValue("yum"));
+    stage.tick();
+    assert.deepEqual(names(), ["yum"]);
+  });
+
+  test("with a name that is of no sound plays nothing and does not hold up the rule", async () => {
+    const creature = await oneCreature(
+      { do: [playSound, "$sound", untilDone] },
+      { trigger: RuleTriggerMode.Then, do: [playSound, happy] }
+    );
+    creature.brain.setVariable("sound", mkSoundValue("kazoo"));
+    stage.tick(3);
+    assert.deepEqual(names(), ["happy"]);
+  });
+});
+
+describe("a rule that plays a sound", () => {
+  test("goes on at once, so a THEN rule finds the creature still sounding", async () => {
+    await oneCreature({ do: [playSound, happy] }, { trigger: RuleTriggerMode.Then, do: [playSound, sad] });
+    stage.tick(120);
+    assert.deepEqual([...new Set(names())], ["happy"]);
+  });
+
+  test("with until done waits for the end, so a THEN rule comes after the sound", async () => {
+    await oneCreature({ do: [playSound, happy, untilDone] }, { trigger: RuleTriggerMode.Then, do: [playSound, sad] });
+    stage.tick(60);
+    assert.deepEqual(names(), ["happy", "sad"]);
+    // The first rule finishes in the tick after the end, and the one below it starts in the next.
+    assertFollows("happy", 2);
+  });
+
+  // A rule starts again only when its children have finished.
+  test("as a child holds up its parent only with until done", async () => {
+    const timesMoved = async (...sound: string[]) => {
+      const creature = await oneCreature({
+        do: [word.move],
+        children: [{ do: [playSound, scared, ...sound] }],
+      });
+      let moved = 0;
+      for (let i = 0; i < 30; i++) {
+        stage.tick();
+        if (creature.lastIntent) moved++;
+      }
+      return moved;
+    };
+    assert.equal(await timesMoved(), 30);
+    assert.equal(await timesMoved(untilDone), 1);
+  });
+
+  test("with until done is not held up by a call that is dropped", async () => {
+    const creature = await oneCreature(
+      { do: [playSound, sad, untilDone] },
+      { trigger: RuleTriggerMode.Then, do: ["$text", assign, happy] }
+    );
+    stage.engine.playSound(creature, findSound("bored")!);
+    stage.tick(3);
+    assert.deepEqual(creature.brain.getVariable("text"), mkStringValue("happy"));
+    assert.deepEqual(names(), ["bored"]);
+  });
+});
+
+describe("a sound", () => {
+  test("is as long as its notes, whichever it is", () => {
+    for (const { name, notes, ms } of SOUNDS) {
+      assert.ok(ms > 0, name);
+      assert.equal(
+        ms,
+        notes.reduce((sum, note) => sum + note.ms, 0),
+        name
+      );
+    }
+  });
+
+  test("goes on through a new brain, and ends for a creature that is held", async () => {
+    const creature = await oneCreature();
+    const ended: number[] = [];
+    stage.engine.playSound(creature, findSound("happy")!, () => ended.push(stage.engine.tickCount));
+    stage.tick();
+    creature.replaceBrain();
+    creature.isBeingDragged = true;
+    stage.tick(5);
+    assert.equal(stage.engine.audibleVoices().length, 1);
+    stage.tick(30);
+    assert.equal(stage.engine.audibleVoices().length, 0);
+    assert.equal(ended.length, 1);
+  });
+
+  test("breaks off when its creature dies and when the world ends", async () => {
+    const creature = await oneCreature({ do: [playSound, sad, untilDone] });
+    stage.tick(2);
+    assert.equal(stage.engine.audibleVoices().length, 1);
+    creature.energy = 0;
+    stage.tick(2);
+    assert.equal(stage.engine.getActorById(creature.actorId), undefined);
+    assert.equal(stage.engine.audibleVoices().length, 0);
+
+    await oneCreature({ do: [playSound, sad, untilDone] });
+    stage.tick(2);
+    stage.engine.shutdown();
+    assert.equal(stage.engine.audibleVoices().length, 0);
+  });
+});

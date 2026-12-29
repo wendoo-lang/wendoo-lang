@@ -12,9 +12,9 @@ Place `tile:tile.actuator->actuator.eat` on the **DO** side of a rule, with the 
 
 ## Parameters
 
-| Parameter   | Type    | Description                                                                                                                                                                                                                                     |
-| ----------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| (anonymous) | `Actor` | The actor to take a bite of. Optional. Default: the rule's target, the actor, obstacle or wall that `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump` found on the rule's **WHEN** side or on the WHEN side of a rule above it. |
+| Parameter   | Type    | Description                                                                                                                                                                                                                                                                      |
+| ----------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| (anonymous) | `Actor` | The actor to take a bite of. Optional. Default: the rule's target, the actor, obstacle or wall that `tile:tile.sensor->sensor.see`, `tile:tile.sensor->sensor.bump` or `tile:tile.sensor->sensor.hear` found on the rule's **WHEN** side or on the WHEN side of a rule above it. |
 
 `tile:tile.literal->struct:<ActorRef>->it` stands for the rule's target, so placing it after eat is the same as placing no actor. `tile:tile.actuator->actuator.move` describes the rule's target in full.
 

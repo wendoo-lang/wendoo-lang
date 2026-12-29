@@ -2,6 +2,7 @@ declare module "wendoo" {
   interface WendooTypeMap {
     Vector2: Vector2;
     Page: Page;
+    Sound: Sound;
     ActorRef: ActorRef;
     "Vector2?": Vector2 | null;
     "ActorRef?": ActorRef | null;
@@ -27,6 +28,9 @@ declare module "wendoo" {
     readonly __brand: unique symbol;
     readonly name: string;
     readonly number: number;
+  }
+  export interface Sound {
+    name: string;
   }
   export interface ActorRef {
     readonly __brand: unique symbol;

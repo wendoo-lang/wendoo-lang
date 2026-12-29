@@ -86,6 +86,7 @@ Running costs energy: a herbivore moving forward quickly at full push spends 3.7
 ## Variations
 
 - **Flee sooner or later.** Remove `tile:tile.modifier->modifier.distance.nearby` to flee from every carnivore in sight, up to 600 pixels away, or place a second or third nearby to flee only within 70.7 or 57.7 pixels.
+- **Warn the herd.** Place a child rule under the first rule, with an empty **WHEN** side and `tile:tile.actuator->actuator.play_sound` with `tile:tile.literal->struct:<Sound>->scared` on the **DO** side. Then add a rule with `tile:tile.sensor->sensor.hear`, scared and herbivore that moves away from the sound, at priority 5. Herbivores that do not see the carnivore run too.
 - **Flee faster.** Place a second or third quickly: 337 or 353 pixels per second, at a higher energy cost.
 - **A flee page.** For a set of escape rules of their own, put them on a page of their own and go to it with `tile:tile.actuator->switch-page` when a carnivore comes close. `concept:pages` has the details.
 
@@ -93,6 +94,7 @@ Running costs energy: a herbivore moving forward quickly at full push spends 3.7
 
 `tile:tile.sensor->sensor.see`
 `tile:tile.sensor->sensor.bump`
+`tile:tile.sensor->sensor.hear`
 `tile:tile.actuator->actuator.move`
 `tile:tile.parameter->parameter.priority`
 `tile:tile.modifier->modifier.distance.nearby`

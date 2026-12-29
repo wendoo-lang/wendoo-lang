@@ -12,10 +12,10 @@ Place `tile:tile.actuator->actuator.say` on the **DO** side of a rule, with the 
 
 ## Parameters
 
-| Parameter                                 | Type     | Description                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ----------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| (anonymous)                               | `Text`   | The text to show. A number or a true/false value is converted to text, as `concept:data-types` describes. An actor, such as `tile:tile.literal->struct:<ActorRef>->me`, is converted to its kind and its id, such as `herbivore 12`, an obstacle or a wall to its kind and its number, such as `obstacle 3`, and a vector2 to its x and y, such as `(512.00, 384.00)`. Optional. Default: no text, which closes the bubble the actor is showing. |
-| `tile:tile.parameter->parameter.duration` | `Number` | How long the bubble shows, in seconds of simulation time. Optional. Default: `5`.                                                                                                                                                                                                                                                                                                                                                                |
+| Parameter                                 | Type     | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ----------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| (anonymous)                               | `Text`   | The text to show. A number or a true/false value is converted to text, as `concept:data-types` describes. An actor, such as `tile:tile.literal->struct:<ActorRef>->me`, is converted to its kind and its id, such as `herbivore 12`, an obstacle or a wall to its kind and its number, such as `obstacle 3`, a vector2 to its x and y, such as `(512.00, 384.00)`, and a sound to its name, such as `happy`. Optional. Default: no text, which closes the bubble the actor is showing. |
+| `tile:tile.parameter->parameter.duration` | `Number` | How long the bubble shows, in seconds of simulation time. Optional. Default: `5`.                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 - The text can be any value that returns text, such as a text variable or text joined with `tile:tile.op->add`.
 - `tile:tile.parameter->parameter.duration` needs a number after it: on its own, the editor reports it as a problem.
@@ -23,7 +23,7 @@ Place `tile:tile.actuator->actuator.say` on the **DO** side of a rule, with the 
 ## The Bubble
 
 - The bubble shows above the actor and moves with it. Text wider than 140 pixels wraps onto more lines.
-- An actor shows one bubble at a time.
+- An actor shows one speech bubble at a time. The small bubble with the picture of a sound, from `tile:tile.actuator->actuator.play_sound`, shows beside it.
 - The bubble closes when its duration has passed, when a `tile:tile.actuator->actuator.say` with no text or with empty text fires, and when the actor dies.
 
 ## Behavior
@@ -130,6 +130,7 @@ Place `tile:tile.actuator->actuator.say` on the **DO** side of a rule, with the 
 
 ## See Also
 
+`tile:tile.actuator->actuator.play_sound`
 `tile:tile.parameter->parameter.duration`
 `tile:tile.literal->struct:<ActorRef>->me`
 `tile:tile.var.factory->string`

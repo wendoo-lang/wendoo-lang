@@ -26,9 +26,11 @@ export const TileIds = {
     SightSideRight: "modifier.sight_side.right",
     Quickly: "modifier.quickly",
     Slowly: "modifier.slowly",
+    UntilDone: "modifier.until_done",
   } as const,
   Parameter: {
     AnonymousActorRef: "anon.ActorRef",
+    AnonymousSound: "anon.Sound",
     AnonymousVector2: "anon.Vector2",
     Duration: "parameter.duration",
     Priority: "parameter.priority",

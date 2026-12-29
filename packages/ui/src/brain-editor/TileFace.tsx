@@ -9,6 +9,7 @@ import {
   kDefaultTileHue,
   resolveTileVisual,
   tileBorderColor,
+  tileFaceKind,
   tileVisualCategory,
   valueTileCornerIconUrl,
 } from "./tile-visual-utils";
@@ -31,7 +32,7 @@ const kLitShare = 0.44;
 /** What a tile's face shows and the colors it shows it in, whatever size it is drawn at. */
 export interface TileFace {
   readonly label: string;
-  /** The art of a tile that shows no value. */
+  /** The art of a tile that shows no framed value. */
   readonly iconUrl: string;
   /**
    * The icon in the tile's top-left corner: a value tile's data type's icon,
@@ -64,7 +65,8 @@ export function tileFace(config: BrainEditorConfig, tileDef: IBrainTileDef, side
   const ground = lit ? mixColor(baseColor, "#ffffff", kLitShare) : baseColor;
 
   const category = tileVisualCategory(tileDef);
-  const showsValue = category === "value";
+  const kind = tileFaceKind(tileDef, visual);
+  const showsValue = kind === "value";
   const drawsOwnValue = showsValue && customLiteralValueNode(tileDef, config.customLiteralTypes) !== undefined;
   const resultTypeIconUrl =
     category === "accessor" ? config.dataTypeIcons.get((tileDef as BrainTileAccessorDef).fieldTypeId) : undefined;
@@ -72,11 +74,12 @@ export function tileFace(config: BrainEditorConfig, tileDef: IBrainTileDef, side
   return {
     label: visual.label,
     iconUrl,
-    cornerIconUrl: showsValue
-      ? valueTileCornerIconUrl(config.dataTypeIcons, tileDef, iconUrl)
-      : resultTypeIconUrl !== iconUrl
-        ? resultTypeIconUrl
-        : undefined,
+    cornerIconUrl:
+      kind !== "icon"
+        ? valueTileCornerIconUrl(config.dataTypeIcons, tileDef, iconUrl)
+        : resultTypeIconUrl !== iconUrl
+          ? resultTypeIconUrl
+          : undefined,
     showsValue,
     isFactory: category === "factory",
     surface: { background: ground, borderColor: tileBorderColor(baseColor) },

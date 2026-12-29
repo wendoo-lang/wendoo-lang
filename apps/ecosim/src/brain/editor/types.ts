@@ -1,8 +1,1 @@
-import type { ITileMetadata } from "@wendoo/core/app";
-
-export type TileColorDef = { when: string; do: string };
-
-export type TileVisual = ITileMetadata & {
-  colorDef?: TileColorDef;
-  iconUrl?: string;
-};
+export type { TileColorDef, TileVisual } from "@wendoo/ui/brain-editor/types";

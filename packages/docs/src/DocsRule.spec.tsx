@@ -4,14 +4,15 @@
  * palette literal of their own, and an illustrated rule card wears the rule
  * card's shadow token. Also pins when an illustrated rule stands on two lines,
  * that each line of it is as tall as the largest tile, and that a sensor is
- * drawn larger than a shaper.
+ * drawn larger than a shaper, and how a value tile is drawn whose app has it
+ * draw its own art.
  */
 
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 import { type BrainServices, type IBrainTileDef, RuleSide, RuleTriggerMode } from "@wendoo/core/brain";
 import { __test__createBrainServices, __test__mkShaperTileDef } from "@wendoo/core/brain/__test__";
-import { BrainTileSensorDef } from "@wendoo/core/brain/tiles";
+import { BrainTileLiteralDef, BrainTileSensorDef } from "@wendoo/core/brain/tiles";
 import { bag, CoreTypeIds, mkActionDescriptor, mkCallDef, NIL_VALUE } from "@wendoo/core/runtime";
 import { kActionTileSize, kStandardTileSize, kTileRowMinHeight } from "@wendoo/ui/brain-editor/tile-size";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -103,5 +104,31 @@ describe("the size a tile is drawn at", () => {
     assert.ok(sensor.includes(kActionTileSize.frame), sensor);
     const shaper = chipOf(__test__mkShaperTileDef("docs-size-shaper", { reads: "bit", produces: "bit" }));
     assert.ok(shaper.includes(kStandardTileSize.frame), shaper);
+  });
+});
+
+describe("a value tile the app has draw its art", () => {
+  const [typeIconUrl, ownIconUrl] = ["/icons/number.svg", "/icons/own.svg"];
+  const sourcesOf = (drawsArt: boolean) => {
+    const literal = new BrainTileLiteralDef(
+      CoreTypeIds.Number,
+      7,
+      { metadata: { label: "seven", iconUrl: ownIconUrl } },
+      services
+    );
+    const html = renderToStaticMarkup(
+      <DocsSidebarProvider
+        dataTypeIcons={new Map([[CoreTypeIds.Number, typeIconUrl]])}
+        resolveTileVisual={() => ({ label: "seven", iconUrl: ownIconUrl, drawsArt })}
+      >
+        <DocsTileChip tileDef={literal} side={RuleSide.When} />
+      </DocsSidebarProvider>
+    );
+    return [...html.matchAll(/ src="([^"]*)"/g)].map((match) => match[1]);
+  };
+
+  test("has its own icon and its type's in the corner, where another shows its value in a frame", () => {
+    assert.deepEqual(sourcesOf(true), [typeIconUrl, ownIconUrl]);
+    assert.deepEqual(sourcesOf(false), [typeIconUrl]);
   });
 });

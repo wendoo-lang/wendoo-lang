@@ -246,6 +246,16 @@ minimum width (`min-w-24`) the value box is 52px wide. So a node has 50px of
 height, beyond which the value box clips it rather than let it push the label
 out, and 30px of width before the tile widens toward `max-w-72` to carry it.
 
+### What a tile's visual turns on
+
+`TileVisual` (`brain-editor/types.ts`) carries two flags the host's `resolveTileVisual` sets for a tile:
+
+- `drawsArt`: a value tile draws its own icon at the size of any tile's art, with its value type's icon in the
+  corner, in place of the framed value. The editor, the dial, print and `DocsRule` of `packages/docs` all ask
+  `tileFaceKind` (`tile-visual-utils.ts`), so a new surface that draws tiles asks it too.
+- `waitsOnlyOnRequest`: an asynchronous action whose rule goes on at once unless a tile of the call says to
+  wait. A placed tile of it carries no clock badge.
+
 ### The tile picker
 
 The picker stands for as long as a position is armed, and at no other time.

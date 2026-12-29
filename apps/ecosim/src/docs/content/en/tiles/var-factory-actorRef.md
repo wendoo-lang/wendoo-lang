@@ -4,7 +4,7 @@
 
 # Create an Actor Variable
 
-Opens a dialog for naming a new actor variable, then creates the variable and places its tile where you were adding a tile. An actor variable holds one actor, such as the actor `see` found, so that the brain can keep acting on it on later frames.
+Opens a dialog for naming a new actor variable, then creates the variable and places its tile where you were adding a tile. An actor variable holds one actor, such as the actor `see` or `hear` found, so that the brain can keep acting on it on later frames.
 
 ---
 
@@ -22,7 +22,7 @@ An actor variable holds one actor: a carnivore, a herbivore or a plant. It can a
 
 To assign it an actor, place the variable on the **DO** side, then `tile:tile.op->assign`, then the actor:
 
-- `tile:tile.literal->struct:<ActorRef>->it`, the rule's target: the actor, obstacle or wall that `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump` found;
+- `tile:tile.literal->struct:<ActorRef>->it`, the rule's target: the actor, obstacle or wall that `tile:tile.sensor->sensor.see`, `tile:tile.sensor->sensor.bump` or `tile:tile.sensor->sensor.hear` found;
 - `tile:tile.literal->struct:<ActorRef>->me`, the actor running the brain;
 - another actor variable.
 

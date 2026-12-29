@@ -103,6 +103,7 @@ With no modifier, actors of every kind count, and obstacles and walls do not. At
 ## See Also
 
 `tile:tile.sensor->sensor.see`
+`tile:tile.sensor->sensor.hear`
 `tile:tile.modifier->modifier.barrier_kind.obstacle`
 `tile:tile.modifier->modifier.barrier_kind.wall`
 `tile:tile.actuator->actuator.eat`

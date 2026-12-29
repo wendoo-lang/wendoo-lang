@@ -6,10 +6,15 @@
 ## Size and Obstacles
 
 - The world is 1024 pixels wide and 768 pixels tall, with walls around its edges.
-- Obstacles, the blue-gray blocks, block movement and sight.
+- Obstacles, the blue-gray blocks, block movement and sight, but not sound.
 - `tile:tile.sensor->sensor.see` and `tile:tile.sensor->sensor.bump` find obstacles with `tile:tile.modifier->modifier.barrier_kind.obstacle` and walls with `tile:tile.modifier->modifier.barrier_kind.wall`.
 - With `tile:tile.modifier->modifier.sight_side.front`, `tile:tile.modifier->modifier.sight_side.left` or `tile:tile.modifier->modifier.sight_side.right`, `tile:tile.sensor->sensor.see` looks on one side only.
 - Pull an obstacle by a corner to turn it. The project keeps the places of its obstacles.
+
+## Sounds
+
+- A creature that plays a sound with `tile:tile.actuator->actuator.play_sound` shows the sound's picture in a small bubble beside it.
+- Other creatures hear it with `tile:tile.sensor->sensor.hear`, up to 600 pixels away, on every side and through obstacles.
 
 ## Energy
 
@@ -63,7 +68,7 @@ This switch in the **Dev Panel** draws over the world:
 - the outline of every body;
 - a grid, shaded by how many creatures are in each square;
 - an arrow on each creature, longer the harder it pushes forward;
-- a dashed line from each creature to what its `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump` found on that frame.
+- a dashed line from each creature to what its `tile:tile.sensor->sensor.see`, `tile:tile.sensor->sensor.bump` or `tile:tile.sensor->sensor.hear` found on that frame.
 
 ## At the Top Left
 

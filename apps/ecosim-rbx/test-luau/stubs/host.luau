@@ -81,6 +81,7 @@ Visuals.__index = Visuals
 
 	`speechSets` counts bubbles raised and `speechClears` counts bubbles taken
 	down; the text itself is display prose and is deliberately not recorded.
+	`sound` is the name of the sound shown, nil when there is none.
 ]]
 function Visuals.new()
 	return setmetatable({ speechSets = 0, speechClears = 0, energyUpdates = 0 }, Visuals)
@@ -92,6 +93,10 @@ function Visuals:setSpeech(text)
 	else
 		self.speechSets += 1
 	end
+end
+
+function Visuals:setSound(name)
+	self.sound = name
 end
 
 function Visuals:setEnergy(_ratio)

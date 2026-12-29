@@ -8,6 +8,7 @@ export const dataTypeIconMap = new Map<string, string>([
   [CoreTypeIds.String, `${ICON_BASE}/text.svg`],
   [EcosimTypeIds.Vector2, `${ICON_BASE}/vector2.svg`],
   [EcosimTypeIds.ActorRef, `${ICON_BASE}/actor-mask.svg`],
+  [EcosimTypeIds.Sound, `${ICON_BASE}/sound.svg`],
 ]);
 
 export const dataTypeNameMap = new Map<string, string>([
@@ -16,4 +17,5 @@ export const dataTypeNameMap = new Map<string, string>([
   [CoreTypeIds.String, "text"],
   [EcosimTypeIds.Vector2, "vector2"],
   [EcosimTypeIds.ActorRef, "actor"],
+  [EcosimTypeIds.Sound, "sound"],
 ]);

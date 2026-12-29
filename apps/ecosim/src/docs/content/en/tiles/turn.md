@@ -69,7 +69,7 @@ A frame on which the rule does not fire ends the half turn. The next frame the r
 
 ## The Target
 
-Toward and away from act on a target: the actor placed after the modifier, or, with none placed, the rule's target, the actor, obstacle or wall that `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump` found on the rule's **WHEN** side or on the WHEN side of a rule above it. `tile:tile.actuator->actuator.move` describes the rule's target in full. Away from turns away from that one target, also when `tile:tile.sensor->sensor.see` found several. When the target is an obstacle or a wall, turn aims by the point of its surface that is nearest to the actor's center.
+Toward and away from act on a target: the actor placed after the modifier, or, with none placed, the rule's target, the actor, obstacle or wall that `tile:tile.sensor->sensor.see`, `tile:tile.sensor->sensor.bump` or `tile:tile.sensor->sensor.hear` found on the rule's **WHEN** side or on the WHEN side of a rule above it. `tile:tile.actuator->actuator.move` describes the rule's target in full. Away from turns away from that one target, also when the sensor found several. When the target is an obstacle or a wall, turn aims by the point of its surface that is nearest to the actor's center.
 
 In a rule with no target, turn with toward or away from has no effect.
 

@@ -8,7 +8,7 @@ import { kLitAttribute, kTileBoxAttribute } from "./rule-elements";
 import { TileCornerIcon, TileValueFrame, tileFace } from "./TileFace";
 import type { TileBadge } from "./tile-badges";
 import { fitTileLabel, kStandardTileSize, kValueTileWidth, placedTileSize } from "./tile-size";
-import { tileAccessibleName } from "./tile-visual-utils";
+import { resolveTileVisual, tileAccessibleName } from "./tile-visual-utils";
 
 interface BrainTileProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> {
   tileDef: IBrainTileDef;
@@ -77,7 +77,10 @@ export const BrainTile = forwardRef<HTMLButtonElement, BrainTileProps>(
     const face = tileFace(editorConfig, tileDef, side, lit);
     const { label, showsValue } = face;
     const size = placed ? placedTileSize(tileDef) : kStandardTileSize;
-    const isAsyncAction = isActionTileDef(tileDef) && tileDef.action.isAsync === true;
+    const mayTakeTime =
+      isActionTileDef(tileDef) &&
+      tileDef.action.isAsync === true &&
+      resolveTileVisual(editorConfig, tileDef).waitsOnlyOnRequest !== true;
 
     useLayoutEffect(() => {
       const fit = fitTileLabel(size, measureTileLabelWidth(label), showsValue);
@@ -90,7 +93,7 @@ export const BrainTile = forwardRef<HTMLButtonElement, BrainTileProps>(
         {...{ [kTileBoxAttribute]: "" }}
         className={`relative self-end ${size.corner} transition-transform duration-100 hover:scale-105`}
       >
-        {isAsyncAction && (
+        {mayTakeTime && (
           <BrainBadge
             className={`absolute -top-1.5 -left-1.5 ${kRuleChromeLayer} flex items-center justify-center rounded-full w-6 h-6 shadow-md border pointer-events-auto bg-brain-timed border-brain-timed-ink text-brain-timed-ink`}
             message="May take time to complete"

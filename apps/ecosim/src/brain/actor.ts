@@ -9,6 +9,7 @@ import {
   type WendooBrain,
 } from "@wendoo/core/app";
 import type { EnergyGauge } from "@/game/energy-gauge";
+import type { SoundBubble } from "@/game/sound-bubble";
 import { SAY_DEFAULT_DURATION_SECONDS } from "./actions/utils";
 import { ARCHETYPES } from "./archetypes";
 import { Engine } from "./engine";
@@ -151,6 +152,7 @@ export class Actor {
   sprite: Phaser.Physics.Matter.Sprite;
   debugGraphics?: Phaser.GameObjects.Graphics; // For debug visualization
   energyGauge?: EnergyGauge; // Energy drawn under the body while the actor is hungry
+  soundBubble?: SoundBubble; // Picture of the sound the actor is making, beside its body
   readonly bumpQueue = new Set<number>(); // IDs of actors this one has bumped into
   sightQueue: SightResult[] = []; // Visible actors from the last vision check
   private chatBubble?: Phaser.GameObjects.Container;
@@ -352,6 +354,11 @@ export class Actor {
     this.bumpQueue.add(otherActorId);
   }
 
+  /** Whether a chat bubble is open above the actor. */
+  get hasChatBubble(): boolean {
+    return this.chatBubble !== undefined;
+  }
+
   /** Close the chat bubble once its simulation time is up. */
   private expireChatBubble(): void {
     if (this.chatBubble && this.engine.simTime >= this.chatBubbleExpiresAt) this.clearDisplayString();
@@ -467,6 +474,8 @@ export class Actor {
     }
     this.energyGauge?.destroy();
     this.energyGauge = undefined;
+    this.soundBubble?.destroy();
+    this.soundBubble = undefined;
     this.brain.events().removeAllListeners();
     this.brain.dispose();
   }

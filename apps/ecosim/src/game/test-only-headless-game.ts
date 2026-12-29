@@ -138,6 +138,14 @@ phaser.GameObjects.Graphics.prototype.generateTexture = function (key, width = 1
   this.scene.textures.createCanvas(key as string, width, height);
   return this;
 };
+// With no network, a loaded picture is blank at the size asked for, from the moment it is asked for.
+phaser.Loader.FileTypesManager.register(
+  "svg",
+  function (this: Phaser.Loader.LoaderPlugin, key: string, _url: string, size: { width: number; height: number }) {
+    if (!this.textureManager.exists(key)) this.textureManager.createCanvas(key, size.width, size.height);
+    return this;
+  }
+);
 const { gameConfig, SCENE_BRAIN_STATE_KEY, STORE_REGISTRY_KEY } = await import("./main");
 
 /** What the headless game opens as its project. */

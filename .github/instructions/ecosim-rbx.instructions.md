@@ -33,7 +33,8 @@ names:
 abi-ids.ts  tileids.ts  type-system.ts  engine-context.ts  brain-context.ts
 execution-context-types.ts  migrations.ts  index.ts  archetypes.ts
 movement.ts  vision.ts  sight-side.ts  barrier.ts  actor.ts  engine.ts  blip.ts
-actions/{see,bump,eat,move,turn,shoot,say,utils}.ts
+sounds.ts  voices.ts
+actions/{see,hear,bump,eat,move,turn,shoot,say,play-sound,distance,utils}.ts
 tiles/{index,literals}.ts
 ```
 
@@ -130,7 +131,9 @@ three enum conversions take a number or a text for the member it is the value of
 `suites/brain-barriers.luau` runs a brain that senses and acts on obstacles and
 walls through the compiled `barrier.ts` and `sight-side.ts`. `suites/brain-library-api.luau`
 calls the host functions user TypeScript reaches the world and the rule's target
-through. `suites/blips.luau` flies blips through the compiled `engine.ts`, past
+through. `suites/brain-sounds.luau` runs brains that play and hear sounds through the
+compiled `engine.ts`, and checks where the label of a sound stands.
+`suites/blips.luau` flies blips through the compiled `engine.ts`, past
 creatures and crates, turned ones and long frames included.
 
 Run it after **any** change to `packages/core`, and before trusting a Studio
@@ -256,7 +259,9 @@ mirror stays free of them:
 - `creature.ts` -- builds a creature part. Density is scaled by
   `mass / radius^3` so the three archetypes keep ecosim's 1:5:1 mass ratio;
   `SetNetworkOwner(undefined)` keeps physics server-authoritative.
-- `visuals.ts` -- the BillboardGui energy bar and speech bubble.
+- `visuals.ts` -- the BillboardGui energy bar, speech bubble, and sound label.
+- `sound-output.ts` -- `SoundOutput`, told when a creature's sound starts and
+  ends. A stub: it makes no audible sound.
 - `color.ts` -- `heatColor`, ported from ecosim's `src/lib/color.ts`, plus the
   packed-int to `Color3` conversion.
 - `arena.ts` -- ground, walls, crates, spawn. The crate rectangles are the

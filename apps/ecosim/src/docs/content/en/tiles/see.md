@@ -195,6 +195,7 @@ This turns the actor past many obstacles, but not past all. An obstacle that is 
 `tile:tile.modifier->modifier.distance.nearby`
 `tile:tile.modifier->modifier.distance.faraway`
 `tile:tile.sensor->sensor.bump`
+`tile:tile.sensor->sensor.hear`
 `tile:tile.actuator->actuator.move`
 `tile:tile.actuator->actuator.turn`
 `tile:tile.literal->struct:<ActorRef>->it`

@@ -42,6 +42,7 @@ import { isSightSide } from "./sight-side";
 export const EcosimTypeNames = {
   ActorRef: "ActorRef",
   Page: "Page",
+  Sound: "Sound",
   Vector2: "Vector2",
 };
 
@@ -49,6 +50,7 @@ export const EcosimTypeNames = {
 export const EcosimTypeIds = {
   ActorRef: mkTypeId(NativeType.Struct, EcosimTypeNames.ActorRef),
   Page: mkTypeId(NativeType.Struct, EcosimTypeNames.Page),
+  Sound: mkTypeId(NativeType.Struct, EcosimTypeNames.Sound),
   Vector2: mkTypeId(NativeType.Struct, EcosimTypeNames.Vector2),
 };
 
@@ -76,6 +78,11 @@ enum ActorRefField {
 enum PageField {
   Name = 0,
   Number = 1,
+}
+
+/** Field ids (also storage slots) for the `Sound` struct. */
+enum SoundField {
+  Name = 0,
 }
 
 /**
@@ -224,6 +231,32 @@ function comparePage(args: ReadonlyList<Value>, expected: boolean): Value {
   const page = leftPage ?? extractPage(right);
   const same = page && isSamePage(page, leftPage ? right : left);
   return same === undefined ? FALSE_VALUE : mkBooleanValue(same === expected);
+}
+
+// -------------------------------------------------------
+// Sound helpers
+// -------------------------------------------------------
+
+/** A `Sound` value holding `name`, the name of an entry of `SOUNDS` in `sounds.ts`. */
+export function mkSoundValue(name: string): StructValue {
+  return mkClosedStructValue(EcosimTypeIds.Sound, List.from<Value>([mkStringValue(name)]));
+}
+
+/** The name a `Sound` value holds, which need not be of a sound there is; undefined for any other value. */
+export function extractSoundName(value: Value | undefined): string | undefined {
+  return isStructValue(value) && value.typeId === EcosimTypeIds.Sound
+    ? extractStringValue(value.v?.at(SoundField.Name))
+    : undefined;
+}
+
+/**
+ * Compare the two `Sound` operands in `args` by name: whether their being the
+ * same sound is `expected`. False when either is nothing.
+ */
+function compareSound(args: ReadonlyList<Value>, expected: boolean): Value {
+  const left = extractSoundName(args.at(0));
+  const right = extractSoundName(args.at(1));
+  return left === undefined || right === undefined ? FALSE_VALUE : mkBooleanValue((left === right) === expected);
 }
 
 // -------------------------------------------------------
@@ -393,16 +426,35 @@ interface PageComparisonIds {
   readonly pagePage: EcosimFuncId;
 }
 
+/** Core's operator `op`. Throws when it is not registered. */
+function coreOperator(api: WendooModuleApi, op: string) {
+  const spec = api.brainServices.runtime.operatorTable.get(op);
+  if (!spec) {
+    throw `operator '${op}' is not registered`;
+  }
+  return spec;
+}
+
+/**
+ * Give core's comparison operator `op` its overload for two `Sound`s, true when
+ * their being the same sound is `expected`.
+ */
+function registerSoundComparison(api: WendooModuleApi, op: string, expected: boolean, fnId: EcosimFuncId): void {
+  const { Sound } = EcosimTypeIds;
+  const fn = { exec: (_ctx: ExecutionContext, args: ReadonlyList<Value>) => compareSound(args, expected) };
+  api.registerOperator({
+    spec: coreOperator(api, op),
+    overloads: [{ argTypes: [Sound, Sound], resultType: CoreTypeIds.Boolean, fnId, fn }],
+  });
+}
+
 /**
  * Give core's comparison operator `op` its overloads for a `Page` with text, a
  * number or another `Page`, true when the operands' being the same page is
  * `expected`.
  */
 function registerPageComparison(api: WendooModuleApi, op: string, expected: boolean, ids: PageComparisonIds): void {
-  const spec = api.brainServices.runtime.operatorTable.get(op);
-  if (!spec) {
-    throw `operator '${op}' is not registered`;
-  }
+  const spec = coreOperator(api, op);
   const { Page } = EcosimTypeIds;
   const { String: Text, Number: Num, Boolean: resultType } = CoreTypeIds;
   const fn = { exec: (_ctx: ExecutionContext, args: ReadonlyList<Value>) => comparePage(args, expected) };
@@ -419,7 +471,7 @@ function registerPageComparison(api: WendooModuleApi, op: string, expected: bool
 }
 
 /**
- * Registers the module's `Vector2`, `Page` and `ActorRef` types, their
+ * Registers the module's `Vector2`, `Page`, `Sound` and `ActorRef` types, their
  * conversions, comparisons and methods, and the `Context.self` field.
  *
  * @param api - The module registration API.
@@ -450,6 +502,15 @@ export function registerTypes(api: WendooModuleApi) {
       { name: "number", typeId: CoreTypeIds.Number, readOnly: true, fieldIndex: PageField.Number },
     ]),
     fieldGetter: pageFieldGetter,
+  });
+
+  api.defineType({
+    coreType: NativeType.Struct,
+    typeId: EcosimTypeIds.Sound,
+    name: EcosimTypeNames.Sound,
+    atomId: EcosimTypeAtomId.Sound,
+    fields: List.from([{ name: "name", typeId: CoreTypeIds.String, fieldIndex: SoundField.Name }]),
+    variableFactory: true,
   });
 
   api.defineType({
@@ -584,6 +645,18 @@ export function registerTypes(api: WendooModuleApi) {
     numberPage: EcosimFuncId.OpNotEqualToNumberPage,
     pagePage: EcosimFuncId.OpNotEqualToPagePage,
   });
+
+  api.registerConversion({
+    id: EcosimFuncId.ConvSoundToString,
+    fromType: EcosimTypeIds.Sound,
+    toType: CoreTypeIds.String,
+    cost: 2,
+    fn: {
+      exec: (_ctx: ExecutionContext, args: ReadonlyList<Value>) => mkStringValue(extractSoundName(args.at(0)) ?? ""),
+    },
+  });
+  registerSoundComparison(api, CoreOpId.EqualTo, true, EcosimFuncId.OpEqualToSoundSound);
+  registerSoundComparison(api, CoreOpId.NotEqualTo, false, EcosimFuncId.OpNotEqualToSoundSound);
 
   // -------------------------------------------------------
   // Vector2 methods

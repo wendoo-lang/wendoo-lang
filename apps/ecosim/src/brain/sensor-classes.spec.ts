@@ -2,10 +2,10 @@
  * The class of every sensor the ecosim module registers.
  *
  * A sensor is inline unless it declares `headOnly`
- * (`docs/specs/sensor-composition.md`). `see` and `bump` are head-only: each
- * writes rule variables that other tiles of its rule read (`see` the target
- * actor and its position, `bump` the target actor), so a second call or a
- * skipped one would leave those tiles reading another actor. The table names every sensor the module
+ * (`docs/specs/sensor-composition.md`). `see`, `bump` and `hear` are
+ * head-only: each writes the rule variables of the target, which other tiles of
+ * its rule read, so a second call or a skipped one would leave those tiles
+ * reading another actor. The table names every sensor the module
  * registers, so a sensor added without a class stated here fails it.
  * `apps/ecosim-rbx` holds its module to this one through its parity test.
  */
@@ -21,6 +21,7 @@ import { createEcosimModule } from "@/brain/index";
 const kSensorClasses: Record<string, "inline" | "head-only"> = {
   [EcosimHostActions.See.key]: "head-only",
   [EcosimHostActions.Bump.key]: "head-only",
+  [EcosimHostActions.Hear.key]: "head-only",
 };
 
 describe("the class of every sensor the ecosim module registers", () => {

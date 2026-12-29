@@ -256,6 +256,13 @@ const target = getRuleTarget(ctx);
 - Sides of sight: `brain/sight-side.ts` alone says where in front, left and right begin and end. An actor
   lies on one side; a barrier on every side its shape reaches. `nearestPointOn` in `brain/barrier.ts` asks it
   for user code
+- Sounds: `brain/sounds.ts` is the one place a sound's notes and length are stated; add a sound at its end, with an
+  icon `sound_<name>.svg`, and never rename or remove one. The drawing is centered in its square and fits a circle
+  about as wide as the square, since the sound bubble shows it in one. `Engine.playSound` and
+  `Engine.audibleVoices` keep who is making which in simulation time, and nothing a brain does depends on whether a
+  sound is audible
+- Nearby and far away: `brain/actions/distance.ts` holds the call-spec part, the limits and the choice of the nearest
+  that `see` and `hear` share. The Detect library states the same limits for itself
 - Library API: what user TypeScript reaches is registered in `brain/type-system.ts`, `engine-context.ts` and
   `brain-context.ts`; run `npm run generate:ambient` after changing it, and describe it in `docs/specs/apps/ecosystem-sim.md`
   ("Library API"). A sensor sets its target through `setRuleTarget` / `clearRuleTarget`, and a library through

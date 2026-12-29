@@ -11,6 +11,7 @@ import type { MoverConfig } from "./movement";
 import { drawMovementIntent } from "./movement";
 import { type ScoreSnapshot, ScoreTracker } from "./score";
 import type { SightSide } from "./sight-side";
+import type { SoundDef } from "./sounds";
 import { SpatialGrid } from "./spatial-grid";
 import {
   type BarrierSighting,
@@ -20,6 +21,7 @@ import {
   refreshObstaclesFromBodies,
   type SightResult,
 } from "./vision";
+import { type Voice, Voices } from "./voices";
 import { WORLD_HEIGHT, WORLD_WIDTH } from "./world-definition";
 
 export class Engine {
@@ -102,6 +104,9 @@ export class Engine {
 
   /** Active blip projectiles. */
   private blipPool!: BlipPool;
+
+  /** The sounds the actors are making, timed by the simulation. */
+  private readonly voices = new Voices();
 
   /**
    * Matter world carrying this engine's physics-step listener. Set by
@@ -195,6 +200,8 @@ export class Engine {
     this.matterWorld?.off("afterupdate", this.onAfterPhysicsUpdate, this);
     this.matterWorld = undefined;
 
+    this.voices.silenceAll();
+
     // Clean up blips
     this.blipPool.destroyAll();
 
@@ -223,8 +230,8 @@ export class Engine {
   }
 
   /**
-   * Advance the gameplay by one tick: actors sense, think and steer, the dead
-   * are removed and replaced, and blips expire. Call exactly once ahead of
+   * Advance the gameplay by one tick: sounds that are over end, actors sense,
+   * think and steer, the dead are removed and replaced, and blips expire. Call exactly once ahead of
    * each physics step, so each force an actor applies acts for one step.
    *
    * @param time - Clock time in ms, handed to the actors.
@@ -233,6 +240,9 @@ export class Engine {
   tick(time: number, dt: number) {
     if (this._isShutdown) return;
     this.store.flushPendingBrainRebuilds();
+
+    // Ahead of every brain, so that all of them find the same sounds playing.
+    this.voices.endDue(this.simTime);
 
     // Refresh obstacle AABBs from live Matter bodies. Obstacles are
     // dynamic (draggable) so their position/rotation can change every
@@ -316,6 +326,7 @@ export class Engine {
       archetype: actor.archetype,
       at: this.simTime + delay,
     });
+    this.voices.silence(actor);
     this.world.remove(actor);
     actor.sprite.destroy();
     actor.destroy();
@@ -339,6 +350,17 @@ export class Engine {
   updateEnergyGauges(delta: number): void {
     for (const { energyGauge, sprite, energyRatio } of this.world.entities) {
       energyGauge?.update(sprite.x, sprite.y, energyRatio, delta);
+    }
+  }
+
+  /**
+   * Put a bubble with the picture of its sound beside every actor that is
+   * making one, and hide the others'. Call once per rendered frame.
+   */
+  placeSoundBubbles(): void {
+    for (const actor of this.world.entities) {
+      const { sprite, soundBubble, hasChatBubble } = actor;
+      soundBubble?.update(sprite.x, sprite.y, this.voices.of(actor)?.sound, hasChatBubble);
     }
   }
 
@@ -586,6 +608,33 @@ export class Engine {
 
   randomPosition(): Vector2 {
     return this.scene.randomPositionWithinBounds();
+  }
+
+  // -- Sounds ---------------------------------------------------------
+
+  /**
+   * Have `actor` make `sound`, for as long in simulation time as its notes
+   * last. Returns false, and changes nothing, while it is making one already.
+   *
+   * @param onEnd - Called ahead of the first tick after the sound has ended;
+   *   never when the actor dies or the engine shuts down before that.
+   */
+  playSound(actor: Actor, sound: SoundDef, onEnd?: () => void): boolean {
+    return this.voices.start({
+      actor,
+      sound,
+      startTick: this.tickCount,
+      endsAt: this.simTime + sound.ms,
+      onEnd,
+    });
+  }
+
+  /**
+   * The sounds an actor can hear in this tick: those playing that started in an
+   * earlier one. All actors get the same, in whatever order they think.
+   */
+  audibleVoices(): Voice[] {
+    return [...this.voices.playing()].filter(({ startTick }) => startTick < this.tickCount);
   }
 
   // -- Blip management ------------------------------------------------

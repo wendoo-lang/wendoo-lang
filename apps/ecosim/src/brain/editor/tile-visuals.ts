@@ -19,6 +19,7 @@ import {
   mkShaperTileId,
   mkVariableFactoryTileId,
 } from "@wendoo/core/app";
+import { EcosimHostActions } from "@/brain/abi-ids";
 import { ICON_BASE } from "@/brain/icon-base";
 import { EcosimTypeIds } from "@/brain/type-system";
 import type { TileVisual } from "./types";
@@ -53,6 +54,7 @@ export const tileVisuals = new Map<string, Partial<TileVisual>>([
   [mkVariableFactoryTileId(CoreVariableFactoryId.String), { iconUrl: `${ICON_BASE}/text.svg` }],
   [mkVariableFactoryTileId(EcosimTypeIds.Vector2), { label: "create a vector2 variable", iconUrl: `${ICON_BASE}/vector2.svg` }],
   [mkVariableFactoryTileId(EcosimTypeIds.ActorRef), { label: "create an actor variable", iconUrl: `${ICON_BASE}/actor-mask.svg` }],
+  [mkVariableFactoryTileId(EcosimTypeIds.Sound), { label: "create a sound variable", iconUrl: `${ICON_BASE}/sound.svg` }],
   // Literal Factories
   [mkLiteralFactoryTileId(CoreLiteralFactoryId.Number), { iconUrl: `${ICON_BASE}/number.svg` }],
   [mkLiteralFactoryTileId(CoreLiteralFactoryId.String), { iconUrl: `${ICON_BASE}/text.svg` }],
@@ -93,6 +95,7 @@ export const tileVisuals = new Map<string, Partial<TileVisual>>([
   // Actuators
   [mkActuatorTileId(CoreHostActions.SwitchPage.key), { iconUrl: `${ICON_BASE}/switch_page.svg` }],
   [mkActuatorTileId(CoreHostActions.RestartPage.key), { iconUrl: `${ICON_BASE}/restart-page.svg` }],
+  [mkActuatorTileId(EcosimHostActions.PlaySound.key), { iconUrl: `${ICON_BASE}/play_sound.svg`, waitsOnlyOnRequest: true }],
   // Field Accessors
   [mkAccessorTileId(EcosimTypeIds.Vector2, "x"), { iconUrl: `${ICON_BASE}/vector2_x.svg` }],
   [mkAccessorTileId(EcosimTypeIds.Vector2, "y"), { iconUrl: `${ICON_BASE}/vector2_y.svg` }],

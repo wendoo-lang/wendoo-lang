@@ -27,6 +27,12 @@ export const appTileDocs: readonly AppTileDocMeta[] = [
     category: "Sensors",
     contentKey: "bump",
   },
+  {
+    tileId: "tile.sensor->sensor.hear",
+    tags: ["sound", "listen", "noise", "target"],
+    category: "Sensors",
+    contentKey: "hear",
+  },
 
   // -- Actuators -------------------------------------------------------------
   {
@@ -58,6 +64,12 @@ export const appTileDocs: readonly AppTileDocMeta[] = [
     tags: ["blip", "projectile", "energy"],
     category: "Actuators",
     contentKey: "shoot",
+  },
+  {
+    tileId: "tile.actuator->actuator.play_sound",
+    tags: ["sound", "noise", "call", "emotion"],
+    category: "Actuators",
+    contentKey: "play-sound",
   },
 
   // -- Outputs ---------------------------------------------------------------
@@ -103,13 +115,13 @@ export const appTileDocs: readonly AppTileDocMeta[] = [
   // -- Parameters & Modifiers: distance modifiers ----------------------------
   {
     tileId: "tile.modifier->modifier.distance.nearby",
-    tags: ["distance", "range", "see"],
+    tags: ["distance", "range", "see", "hear"],
     category: "Parameters & Modifiers",
     contentKey: "modifier-nearby",
   },
   {
     tileId: "tile.modifier->modifier.distance.faraway",
-    tags: ["distance", "range", "see"],
+    tags: ["distance", "range", "see", "hear"],
     category: "Parameters & Modifiers",
     contentKey: "modifier-faraway",
   },
@@ -154,6 +166,14 @@ export const appTileDocs: readonly AppTileDocMeta[] = [
     contentKey: "parameter-rate",
   },
 
+  // -- Parameters & Modifiers: sound modifiers -------------------------------
+  {
+    tileId: "tile.modifier->modifier.until_done",
+    tags: ["wait", "sound", "sequence", "then", "play sound"],
+    category: "Parameters & Modifiers",
+    contentKey: "modifier-until-done",
+  },
+
   // -- Variables: app-type variable factories --------------------------------
   {
     tileId: "tile.var.factory->struct:<Vector2>",
@@ -166,6 +186,12 @@ export const appTileDocs: readonly AppTileDocMeta[] = [
     tags: ["variable", "actor", "remember", "target"],
     category: "Variables",
     contentKey: "var-factory-actorRef",
+  },
+  {
+    tileId: "tile.var.factory->struct:<Sound>",
+    tags: ["variable", "sound", "play sound", "hear"],
+    category: "Variables",
+    contentKey: "var-factory-sound",
   },
 
   // -- Accessors: Vector2 fields ---------------------------------------------
@@ -220,6 +246,104 @@ export const appTileDocs: readonly AppTileDocMeta[] = [
     tags: ["actor", "target", "see", "bump"],
     category: "Literals",
     contentKey: "literal-it",
+  },
+
+  // -- Literals: sounds ------------------------------------------------------
+  {
+    tileId: "tile.literal->struct:<Sound>->happy",
+    tags: ["sound", "feeling", "joy"],
+    category: "Literals",
+    contentKey: "literal-sound-happy",
+  },
+  {
+    tileId: "tile.literal->struct:<Sound>->sad",
+    tags: ["sound", "feeling", "sorrow"],
+    category: "Literals",
+    contentKey: "literal-sound-sad",
+  },
+  {
+    tileId: "tile.literal->struct:<Sound>->angry",
+    tags: ["sound", "feeling", "anger", "threat"],
+    category: "Literals",
+    contentKey: "literal-sound-angry",
+  },
+  {
+    tileId: "tile.literal->struct:<Sound>->scared",
+    tags: ["sound", "feeling", "fear", "danger"],
+    category: "Literals",
+    contentKey: "literal-sound-scared",
+  },
+  {
+    tileId: "tile.literal->struct:<Sound>->surprise",
+    tags: ["sound", "feeling", "gasp"],
+    category: "Literals",
+    contentKey: "literal-sound-surprise",
+  },
+  {
+    tileId: "tile.literal->struct:<Sound>->bored",
+    tags: ["sound", "feeling", "yawn", "waiting"],
+    category: "Literals",
+    contentKey: "literal-sound-bored",
+  },
+  {
+    tileId: "tile.literal->struct:<Sound>->hello",
+    tags: ["sound", "talking", "greeting"],
+    category: "Literals",
+    contentKey: "literal-sound-hello",
+  },
+  {
+    tileId: "tile.literal->struct:<Sound>->goodbye",
+    tags: ["sound", "talking", "farewell"],
+    category: "Literals",
+    contentKey: "literal-sound-goodbye",
+  },
+  {
+    tileId: "tile.literal->struct:<Sound>->laugh",
+    tags: ["sound", "talking", "funny"],
+    category: "Literals",
+    contentKey: "literal-sound-laugh",
+  },
+  {
+    tileId: "tile.literal->struct:<Sound>->win",
+    tags: ["sound", "event", "success"],
+    category: "Literals",
+    contentKey: "literal-sound-win",
+  },
+  {
+    tileId: "tile.literal->struct:<Sound>->lose",
+    tags: ["sound", "event", "failure"],
+    category: "Literals",
+    contentKey: "literal-sound-lose",
+  },
+  {
+    tileId: "tile.literal->struct:<Sound>->yum",
+    tags: ["sound", "event", "food", "eat"],
+    category: "Literals",
+    contentKey: "literal-sound-yum",
+  },
+  {
+    tileId: "tile.literal->struct:<Sound>->ouch",
+    tags: ["sound", "event", "pain", "hit"],
+    category: "Literals",
+    contentKey: "literal-sound-ouch",
+  },
+  {
+    tileId: "tile.literal->struct:<Sound>->zoom",
+    tags: ["sound", "motion", "fast"],
+    category: "Literals",
+    contentKey: "literal-sound-zoom",
+  },
+  {
+    tileId: "tile.literal->struct:<Sound>->soar",
+    tags: ["sound", "motion", "fly"],
+    category: "Literals",
+    contentKey: "literal-sound-soar",
+  },
+  {
+    tileId: "tile.literal->struct:<Sound>->sparkle",
+    tags: ["sound", "motion", "magic"],
+    category: "Literals",
+    contentKey: "literal-sound-sparkle",
   },
 ] as const;
 

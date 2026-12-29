@@ -250,6 +250,8 @@ function M.newDataModel()
 			Vector3 = roblox.Vector3,
 			CFrame = roblox.CFrame,
 			Color3 = roblox.Color3,
+			UDim = roblox.UDim,
+			UDim2 = roblox.UDim2,
 			Enum = roblox.Enum,
 			Instance = roblox.Instance,
 			DateTime = {

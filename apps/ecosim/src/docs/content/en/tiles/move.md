@@ -59,11 +59,12 @@ Toward, away from and avoid act on a target. With an actor placed after the modi
 
 - the actor, obstacle or wall that `tile:tile.sensor->sensor.see` on the rule's **WHEN** side found: the nearest one that its modifiers allowed;
 - the actor, obstacle or wall that `tile:tile.sensor->sensor.bump` on the rule's WHEN side is touching;
-- in a child rule whose WHEN side holds neither, the target of its parent rule, or of the nearest rule above it that has one.
+- the actor playing the sound that `tile:tile.sensor->sensor.hear` on the rule's WHEN side heard: the nearest one that its modifiers allowed;
+- in a child rule whose WHEN side holds none of them, the target of its parent rule, or of the nearest rule above it that has one.
 
-In a rule with no `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump` on its WHEN side or above it, there is no target, and move with toward, away from or avoid has no effect. On a frame where the see or bump that sets the rule's target returns false, there is no target either, even if the sensor found something on the frame before; that matters in a rule that fires while its sensor returns false, such as one whose WHEN side is `tile:tile.op->not` followed by see. `tile:tile.literal->struct:<ActorRef>->it`, placed after the modifier, stands for the rule's target; the editor reports it as a problem in a rule with no target.
+In a rule with no `tile:tile.sensor->sensor.see`, `tile:tile.sensor->sensor.bump` or `tile:tile.sensor->sensor.hear` on its WHEN side or above it, there is no target, and move with toward, away from or avoid has no effect. On a frame where the see, bump or hear that sets the rule's target returns false, there is no target either, even if the sensor found something on the frame before; that matters in a rule that fires while its sensor returns false, such as one whose WHEN side is `tile:tile.op->not` followed by see. `tile:tile.literal->struct:<ActorRef>->it`, placed after the modifier, stands for the rule's target; the editor reports it as a problem in a rule with no target.
 
-**Away from with `see` and no actor placed** moves away from the point midway between the two nearest actors, obstacles or walls that `tile:tile.sensor->sensor.see` found, of those that its modifiers allowed, or from the one it found when it found only one. With `tile:tile.sensor->sensor.bump`, or with an actor placed after it, including `tile:tile.literal->struct:<ActorRef>->it`, it moves away from that one target.
+**Away from with `see` or `hear` and no actor placed** moves away from the point midway between the two nearest actors, obstacles or walls that the sensor found, of those that its modifiers allowed, or from the one it found when it found only one. With `tile:tile.sensor->sensor.bump`, or with an actor placed after it, including `tile:tile.literal->struct:<ActorRef>->it`, it moves away from that one target.
 
 **An obstacle or a wall** is large, so move acts on the point of its surface that is nearest to the actor's center. Toward heads for that point, away from heads straight away from it, and avoid measures its 120 and 40 pixels to it. As the actor moves along an obstacle, that point moves along with it.
 
@@ -90,7 +91,7 @@ To make one move win over another, set its priority much higher.
 
 ## Behavior
 
-- Move acts only on frames its rule fires, and finishes on that frame. To keep the actor moving, its rule has to fire on every frame.
+- Move acts only on frames its rule fires, and finishes on that frame. To keep the actor moving, its rule has to fire on every frame. A rule waiting for a sound with `tile:tile.modifier->modifier.until_done` does not fire meanwhile.
 - **Energy.** Moving costs energy, in proportion to how hard the actor pushes forward. Moving straight ahead costs a carnivore 1 energy per second and a herbivore 2.5 energy per second, multiplied by 1.5, 2 or 2.5 for one, two or three quickly, and by 1/2, 1/3 or 1/4 for one, two or three slowly. That is on top of the energy every carnivore loses (4 per second) and every herbivore loses (1 per second) whether it moves or not. An actor whose energy reaches 0 dies.
 - If the actor placed after the modifier is a value that is **nothing**, which means there is no value at all, such as an actor variable holding nothing or an actor that has died, move does not act on that frame. If the priority is nothing, move does not act either. `concept:nothing` has the details.
 
@@ -168,4 +169,5 @@ To make one move win over another, set its priority much higher.
 `tile:tile.parameter->parameter.priority`
 `tile:tile.sensor->sensor.see`
 `tile:tile.sensor->sensor.bump`
+`tile:tile.sensor->sensor.hear`
 `tile:tile.literal->struct:<ActorRef>->it`

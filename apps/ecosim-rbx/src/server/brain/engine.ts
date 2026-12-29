@@ -5,6 +5,7 @@ import plantBrainJson from "shared/brains/default-plant.json";
 import { packedToColor3 } from "../world/color";
 import { spawnCreature } from "../world/creature";
 import { MS_PER_SIM_STEP, pixelsToStuds, SIM_WORLD_HEIGHT, SIM_WORLD_WIDTH, simToWorld } from "../world/scale";
+import { SoundOutput } from "../world/sound-output";
 import { Actor, type Archetype } from "./actor";
 import { ARCHETYPE_NAMES, ARCHETYPES, actorBodyRadius, createArchetypeFallbackBrain } from "./archetypes";
 import { Barrier, type BarrierKind, obstacleBarriers, type Referent, wallBarriers } from "./barrier";
@@ -12,6 +13,7 @@ import { BLIP_DAMAGE, BLIP_RADIUS, BLIP_SPEED, type Blip, BlipPool } from "./bli
 import { ECOSIM_RBX_NAMESPACE, MAX_SPAWNS_PER_TICK } from "./engine-constants";
 import type { MoverConfig } from "./movement";
 import type { SightSide } from "./sight-side";
+import type { SoundDef } from "./sounds";
 import {
   type BarrierSighting,
   type Obstacle,
@@ -21,6 +23,7 @@ import {
   queryVisibleBarriers,
   type SightResult,
 } from "./vision";
+import { type Voice, Voices } from "./voices";
 
 /** Height (studs) blips fly at above the arena floor. */
 const BLIP_HEIGHT_STUDS = 1;
@@ -102,6 +105,12 @@ export class Engine {
 
   private readonly blipPool = new BlipPool();
 
+  /** The sounds the actors are making, timed by the simulation. */
+  private readonly voices = new Voices();
+
+  /** Told when an actor's sound starts and when it ends. */
+  private readonly soundOutput = new SoundOutput();
+
   /**
    * @param env - Environment whose modules supply the brain ABI.
    * @param obstacles - Static obstacle rectangles in simulation pixels.
@@ -165,13 +174,17 @@ export class Engine {
   }
 
   /**
-   * Advance the simulation by one frame: physics components, actor gameplay,
-   * deaths and respawns, energy visuals, and projectiles.
+   * Advance the simulation by one frame: sounds that are over end, then
+   * physics components, actor gameplay, deaths and respawns, energy visuals,
+   * and projectiles.
    *
    * @param time - Simulation time in ms.
    * @param dt - Elapsed simulation time in ms.
    */
   tick(time: number, dt: number) {
+    // Ahead of every brain, so that all of them find the same sounds playing.
+    this.endDueSounds();
+
     // Refresh every facade from its part so the whole frame sees one snapshot
     // of positions and velocities, including any shove a player applied.
     for (const actor of this.actorList) {
@@ -264,6 +277,7 @@ export class Engine {
     if (archetypeIndex >= 0) archetypeList.remove(archetypeIndex);
     this.actorsById.delete(actor.actorId);
 
+    if (this.voices.silence(actor)) this.soundEnded(actor);
     actor.sprite.destroy();
     actor.destroy();
   }
@@ -421,6 +435,52 @@ export class Engine {
       SPAWN_MARGIN_PX + math.random() * (SIM_WORLD_WIDTH - SPAWN_MARGIN_PX * 2),
       SPAWN_MARGIN_PX + math.random() * (SIM_WORLD_HEIGHT - SPAWN_MARGIN_PX * 2)
     );
+  }
+
+  // -- Sounds ---------------------------------------------------------
+
+  /**
+   * Have `actor` make `sound`, for its length in simulation time. Returns
+   * false, and changes nothing, while it is making one already.
+   *
+   * @param actor - The creature that makes the sound.
+   * @param sound - The sound to make.
+   * @param onEnd - Called ahead of the first tick after the sound has ended;
+   *   never when the actor dies before that.
+   */
+  playSound(actor: Actor, sound: SoundDef, onEnd?: () => void): boolean {
+    const started = this.voices.start({
+      actor,
+      sound,
+      startTick: this.tickCount,
+      endsAt: this.simTime + sound.ms,
+      onEnd,
+    });
+    if (started) {
+      actor.visuals.setSound(sound.name);
+      this.soundOutput.started(actor, sound);
+    }
+    return started;
+  }
+
+  /**
+   * The sounds an actor can hear in this tick: those playing that started in an
+   * earlier one. All actors get the same, in whatever order they think.
+   */
+  audibleVoices(): readonly Voice[] {
+    return this.voices.playing().filter(({ startTick }) => startTick < this.tickCount);
+  }
+
+  private endDueSounds(): void {
+    for (const { actor, onEnd } of this.voices.takeDue(this.simTime)) {
+      this.soundEnded(actor);
+      onEnd?.();
+    }
+  }
+
+  private soundEnded(actor: Actor): void {
+    actor.visuals.setSound(undefined);
+    this.soundOutput.ended(actor);
   }
 
   // -- Blip management ------------------------------------------------

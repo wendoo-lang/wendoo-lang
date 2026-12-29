@@ -16,10 +16,11 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { BrainTileKind, IBrainTileDef } from "@wendoo/core/app";
-import { CoreTypeIds, coreModule, createWendooEnvironment, mkPageTileId } from "@wendoo/core/app";
+import { CoreTypeIds, coreModule, createWendooEnvironment, mkActuatorTileId, mkPageTileId } from "@wendoo/core/app";
 import { isLiteralFactoryTileId, isVariableFactoryTileId } from "@wendoo/core/brain";
 import {
   type BrainTileFactoryDef,
+  type BrainTileLiteralDef,
   BrainTileMissingDef,
   BrainTilePageDef,
   type BrainTileParameterDef,
@@ -28,10 +29,12 @@ import {
   tileLabel,
 } from "@wendoo/core/brain/tiles";
 import { createDefaultLocalizer } from "@wendoo/core/localization";
-import { resolveTileVisualFrom } from "@wendoo/ui/brain-editor/tile-visual-utils";
+import { resolveTileVisualFrom, tileFaceKind } from "@wendoo/ui/brain-editor/tile-visual-utils";
+import { EcosimHostActions } from "../abi-ids";
 import { ARCHETYPE_NAMES } from "../archetypes";
 import { ICON_BASE } from "../icon-base";
 import { createEcosimModule } from "../index";
+import { EcosimTypeIds } from "../type-system";
 import { dataTypeIconMap } from "./data-type-icons";
 import { tileVisuals } from "./tile-visuals";
 import { genVisualForTile } from "./visual-provider";
@@ -300,6 +303,21 @@ describe("ecosim tile icons", () => {
       })
       .map((tile) => tile.key);
     assert.deepEqual(withoutArt, [], `tiles without art: ${withoutArt.join(", ")}`);
+  });
+
+  test("a sound is drawn as a picture of its own, and every other value in a frame", () => {
+    const literals = shownTiles().filter(({ tileDef }) => tileDef.kind === "literal");
+    const isSound = ({ tileDef }: ShownTile) => (tileDef as BrainTileLiteralDef).valueType === EcosimTypeIds.Sound;
+    const drawnAsArt = ({ tileDef }: ShownTile) => tileFaceKind(tileDef, genVisualForTile(tileDef)) === "value-art";
+    const pictures = literals.filter(isSound).map(({ tileDef }) => genVisualForTile(tileDef).iconUrl);
+    assert.ok(pictures.length > 0);
+    assert.equal(new Set(pictures).size, pictures.length);
+    assert.deepEqual(literals.filter(drawnAsArt), literals.filter(isSound));
+  });
+
+  test("play sound carries no clock badge, since its rule goes on at once", () => {
+    const [playSound] = shownTiles().filter(({ key }) => key === mkActuatorTileId(EcosimHostActions.PlaySound.key));
+    assert.equal(genVisualForTile(playSound!.tileDef).waitsOnlyOnRequest, true);
   });
 
   test("a missing tile draws the question mark, which the icon folder holds, without a no-icon warning", (t) => {

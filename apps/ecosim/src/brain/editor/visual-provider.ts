@@ -8,6 +8,7 @@ import type {
 } from "@wendoo/core/app";
 import { getCatalogFallbackLabel } from "@wendoo/core/app";
 import { ICON_BASE } from "../icon-base";
+import { EcosimTypeIds } from "../type-system";
 import { dataTypeIconMap } from "./data-type-icons";
 import { tileVisuals } from "./tile-visuals";
 import type { TileColorDef, TileVisual } from "./types";
@@ -99,6 +100,9 @@ export function genVisualForTile(tileDef: IBrainTileDef): TileVisual {
       const litTileDef = tileDef as BrainTileLiteralDef;
       if (!vis.iconUrl) {
         vis.iconUrl = dataTypeIconMap.get(litTileDef.valueType);
+      }
+      if (litTileDef.valueType === EcosimTypeIds.Sound) {
+        vis.drawsArt = true;
       }
       break;
     }

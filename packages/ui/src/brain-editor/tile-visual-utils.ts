@@ -30,7 +30,8 @@ export function tileBorderColor(baseColor: string): string {
 /**
  * How a tile renders, derived from its kind:
  *
- * - "value" -- shows its value in a boxed value field (literal, variable, output)
+ * - "value" -- shows its value in a boxed value field, or its own icon where its
+ *   visual says so (`TileVisual.drawsArt`) (literal, variable, output)
  * - "accessor" -- an icon whose corner carries its result data type's icon (accessor)
  * - "action" -- an icon that may carry the async-completion badge (sensor, actuator, shaper)
  * - "parameter" -- an icon with a data-type badge (parameter)
@@ -61,6 +62,16 @@ export const tileVisualCategoryByKind: Record<BrainTileKind, TileVisualCategory>
 /** The {@link TileVisualCategory} of a tile, keyed by its kind. */
 export function tileVisualCategory(tileDef: IBrainTileDef): TileVisualCategory {
   return tileVisualCategoryByKind[tileDef.kind];
+}
+
+/**
+ * What `tileDef`, whose visual is `visual`, draws above its label: the framed
+ * value it stands for, that value tile's own icon as art, or, for a tile
+ * standing for no value, its icon.
+ */
+export function tileFaceKind(tileDef: IBrainTileDef, visual: TileVisual | undefined): "value" | "value-art" | "icon" {
+  if (tileVisualCategory(tileDef) !== "value") return "icon";
+  return visual?.drawsArt === true ? "value-art" : "value";
 }
 
 /** The type of the value a value tile stands for: a literal's value type, a variable's type, an output's type. */

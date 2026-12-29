@@ -7,17 +7,17 @@
 
 # Nearby
 
-Makes `see` count only what is within 100 pixels, and ignore everything farther away. Two nearby tiles shorten the distance to 70.7 pixels, and three to 57.7 pixels.
+Makes `see` or `hear` count only what is within 100 pixels, and ignore everything farther away. Two nearby tiles shorten the distance to 70.7 pixels, and three to 57.7 pixels.
 
 ---
 
-Place `tile:tile.modifier->modifier.distance.nearby` after `tile:tile.sensor->sensor.see`. No other built-in tile takes it. Up to three can be placed after one `tile:tile.sensor->sensor.see`, and it cannot be combined with `tile:tile.modifier->modifier.distance.faraway`: the editor reports a fourth nearby, or nearby and far away together, as a problem.
+Place `tile:tile.modifier->modifier.distance.nearby` after `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.hear`. No other built-in tile takes it. Up to three can be placed after one sensor, and it cannot be combined with `tile:tile.modifier->modifier.distance.faraway`: the editor reports a fourth nearby, or nearby and far away together, as a problem.
 
-The distance is measured from the actor's center to the other actor's center. With `tile:tile.modifier->modifier.barrier_kind.obstacle` or `tile:tile.modifier->modifier.barrier_kind.wall`, it is measured from the actor's center to the nearest point of the obstacle's or wall's surface. With `tile:tile.modifier->modifier.sight_side.front`, `tile:tile.modifier->modifier.sight_side.left` or `tile:tile.modifier->modifier.sight_side.right` as well, it is measured to the nearest point of the part on that side.
+The distance is measured from the actor's center to the other actor's center, which after `tile:tile.sensor->sensor.hear` is the actor playing the sound. After `tile:tile.sensor->sensor.see`, with `tile:tile.modifier->modifier.barrier_kind.obstacle` or `tile:tile.modifier->modifier.barrier_kind.wall`, it is measured from the actor's center to the nearest point of the obstacle's or wall's surface. With `tile:tile.modifier->modifier.sight_side.front`, `tile:tile.modifier->modifier.sight_side.left` or `tile:tile.modifier->modifier.sight_side.right` as well, it is measured to the nearest point of the part on that side.
 
 ## It Is a Cutoff
 
-Nearby does not mean "the closest one". It removes everything farther than the distance from what counts. When nothing that counts is within the distance, `tile:tile.sensor->sensor.see` returns false. If the nearest carnivore is 150 pixels away, `tile:tile.sensor->sensor.see` with carnivore and nearby returns false, because no carnivore is within 100 pixels.
+Nearby does not mean "the closest one". It removes everything farther than the distance from what counts. When nothing that counts is within the distance, the sensor returns false. If the nearest carnivore is 150 pixels away, `tile:tile.sensor->sensor.see` with carnivore and nearby returns false, because no carnivore is within 100 pixels.
 
 Among those within the distance, the target is the nearest one.
 
@@ -59,5 +59,6 @@ A second nearby does not halve 100 pixels to 50. The distance is 100 pixels divi
 
 `tile:tile.modifier->modifier.distance.faraway`
 `tile:tile.sensor->sensor.see`
+`tile:tile.sensor->sensor.hear`
 `tile:tile.actuator->actuator.move`
 `tile:tile.actuator->actuator.eat`

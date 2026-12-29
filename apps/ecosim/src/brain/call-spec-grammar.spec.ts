@@ -73,13 +73,15 @@ const OUTSIDE_EXACT_CLASS: readonly string[] = [];
  * reference, which no conversion reaches from a number, and `rate` ends that
  * value, so type checking reports a mismatch no later tile mends and the
  * picker offers nothing, where the comparison reads `rate`'s value open and
- * the call complete.
+ * the call complete. In `play sound` a number fills the optional bare sound in
+ * the same way, and `until done` ends it.
  */
 const CLOSED_VALUE_ENTRIES: readonly string[] = [
   "tile.actuator->actuator.shoot | picker-alone | withholds | [1 parameter.rate] | 1",
   "tile.actuator->actuator.shoot | picker-alone | withholds | [1 parameter.rate] | <ActorRef>",
   "tile.actuator->actuator.shoot | picker-alone | incomplete | [1 parameter.rate 1]",
   "tile.actuator->actuator.shoot | picker-alone | incomplete | [1 parameter.rate <ActorRef>]",
+  "tile.actuator->actuator.play_sound | picker-alone | incomplete | [1 modifier.until_done]",
 ];
 
 /**
@@ -89,7 +91,8 @@ const CLOSED_VALUE_ENTRIES: readonly string[] = [
  * ends the prefix fills the actor reference, which no conversion reaches from
  * a number and no operator reads a number to, so the picker offers nothing
  * after it, where the comparison reads the call complete and, where the prefix
- * has not filled it, `rate` open.
+ * has not filled it, `rate` open. `play sound` and `hear` take an optional bare
+ * sound beside optional modifiers, and a number fills that sound in the same way.
  */
 const WAITING_VALUE_ENTRIES: readonly string[] = [
   "tile.actuator->actuator.eat | picker-alone | incomplete | [1]",
@@ -97,6 +100,15 @@ const WAITING_VALUE_ENTRIES: readonly string[] = [
   "tile.actuator->actuator.shoot | picker-alone | withholds | [1] | parameter.rate",
   "tile.actuator->actuator.shoot | picker-alone | incomplete | [parameter.rate 1 1]",
   "tile.actuator->actuator.shoot | picker-alone | incomplete | [parameter.rate <ActorRef> 1]",
+  "tile.actuator->actuator.play_sound | picker-alone | incomplete | [1]",
+  "tile.actuator->actuator.play_sound | picker-alone | withholds | [1] | modifier.until_done",
+  "tile.actuator->actuator.play_sound | picker-alone | incomplete | [modifier.until_done 1]",
+  "tile.sensor->sensor.hear | picker-alone | incomplete | [1]",
+  "tile.sensor->sensor.hear | picker-alone | withholds | [1] | modifier.actor_kind.carnivore",
+  "tile.sensor->sensor.hear | picker-alone | withholds | [1] | modifier.actor_kind.herbivore",
+  "tile.sensor->sensor.hear | picker-alone | withholds | [1] | modifier.actor_kind.plant",
+  "tile.sensor->sensor.hear | picker-alone | withholds | [1] | modifier.distance.nearby",
+  "tile.sensor->sensor.hear | picker-alone | withholds | [1] | modifier.distance.faraway",
 ];
 
 /**

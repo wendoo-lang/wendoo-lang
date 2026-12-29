@@ -33,6 +33,7 @@ import { takeGamePicture } from "@/game/game-picture";
 import { Ground } from "@/game/ground";
 import { STORE_REGISTRY_KEY } from "@/game/main";
 import { ObstacleBlock } from "@/game/obstacle-block";
+import { SoundBubble } from "@/game/sound-bubble";
 import type { EcosimEnvironmentStore } from "@/services/ecosim-environment-store";
 /**
  * Registry key where `StartGame` stores its brain-state callback.
@@ -378,6 +379,8 @@ export class Playground extends Scene {
 
     this.engine.placeChatBubbles(this.cameras.main.zoom);
 
+    this.engine.placeSoundBubbles();
+
     this.engine.updateEnergyGauges(delta);
 
     // Always update debug vision cones (clears them when debug is off)
@@ -469,6 +472,7 @@ export class Playground extends Scene {
     actor.debugGraphics.setDepth(-1); // Render below actors
 
     actor.energyGauge = new EnergyGauge(this, actor.archetype, actor.energyRatio);
+    actor.soundBubble = new SoundBubble(this, actor.archetype);
 
     return sprite;
   }

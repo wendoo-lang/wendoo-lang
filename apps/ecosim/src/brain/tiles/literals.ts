@@ -1,8 +1,9 @@
 import { BrainTileLiteralDef, mkNativeStructValue, type WendooModuleApi } from "@wendoo/core/app";
 import { getRuleTarget, getSelf } from "../execution-context-types";
 import { ICON_BASE } from "../icon-base";
+import { SOUNDS } from "../sounds";
 import { TargetActorCapabilityBitSet } from "../tileids";
-import { EcosimTypeIds, mkVector2Origin, VECTOR2_ORIGIN_KEY } from "../type-system";
+import { EcosimTypeIds, mkSoundValue, mkVector2Origin, VECTOR2_ORIGIN_KEY } from "../type-system";
 
 export function registerLiteralTiles(api: WendooModuleApi) {
   const meVisual = {
@@ -51,4 +52,18 @@ export function registerLiteralTiles(api: WendooModuleApi) {
       api.brainServices
     )
   );
+  for (const { name } of SOUNDS) {
+    api.registerTile(
+      new BrainTileLiteralDef(
+        EcosimTypeIds.Sound,
+        mkSoundValue(name),
+        {
+          metadata: { label: name, iconUrl: `${ICON_BASE}/sound_${name}.svg` },
+          persist: false,
+          valueLabel: name,
+        },
+        api.brainServices
+      )
+    );
+  }
 }

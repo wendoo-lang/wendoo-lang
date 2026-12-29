@@ -15,9 +15,11 @@ import {
   type WendooEnvironment,
 } from "@wendoo/core/app";
 import { createEcosimModule as createWebEcosimModule } from "@/brain/index";
+import { DEFAULT_SOUND_NAME as WEB_DEFAULT_SOUND_NAME, SOUNDS as WEB_SOUNDS } from "@/brain/sounds";
 import { EcosimFuncId, EcosimHostActions, EcosimTypeAtomId } from "../src/server/brain/abi-ids";
 import { ECOSIM_RBX_NAMESPACE } from "../src/server/brain/engine-constants";
 import { createEcosimModule as createRbxEcosimModule } from "../src/server/brain/index";
+import { DEFAULT_SOUND_NAME as RBX_DEFAULT_SOUND_NAME, SOUNDS as RBX_SOUNDS } from "../src/server/brain/sounds";
 import { assertSnapshotMapsEqual, assertSnapshotsEqual, RBX_SIDE, WEB_SIDE } from "./abi-compare";
 import {
   type JsonValue,
@@ -258,6 +260,19 @@ describe("ecosim and ecosim-rbx register the same ABI", () => {
   it("registers the same operators", () => {
     const opIds = Object.values(CoreOpId);
     assertSnapshotMapsEqual(snapshotOperators(webEnv, opIds), snapshotOperators(rbxEnv, opIds), "operatorTable");
+  });
+});
+
+describe("both hosts have the same sounds", () => {
+  it("names and times each one alike, in the same order", () => {
+    assert.deepEqual(
+      RBX_SOUNDS.map(({ name, ms }) => ({ name, ms })),
+      WEB_SOUNDS.map(({ name, ms }) => ({ name, ms }))
+    );
+  });
+
+  it("plays the same one when none is placed", () => {
+    assert.equal(RBX_DEFAULT_SOUND_NAME, WEB_DEFAULT_SOUND_NAME);
   });
 });
 

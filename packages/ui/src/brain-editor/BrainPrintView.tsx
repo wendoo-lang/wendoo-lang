@@ -5,7 +5,13 @@ import { useBrainEditorConfig, useLocalizer } from "./BrainEditorContext";
 import { type FlattenedRule, printedRules } from "./flatten-rules";
 import { TileValue } from "./TileValue";
 import { kActionTileSize, placedTileSize, tileScaleStyle } from "./tile-size";
-import { kDefaultTileHue, resolveTileVisual, tileVisualCategory, valueTileCornerIconUrl } from "./tile-visual-utils";
+import {
+  kDefaultTileHue,
+  resolveTileVisual,
+  tileFaceKind,
+  tileVisualCategory,
+  valueTileCornerIconUrl,
+} from "./tile-visual-utils";
 import { triggerModeLabel } from "./trigger-mode";
 
 // -- Print tile (simplified, no glass, no gradients) -------------------------
@@ -27,13 +33,15 @@ function PrintTile({ tileDef, side }: PrintTileProps) {
 
   const category = tileVisualCategory(tileDef);
   // A printed accessor reads its field name in a value box, its own icon in the corner.
-  const isValueTile = category === "value" || category === "accessor";
+  const kind = tileFaceKind(tileDef, visual);
+  const isValueTile = kind === "value" || category === "accessor";
+  const hasCornerIcon = isValueTile || kind === "value-art";
   const isFactoryTile = category === "factory";
   const cornerIconUrl = valueTileCornerIconUrl(editorConfig.dataTypeIcons, tileDef, iconUrl);
 
   return (
     <div className="brain-print-tile" style={{ ...tileScaleStyle(placedTileSize(tileDef)), borderColor: baseColor }}>
-      {isValueTile && <img src={cornerIconUrl} alt="" className="brain-print-tile-icon-small" aria-hidden="true" />}
+      {hasCornerIcon && <img src={cornerIconUrl} alt="" className="brain-print-tile-icon-small" aria-hidden="true" />}
       <div className="brain-print-tile-content">
         {isValueTile ? (
           <div className="brain-print-tile-value">

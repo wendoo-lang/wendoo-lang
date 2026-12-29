@@ -26,6 +26,12 @@ that reaches zero kills the creature, and the engine respawns a replacement
 after the archetype's delay, so the population holds steady while individuals
 come and go.
 
+A creature whose brain runs `play sound` shows the sound's name on a small label
+beside it for as long as the sound lasts, and creatures whose brains use `hear`
+react to it. The app makes no audible sound: `src/server/world/sound-output.ts`
+is told when each sound starts and ends, and does nothing. No starter brain plays
+a sound.
+
 The crates block line of sight, so a creature loses track of prey that ducks
 behind one. A wandering creature steers around them, and around the walls.
 
@@ -95,9 +101,10 @@ builds one Wendoo environment from each app's `createEcosimModule`, and
 compares what the two register: tile catalogs, host actions and their resolved
 call-definition slots, the type registry, host functions, operators,
 conversions, the brain-JSON migration, and the three shipped brain assets loaded
-through both. It also asserts that `abi-ids.ts` and `tileids.ts` are
-byte-identical to their ecosim originals, and that the brain assets hold exactly
-the brains of `apps/ecosim/projects/starter.wendoo`. Display metadata -- labels
+through both. It also compares the name and the length of every sound, and
+asserts that `abi-ids.ts` and `tileids.ts` are byte-identical to their ecosim
+originals, and that the brain assets hold exactly the brains of
+`apps/ecosim/projects/starter.wendoo`. Display metadata -- labels
 and icon urls -- is deliberately excluded. Run it after touching any mirrored
 file or ecosim's brain module.
 
@@ -124,6 +131,9 @@ with the actors held in each other's vision cones, a grazing window, and a
 predation window. Assertions are behavioural -- energy transferred by a bite,
 steering queued by a movement rule, a blip spawned by the plant, a speech
 bubble raised by a child rule -- plus zero fiber faults and zero logged errors.
+`test-luau/suites/brain-sounds.luau` runs brains that play and hear sounds through
+the compiled `engine.ts`: when a sound starts, ends and is dropped, what
+`until done` waits for, and whom a creature hears.
 `test-luau/suites/core-sentinels.luau` adds direct checks for each Luau-only
 core defect found so far, and `test-luau/suites/core-math.luau` checks core's
 `MathOps.floor`, `ceil` and `round` against a fixed table of Node results.
@@ -199,8 +209,8 @@ faults. Walk your character into a creature to shove it.
   - `src/server/brain` -- the mirror of `apps/ecosim/src/brain`. Keep it free of
     Roblox instance code.
   - `src/server/world` -- everything that touches Roblox: the arena, the sprite
-    facade over each creature part, the billboard visuals, and the single
-    pixel-to-stud conversion module.
+    facade over each creature part, the billboard visuals, the place a sound's
+    audio is to be played from, and the single pixel-to-stud conversion module.
 - `src/client` -- client scripts, mounted at `StarterPlayer.StarterPlayerScripts.TS`.
 - `src/shared` -- code used by both, mounted at `ReplicatedStorage.TS`. Includes
   `src/shared/brains/*.json`, byte-identical copies of the ecosim brain assets.

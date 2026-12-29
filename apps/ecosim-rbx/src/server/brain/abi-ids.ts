@@ -54,6 +54,11 @@ export enum EcosimFuncId {
   OpNotEqualToPageNumber = 1064,
   OpNotEqualToNumberPage = 1065,
   OpNotEqualToPagePage = 1066,
+  ConvSoundToString = 1067,
+  OpEqualToSoundSound = 1068,
+  OpNotEqualToSoundSound = 1069,
+  ActuatorPlaySound = 1070,
+  SensorHear = 1071,
 }
 
 /**
@@ -66,6 +71,7 @@ export enum EcosimTypeAtomId {
   Vector2 = 1024,
   ActorRef = 1025,
   Page = 1026,
+  Sound = 1027,
 }
 
 /**
@@ -83,4 +89,6 @@ export const EcosimHostActions = {
   Say: { key: "actuator.say", actionId: 1028, fnId: EcosimFuncId.ActuatorSay },
   Shoot: { key: "actuator.shoot", actionId: 1029, fnId: EcosimFuncId.ActuatorShoot },
   Turn: { key: "actuator.turn", actionId: 1030, fnId: EcosimFuncId.ActuatorTurn },
+  PlaySound: { key: "actuator.play_sound", actionId: 1031, fnId: EcosimFuncId.ActuatorPlaySound },
+  Hear: { key: "sensor.hear", actionId: 1032, fnId: EcosimFuncId.SensorHear },
 } as const satisfies Record<string, HostActionIds>;
