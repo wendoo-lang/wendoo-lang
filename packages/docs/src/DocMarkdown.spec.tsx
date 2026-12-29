@@ -3,8 +3,9 @@
  * assistant section each draw their own container, and every other fence keeps
  * a block wrapper. Also pins that an assistant section opens closed, holding
  * none of its text until a reader opens it, how a concept reference resolves
- * against the registry, and how a tile reference no catalog tile stands for
- * resolves against the registry entry it names.
+ * against the registry, how a tile reference no catalog tile stands for
+ * resolves against the registry entry it names, and that a button in running
+ * text keeps the size of the text.
  */
 
 import assert from "node:assert/strict";
@@ -131,6 +132,24 @@ function entryRegistry(): DocsRegistry {
   });
   return registry;
 }
+
+describe("a reference drawn as a button in running text", () => {
+  // `ui.css` of `@wendoo/ui` gives every button a 44px minimum under a coarse
+  // pointer, which would hold the line of text it stands in apart from the rest.
+  function assertOutsideSizeFloor(html: string): void {
+    const classes = /<button[^>]*class="([^"]*)"/.exec(html)?.[1].split(" ") ?? [];
+    assert.ok(classes.includes("pointer-coarse:min-h-0"), "the height floor is lifted");
+    assert.ok(classes.includes("pointer-coarse:min-w-0"), "the width floor is lifted");
+  }
+
+  test("stands outside the coarse-pointer size floor, for a tile entry", () => {
+    assertOutsideSizeFloor(render(reference("tile", LABELLED_ENTRY_ID), entryRegistry()));
+  });
+
+  test("stands outside the coarse-pointer size floor, for a concept", () => {
+    assertOutsideSizeFloor(render(reference("concept", REGISTERED_CONCEPT_ID), conceptRegistry()));
+  });
+});
 
 describe("a tile reference no catalog tile stands for", () => {
   test("renders, for an entry carrying a label, a control reading as that label and no code", () => {

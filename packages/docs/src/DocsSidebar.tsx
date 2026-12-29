@@ -423,6 +423,22 @@ function ConceptCard({ entry, onClick }: ConceptCardProps) {
   );
 }
 
+/** The bar above an entry, whose button calls `onOpen` to return to the list. */
+function ListLinkBar({ onOpen }: { onOpen: () => void }) {
+  return (
+    <div className="flex items-center gap-1 px-3 py-2 border-b border-border shrink-0">
+      <button
+        type="button"
+        onClick={onOpen}
+        className="flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors text-sm"
+      >
+        <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+        All docs
+      </button>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Content panel -- shared between desktop and mobile
 // ---------------------------------------------------------------------------
@@ -536,17 +552,7 @@ export function DocsPanelContent({ tabBarClassName, scrollClassName = "p-3", sea
   if (navKey && detailContent) {
     return (
       <>
-        <div className="flex items-center gap-1 px-3 py-2 border-b border-border shrink-0">
-          <button
-            type="button"
-            onClick={navigateBack}
-            className="flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors text-sm"
-            aria-label="Back to list"
-          >
-            <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-            Back
-          </button>
-        </div>
+        <ListLinkBar onOpen={navigateBack} />
         <article
           className={`flex-1 min-h-0 overflow-y-auto ${scrollClassName}`}
           onWheel={(e) => e.nativeEvent.stopPropagation()}
@@ -563,17 +569,7 @@ export function DocsPanelContent({ tabBarClassName, scrollClassName = "p-3", sea
     const tileLabel = tileEntryVisual(tileCatalog, resolveTileVisual, navKey, registry.tiles.get(navKey)).label;
     return (
       <>
-        <div className="flex items-center gap-1 px-3 py-2 border-b border-border shrink-0">
-          <button
-            type="button"
-            onClick={navigateBack}
-            className="flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors text-sm"
-            aria-label="Back to list"
-          >
-            <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-            Back
-          </button>
-        </div>
+        <ListLinkBar onOpen={navigateBack} />
         <div className={`flex-1 min-h-0 overflow-y-auto ${scrollClassName}`}>
           <div className="flex flex-col items-center justify-center py-12 text-center">
             <div className="w-12 h-12 rounded-full bg-muted border border-border flex items-center justify-center mb-3">

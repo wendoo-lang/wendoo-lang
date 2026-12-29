@@ -28,9 +28,8 @@ export function SurfaceFrame({ name, controls, children, ref }: SurfaceFrameProp
     >
       <header
         {...{ [kPutAwayAttribute]: "typing" }}
-        className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2 [@container_assistant_(height<240px)]:group-has-[textarea:focus]/assistant:hidden"
+        className="flex min-h-12 shrink-0 items-center gap-2 border-b border-border px-3 py-2 [@container_assistant_(height<240px)]:group-has-[textarea:focus]/assistant:hidden"
       >
-        <span className="h-8 w-8 shrink-0 rounded-full border border-border bg-muted" aria-hidden="true" />
         <span data-assistant-entity className="grow truncate text-sm font-semibold text-card-foreground">
           {name}
         </span>

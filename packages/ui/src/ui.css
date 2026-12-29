@@ -366,7 +366,9 @@
    `h-*` / `w-*` keeps describing the fine-pointer geometry and the minimum
    clamps it only where the pointer is coarse. It sits in the base layer, so a
    call site that must stay smaller overrides it with a `pointer-coarse:min-h-*`
-   / `pointer-coarse:min-w-*` utility.
+   / `pointer-coarse:min-w-*` utility. A button drawn as a link inside running
+   text does, keeping the size of the text so that its lines stay even; an
+   `a[href]` laid out inline takes no minimum size.
 
    The type floor sits in the utilities layer instead, because a smaller
    `text-*` utility would otherwise win, and it outranks every font-size

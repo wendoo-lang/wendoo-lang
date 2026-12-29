@@ -59,6 +59,9 @@ function InlineTagPill({ label, color }: TagSpec) {
   );
 }
 
+/** Keeps a button in running text at the size of the text under a coarse pointer, below the floor `ui.css` gives. */
+const kInlineLinkSize = "pointer-coarse:min-h-0 pointer-coarse:min-w-0";
+
 // ---------------------------------------------------------------------------
 // InlineTileLink -- wraps InlineTileIcon with click-to-navigate behavior.
 // Rendered as a component so it can use the sidebar context hook.
@@ -74,7 +77,7 @@ function InlineTileLink({ tileId, tileDef }: { tileId: string; tileDef: IBrainTi
     <button
       type="button"
       onClick={() => navigateToEntry("tiles", tileId)}
-      className="inline-flex shrink-0 cursor-pointer hover:brightness-125 transition-[filter]"
+      className={`inline-flex shrink-0 cursor-pointer hover:brightness-125 transition-[filter] ${kInlineLinkSize}`}
       aria-label={`View docs for ${label}`}
     >
       <InlineTileIcon tileDef={tileDef} />
@@ -94,7 +97,7 @@ function InlineEntryLink({ tileId, label, iconUrl }: { tileId: string; label: st
     <button
       type="button"
       onClick={() => navigateToEntry("tiles", tileId)}
-      className="inline-flex shrink-0 cursor-pointer hover:brightness-125 transition-[filter]"
+      className={`inline-flex shrink-0 cursor-pointer hover:brightness-125 transition-[filter] ${kInlineLinkSize}`}
       aria-label={`View docs for ${label}`}
     >
       <InlineTileChip label={label} iconUrl={iconUrl} />
@@ -115,7 +118,7 @@ function InlineConceptLink({ conceptId, title }: { conceptId: string; title: str
       type="button"
       data-concept-id={conceptId}
       onClick={() => navigateToEntry("concepts", conceptId)}
-      className="text-foreground underline hover:text-foreground/80 transition-colors"
+      className={`text-foreground underline hover:text-foreground/80 transition-colors ${kInlineLinkSize}`}
     >
       {title}
     </button>
