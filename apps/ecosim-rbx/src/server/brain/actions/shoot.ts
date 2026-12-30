@@ -71,7 +71,7 @@ const outputs = [
   {
     name: SHOT_FIRED_OUTPUT,
     type: CoreTypeIds.Boolean,
-    label: "the shot fired",
+    label: "shot fired",
   },
 ] satisfies NonNullable<CreateHostActuatorOptions["outputs"]>;
 

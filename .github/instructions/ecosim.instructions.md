@@ -73,7 +73,8 @@ releases that ref instead, without those checks.
 4. Register in `brain/index.ts` `createEcosimModule`, keeping the existing order: types, engine
    context, brain context, `registerHostSensor` calls, `registerHostActuator` calls,
    `registerModifiers`, `registerParameters`, then `registerTiles`. Add the new action's
-   `modifiers` / `parameters` arrays to the spread lists.
+   `modifiers` / `parameters` arrays to the spread lists. An action with named `outputs`, as `shoot`
+   and `hear` have, also exports `outputTiles`; register each with `registerTile` right after the action.
 5. Mirror the change in `apps/ecosim-rbx` in the same slice and re-run its parity test.
 
 ### Modifier vs Parameter Tiles
@@ -256,8 +257,8 @@ const target = getRuleTarget(ctx);
 - Sides of sight: `brain/sight-side.ts` alone says where in front, left and right begin and end. An actor
   lies on one side; a barrier on every side its shape reaches. `nearestPointOn` in `brain/barrier.ts` asks it
   for user code
-- Sounds: `brain/sounds.ts` is the one place a sound's notes and length are stated; add a sound at its end, with an
-  icon `sound_<name>.svg`, and never rename or remove one. The drawing is centered in its view box, which is
+- Sounds: `brain/sounds.ts` is the one place a sound's notes and length are stated; add a sound at its end, run
+  `npm run generate:ambient`, give it an icon `sound_<name>.svg`, and never rename or remove one. The drawing is centered in its view box, which is
   square or wider than high, and fits a circle about as wide as that box, since the sound bubble shows it in one.
   `Engine.playSound` and `Engine.audibleVoices` keep who is making which in simulation time, and nothing a brain does
   depends on whether a sound is audible
@@ -274,7 +275,8 @@ const target = getRuleTarget(ctx);
   cuts off a sound started without `immediately`, never one started with it
 - Library API: what user TypeScript reaches is registered in `brain/type-system.ts`, `engine-context.ts` and
   `brain-context.ts`; run `npm run generate:ambient` after changing it, and describe it in `docs/specs/apps/ecosystem-sim.md`
-  ("Library API"). A sensor sets its target through `setRuleTarget` / `clearRuleTarget`, and a library through
+  ("Library API"). The same command writes `lib/sounds.ts`, the `sounds` of the app's library, from `brain/sounds.ts`; never edit it by hand.
+  A sensor sets its target through `setRuleTarget` / `clearRuleTarget`, and a library through
   `ctx.brain.setTargetActor`, never by writing the rule variables. Specs run compiled library code in a brain over
   `brain/test-only-library-stage.ts`
 - Tile icons: SVGs in `public/assets/brain/icons/`, addressed through `ICON_BASE` from

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { coreModule, createWendooEnvironment } from "@wendoo/core/app";
 import { buildCoreAmbientDeclarations, buildPlatformAmbientDeclarations } from "@wendoo/ts-compiler";
 import { createEcosimModule } from "../brain";
+import { buildLibrarySounds } from "../brain/library-sounds";
 
 function readText(relativePath: string): string {
   return readFileSync(fileURLToPath(new URL(relativePath, import.meta.url)), "utf8");
@@ -26,4 +27,8 @@ test("checked-in ambient declarations match generated core and sim declarations"
 
   assert.equal(readPackageText("@wendoo/core/lib/wendoo.core.d.ts"), coreAmbient);
   assert.equal(readText("../../lib/wendoo.ecosim.d.ts"), ecosimAmbient);
+});
+
+test("the checked-in library module of sounds matches the sounds of the app", () => {
+  assert.equal(readText("../../lib/sounds.ts"), buildLibrarySounds());
 });

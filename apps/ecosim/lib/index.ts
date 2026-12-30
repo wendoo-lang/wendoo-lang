@@ -1,1 +1,1 @@
-export {};
+export { sounds } from "./sounds";

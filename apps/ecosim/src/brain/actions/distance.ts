@@ -31,23 +31,23 @@ export interface Finding<T extends Referent = Referent> {
 
 /**
  * Keep the `findings` that pass the call's distance filter and store the
- * nearest as the rule's target. Returns whether any passed; when none did, the
- * rule's target is left as it was.
+ * nearest as the rule's target. Returns the nearest, or undefined when none
+ * passed, which leaves the rule's target as it was.
  *
  * @param nearbySlotId - The slot of {@link Nearby} in the sensor's call definition.
  * @param farAwaySlotId - The slot of {@link FarAway} there.
  */
-export function targetNearest(
+export function targetNearest<F extends Finding>(
   ctx: ExecutionContext,
   args: ReadonlyList<Value>,
   nearbySlotId: number,
   farAwaySlotId: number,
-  findings: readonly Finding[]
-): boolean {
+  findings: readonly F[]
+): F | undefined {
   const nearbyCount = extractNumberValue(args.at(nearbySlotId)) ?? 0;
   const farAwayCount = extractNumberValue(args.at(farAwaySlotId)) ?? 0;
 
-  let nearest: Finding | undefined;
+  let nearest: F | undefined;
   const passed: Referent[] = [];
   for (const finding of findings) {
     // Each further modifier narrows the filter: a smaller circle for nearby, a larger one to be outside of for far away.
@@ -56,8 +56,8 @@ export function targetNearest(
     passed.push(finding.target);
     if (!nearest || finding.distanceSq < nearest.distanceSq) nearest = finding;
   }
-  if (!nearest) return false;
+  if (!nearest) return undefined;
 
   setRuleTarget(ctx, nearest.target, passed);
-  return true;
+  return nearest;
 }

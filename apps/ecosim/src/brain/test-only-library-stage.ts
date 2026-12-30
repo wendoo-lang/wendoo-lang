@@ -44,6 +44,11 @@ export function projectSensorTile(id: string): string {
   return mkSensorTileId(`${PROJECT_NAMESPACE}:user.sensor.${id}`);
 }
 
+/** Tile id of the actuator a project file declares with the stable id `id`. */
+export function projectActuatorTile(id: string): string {
+  return mkActuatorTileId(`${PROJECT_NAMESPACE}:user.actuator.${id}`);
+}
+
 /**
  * An environment of the app holding the compiled `detect` library,
  * {@link NOTE_TARGET_TILE} and the project files `sources`, by path. Throws
@@ -51,6 +56,12 @@ export function projectSensorTile(id: string): string {
  */
 export function libraryEnvironment(sources: Readonly<Record<string, string>> = {}): WendooEnvironment {
   const environment = createWendooEnvironment({ modules: [coreModule(), createEcosimModule()] });
+  installLibraries(environment, sources);
+  return environment;
+}
+
+/** Compile into `environment` what {@link libraryEnvironment} holds. Throws when any of it has a problem. */
+export function installLibraries(environment: WendooEnvironment, sources: Readonly<Record<string, string>>): void {
   const resolved = resolveProjectExtensions(
     {
       [ECOSIM_LIB_COORDINATE]: ECOSIM_LIB_REFERENCE,
@@ -85,7 +96,6 @@ export function libraryEnvironment(sources: Readonly<Record<string, string>> = {
   ]);
   if (problems.length > 0) throw new Error(`the staged libraries do not compile: ${JSON.stringify(problems)}`);
   environment.replaceActionBundle(result.bundle!);
-  return environment;
 }
 
 /** A creature standing still at (`x`, `y`), heading `rotation` radians. */

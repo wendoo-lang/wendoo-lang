@@ -65,6 +65,7 @@ All of them are optional. Without any, every sound from another actor counts.
 
 - An actor hears up to 600 pixels away, on every side and through obstacles. It never hears itself.
 - It stays true for as long as the sound plays. Add `tile:tile.shaper->once` to act one time for each sound.
+- `tile:tile.out->struct:<Sound>.heard sound` returns the sound it hears.
 - Actors of one kind share a brain. If they answer a sound with the same sound, they can go on forever, unless you add `tile:tile.shaper->once`.
 
 ## See Also

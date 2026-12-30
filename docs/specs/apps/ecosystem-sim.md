@@ -116,6 +116,7 @@ apps/ecosim/
       score.ts                   # ScoreTracker class + ScoreSnapshot type
       blip.ts                    # Pooled projectile system
       sounds.ts                  # The sounds a creature can make, with their notes and lengths
+      library-sounds.ts          # Source of the library's `sounds`, written to lib/sounds.ts
       voices.ts                  # Which creature is making which sound, and until when
       tileids.ts                 # Centralized tile ID string constants
       type-system.ts             # App-specific types: ActorRef, Vector2
@@ -348,7 +349,7 @@ The brain editor UI (`@wendoo/ui`) is decoupled from app-specific data via a con
 - `dataTypeNames`: maps type IDs to display names ("boolean", "number", "text", "vec2", "actor", "sound")
 - `isAppVariableFactoryTileId`: predicate identifying app-specific variable factory tiles
 - `customLiteralTypes`: array containing the Vector2 custom literal type (X/Y number inputs, validation, parsing)
-- `resolveTileVisual`: each tile's label, icon and colors. It has a Sound literal drawn as its own picture with the type's icon in the corner, where other values stand in a frame, and leaves the clock badge of asynchronous actions off Play Sound
+- `resolveTileVisual`: each tile's label, icon and colors. It has a Sound literal, and an output with one of the app's own icons, drawn as their own picture with the type's icon in the corner, where other values stand in a frame, and leaves the clock badge of asynchronous actions off Play Sound
 - `getDefaultBrain()`: a copy of the starter project's brain for the archetype
 
 ---
@@ -713,7 +714,7 @@ Parameters: Priority, Quickly/Slowly. Returns void.
 
 #### Shoot
 
-Fires a blip projectile. Checks rate-based cooldown (default 2/sec, configurable 0-5 via Rate parameter). Costs 5 energy. Direction: toward the target, or a barrier's nearest point, if there is one, else along facing. Applies recoil impulse. Returns Boolean (success/failure: rate limit, insufficient energy, or blip cap reached).
+Fires a blip projectile. Checks rate-based cooldown (default 2/sec, configurable 0-5 via Rate parameter). Costs 5 energy. Direction: toward the target, or a barrier's nearest point, if there is one, else along facing. Applies recoil impulse. Returns Boolean (success/failure: rate limit, insufficient energy, or blip cap reached), which the output `shot fired` holds too.
 
 #### Play Sound
 
@@ -748,6 +749,8 @@ Fires on every tick in which another actor's sound can be heard (see Sounds), up
 
 Finds the nearest actor whose sound passes, and sets the same rule variables as See, with every actor whose sound passes as a match. Returns Boolean. Provides TargetActor capability.
 
+The output `heard sound` (Sound) is the sound that nearest actor was heard by. It is nothing when no sound passes. A Hear whose placed Sound is nothing is not evaluated, so `heard sound` and `it` keep what its last evaluation left; a rule reads them then only if it fires without Hear, as with `or`.
+
 ---
 
 ## Tile Manifest
@@ -759,6 +762,10 @@ Move, Eat, Say, Turn, Shoot, Play Sound
 ### Sensor Tiles (3)
 
 Bump, See, Hear
+
+### Output Tiles (2)
+
+Shot Fired (Boolean, from Shoot), Heard Sound (Sound, from Hear)
 
 ### Modifier Tiles (29)
 
@@ -812,7 +819,7 @@ Custom literal editor in brain editor: two number input fields in a grid, valida
 
 ### ActorRef
 
-Struct type with fields `id: Number`, `position: Vector2`, `rotation: Number`, `energy pct: Number` (optional), `forward: Vector2`, `kind: String` and `current page: Page` (optional). Only id, position, energy pct and current page have accessor tiles. References an actor in the world, or a barrier.
+Struct type with fields `id: Number`, `position: Vector2`, `rotation: Number`, `energy pct: Number` (optional), `forward: Vector2`, `kind: String`, `current page: Page` (optional) and `sound: Sound` (optional). Only id, position, energy pct and current page have accessor tiles. References an actor in the world, or a barrier.
 
 Can be backed by either:
 
@@ -825,7 +832,7 @@ Conversions: ActorRef -> Number yields actor ID (or 0). ActorRef -> Vector2 yiel
 
 Writing an actor's position moves it to the nearest place where its whole body is inside the world: each coordinate is kept at least the body's radius from the edges. A coordinate that is not a number leaves the actor's own as it was. Obstacles are not considered; the physics pushes an actor out of one.
 
-A barrier reads as follows: id and Number, its negative id; position and Vector2, an obstacle's center or the wall's point nearest the reading actor; String, its kind and number (`obstacle 3`, `wall 2`); kind, `obstacle` or `wall`; energy pct and current page, nil. Writing its position or rotation is accepted and changes nothing. It always exists.
+A barrier reads as follows: id and Number, its negative id; position and Vector2, an obstacle's center or the wall's point nearest the reading actor; String, its kind and number (`obstacle 3`, `wall 2`); kind, `obstacle` or `wall`; energy pct, current page and sound, nil. Writing its position or rotation is accepted and changes nothing. It always exists.
 
 ### Page
 
@@ -845,7 +852,7 @@ Page ids differ from brain to brain, so a page tile matches only creatures that 
 
 ### Sound
 
-Struct type with the field `name: String`, the name of one of the sounds (see Sounds). It has no accessor tile. A variable of the type holds nil until a brain assigns it.
+Struct type with the field `name: String`, the name of one of the sounds (see Sounds). It has no accessor tile. A variable of the type holds nil until a brain assigns it. `PlaySoundOptions`, with the optional `immediately: Boolean`, is the options type of `playSound` in user TypeScript.
 
 Conversions: Sound -> String yields the name. `equal to` and `not equal to` compare two Sounds by name; when either side is nil, both yield false.
 
@@ -853,7 +860,7 @@ Conversions: Sound -> String yields the name. `equal to` and `not equal to` comp
 
 ## Library API
 
-What user TypeScript reaches of this app, declared in `lib/wendoo.ecosim.d.ts`, which `npm run generate:ambient` writes from the registrations.
+What user TypeScript reaches of this app, declared in `lib/wendoo.ecosim.d.ts`, which `npm run generate:ambient` writes from the registrations. The app's library, `@lib/wendoo-lang/lib-ecosim`, exports `sounds` beside it (see The Names of the Sounds).
 
 | Call | Result |
 | --- | --- |
@@ -863,12 +870,34 @@ What user TypeScript reaches of this app, declared in `lib/wendoo.ecosim.d.ts`, 
 | `ctx.engine.getObstacles()`, `ctx.engine.getWalls()` | Every barrier of that kind, in the order of their numbers |
 | `actorRef.kind` | `carnivore`, `herbivore`, `plant`, `obstacle` or `wall` |
 | `actorRef["current page"]` | The page the actor's brain is on, with `name` and `number`; undefined for a barrier |
+| `actorRef.sound` | The `Sound` the actor can be heard to make; undefined for a silent actor and for a barrier |
+| `actorRef.playSound(sound, options?)` | Has the actor make the sound. Awaited, waits until it is over: true, or false at once when none starts |
 | `actorRef.nearestPointOn(target, side?)` | The point of `target` nearest to `actorRef`, or null |
 | `ctx.brain.getTargetActor()`, `ctx.brain.getTargetPosition()` | The rule's target and the point actions act on, or null |
 | `ctx.brain.setTargetActor(target, found?)` | Sets or clears the rule's target |
 
 - **`nearestPointOn`**: an actor's point is its center; a barrier's is the nearest point of its surface, as `see` measures it. `side` is `front`, `left` or `right`, and gives the nearest point of the part of the target on that side, all the way round (see Sides of Sight). It is null when no part is there, for any other `side`, when either value stands for nothing, and when `actorRef` is a barrier.
 - **`setTargetActor`**: writes the four rule variables `see` writes. Null, or an actor that has died, clears them. `found` is everything the sensor found, and is only the target when absent; actors that have died are left out, the target is always counted, and actors and barriers may be mixed. A sensor calls it with null when it finds nothing: rule variables keep their value between frames, and a rule without its own reads its parent's.
+- **`playSound`**: an asynchronous host method that starts a sound under the rules of `Engine.playSound` (see Sounds): it is dropped while the actor makes a sound, and `{ immediately: true }` cuts off one that was started without it. Any living actor can be made to play. No sound starts, and the result is false, when it is dropped, for a barrier, for an actor that has died, and for a `Sound` whose name is of no sound; such a name is logged as a warning the first time it is asked for. The result is true once the sound is over: at its end, when another cuts it off, or when its actor dies. Without `await` the call starts the sound and the code goes on. A change of page or a new brain ends the wait and lets the sound go on.
+- **`sound`**: what `hear` can find of the actor in this tick, by the same rule (`Engine.audibleVoice`): from the tick after a sound starts, and a sound that is cut off to the end of that tick. It holds no distance: it is read of an actor however far away, and of the reading actor itself. It has no accessor tile.
+
+### The Names of the Sounds
+
+`lib/sounds.ts` exports `sounds`, which has a `Sound` for each sound of `src/brain/sounds.ts` under its name, so that a misspelled name does not compile. `npm run generate:ambient` writes it, and `ecosim-ambient-declarations.spec.ts` checks that it is current.
+
+```ts
+import { Actuator, type Context } from "wendoo";
+import { sounds } from "@lib/wendoo-lang/lib-ecosim";
+
+export default Actuator({
+  name: "cheer",
+  onExecute(ctx: Context): void {
+    ctx.self.playSound(sounds.happy);
+  },
+});
+```
+
+An actuator that only starts a sound has a plain `onExecute`: an `async` one in a child rule holds up the rule above it.
 
 ### The Detect Library
 

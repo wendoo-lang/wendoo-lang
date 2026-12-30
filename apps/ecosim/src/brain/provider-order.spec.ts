@@ -11,6 +11,9 @@
  * stands after `see`'s finished call. As the right operand of `and`, in
  * `it energy pct < 50 and see plant`, `it` stands before `see`, and `see`,
  * off the head, reports its position as well.
+ *
+ * The output tile `heard sound` sees its provider, the `hear` sensor, by the
+ * same order.
  */
 
 import assert from "node:assert/strict";
@@ -23,7 +26,7 @@ import { ParseDiagCode } from "@wendoo/core/brain/compiler";
 import { buildInsertionContext, suggestTiles } from "@wendoo/core/brain/language-service";
 import { BrainDef, type BrainRuleDef } from "@wendoo/core/brain/model";
 import { BrainTileLiteralDef } from "@wendoo/core/brain/tiles";
-import { CoreOpId, CoreTypeIds, mkActuatorTileId, mkSensorTileId } from "@wendoo/core/runtime";
+import { CoreOpId, CoreTypeIds, mkActuatorTileId, mkOutputTileId, mkSensorTileId } from "@wendoo/core/runtime";
 import { EcosimHostActions } from "./abi-ids";
 import { createEcosimModule } from "./index";
 import { TileIds } from "./tileids";
@@ -37,6 +40,9 @@ function sim() {
   return {
     env,
     see: tiles.get(mkSensorTileId(EcosimHostActions.See.key))!,
+    hear: tiles.get(mkSensorTileId(EcosimHostActions.Hear.key))!,
+    heardSound: tiles.get(mkOutputTileId(EcosimTypeIds.Sound, "heard sound"))!,
+    playSound: tiles.get(mkActuatorTileId(EcosimHostActions.PlaySound.key))!,
     plant: tiles.get(mkModifierTileId(TileIds.Modifier.ActorKindPlant))!,
     move: tiles.get(mkActuatorTileId(EcosimHostActions.Move.key))!,
     toward: tiles.get(mkModifierTileId(TileIds.Modifier.MovementToward))!,
@@ -108,5 +114,21 @@ describe("provider order with the sim's tiles", () => {
       `${ParseDiagCode.TileRequirementsNotProvided}|${it.tileId}`,
     ]);
     assert.ok(!offers(env, rule, RuleSide.When, 0, it.tileId), "see stands after the position");
+  });
+
+  test("WHEN hear DO play sound heard sound builds, and the output is offered there and in a rule below", () => {
+    const { env, hear, playSound, heardSound, fifty } = sim();
+    const { brain, rule } = oneRule(env, fifty, [hear], [playSound, heardSound]);
+    const child = rule.appendNewRule() as BrainRuleDef;
+    assert.deepEqual(buildErrors(env, brain), []);
+    assert.ok(offers(env, rule, RuleSide.Do, 1, heardSound.tileId), "after play sound");
+    assert.ok(offers(env, child, RuleSide.When, 0, heardSound.tileId), "on the WHEN side of a child rule");
+  });
+
+  test("without a hear above it, `heard sound` is reported and not offered", () => {
+    const { env, see, playSound, heardSound, fifty } = sim();
+    const { brain, rule } = oneRule(env, fifty, [see], [playSound, heardSound]);
+    assert.deepEqual(buildErrors(env, brain), [`${ParseDiagCode.OutputTileMissingProvider}|${heardSound.tileId}`]);
+    assert.ok(!offers(env, rule, RuleSide.Do, 1, heardSound.tileId), "see provides no heard sound");
   });
 });

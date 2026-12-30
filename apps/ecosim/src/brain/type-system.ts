@@ -1,4 +1,5 @@
 import {
+  type AsyncHandle,
   ContextTypeIds,
   CoreOpId,
   CoreTypeIds,
@@ -10,6 +11,7 @@ import {
   getClosedStructFieldByName,
   isStructValue,
   List,
+  logger,
   MathOps,
   mkBooleanValue,
   mkCallDef,
@@ -25,6 +27,7 @@ import {
   type ReadonlyList,
   type StructTypeDef,
   type StructValue,
+  TRUE_VALUE,
   TypeUtils,
   type Value,
   Vector2,
@@ -37,10 +40,12 @@ import { actorBodyRadius } from "./archetypes";
 import { Barrier, nearestPointOn, type Referent, referentId, referentKind } from "./barrier";
 import { getSelf } from "./execution-context-types";
 import { isSightSide } from "./sight-side";
+import { findSound } from "./sounds";
 
 export const EcosimTypeNames = {
   ActorRef: "ActorRef",
   Page: "Page",
+  PlaySoundOptions: "PlaySoundOptions",
   Sound: "Sound",
   Vector2: "Vector2",
 };
@@ -48,6 +53,7 @@ export const EcosimTypeNames = {
 export const EcosimTypeIds = {
   ActorRef: mkTypeId(NativeType.Struct, EcosimTypeNames.ActorRef),
   Page: mkTypeId(NativeType.Struct, EcosimTypeNames.Page),
+  PlaySoundOptions: mkTypeId(NativeType.Struct, EcosimTypeNames.PlaySoundOptions),
   Sound: mkTypeId(NativeType.Struct, EcosimTypeNames.Sound),
   Vector2: mkTypeId(NativeType.Struct, EcosimTypeNames.Vector2),
 };
@@ -70,6 +76,7 @@ enum ActorRefField {
   Forward = 4,
   Kind = 5,
   CurrentPage = 6,
+  Sound = 7,
 }
 
 /** Field ids for the `Page` struct, for both the registered `fieldIndex` and the getter dispatch. */
@@ -81,6 +88,11 @@ enum PageField {
 /** Field ids (also storage slots) for the `Sound` struct. */
 enum SoundField {
   Name = 0,
+}
+
+/** Field ids (also storage slots) for the `PlaySoundOptions` struct. */
+enum PlaySoundOptionsField {
+  Immediately = 0,
 }
 
 /**
@@ -255,6 +267,39 @@ function compareSound(args: ReadonlyList<Value>, expected: boolean): Value {
   return left === undefined || right === undefined ? FALSE_VALUE : mkBooleanValue((left === right) === expected);
 }
 
+/** Whether a `PlaySoundOptions` value asks for `immediately`; false for any other value. */
+function wantsImmediately(options: Value | undefined): boolean {
+  if (!isStructValue(options) || options.typeId !== EcosimTypeIds.PlaySoundOptions) return false;
+  const immediately = options.v?.at(PlaySoundOptionsField.Immediately);
+  return immediately?.t === NativeType.Boolean && immediately.v;
+}
+
+/** The names of no sound that {@link execActorRefPlaySound} has warned of. */
+const unknownSoundsWarned = new Set<string>();
+
+/**
+ * `ActorRef.playSound(sound, options?)`: have the actor make the sound, under
+ * the rules of `Engine.playSound`. Settles `handle` with true when the sound is
+ * over, whatever ended it, and with false at once when none starts. A name that
+ * is of no sound is logged the first time it is asked for.
+ */
+function execActorRefPlaySound(ctx: ExecutionContext, args: ReadonlyList<Value>, handle: AsyncHandle): void {
+  const actor = resolveReferent(args.get(0) as StructValue, ctx);
+  const name = extractSoundName(args.at(1));
+  const sound = name === undefined ? undefined : findSound(name);
+  if (name !== undefined && !sound && !unknownSoundsWarned.has(name)) {
+    unknownSoundsWarned.add(name);
+    logger.warn(`playSound: there is no sound named "${name}"`);
+  }
+  const settle = () => handle.resolve(TRUE_VALUE);
+  const started =
+    sound !== undefined &&
+    actor !== undefined &&
+    !(actor instanceof Barrier) &&
+    actor.engine.playSound(actor, sound, settle, wantsImmediately(args.at(2)), settle);
+  if (!started) handle.resolve(FALSE_VALUE);
+}
+
 // -------------------------------------------------------
 // ActorRef helpers
 // -------------------------------------------------------
@@ -315,8 +360,8 @@ function actorRefExists(source: StructValue, ctx: ExecutionContext): boolean {
 }
 
 /**
- * Field getter for the actorRef native struct type. A barrier has no energy
- * and is on no page.
+ * Field getter for the actorRef native struct type. A barrier has no energy,
+ * is on no page and makes no sound.
  */
 function actorRefFieldGetter(source: StructValue, fieldId: number, ctx: ExecutionContext): Value | undefined {
   const referent = resolveReferent(source, ctx);
@@ -339,6 +384,10 @@ function actorRefFieldGetter(source: StructValue, fieldId: number, ctx: Executio
       return mkStringValue(referentKind(referent));
     case ActorRefField.CurrentPage:
       return referent instanceof Barrier ? undefined : currentPageOf(referent);
+    case ActorRefField.Sound: {
+      const heard = referent instanceof Barrier ? undefined : referent.engine.audibleVoice(referent);
+      return heard && mkSoundValue(heard.sound.name);
+    }
     default:
       return undefined;
   }
@@ -496,6 +545,21 @@ export function registerTypes(api: WendooModuleApi) {
 
   api.defineType({
     coreType: NativeType.Struct,
+    typeId: EcosimTypeIds.PlaySoundOptions,
+    name: EcosimTypeNames.PlaySoundOptions,
+    atomId: EcosimTypeAtomId.PlaySoundOptions,
+    fields: List.from([
+      {
+        name: "immediately",
+        typeId: CoreTypeIds.Boolean,
+        optional: true,
+        fieldIndex: PlaySoundOptionsField.Immediately,
+      },
+    ]),
+  });
+
+  api.defineType({
+    coreType: NativeType.Struct,
     typeId: EcosimTypeIds.ActorRef,
     name: EcosimTypeNames.ActorRef,
     atomId: EcosimTypeAtomId.ActorRef,
@@ -518,6 +582,13 @@ export function registerTypes(api: WendooModuleApi) {
         readOnly: true,
         optional: true,
         fieldIndex: ActorRefField.CurrentPage,
+      },
+      {
+        name: "sound",
+        typeId: EcosimTypeIds.Sound,
+        readOnly: true,
+        optional: true,
+        fieldIndex: ActorRefField.Sound,
       },
     ]),
     fieldGetter: actorRefFieldGetter,
@@ -909,6 +980,15 @@ export function registerTypes(api: WendooModuleApi) {
         ]),
         returnTypeId: types.addNullableType(EcosimTypeIds.Vector2),
       },
+      {
+        name: "playSound",
+        params: List.from([
+          { name: "sound", typeId: EcosimTypeIds.Sound },
+          { name: "options", typeId: EcosimTypeIds.PlaySoundOptions, optional: true },
+        ]),
+        returnTypeId: CoreTypeIds.Boolean,
+        isAsync: true,
+      },
     ])
   );
 
@@ -927,6 +1007,14 @@ export function registerTypes(api: WendooModuleApi) {
         return point ? mkVector2Value(ctx, point) : NIL_VALUE;
       },
     },
+    emptyCallDef
+  );
+
+  functions.register(
+    EcosimFuncId.ActorRefPlaySound,
+    "ActorRef.playSound",
+    true,
+    { exec: execActorRefPlaySound },
     emptyCallDef
   );
 

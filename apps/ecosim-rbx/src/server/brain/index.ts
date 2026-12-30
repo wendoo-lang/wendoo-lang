@@ -1,7 +1,11 @@
 import { createHostActuator, createHostSensor, type WendooModule, type WendooModuleApi } from "@wendoo/core/app";
 import fnBump, { modifiers as bumpModifiers } from "./actions/bump";
 import fnEat, { parameters as eatParameters } from "./actions/eat";
-import fnHear, { modifiers as hearModifiers, parameters as hearParameters } from "./actions/hear";
+import fnHear, {
+  modifiers as hearModifiers,
+  outputTiles as hearOutputTiles,
+  parameters as hearParameters,
+} from "./actions/hear";
 import fnMove, { modifiers as moveModifiers, parameters as moveParameters } from "./actions/move";
 import fnPlaySound, { parameters as playSoundParameters } from "./actions/play-sound";
 import fnSay, { parameters as sayParameters } from "./actions/say";
@@ -34,6 +38,9 @@ export function createEcosimModule(): WendooModule {
       api.registerHostSensor(createHostSensor(fnBump));
       api.registerHostSensor(createHostSensor(fnSee));
       api.registerHostSensor(createHostSensor(fnHear));
+      for (const outputTile of hearOutputTiles) {
+        api.registerTile(outputTile);
+      }
 
       api.registerHostActuator(createHostActuator(fnEat));
       api.registerHostActuator(createHostActuator(fnMove));

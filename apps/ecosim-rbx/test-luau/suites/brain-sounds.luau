@@ -16,12 +16,16 @@ local PLAY = "tile.actuator->actuator.play_sound"
 local UNTIL_DONE = "tile.modifier->modifier.until_done"
 local IMMEDIATELY = "tile.modifier->modifier.immediately"
 local HEAR = "tile.sensor->sensor.hear"
+local HEARD_SOUND = "tile.out->struct:<Sound>.heard sound"
 local CARNIVORE = "tile.modifier->modifier.actor_kind.carnivore"
 local HERBIVORE = "tile.modifier->modifier.actor_kind.herbivore"
 local PLANT = "tile.modifier->modifier.actor_kind.plant"
 local NEARBY = "tile.modifier->modifier.distance.nearby"
 local FAR_AWAY = "tile.modifier->modifier.distance.faraway"
 local ASSIGN = "tile.op->assign"
+local OR = "tile.op->or"
+local EQUAL_TO = "tile.op->eq"
+local TRUE = "tile.literal->boolean:<boolean>->true"
 local SOUND = "tile.var->sound"
 local TEXT = "tile.var->text"
 
@@ -357,6 +361,109 @@ function Suite.run(world, expect)
 		expect:ok(`hear: then the one in its place, from the next tick, maker {maker}`, not ouch[3] and ouch[4])
 		expect:ok(`hear: without a gap between them, maker {maker}`, any[2] and any[3] and any[4])
 	end
+
+	-- The heard sound -----------------------------------------------------
+
+	--- The name of the sound `actor` has stored in its variable; nil when that holds nothing.
+	local function soundIn(actor)
+		return types.extractSoundName(actor.brain:getVariable("sound"))
+	end
+	--- Stages a herbivore that runs `rules`, beside a carnivore that makes sad and a plant farther away that makes ouch.
+	local function besideMakers(rules)
+		local staged = stage({ { "herbivore", 200, rules }, { "carnivore", 300 }, { "plant", 500 } })
+		staged.engine:playSound(staged.actors[2], sounds.findSound("sad"))
+		staged.engine:playSound(staged.actors[3], sounds.findSound("ouch"))
+		return staged
+	end
+
+	for _, case in
+		{ { "the nearest maker", {}, "sad" }, { "the kind placed", { PLANT }, "ouch" }, { "the distance placed", { FAR_AWAY }, "ouch" } }
+	do
+		s = besideMakers({ rule({ HEAR, table.unpack(case[2]) }, { SOUND, ASSIGN, HEARD_SOUND }) })
+		s.tick()
+		expect:equal("heard sound: of " .. case[1], soundIn(s.actors[1]), case[3])
+	end
+
+	s = besideMakers({
+		rule({ HEAR }, {}, nil, { rule({ HEARD_SOUND, EQUAL_TO, soundTile("sad") }, { PLAY, HEARD_SOUND }) }),
+	})
+	s.tick()
+	expect:equal("heard sound: compared and played in a child rule", s.actors[1].visuals.sound, "sad")
+
+	-- `or true` has the rules fire whether or not `hear` is true.
+	s = besideMakers({
+		rule({ HEAR, OR, TRUE }, { SOUND, ASSIGN, HEARD_SOUND }),
+		rule({ HEAR, OR, TRUE }, { PLAY, HEARD_SOUND }),
+	})
+	s.tick()
+	expect:equal("heard sound: while one is heard", soundIn(s.actors[1]), "sad")
+	s.tick(4, SECOND_MS)
+	expect:equal("heard sound: nothing when none is heard any more", soundIn(s.actors[1]), nil)
+	expect:equal("heard sound: which then plays nothing", s.actors[1].visuals.sound, nil)
+
+	-- Library API ------------------------------------------------------
+
+	local runtime = environment.brainServices.runtime
+	local actorRef = runtime.types:get(types.EcosimTypeIds.ActorRef)
+	--- The name of the sound user TypeScript reads of `referent`; nil when it reads none.
+	local function soundOf(referent)
+		local value = actorRef.fieldGetter(types.mkActorRefDirect(referent), actorRef.fieldIndexByName:get("sound"), {})
+		return types.extractSoundName(value)
+	end
+	--[[
+		Has `referent` play the sound called `name` as user TypeScript does, with
+		`immediately` when it is not nil. Returns the list of what the call gives.
+	]]
+	local function play(referent, name, immediately)
+		local results = {}
+		local handle = {
+			resolve = function(_, value)
+				table.insert(results, value.v)
+			end,
+		}
+		local options = app.NIL_VALUE
+		if immediately ~= nil then
+			local held = app.List:from({ if immediately then app.TRUE_VALUE else app.FALSE_VALUE })
+			options = app.mkClosedStructValue(types.EcosimTypeIds.PlaySoundOptions, held)
+		end
+		local args = app.List:from({ types.mkActorRefDirect(referent), types.mkSoundValue(name), options })
+		runtime.functions:get("ActorRef.playSound").fn.exec({}, args, handle)
+		return results
+	end
+
+	s = stage({ { "herbivore", 500 }, { "plant", 600 } })
+	local singer, plant = s.actors[1], s.actors[2]
+	s.tick()
+	local first = play(singer, "sad")
+	expect:equal("playSound: starts the sound", logged(s), "+sad")
+	expect:equal("playSound: gives nothing while it plays", #first, 0)
+	expect:equal("sound: not in the tick it starts in", soundOf(singer), nil)
+	s.tick()
+	expect:equal("sound: in the next", soundOf(singer), "sad")
+	expect:equal("sound: none of a silent creature", soundOf(plant), nil)
+	expect:equal("playSound: false when it is dropped", play(singer, "happy")[1], false)
+	expect:equal("playSound: false when it is dropped, not immediately", play(singer, "happy", false)[1], false)
+	local second = play(singer, "scared", true)
+	expect:equal("playSound: immediately cuts off", logged(s), "+sad - +scared")
+	expect:ok("playSound: true, once, for one cut off", #first == 1 and first[1] == true)
+	expect:equal("sound: the one cut off, to the end of the tick", soundOf(singer), "sad")
+	s.tick()
+	expect:equal("sound: then the one in its place", soundOf(singer), "scared")
+	s.tick(2, SECOND_MS)
+	expect:ok("playSound: true, once, at the end", #second == 1 and second[1] == true)
+	expect:equal("sound: none after the end", soundOf(singer), nil)
+
+	expect:equal("playSound: false for a name of no sound", play(singer, "kazoo")[1], false)
+	local wall = world.server("brain", "barrier").wallBarriers(1600, 1200)[1]
+	expect:equal("playSound: false for a wall", play(wall, "happy")[1], false)
+	expect:equal("sound: none of a wall", soundOf(wall), nil)
+
+	local last = play(plant, "bored")
+	plant.energy = 0
+	s.tick()
+	expect:ok("playSound: true, once, when the creature dies", #last == 1 and last[1] == true)
+	expect:equal("playSound: false for a dead creature", play(plant, "happy")[1], false)
+	expect:equal("sound: none of a dead creature", soundOf(plant), nil)
 
 	-- The value ----------------------------------------------------------
 

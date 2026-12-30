@@ -50,7 +50,7 @@ Opens at `http://localhost:8080`.
 |---------|-------------|
 | `npm run dev` | Start Vite dev server (`--force` cache bypass) |
 | `npm run build` | Build `packages/core` first, then Vite production build |
-| `npm run generate:ambient` | Regenerate checked-in core and sim ambient declaration files |
+| `npm run generate:ambient` | Regenerate checked-in core and sim ambient declaration files, and the library's `lib/sounds.ts` |
 | `npm run clean` | Remove `dist/` and Vite cache |
 | `npm run lint` | Biome lint |
 | `npm run format` | Biome format |
@@ -149,15 +149,15 @@ npm run generate:ambient
 ```
 
 This command first runs core's ambient generator, then writes the sim augmentation. The
-core file remains owned by `@wendoo/core`; the sim reads it from the package
-export and pairs it with `lib/wendoo.ecosim.d.ts` in `src/services/sim-ambient-files.ts`.
-The workspace compiler and VS Code bridge expose both files as readonly compiler-owned
-root files named `wendoo.core.d.ts` and `wendoo.ecosim.d.ts`.
+core file remains owned by `@wendoo/core`. Each file is part of the library of its layer,
+and `src/services/ecosim-embedded-extensions.ts` holds both libraries as the app bundles
+them. A project sees the files read-only under `.libraries/`, as `wendoo.core.d.ts` and
+`wendoo.ecosim.d.ts`.
 
 Regenerate the sim ambient file whenever the sim changes anything visible to user-authored
 Wendoo TypeScript: registered sim types, context fields, sensors, actuators, host
 method signatures, or argument grammar metadata that affects callable types. The generated
-files should be checked in. The drift test in `src/services/sim-ambient-files.spec.ts`
+files should be checked in. The drift test in `src/services/ecosim-ambient-declarations.spec.ts`
 regenerates core and sim declarations and fails if the checked-in files differ.
 
 ## Language Component Registration

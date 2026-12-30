@@ -59,6 +59,7 @@ export enum EcosimFuncId {
   OpNotEqualToSoundSound = 1069,
   ActuatorPlaySound = 1070,
   SensorHear = 1071,
+  ActorRefPlaySound = 1072,
 }
 
 /**
@@ -72,6 +73,7 @@ export enum EcosimTypeAtomId {
   ActorRef = 1025,
   Page = 1026,
   Sound = 1027,
+  PlaySoundOptions = 1028,
 }
 
 /**

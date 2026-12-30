@@ -23,6 +23,7 @@ import { EcosimHostActions } from "./abi-ids";
 import type { Actor, Archetype } from "./actor";
 import type { Engine } from "./engine";
 import type { SoundDef } from "./sounds";
+import { installLibraries } from "./test-only-library-stage";
 import { TileIds } from "./tileids";
 import { EcosimTypeIds } from "./type-system";
 import type { ObstaclePlacement } from "./world-definition";
@@ -39,12 +40,16 @@ export const word = {
   rate: mkParameterTileId(TileIds.Parameter.Rate),
   shotFired: mkOutputTileId(CoreTypeIds.Boolean, "shot fired"),
   hear: mkSensorTileId(EcosimHostActions.Hear.key),
+  heardSound: mkOutputTileId(EcosimTypeIds.Sound, "heard sound"),
   carnivore: mkModifierTileId(Modifier.ActorKindCarnivore),
   herbivore: mkModifierTileId(Modifier.ActorKindHerbivore),
   plant: mkModifierTileId(Modifier.ActorKindPlant),
   nearby: mkModifierTileId(Modifier.DistanceNearby),
   farAway: mkModifierTileId(Modifier.DistanceFarAway),
   it: mkLiteralTileId(EcosimTypeIds.ActorRef, "it"),
+  true: mkLiteralTileId(CoreTypeIds.Boolean, "true"),
+  and: mkOperatorTileId(CoreOpId.And),
+  or: mkOperatorTileId(CoreOpId.Or),
   assign: mkOperatorTileId(CoreOpId.Assign),
   equalTo: mkOperatorTileId(CoreOpId.EqualTo),
   notEqualTo: mkOperatorTileId(CoreOpId.NotEqualTo),
@@ -78,8 +83,9 @@ function brainOf(environment: WendooEnvironment, rules: readonly SoundRule[]): B
   const brainDef = BrainDef.emptyBrainDef(environment.brainServices, "Sound Brain");
   const page = brainDef.pages().get(0) as BrainPageDef;
   const variables = new Map<string, IBrainTileDef>();
+  const catalogs = environment.tileCatalogs();
   const tileOf = (token: string): IBrainTileDef => {
-    const known = variables.get(token) ?? environment.brainServices.edit.tiles.get(token);
+    const known = variables.get(token) ?? catalogs.find((catalog) => catalog.has(token))?.get(token);
     if (known) return known;
     assert.ok(token.startsWith("$"), `no tile ${token}`);
     const name = token.slice(1);
@@ -112,6 +118,8 @@ export interface SoundStageOptions {
   /** The rules of every creature of a kind; one of a kind with none does nothing. */
   readonly rules?: Partial<Record<Archetype, readonly SoundRule[]>>;
   readonly obstacles?: readonly ObstaclePlacement[];
+  /** Project files in user TypeScript, by path, whose tiles the rules may use. */
+  readonly sources?: Readonly<Record<string, string>>;
 }
 
 /** A sound that began. */
@@ -149,6 +157,7 @@ export async function stageSounds({
   creatures: placed,
   rules = {},
   obstacles,
+  sources,
 }: SoundStageOptions): Promise<SoundStage> {
   const kinds: readonly Archetype[] = ["carnivore", "herbivore", "plant"];
   const countOf = (kind: Archetype) => placed.filter(([archetype]) => archetype === kind).length;
@@ -156,6 +165,7 @@ export async function stageSounds({
   const game = await startHeadlessGame({
     brains: (env) => {
       environment = env;
+      if (sources) installLibraries(env, sources);
       return {};
     },
     counts: { carnivore: countOf("carnivore"), herbivore: countOf("herbivore"), plant: countOf("plant") },
@@ -180,9 +190,9 @@ export async function stageSounds({
   const played: PlayedSound[] = [];
   const start = engine.simTime;
   const playSound = engine.playSound.bind(engine);
-  engine.playSound = (actor: Actor, sound: SoundDef, onEnd?: () => void, immediately?: boolean): boolean => {
+  engine.playSound = (actor: Actor, sound: SoundDef, ...rest): boolean => {
     const at = engine.simTime - start;
-    const began = playSound(actor, sound, onEnd, immediately);
+    const began = playSound(actor, sound, ...rest);
     if (began) played.push({ at, actor, name: sound.name });
     return began;
   };

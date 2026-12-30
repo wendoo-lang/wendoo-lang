@@ -15,12 +15,23 @@ export interface Voice {
   readonly cutOff?: Voice;
   /** Called when the sound has been played to its end, or another has cut it off. */
   readonly onEnd?: () => void;
+  /** Called when its creature dies while the sound plays. */
+  readonly onBreakOff?: () => void;
 }
 
 /** The sounds playing in a world, at most one for each creature. */
 export class Voices {
   /** In the order they started; one that cut another off stands in the place of that one. */
   private voices: Voice[] = [];
+
+  /**
+   * The sound `actor` is making; undefined when it is silent.
+   *
+   * @param actor - The creature to ask about.
+   */
+  of(actor: Actor): Voice | undefined {
+    return this.voices.find((voice) => voice.actor === actor);
+  }
 
   /** Every sound playing, in the order they started; one that cut another off stands in the place of that one. */
   playing(): readonly Voice[] {
@@ -62,15 +73,15 @@ export class Voices {
   }
 
   /**
-   * Break off the sound `actor` is making, without calling its
-   * {@link Voice.onEnd}. Returns whether it was making one.
+   * Break off the sound `actor` is making.
    *
    * @param actor - The creature to silence.
+   * @returns The playing broken off, undefined when there was none. The caller
+   *   calls its {@link Voice.onBreakOff}, not its {@link Voice.onEnd}.
    */
-  silence(actor: Actor): boolean {
-    const index = this.voices.findIndex((voice) => voice.actor === actor);
-    if (index < 0) return false;
-    this.voices.remove(index);
-    return true;
+  silence(actor: Actor): Voice | undefined {
+    const voice = this.of(actor);
+    if (voice) this.voices = this.voices.filter((each) => each !== voice);
+    return voice;
   }
 }

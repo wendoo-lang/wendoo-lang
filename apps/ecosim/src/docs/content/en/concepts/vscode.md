@@ -26,9 +26,18 @@ VS Code lists everything your code can use as you type `ctx.`. These are good on
 | `ctx.engine.getActorsByArchetype("plant")` | Returns every actor of one kind |
 | `ctx.engine.getObstacles()` | Returns every obstacle |
 | `ctx.self.nearestPointOn(target)` | Returns the point to measure a distance to |
+| `ctx.self.playSound(sounds.happy)` | Plays a sound |
 | `ctx.brain.setTargetActor(target)` | Makes `target` the rule's target, which move, turn, eat and shoot act on |
 
 A sensor that finds nothing should call `ctx.brain.setTargetActor(null)`. Otherwise the target it found earlier stays.
+
+To use `sounds`, add this line at the top of the file:
+
+```ts
+import { sounds } from "@lib/wendoo-lang/lib-ecosim";
+```
+
+The code goes on while the sound plays. To wait until it ends, write `await` before the call, in an `async` function.
 
 ## Desktop VS Code
 

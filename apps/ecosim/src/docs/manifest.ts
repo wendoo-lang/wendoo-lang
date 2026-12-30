@@ -79,6 +79,12 @@ export const appTileDocs: readonly AppTileDocMeta[] = [
     category: "Actuators",
     contentKey: "output-shot-fired",
   },
+  {
+    tileId: "tile.out->struct:<Sound>.heard sound",
+    tags: ["hear", "sound", "output"],
+    category: "Sensors",
+    contentKey: "output-heard-sound",
+  },
 
   // -- Parameters & Modifiers: kind modifiers ---------------------------------
   {

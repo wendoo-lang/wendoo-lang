@@ -5,9 +5,9 @@
 }
 ```
 
-# The Shot Fired
+# Shot Fired
 
-Returns true when the shoot tile of the rule above fired a blip on this frame. Use it in a child rule of the rule that shoots, to count the shots or play a sound with each one.
+Returns true when `tile:tile.actuator->actuator.shoot` fired a blip on this frame. Use it in a child rule of the rule with `tile:tile.actuator->actuator.shoot`, to count the shots or play a sound with each one.
 
 ```brain
 {

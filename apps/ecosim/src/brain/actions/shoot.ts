@@ -82,7 +82,7 @@ const outputs = [
   {
     name: SHOT_FIRED_OUTPUT,
     type: CoreTypeIds.Boolean,
-    label: "the shot fired",
+    label: "shot fired",
     iconUrl: `${ICON_BASE}/shoot.svg`,
   },
 ] satisfies NonNullable<CreateHostActuatorOptions["outputs"]>;

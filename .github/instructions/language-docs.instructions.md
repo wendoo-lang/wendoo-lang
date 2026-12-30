@@ -111,6 +111,8 @@ Restraint means fewer facts, not vaguer ones.
   stand-in, or an image for something that has a name: "upper threshold", not "the high line";
   "nested rules", not "a staircase".
 - A tile, a number or a word does not "say" or "give" anything.
+- A tile named in a page's prose is written as its link (`` `tile:<tileId>` ``), never as a bare word such as
+  "the hear tile".
 - A condition is "true" or "false", or "yes" or "no" where that reads better. A string is "text" or
   "a text value", never "a text".
 - One run of a brain's rules is a **frame**. A rule is **evaluated** on a frame, and **fires** when its

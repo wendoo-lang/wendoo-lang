@@ -15,6 +15,8 @@ export interface Voice {
   readonly cutOff?: Voice;
   /** Called when the sound has been played to its end, or another has cut it off. */
   readonly onEnd?: () => void;
+  /** Called when its creature dies while the sound plays. */
+  readonly onBreakOff?: () => void;
 }
 
 /** The sounds playing in a world, at most one for each creature. */
@@ -53,12 +55,14 @@ export class Voices {
     }
   }
 
-  /** Break off the sound `actor` is making, if any, without calling its {@link Voice.onEnd}. */
+  /** Break off the sound `actor` is making, if any, and call its {@link Voice.onBreakOff}, not its {@link Voice.onEnd}. */
   silence(actor: Actor): void {
+    const voice = this.byActor.get(actor);
     this.byActor.delete(actor);
+    voice?.onBreakOff?.();
   }
 
-  /** Break off every sound, without calling any {@link Voice.onEnd}. */
+  /** Break off every sound, without calling any {@link Voice.onEnd} or {@link Voice.onBreakOff}. */
   silenceAll(): void {
     this.byActor.clear();
   }

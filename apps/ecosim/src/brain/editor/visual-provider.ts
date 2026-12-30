@@ -106,6 +106,12 @@ export function genVisualForTile(tileDef: IBrainTileDef): TileVisual {
       }
       break;
     }
+    case "output":
+      // An output of user code carries its icon as the author wrote it, which is no address the page can load.
+      if (vis.iconUrl?.startsWith(`${ICON_BASE}/`)) {
+        vis.drawsArt = true;
+      }
+      break;
     case "page":
       if (!vis.iconUrl) {
         vis.iconUrl = `${ICON_BASE}/page3.svg`;
@@ -126,7 +132,6 @@ export function genVisualForTile(tileDef: IBrainTileDef): TileVisual {
     case "factory":
     case "controlFlow":
     case "modifier":
-    case "output":
       break;
     default:
       assertUnreachable(tileDef.kind);

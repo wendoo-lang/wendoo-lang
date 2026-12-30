@@ -622,8 +622,9 @@ export class Engine {
    *   shuts down before that.
    * @param immediately - Whether the sound cuts off one the actor is making, and
    *   cannot be cut off itself. One that was started so plays on.
+   * @param onBreakOff - Called when the actor dies while the sound plays.
    */
-  playSound(actor: Actor, sound: SoundDef, onEnd?: () => void, immediately = false): boolean {
+  playSound(actor: Actor, sound: SoundDef, onEnd?: () => void, immediately = false, onBreakOff?: () => void): boolean {
     return this.voices.start({
       actor,
       sound,
@@ -631,6 +632,7 @@ export class Engine {
       endsAt: this.simTime + sound.ms,
       immediate: immediately,
       onEnd,
+      onBreakOff,
     });
   }
 
@@ -642,10 +644,22 @@ export class Engine {
   audibleVoices(): Voice[] {
     const audible: Voice[] = [];
     for (const voice of this.voices.playing()) {
-      const heard = voice.startTick < this.tickCount ? voice : voice.cutOff;
-      if (heard && heard.startTick < this.tickCount) audible.push(heard);
+      const heard = this.audiblePartOf(voice);
+      if (heard) audible.push(heard);
     }
     return audible;
+  }
+
+  /** The sound of `actor` that {@link audibleVoices} holds in this tick; undefined when it holds none. */
+  audibleVoice(actor: Actor): Voice | undefined {
+    const voice = this.voices.of(actor);
+    return voice && this.audiblePartOf(voice);
+  }
+
+  /** What can be heard of `voice` in this tick: itself, or the one it cut off, or nothing. */
+  private audiblePartOf(voice: Voice): Voice | undefined {
+    const heard = voice.startTick < this.tickCount ? voice : voice.cutOff;
+    return heard && heard.startTick < this.tickCount ? heard : undefined;
   }
 
   /** The sounds being made, in the order they started. Each is one object from its start to its end. */

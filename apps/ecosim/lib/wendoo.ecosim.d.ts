@@ -3,6 +3,7 @@ declare module "wendoo" {
     Vector2: Vector2;
     Page: Page;
     Sound: Sound;
+    PlaySoundOptions: PlaySoundOptions;
     ActorRef: ActorRef;
     "Vector2?": Vector2 | null;
     "ActorRef?": ActorRef | null;
@@ -32,6 +33,9 @@ declare module "wendoo" {
   export interface Sound {
     name: string;
   }
+  export interface PlaySoundOptions {
+    immediately?: boolean;
+  }
   export interface ActorRef {
     readonly __brand: unique symbol;
     readonly id: number;
@@ -41,7 +45,9 @@ declare module "wendoo" {
     readonly forward: Vector2;
     readonly kind: string;
     readonly "current page"?: Page;
+    readonly sound?: Sound;
     nearestPointOn(target: ActorRef, side?: string): Vector2 | null;
+    playSound(sound: Sound, options?: PlaySoundOptions): Promise<boolean>;
   }
   export interface BrainContext {
     getTargetActor(): ActorRef | null;

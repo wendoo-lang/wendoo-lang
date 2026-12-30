@@ -1,6 +1,6 @@
 /**
  * `hear`: whom a creature hears, by the sound, the kind of its maker and the
- * distance, and who becomes `it`. The creature that listens is a herbivore; the
+ * distance, who becomes `it`, and which sound `heard sound` is. The creature that listens is a herbivore; the
  * others make a sound that lasts the whole of a case.
  */
 
@@ -13,9 +13,24 @@ import type { ObstaclePlacement } from "../world-definition";
 
 // Loading the stage first makes `phaser`, which the engine's modules import, load in Node.
 const { findSound } = await import("../sounds");
-const { mkSoundValue } = await import("../type-system");
+const { extractSoundName, mkSoundValue } = await import("../type-system");
 
-const { hear, playSound, immediately, carnivore, plant, nearby, farAway, it, assign } = word;
+const {
+  hear,
+  heardSound,
+  playSound,
+  immediately,
+  carnivore,
+  plant,
+  nearby,
+  farAway,
+  it,
+  assign,
+  equalTo,
+  notEqualTo,
+  and,
+  or,
+} = word;
 
 let stage: SoundStage;
 afterEach(endStages);
@@ -197,5 +212,118 @@ describe("hear", () => {
     others[0]!.energy = 0;
     stage.tick(2);
     assert.deepEqual(fired, [true, true, false]);
+  });
+});
+
+describe("heard sound", () => {
+  /** The name of the sound `creature` has stored in its variable `sound`; undefined when that holds nothing. */
+  const soundIn = (creature: Actor) => extractSoundName(creature.brain.getVariable("sound"));
+  /** The names of the sounds `creature` has begun, in order. */
+  const playedBy = (creature: Actor) => stage.played.filter(({ actor }) => actor === creature).map(({ name }) => name);
+
+  test("is the sound of `it`, the nearest creature that passes the filters", async () => {
+    const makers: Maker[] = [
+      ["plant", 400, "yum"],
+      ["plant", 200, "bored"],
+      ["carnivore", 90, "sad"],
+    ];
+    const cases: readonly (readonly [filters: string[], maker: number])[] = [
+      [[], 2],
+      [[nearby], 2],
+      [[plant], 1],
+      [[soundTile("bored")], 1],
+      [[farAway], 0],
+      [[plant, soundTile("yum")], 0],
+    ];
+    for (const [filters, maker] of cases) {
+      const { self, others } = await listen(
+        [
+          { when: [hear, ...filters], do: ["$actor", assign, it] },
+          { when: [hear, ...filters], do: ["$sound", assign, heardSound] },
+        ],
+        makers
+      );
+      stage.tick();
+      assert.equal(actorIn(self, "actor"), others[maker], filters.join(" "));
+      assert.equal(soundIn(self), makers[maker]![2], filters.join(" "));
+      endStages();
+    }
+  });
+
+  test("can be played", async () => {
+    const { self } = await listen([{ when: [hear], do: [playSound, heardSound] }], [["plant", 100, "sad"]]);
+    stage.tick();
+    assert.deepEqual(playedBy(self), ["sad"]);
+  });
+
+  // `or true` has the rules fire whether or not `hear` is true.
+  test("is nothing when nothing is heard any more, and then plays nothing", async () => {
+    const always = [hear, or, word.true];
+    const { self } = await listen(
+      [
+        { when: always, do: ["$sound", assign, heardSound] },
+        { when: always, do: [playSound, heardSound] },
+      ],
+      [["plant", 100, "ouch"]]
+    );
+    stage.tick();
+    assert.equal(soundIn(self), "ouch");
+    stage.tick(60);
+    assert.equal(soundIn(self), undefined);
+    assert.deepEqual(playedBy(self), ["ouch"]);
+  });
+
+  test("compares with a sound, after `hear` on its WHEN side and in a child rule", async () => {
+    const sad = soundTile("sad");
+    for (const [made, same] of [
+      ["sad", true],
+      ["bored", false],
+    ] as const) {
+      const { self } = await listen(
+        [
+          { when: [hear, and, heardSound, equalTo, sad] },
+          { when: [hear, and, heardSound, notEqualTo, sad] },
+          { when: [hear], children: [{ when: [heardSound, equalTo, sad] }, { when: [heardSound, notEqualTo, sad] }] },
+        ],
+        [["plant", 100, made]]
+      );
+      const fired: boolean[] = [];
+      self.brain.events().on("rule_when_evaluated", (rule) => fired.push(rule.fired));
+      stage.tick();
+      assert.deepEqual(fired, [same, !same, true, same, !same], made);
+      endStages();
+    }
+  });
+
+  test("stays in a variable after the sound has ended", async () => {
+    const { self } = await listen([{ when: [hear], do: ["$sound", assign, heardSound] }], [["plant", 100, "ouch"]]);
+    stage.tick(60);
+    assert.equal(stage.engine.audibleVoices().length, 0);
+    assert.equal(soundIn(self), "ouch");
+  });
+
+  // A carnivore thinks ahead of the herbivore that listens and a plant after it, so the sound is cut off before the
+  // listener thinks in that tick, and after it.
+  test("is the sound that is cut off to the end of that tick, and the one in its place from the next", async () => {
+    for (const kind of ["carnivore", "plant"] as const) {
+      stage = await stageSounds({
+        creatures: [
+          ["herbivore", 200, 400],
+          [kind, 300, 400],
+        ],
+        rules: {
+          herbivore: [{ when: [hear], do: ["$sound", assign, heardSound] }],
+          [kind]: [{ do: [playSound, soundTile("sad")] }, { when: ["$sound"], do: [playSound, "$sound", immediately] }],
+        },
+      });
+      const [listener, maker] = stage.creatures;
+      stage.tick(2);
+      maker!.brain.setVariable("sound", mkSoundValue("ouch"));
+      stage.tick();
+      assert.equal(stage.played.length, 2);
+      assert.equal(soundIn(listener!), "sad", kind);
+      stage.tick();
+      assert.equal(soundIn(listener!), "ouch", kind);
+    }
   });
 });
