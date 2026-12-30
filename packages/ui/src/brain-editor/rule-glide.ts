@@ -54,13 +54,18 @@ export function glideRules(scroller: Element, before: RuleStands): void {
   }
 }
 
-/** Drop `bar` from `height` pixels above to where it stands, at once under reduced motion. */
+/**
+ * Drop the controls of `bar` from `height` pixels above to where they stand, at
+ * once under reduced motion. The bar's own ground stays in its place.
+ */
 export function dropBar(bar: Element, height: number): void {
   if (height <= 0 || motionIsReduced()) return;
-  bar.animate([{ transform: `translateY(${-height}px)` }, { transform: "none" }], {
-    duration: kGlideMs,
-    easing: "ease-out",
-  });
+  for (const control of bar.children) {
+    control.animate([{ transform: `translateY(${-height}px)` }, { transform: "none" }], {
+      duration: kGlideMs,
+      easing: "ease-out",
+    });
+  }
 }
 
 /**
@@ -72,7 +77,8 @@ export function slideDialAway(dock: Element): void {
   const dial = dock.querySelector("[data-tile-dial]");
   if (dial === null || motionIsReduced()) return;
   const likeness = dial.cloneNode(true) as HTMLElement;
-  for (const element of likeness.querySelectorAll("[id]")) element.removeAttribute("id");
+  // The gradients keep their ids, which the likeness is painted by.
+  for (const element of likeness.querySelectorAll("[id]:not(svg *)")) element.removeAttribute("id");
   delete likeness.dataset.tileDial;
   likeness.inert = true;
   likeness.style.cssText += "position: absolute; inset: auto 0 0;";

@@ -86,7 +86,7 @@ export function RuleBar(props: RuleBarProps) {
       ref={barRef}
       {...{ [kRuleBarAttribute]: "" }}
       aria-label={tr("Rule bar")}
-      className="@container pointer-events-none flex items-start justify-center gap-1 px-1 pt-1 sm:gap-2.5"
+      className="brain-dock-fade @container pointer-events-none flex items-start justify-center gap-1 px-1 pt-1 sm:gap-2.5"
       style={{ height: kRuleBarHeight }}
       onKeyDown={handleKeyDown}
     >

@@ -8,3 +8,10 @@ export const kBrainDeskFill =
 
 /** The fill of the tile picker's controls and of its wells below the band of tiles: the panel's color, deepened. */
 export const kPickerWellFill = "color-mix(in srgb, var(--color-brain-panel) 50%, var(--color-brain-recess))";
+
+/** The colors of the dial's band of tiles, from the crown of its arc down its shoulders: the panel's, lit and then deepened. */
+export const kDialBandFills = {
+  crown: "color-mix(in srgb, var(--color-brain-accent) 25%, var(--color-brain-panel))",
+  middle: "color-mix(in srgb, var(--color-brain-recess) 18%, var(--color-brain-panel))",
+  shoulder: "color-mix(in srgb, var(--color-brain-recess) 40%, var(--color-brain-panel))",
+} as const;

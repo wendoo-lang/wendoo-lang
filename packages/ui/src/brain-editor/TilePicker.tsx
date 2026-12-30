@@ -443,7 +443,7 @@ export function TilePicker({
       id={id}
       {...{ [kTilePickerAttribute]: "" }}
       aria-label={tr("Tile picker")}
-      className="pointer-events-none relative"
+      className="brain-dock-fade pointer-events-none relative"
       onKeyDown={handleKeyDown}
       onMouseDown={handleMouseDown}
       onFocus={handleFocus}
@@ -452,7 +452,8 @@ export function TilePicker({
       <div
         data-picker-bar=""
         {...{ [kPutAwayAttribute]: "search" }}
-        className="flex items-center justify-center gap-1.5 px-2 sm:gap-2.5"
+        // Above the shadow the dial casts.
+        className="relative z-1 flex items-center justify-center gap-1.5 px-2 sm:gap-2.5"
         style={{ height: kBarHeight }}
       >
         <span className="sr-only">{positionName}</span>

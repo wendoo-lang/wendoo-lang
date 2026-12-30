@@ -201,7 +201,7 @@
      bright against each.
      --color-brain-desk-shade is the shade cast onto the desk, alpha included:
      the vignette along the desk's inner edge and the shadows of the tile
-     picker's bar over it.
+     picker's bar and dial over it.
      --shadow-brain-rule is the shadow a rule card casts, a whole box-shadow
      value. Read it as `shadow-(--shadow-brain-rule)`, never
      `shadow-brain-rule`; only the former follows a theme override. */
@@ -421,6 +421,22 @@
 
     button:focus {
       outline: none;
+    }
+  }
+
+  /* The fade behind what is docked over the rules, near black where the desk is:
+     clear at its top, and as dark as it gets 170 px down or at the foot of a lower
+     box. A forced palette goes without it. */
+  .brain-dock-fade {
+    background-image: linear-gradient(
+      to bottom,
+      transparent,
+      color-mix(in srgb, var(--color-brain-desk-to) 50%, transparent) min(72px, 50%),
+      color-mix(in srgb, var(--color-brain-desk-to) 86%, transparent) min(170px, 100%)
+    );
+
+    @media (forced-colors: active) {
+      background-image: none;
     }
   }
 

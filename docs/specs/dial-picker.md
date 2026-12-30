@@ -80,6 +80,11 @@ what is lit.
 - The dial carries real tiles, drawn as placed tiles are and smaller than in a
   rule: art above, label below, never both on one line. A literal shows its
   framed value, so ecosim's `me` looks as it does in a rule.
+- A dark fade lies behind the whole picker, clear at its top, so that it reads as one
+  surface in front of the rules. The rule bar has the same fade. It takes no presses
+  and the armed or marked rule stands clear of it.
+- The arc is lighter at its crown than down its shoulders, with a bright top edge and a
+  shadow cast up over the rules.
 - Every tile takes its color for the armed side.
 - A tile that fits only by converting its value has a dashed edge.
 - A long label wraps. A word too long for the tile is set smaller, never cut.
@@ -504,6 +509,7 @@ unless they start with `packages/`.
 | Room below the last rule, the dock, scrolling to the armed position | `BrainPageEditor.tsx` |
 | The arc's geometry | `tile-dial-geometry.ts` |
 | The arc, the track and the group names | `TileDial.tsx` |
+| The fade behind the picker and the rule bar | `packages/ui/src/ui.css`, `.brain-dock-fade` |
 | A tile's face, shared by a placed tile and the dial | `TileFace.tsx` |
 | The bar, the search box and the dial in the editor | `TilePicker.tsx` |
 

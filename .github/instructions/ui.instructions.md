@@ -325,7 +325,7 @@ canvas and the rule cards, which are GRADIENT PAIRS and have no flat token --
 `desk-from` / `desk-to` / `desk-glow` and `rule-from` / `rule-to`, applied as a
 `linear-gradient` in a style prop, so `bg-brain-desk` and `bg-brain-rule` do not
 exist and resolve to nothing; `desk-shade` (the shade cast onto the desk: the
-desk's inner-edge vignette and the shadows of the tile picker's bar);
+desk's inner-edge vignette and the shadows of the tile picker's bar and dial);
 `rule-lit-*` / `rule-half-lit-*` (the ground of the rule holding the selection,
 and of the rules nested under a marked one); `tile-border` and `armed` (the white
 line at the exact spot of the selection), `association-when` / `association-do` (the panels

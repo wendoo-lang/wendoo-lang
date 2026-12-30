@@ -7,6 +7,7 @@ import {
   type Ref,
   useCallback,
   useEffect,
+  useId,
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
@@ -14,7 +15,7 @@ import {
   useState,
 } from "react";
 import { useBrainEditorConfig } from "./BrainEditorContext";
-import { kPickerWellFill } from "./brain-desk";
+import { kDialBandFills, kPickerWellFill } from "./brain-desk";
 import type { TileOfferingSection } from "./hooks/useTileOffering";
 import { kLitAttribute } from "./rule-elements";
 import { TileCornerIcon, TileValueFrame, tileFace } from "./TileFace";
@@ -136,6 +137,13 @@ const kLabelLineHeight = 1.08;
 const kSmallestValueScale = 0.42;
 /** How far to either side of the top the lighter stretch may reach: past every frame's edge. */
 const kShelfReach = 1.5;
+/** How far below the crown of the arc its ground is darkest, in CSS pixels. */
+const kBandFadeDepth = 190;
+/** How far above the arc its shadow is cast, and how softly, in CSS pixels. */
+const kShadowRise = 6;
+const kShadowBlur = 14;
+/** The strength of a blurred edge, from inside the shadow to outside it, at even steps. */
+const kShadowFalloff = [1, 0.92, 0.75, 0.5, 0.25, 0.08, 0];
 const kTrackAttribute = "data-dial-track";
 
 const kGripFill = "color-mix(in srgb, var(--color-brain-ink) 88%, var(--color-brain-panel))";
@@ -545,17 +553,15 @@ export function TileDial({
     if (namesRef.current) fadeOverflowingEnds(namesRef.current);
   }, [parts, layout]);
 
+  const bandGradientId = useId();
   const { centerX, centerY, trackRadius } = layout;
+  const crownY = centerY - layout.bandOuterRadius;
   return (
-    <div
-      ref={rootRef}
-      data-tile-dial=""
-      className="pointer-events-none relative overflow-clip"
-      style={{ height: layout.height }}
-    >
+    <div ref={rootRef} data-tile-dial="" className="pointer-events-none relative" style={{ height: layout.height }}>
+      <DialShadow layout={layout} />
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a pointer turns the arc; the keyboard's way is the listbox inside it */}
       <div
-        className="absolute inset-0 touch-none"
+        className="absolute inset-0 touch-none overflow-clip"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={(event) => release(event, true)}
@@ -565,13 +571,25 @@ export function TileDial({
         onMouseDown={(event) => event.preventDefault()}
       >
         <svg className="absolute inset-0 h-full w-full" fill="none" aria-hidden="true">
+          <linearGradient
+            id={bandGradientId}
+            gradientUnits="userSpaceOnUse"
+            x1={0}
+            x2={0}
+            y1={crownY}
+            y2={crownY + kBandFadeDepth}
+          >
+            <stop offset={0} stopColor={kDialBandFills.crown} />
+            <stop offset={0.55} stopColor={kDialBandFills.middle} />
+            <stop offset={1} stopColor={kDialBandFills.shoulder} />
+          </linearGradient>
           <circle
             cx={centerX}
             cy={centerY}
             r={layout.bandOuterRadius - 1}
             strokeWidth={2}
-            fill="var(--color-brain-panel)"
-            className={`pointer-events-auto stroke-brain-accent/40 ${list.fits ? "" : "cursor-grab active:cursor-grabbing"}`}
+            fill={`url(#${bandGradientId})`}
+            className={`pointer-events-auto stroke-brain-accent/75 ${list.fits ? "" : "cursor-grab active:cursor-grabbing"}`}
           />
           <path ref={shelfRef} strokeWidth={layout.tileHeight + 14} className="stroke-brain-accent/20" />
           <circle
@@ -685,6 +703,36 @@ export function TileDial({
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * The shadow the arc of a {@link TileDial} casts up over the rules. It reaches
+ * above the dial's box, and is drawn apart from what turns.
+ */
+function DialShadow({ layout }: { layout: DialLayout }) {
+  const gradientId = useId();
+  const reach = kShadowRise + kShadowBlur;
+  const radius = layout.bandOuterRadius + kShadowBlur;
+  const circle = { cx: layout.centerX, cy: layout.centerY - kShadowRise + reach, r: radius };
+  return (
+    <svg
+      className="absolute inset-x-0 bottom-0 w-full forced-colors:hidden"
+      style={{ height: layout.height + reach }}
+      aria-hidden="true"
+    >
+      <radialGradient id={gradientId} gradientUnits="userSpaceOnUse" {...circle}>
+        {kShadowFalloff.map((strength, step) => (
+          <stop
+            key={strength}
+            offset={1 - (2 * kShadowBlur * (1 - step / (kShadowFalloff.length - 1))) / radius}
+            stopColor="var(--color-brain-desk-shade)"
+            stopOpacity={strength}
+          />
+        ))}
+      </radialGradient>
+      <circle {...circle} fill={`url(#${gradientId})`} />
+    </svg>
   );
 }
 
