@@ -75,6 +75,14 @@ describe("the assistant region opens and takes the keyboard only when it should"
   test("AssistantSidePanel.tsx hands the count on to the conversation surface", () => {
     assert.match(componentSource("AssistantSidePanel.tsx"), /opensByPerson=\{opensByPerson\}/);
   });
+
+  test("ProjectView.tsx hands the count of opens by touch to the region's tenant", () => {
+    assert.match(viewSource, /opensByTouch=\{assistantOpensByTouch\}/);
+  });
+
+  test("AssistantSidePanel.tsx hands the count of opens by touch on to the conversation surface", () => {
+    assert.match(componentSource("AssistantSidePanel.tsx"), /opensByTouch=\{opensByTouch\}/);
+  });
 });
 
 describe("the brain the assistant panel draws and navigates against", () => {

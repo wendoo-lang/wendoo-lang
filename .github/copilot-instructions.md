@@ -102,7 +102,8 @@ These instructions apply to all Copilot features, including inline tab completio
   Safari reports a macOS one. Floor with `min-h` / `min-w`, never `h` / `w`, so the
   floor survives `tailwind-merge`. A control that would deform is exempted in
   `ui.css` and reaches 44px another way; do not work around the floor at a call
-  site.
+  site, except for a link inside running text, which opts out with
+  `pointer-coarse:min-h-0` / `pointer-coarse:min-w-0`.
 - Toasts have one owner: raise them with `toast` from `@wendoo/ui` and render its
   `Toaster` on every page an app mounts, the standalone docs page included. `sonner`
   is this package's dependency alone among the shared packages; an app importing

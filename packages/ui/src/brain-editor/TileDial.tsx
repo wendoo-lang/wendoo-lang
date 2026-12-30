@@ -236,7 +236,7 @@ const DialTile = memo(function DialTile({
         width: tileWidth,
         height: tileHeight,
       }}
-      className={`absolute top-0 left-0 flex cursor-pointer flex-col items-center overflow-hidden rounded-lg border-2 px-px pt-1 pb-[3px] shadow-sm select-none hover:brightness-110`}
+      className={`absolute top-0 left-0 flex cursor-pointer flex-col items-center overflow-hidden rounded-lg border-2 px-px pt-1 pb-0.75 shadow-sm select-none hover:brightness-110`}
     >
       <TileCornerIcon face={face} style={{ zoom: tileWidth / 96 }} />
       {face.showsValue ? (
@@ -550,7 +550,7 @@ export function TileDial({
     <div
       ref={rootRef}
       data-tile-dial=""
-      className="pointer-events-none relative overflow-hidden"
+      className="pointer-events-none relative overflow-clip"
       style={{ height: layout.height }}
     >
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a pointer turns the arc; the keyboard's way is the listbox inside it */}
@@ -658,7 +658,7 @@ export function TileDial({
         style={{ height: kDialNameRowHeight, background: kPickerWellFill }}
       >
         {inPlaceOfNames ?? (
-          <div className={`mx-auto flex max-w-[860px] items-center ${besideNames ? "@2xl:pr-11" : ""}`}>
+          <div className={`mx-auto flex max-w-215 items-center ${besideNames ? "@2xl:pr-11" : ""}`}>
             {besideNames}
             <div
               ref={namesRef}
