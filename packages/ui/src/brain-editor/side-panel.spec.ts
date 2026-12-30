@@ -20,6 +20,7 @@ import {
   sidePanelToggleLabel,
   standsSidePanelContent,
 } from "./side-panel";
+import { kPanelHeight } from "./split";
 
 describe("what the side region holds", () => {
   test("holds nothing until it has stood open", () => {
@@ -47,12 +48,15 @@ describe("the closed side region", () => {
 });
 
 describe("the open side region", () => {
-  test("below the rules takes a bounded share of the height, rather than growing with what it holds", () => {
-    const open = sidePanelRegionClasses(true, "below");
-    assert.match(open, /(^|\s)flex(\s|$)/);
-    assert.match(open, /(^|\s)basis-\[\d+%\](\s|$)/);
-    assert.match(open, /(^|\s)grow-0(\s|$)/);
-    assert.match(open, /(^|\s)shrink-0(\s|$)/);
+  test("below the rules takes the height it is given, rather than growing with what it holds", () => {
+    for (const stand of ["split", "title"] as const) {
+      const open = sidePanelRegionClasses(true, "below", stand);
+      assert.match(open, /(^|\s)flex(\s|$)/);
+      assert.match(open, /(^|\s)grow-0(\s|$)/);
+      assert.match(open, /(^|\s)shrink-0(\s|$)/);
+    }
+    // Between its least height and what leaves the rules theirs.
+    assert.match(kPanelHeight, /^clamp\(\d+px, var\(--[\w-]+\), max\(\d+px, 100% - \d+px\)\)$/);
     assert.match(sidePanelLayoutClasses("below"), /(^|\s)flex-col(\s|$)/);
   });
 
@@ -70,6 +74,10 @@ describe("the open side region", () => {
     assert.match(open, /(^|\s)flex(\s|$)/);
     assert.match(open, /(^|\s)absolute inset-0(\s|$)/);
     assert.match(sidePanelLayoutClasses("in-rules-place"), /(^|\s)relative(\s|$)/);
+  });
+
+  test("below the rules covers them where it is given the whole place", () => {
+    assert.match(sidePanelRegionClasses(true, "below", "panel"), /(^|\s)absolute inset-0(\s|$)/);
   });
 
   test("scrolls nothing of its own, and stands in a box that shrinks under what it holds", () => {

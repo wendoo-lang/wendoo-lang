@@ -32,8 +32,6 @@ export interface SoundFrame {
   readonly speed: number;
   /** Whether the sounds are to be heard. */
   readonly isAudible: boolean;
-  /** Whether they are heard as if from behind a wall. */
-  readonly isMuffled: boolean;
 }
 
 /** A sound in the output, played for one or more voices. */
@@ -62,11 +60,10 @@ export class SoundPlayer {
 
   constructor(private readonly output: SoundOutput) {}
 
-  /** Start, stop, hold, release and muffle sounds, so that what is heard fits `frame`. */
-  update({ voices, time, speed, isAudible, isMuffled }: SoundFrame): void {
+  /** Start, stop, hold and release sounds, so that what is heard fits `frame`. */
+  update({ voices, time, speed, isAudible }: SoundFrame): void {
     const isHeld = speed === 0;
     this.output.setHeld(isHeld);
-    this.output.setMuffled(isMuffled);
     const going = new Set(voices);
     this.stopEnded(going);
     if (!isAudible) this.silence();

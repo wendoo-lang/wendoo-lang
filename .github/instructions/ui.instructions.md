@@ -62,7 +62,7 @@ src/
     editor-keyboard.ts       Where the keyboard is as the editor sees it, and keeping it from getting lost beside a page in use
     editor-escape.ts         What Escape does to the editor
     editor-zoom.ts           The range of the zoom and the stops the menu steps through
-    put-away.ts              The attribute on what the editor puts away in a low space, for the tile picker or for typing in the side panel
+    put-away.ts              The attribute on what the editor puts away, for the tile picker or for typing in the side panel
     brain-editing-state.ts   BrainEditingState: the working copy, history, page and scroll place of one brain, Undo All Changes, and content from outside
     live-brain-edits.ts      LiveBrainEdits: keeps the editing state of each brain and decides when its edits reach the project and what runs it
     editor-session.ts        What a host sees of a session: edit reporting, the brain it is handed, whole-brain loads, footer chrome
@@ -70,6 +70,9 @@ src/
     edit-telemetry.ts        createEditTelemetryBatcher(): the history's edits counted into brain.edits bursts
     brain-editor-events.ts   BrainEditorEventProps, the editor's usage-event catalog, and trackBrainEditorEvent
     BrainEditorSidePanel.tsx The side region beside or below the rules or in their place, holding what the host put in it
+    SidePanelTitleRow.tsx    The title row of a side panel below the rules, which is the divider between the two
+    SidePanelTitleContext.tsx  Where in that row a panel puts its own controls
+    split.ts                 The split of the height between the rules and a side panel below them: its ends, a drag, a key, and what gives way when
     side-panel.ts            The side region's id, its lazy content latch, the classes it lays out with, and the keyboard in it
     BrainPageEditor.tsx      Page rules list with depth flattening
     BrainRuleEditor.tsx      WHEN/DO rule row
@@ -114,6 +117,7 @@ src/
       useKeyboardUse.ts        Whether the last input was a key, for the keyboard ring
       useTileSelection.ts      Tile selection flow + factory tile handoff
       useShownSidePanel.ts     Whether the side panel is in sight, where it and the rules cannot both be
+      useTypingPlace.ts        Whether an on-screen keyboard is up for the side panel or for the rest of the editor
       useEditorShape.ts        How the window holds the editor, whether its header and footer are slim, and where the side panel stands
       useTileOffering.ts       Oracle query, offering, search and placement for the picker
 ```
@@ -137,7 +141,7 @@ Host apps supply a `BrainEditorConfig` object with:
 | `getDefaultBrain`            | `() => IBrainDef`             | Optional factory for creating new empty brains          |
 | `onTileDocs` | `(tileDef: IBrainTileDef) => void` | Optional callback opening a tile's documentation (docs integration) |
 | `docsIntegration` | `{ isOpen, toggle, close, isInMenu? }` | Optional docs sidebar controls for the editor toolbar, or with `isInMenu` for its menu alone |
-| `sidePanel` | `EditorSidePanel`: `{ isOpen, isOpenByDefault?, setOpen, content \| outsideId, label?, icon?, news?, buttonRef? }` | Optional panel that belongs to the brain, with one button in the header. With `content` it is a side region laid out beside or below the rules, or in their place. With `outsideId`, the id of the element the host stands it in, the editor has the button alone; `label` is what the host calls the region, which its toggle takes its accessible name from; `setOpen` is told whether the press was made by touch |
+| `sidePanel` | `EditorSidePanel`: `{ isOpen, isOpenByDefault?, setOpen, content \| outsideId, onContentShown?, label?, icon?, news?, buttonRef? }` | Optional panel that belongs to the brain, with one button in the header. With `content` it is a side region laid out beside or below the rules, or in their place. With `outsideId`, the id of the element the host stands it in, the editor has the button alone; `label` is what the host calls the region, which its toggle takes its accessible name from; `setOpen` is told whether the press was made by touch, and `onContentShown` whether the `content` is in sight |
 | `telemetry` | `TelemetryProvider` | Optional sink for the editor's usage events (see Usage Events below); absent, the editor reports none |
 
 ### CustomLiteralType
@@ -532,16 +536,30 @@ width.
   cuts long names with an ellipsis.
 
 - THE SIDE PANEL. An open one stands `beside` the rules from a window 1024 px wide
-  on; `below` them in a window at least 640 px wide and 880 px high; and
-  `in-rules-place` in every other, which is every phone. At 880 px a stacked editor
-  has 347 px of rules, which hold the tile picker with one whole rule above it, and
-  293 px of panel, about 150 of them the assistant's conversation.
+  on; `below` them, in the split, in a narrower one at least 600 px high, a dialog on a
+  phone held upright included; and `in-rules-place` in every other.
 
 `useShownSidePanel` settles which of the two is in sight where only one can be. A panel
 the host has open by default alone gives way to the rules until the person asks for it.
 As a window loses the room for both, the one the keyboard is in stays, and the rules
 where it is in neither. The host is told of none of this, only of what the person
 presses, through `setOpen`.
+
+THE SPLIT, a side panel `below` the rules (`docs/specs/live-brain-editor.md`, "The split"):
+
+- `split.ts` holds its rules as pure functions: `splitStand` says whether the panel stands in the
+  `split`, as its `title` row alone, or as the `panel` that has the rules' place too. Decide what
+  gives way there and nowhere else. Its title row is also away while the picker searches, by
+  `ui.css`.
+- `SidePanelTitleRow` is the divider. It shows the host's `label`, `icon` and `news` mark, and a
+  close button. A drag writes `--side-panel-share` on the box of the two and renders nothing until
+  it ends or something gives way, since a render of the editor is too slow to follow a finger.
+- The height is CSS alone (`kPanelHeight`), so it fits any box in the same frame. The share is the
+  editor's own, or the host's by `panelShare`.
+- A panel puts its controls in the row by a portal into the element of `SidePanelTitleContext`, and then stands no
+  heading of its own. The panel of `packages/assistant-panel` does. A panel that does not has two.
+- The rules out of sight behind the panel keep the height they come back with, so a reveal
+  scrolls them to where they will stand.
 
 While the side panel stands in the rules' place:
 
@@ -554,7 +572,8 @@ While the side panel stands in the rules' place:
   page chosen, added or removed in the header's menus, and a place revealed for the
   person. A reveal of an assistant's edit leaves the panel where it is.
 - In a low editor the header, the row above it and the footer are put away while a
-  text field of the panel holds the keyboard. The panel may put away parts of its own then, marked with
+  text field of the panel holds the keyboard, and in the split at any height while an on-screen
+  keyboard is up for it. The panel may put away parts of its own then, marked with
   the same attribute. While anything is away, a press elsewhere in the panel takes the
   keyboard from the field only as it ends, so that the header coming back does not move what is
   being pressed.
@@ -651,6 +670,7 @@ Optional props, each on its own. Without them the editor stands as described abo
 | `isSeeThrough: boolean` | any | In an `area`, lets what it holds show between the rules and faintly through them |
 | `surfaceOver: SurfaceOverEditor` (`{ isModal, rightInset?, onClose }`) | any | In an `area`, says that something of the host's stands over the editor. Escape calls `onClose` ahead of closing the editor. With `isModal` the editor is inert, its tile picker closes and a marked rule is let go. With `rightInset`, a CSS length, the editor ends that far from the right edge of the window, or at the documentation where that reaches further |
 | `zoom: KeptZoom` (`{ value, onChange }`) | any | Has the host keep the zoom: `value` is the one the editor opens at and shows, whichever brain it shows |
+| `panelShare: KeptPanelShare` (`{ value, onChange }`) | any | Has the host keep the share of the height a side panel below the rules has. Start it at `kOpeningPanelShare` |
 | `onEditedBrain: (editedBrain \| undefined) => void` | any | Hands out what `EditedBrainProvider` takes, for a panel of the host's outside the editor |
 | `returnFocusTo: () => HTMLElement \| null \| undefined` | any | Asked once the editor has closed for the element that takes the keyboard |
 
@@ -716,10 +736,12 @@ const [editedBrain, setEditedBrain] = useState<EditedBrain>();
   says that the person asked for the place.
 - Where the panel stands outside, give `sidePanel` an `outsideId` for a button in the
   header, or leave `sidePanel` out for none. The button carries the host's `news`. Put
-  `kOutsidePanelAttribute` on the element that holds it there. As the editor turns into a
-  dialog and `sidePanel` comes with a `content`, the keyboard in that element keeps the
-  panel in sight where it takes the rules' place. A panel that comes or goes leaves the
-  rules mounted.
+  `kOutsidePanelAttribute` on the element that holds it there. As `sidePanel` turns from an
+  `outsideId` to a `content`, the keyboard in that element keeps the panel in sight where it
+  takes the rules' place. A panel that comes or goes leaves the rules mounted. To move one
+  panel between the two without mounting it anew, as ecosim does, render it in a portal of your
+  own, give a place for its element as the `content`, and hand it the title row it finds there
+  with `SidePanelTitleContext`.
 
 How solid the grounds are is set by `--brain-rules-area-solid` and `--brain-rule-solid`
 (`src/ui.css`, "See-through grounds"). They are the same whatever

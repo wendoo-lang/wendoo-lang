@@ -17,6 +17,7 @@ import {
   type EditedBrain,
   EditedBrainProvider,
   type EditorSidePanel,
+  type KeptPanelShare,
   type KeptZoom,
   keyboardIsInSidePanel,
   type SurfaceOverEditor,
@@ -48,11 +49,12 @@ import {
   PANEL_OVERLAY_WIDTH,
   type PanelOpener,
 } from "./components/dashboard/panel-overlay";
+import { useMovableAssistant } from "./components/MovableAssistant";
 import { ProjectHeader } from "./components/ProjectHeader";
 import { Sidebar } from "./components/Sidebar";
 import { WendooLogotype } from "./components/WendooLogo";
 import { useEcosimEnvironment } from "./contexts/ecosim-environment";
-import type { BrainEditorPlace, Playground, SceneBrainState } from "./game/scenes/Playground";
+import type { Playground, SceneBrainState } from "./game/scenes/Playground";
 import { useAssistantNews } from "./hooks/use-assistant-news";
 import { useWindowRoom } from "./hooks/use-editor-place";
 import { useKeyboardBackFromDocs, usePanelOverlay } from "./hooks/use-panel-overlay";
@@ -83,7 +85,7 @@ interface AssistantPanelState {
   isOpenByDefault: boolean;
   /** Opens or closes it for the person. */
   setOpen: (isOpen: boolean, isByTouch: boolean) => void;
-  /** The panel, for the one place it stands in. */
+  /** The panel itself. */
   content: ReactNode;
 }
 
@@ -101,7 +103,7 @@ interface AssistantPanelOptions {
   onLeaveIntent: (() => boolean) | undefined;
 }
 
-/** The assistant's panel over the open brain, to be stood in the editor or in the dashboard. */
+/** The assistant's panel over the open brain. */
 function useAssistantPanel({
   archetype,
   brainKey,
@@ -240,9 +242,10 @@ interface LiveBrainEditorProps {
   edited: EditedCreature | undefined;
   /** Asked for the brain of another creature, from the tabs. */
   onShowCreature: (archetype: Archetype) => void;
-  /** The world's area, for the editor to stand over the world. Null for a dialog. */
+  /** The world's area, which the editor stands over. */
   area: HTMLElement | null;
   zoom: KeptZoom;
+  panelShare: KeptPanelShare;
   onEditedBrain: (editedBrain: EditedBrain | undefined) => void;
   /** The element that takes the keyboard as the editor closes. */
   returnFocusTo: () => HTMLElement | null;
@@ -254,9 +257,9 @@ interface LiveBrainEditorProps {
 
 /**
  * The brain editor as this app stands it: over the world, which shows through it,
- * or as a dialog; a tab for each creature, and the edits going live as they are
- * made. Closing it, by the person or by the app, ends whatever the assistant is
- * still doing and sends what waits live.
+ * with a tab for each creature, and the edits going live as they are made. Closing
+ * it, by the person or by the app, ends whatever the assistant is still doing and
+ * sends what waits live.
  */
 function LiveBrainEditor({
   assistant,
@@ -321,6 +324,8 @@ interface ProjectViewProps {
   seenTurns: Set<string>;
   /** The zoom of the brain editor, held above this view as well. */
   editorZoom: KeptZoom;
+  /** The share the assistant below the rules has of the height, held above this view as well. */
+  panelShare: KeptPanelShare;
   /** Set to the element that takes the keyboard when the app comes to this view. */
   arrivalRef: RefObject<HTMLElement | null>;
 }
@@ -337,6 +342,7 @@ export function ProjectView({
   onPanelStandingChange,
   seenTurns,
   editorZoom,
+  panelShare,
   arrivalRef,
 }: ProjectViewProps) {
   const store = useEcosimEnvironment();
@@ -376,28 +382,28 @@ export function ProjectView({
   const shownPanelTab = panelTabFor(panelStanding, shownBrainKey);
 
   const room = useWindowRoom((next, previous) => {
-    // The assistant's panel then moves between the editor and the dashboard, which is no opening of the person's.
-    if (next === "tight" || previous === "tight") onPanelStandingChange(panelAtBrainChange);
-    setPanelOverlay(
-      overlayAfterRoomChange(panelOverlay.openedBy, {
-        room: next,
-        previous,
-        isEditorOpen: isBrainEditorOpen,
-        shown: shownPanelTab,
-        holdsKeyboard: panelRef.current?.contains(document.activeElement) === true || keyboardIsInSidePanel(),
-      })
-    );
+    const openedBy = overlayAfterRoomChange(panelOverlay.openedBy, {
+      room: next,
+      previous,
+      isEditorOpen: isBrainEditorOpen,
+      shown: shownPanelTab,
+      holdsKeyboard: panelRef.current?.contains(document.activeElement) === true || keyboardIsInSidePanel(),
+    });
+    // World over an editor that gives the assistant back goes with the keyboard in it.
+    if (openedBy === undefined && next === "folded") closePanelOverlay();
+    else setPanelOverlay(openedBy);
   });
   const isPanelFolded = room !== "beside";
-  const editorPlace: BrainEditorPlace = !isBrainEditorOpen ? "closed" : room === "tight" ? "dialog" : "over-world";
-  const isOverWorld = editorPlace === "over-world";
-  const dimsAsOverlay = overlayDims(isOverWorld ? shownPanelTab : undefined);
+  /** Whether the assistant stands in the open editor, and the side panel has no tabs. */
+  const isAssistantInEditor = room === "tight";
+  const hasTabs = isBrainEditorOpen && !isAssistantInEditor;
+  const dimsAsOverlay = overlayDims(hasTabs ? shownPanelTab : undefined);
   const panelOverlay = usePanelOverlay(dimsAsOverlay, panelRef, panelOpenersRef);
   const { set: setPanelOverlay, close: closePanelOverlay } = panelOverlay;
   const isPanelOverlayOpen = panelOverlay.openedBy !== undefined;
   const isWorldDimmed = isPanelOverlayOpen && dimsAsOverlay;
   const [tookRoom, setTookRoom] = useState(false);
-  const takesRoom = overlayTakesRoom(tookRoom, isPanelOverlayOpen, dimsAsOverlay);
+  const takesRoom = overlayTakesRoom(tookRoom, isPanelOverlayOpen && !isAssistantInEditor, dimsAsOverlay);
   if (takesRoom !== tookRoom) setTookRoom(takesRoom);
   useKeyboardBackFromDocs(isDocsOpen, isPanelOverlayOpen, panelRef);
 
@@ -457,8 +463,8 @@ export function ProjectView({
   }, [scene, isPlaying]);
 
   useEffect(() => {
-    scene?.setBrainEditorPlace(editorPlace);
-  }, [scene, editorPlace]);
+    scene?.setBrainEditorOpen(isBrainEditorOpen);
+  }, [scene, isBrainEditorOpen]);
 
   useEffect(() => {
     scene?.setCovered(isPanelOverlayOpen);
@@ -563,6 +569,9 @@ export function ProjectView({
     onLeaveIntent: isPanelOverlayOpen ? passEscapeToPanel : undefined,
   });
   const { setOpen: setAssistantOpen } = assistantPanel;
+  const movableAssistant = useMovableAssistant(
+    <EditedBrainProvider value={editedBrain}>{assistantPanel.content}</EditedBrainProvider>
+  );
   const { open: openPanelOverlay } = panelOverlay;
   /** Opens the folded side panel for the person, in sight: the documentation would stand over it. */
   const openPanel = useCallback(
@@ -572,10 +581,10 @@ export function ProjectView({
     },
     [closeDocs, openPanelOverlay]
   );
-  const isWorldInSight = isPanelOverlayOpen && shownPanelTab === "world";
+  const isWorldInSight = isPanelOverlayOpen && (isAssistantInEditor || shownPanelTab === "world");
   const handlePressWorld = () => {
     if (isWorldInSight) return closePanelOverlay();
-    if (shownPanelTab !== "world") setAssistantOpen(false, false);
+    if (hasTabs && shownPanelTab !== "world") setAssistantOpen(false, false);
     openPanel("world");
   };
   /** Opens the folded side panel on the assistant for the person, which takes the keyboard, or closes it. */
@@ -587,10 +596,14 @@ export function ProjectView({
     },
     [closePanelOverlay, setAssistantOpen, openPanel]
   );
+  const [isShownInEditor, setIsShownInEditor] = useState(false);
+  const isConversationInSight = isAssistantInEditor
+    ? isShownInEditor && !isPanelOverlayOpen
+    : assistantPanel.isOpen && (room === "beside" || isPanelOverlayOpen);
   const news = useAssistantNews(
     assistant,
     isBrainEditorOpen ? edited?.state.brainDef.id() : undefined,
-    assistantPanel.isOpen && (room !== "folded" || isPanelOverlayOpen),
+    isConversationInSight,
     seenTurns
   );
 
@@ -598,20 +611,30 @@ export function ProjectView({
     panelOpenersRef.current.assistant = button;
   }, []);
   const isAssistantInSight = isPanelOverlayOpen && shownPanelTab === "assistant";
+  const { place: assistantPlace } = movableAssistant;
   const editorSidePanel = useMemo((): EditorSidePanel | undefined => {
-    const icon = <AssistantGlyph />;
-    if (room === "tight") return { ...assistantPanel, label: creatureNameOf(edited?.archetype), icon };
-    if (room === "beside") return undefined;
-    return {
-      isOpen: isAssistantInSight,
-      setOpen: setAssistantInSight,
+    if (!isPanelFolded) return undefined;
+    const button = {
       label: PANEL_TAB_LABELS.assistant,
-      icon,
+      icon: <AssistantGlyph />,
       news: news && { mark: newsDot(news), words: newsInWords(news) },
       buttonRef: setAssistantButton,
-      outsideId: SIDE_PANEL_ID,
     };
-  }, [room, assistantPanel, edited, isAssistantInSight, setAssistantInSight, news, setAssistantButton]);
+    if (!isAssistantInEditor) {
+      return { ...button, isOpen: isAssistantInSight, setOpen: setAssistantInSight, outsideId: SIDE_PANEL_ID };
+    }
+    const { isOpen, isOpenByDefault, setOpen } = assistantPanel;
+    return { ...button, isOpen, isOpenByDefault, setOpen, content: assistantPlace, onContentShown: setIsShownInEditor };
+  }, [
+    isPanelFolded,
+    isAssistantInEditor,
+    assistantPanel,
+    assistantPlace,
+    isAssistantInSight,
+    setAssistantInSight,
+    news,
+    setAssistantButton,
+  ]);
 
   /** Edit Brains, or while the dashboard is folded away, what opens the editor in its place, or else the dashboard. */
   const closedEditorFocus = useCallback(() => {
@@ -653,7 +676,7 @@ export function ProjectView({
       <main
         ref={setMain}
         tabIndex={-1}
-        inert={isOverWorld || isWorldDimmed}
+        inert={isBrainEditorOpen || isWorldDimmed}
         className="flex-1 min-w-0 relative bg-canvas outline-none"
         aria-label="Game canvas"
       >
@@ -702,12 +725,12 @@ export function ProjectView({
           editBrainsRef={editBrainsRef}
           problemCount={problemCount}
           tabs={
-            isOverWorld
+            hasTabs
               ? {
                   shown: shownPanelTab,
                   onChoose: (tab, isByTouch) => assistantPanel.setOpen(tab === "assistant", isByTouch),
                   news,
-                  assistant: <EditedBrainProvider value={editedBrain}>{assistantPanel.content}</EditedBrainProvider>,
+                  assistant: assistantPlace,
                 }
               : undefined
           }
@@ -721,6 +744,8 @@ export function ProjectView({
           folded={isPanelFolded ? { isOpen: isPanelOverlayOpen, onClose: closePanelOverlay } : undefined}
         />
 
+        {isBrainEditorOpen && movableAssistant.panel}
+
         <LiveBrainEditor
           assistant={assistant}
           isOpen={isBrainEditorOpen}
@@ -729,12 +754,13 @@ export function ProjectView({
           }}
           edited={edited}
           onShowCreature={handleTurnToCreature}
-          area={room === "tight" ? null : worldArea}
+          area={worldArea}
           zoom={editorZoom}
+          panelShare={panelShare}
           onEditedBrain={setEditedBrain}
           returnFocusTo={closedEditorFocus}
           rowEnd={
-            room === "folded" && (
+            isPanelFolded && (
               <>
                 <WorldButton
                   isInSight={isWorldInSight}

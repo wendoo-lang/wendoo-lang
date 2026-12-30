@@ -3,9 +3,9 @@ import { useEffect, useRef, useState } from "react";
 /**
  * What the window has room for:
  *
- * - `beside`: the side panel stands beside the world, and the brain editor over the world
- * - `folded`: the side panel is folded away, and the editor covers the world, which has the whole window
- * - `tight`: the side panel is folded away, and the editor is a dialog
+ * - `beside`: the side panel stands beside the world
+ * - `folded`: the side panel is folded away, and the world has the whole window
+ * - `tight`: the same, and the assistant is part of the brain editor instead of the side panel
  */
 export type WindowRoom = "beside" | "folded" | "tight";
 

@@ -17,14 +17,14 @@ import { VsCodeBridgeControls } from "@/components/dashboard/VsCodeBridgeControl
 import { useEcosimEnvironment } from "@/contexts/ecosim-environment";
 import type { AssistantNews } from "@/hooks/use-assistant-news";
 
-/** What the panel holds more while the brain editor stands over the world. */
+/** What the panel holds more while the brain editor is open and the assistant is not part of it. */
 export interface PanelTabsState {
   shown: PanelTab;
   /** Asked for the other tab, by touch where `isByTouch` says so. */
   onChoose: (tab: PanelTab, isByTouch: boolean) => void;
   /** What of the assistant the person has not seen. */
   news: AssistantNews | undefined;
-  /** The assistant's panel, for its tab. */
+  /** What its tab holds of the assistant's panel. */
   assistant: ReactNode;
 }
 
@@ -39,7 +39,7 @@ export interface SidebarProps {
   editBrainsRef: RefObject<HTMLButtonElement | null>;
   /** How many problems all brains have together. */
   problemCount: number;
-  /** The tabs that take the place of Edit Brains. Absent while the brain editor does not stand over the world. */
+  /** The tabs that take the place of Edit Brains. Absent while no brain editor is open, and while the assistant is part of it. */
   tabs: PanelTabsState | undefined;
   /** Whether a brain editor is open, over which nobody signs in or out from here. */
   isBrainEditorOpen: boolean;
@@ -64,12 +64,13 @@ export interface SidebarProps {
 }
 
 /**
- * The dashboard beside the simulation: playback, Edit Brains, the Liveliness
- * score, the populations and the Dev Panel. While the brain editor stands over the
- * world, tabs in the place of Edit Brains choose between the cards and the
- * assistant. The cards between Edit Brains and the Dev Panel scroll where they do
- * not fit, and in a low window playback and Edit Brains with them. Folded away, it
- * slides in over the right edge of the window, with a button that closes it.
+ * The dashboard beside the simulation: playback, Edit Brains, the Liveliness score,
+ * the populations and the Dev Panel. While the brain editor is open, tabs in the
+ * place of Edit Brains choose between the cards and the assistant, or nothing stands
+ * there where the assistant is part of the editor. The cards between Edit Brains and
+ * the Dev Panel scroll where they do not fit, and in a low window playback and Edit
+ * Brains with them. Folded away, it slides in over the right edge of the window,
+ * with a button that closes it.
  */
 export function Sidebar({
   snapshot,
@@ -164,7 +165,12 @@ export function Sidebar({
         {folded && <ToolbarButton icon={X} title="Close" aria-label="Close the side panel" onClick={folded.onClose} />}
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-2 px-2 low:overflow-y-auto">
+      <div
+        className={cn(
+          "flex min-h-0 flex-1 flex-col gap-2 px-2 low:overflow-y-auto",
+          tabs?.shown === "assistant" && "pb-2"
+        )}
+      >
         <PlaybackSection
           isPlaying={isPlaying}
           onTogglePlay={onTogglePlay}
@@ -175,23 +181,25 @@ export function Sidebar({
           timeSpeed={timeSpeed}
           onTimeSpeedChange={onTimeSpeedChange}
         />
-        <EditBrainsSection
-          problemCount={problemCount}
-          canEdit={brainsReady}
-          loadFailure={brainLoadFailure}
-          buttonRef={editBrainsRef}
-          tabs={
-            tabs && (
-              <PanelTabs
-                shown={tabs.shown}
-                onChoose={tabs.onChoose}
-                news={tabs.news}
-                pressedWithRef={tabPressedWithRef}
-              />
-            )
-          }
-          onEdit={onEditBrains}
-        />
+        {(tabs || !isBrainEditorOpen) && (
+          <EditBrainsSection
+            problemCount={problemCount}
+            canEdit={brainsReady}
+            loadFailure={brainLoadFailure}
+            buttonRef={editBrainsRef}
+            tabs={
+              tabs && (
+                <PanelTabs
+                  shown={tabs.shown}
+                  onChoose={tabs.onChoose}
+                  news={tabs.news}
+                  pressedWithRef={tabPressedWithRef}
+                />
+              )
+            }
+            onEdit={onEditBrains}
+          />
+        )}
         <PanelCards
           shown={tabs?.shown}
           world={
@@ -214,7 +222,9 @@ export function Sidebar({
         />
       </div>
 
-      <div className="flex max-h-1/2 shrink-0 flex-col px-2 pt-2 pb-1">
+      <div
+        className={cn("flex max-h-1/2 shrink-0 flex-col px-2 pt-2 pb-1", tabs?.shown === "assistant" && "hidden")}
+      >
         <DevPanel
           isFolded={devPanelCollapsed}
           onToggleFolded={toggleDevPanelCollapsed}

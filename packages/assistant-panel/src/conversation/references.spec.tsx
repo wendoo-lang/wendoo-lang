@@ -12,7 +12,7 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { BrainPlaces } from "./brain-places";
 import type { SeenNames } from "./references";
-import { referenceRenderer } from "./references";
+import { plainWords, referenceRenderer } from "./references";
 import { ReferenceLink } from "./TileChip";
 
 const wandering = { pageId: "page-wandering", pageIndex: 0, name: "Wandering" };
@@ -161,4 +161,16 @@ describe("a tap", () => {
 
     assert.deepEqual(answered, ["Enter", " "]);
   });
+});
+
+describe("a message as one line of plain words", () => {
+  const cases: readonly (readonly [string, string, string])[] = [
+    ["loses its marks and its lines", "They **run**.\n\n- fast\n- far", "They run. fast far"],
+    ["names a tile and a rule as they were seen", "`tile:sensor.see` is in `rule:rule-1`", "see is in rule 2"],
+    ["keeps the words linked to a rule", "Look at [the first one](rule:rule-1)", "Look at the first one"],
+    ["leaves out what was never seen", "Uses `tile:unknown` now", "Uses now"],
+  ];
+  for (const [name, message, words] of cases) {
+    test(name, () => assert.equal(plainWords(message, seen), words));
+  }
 });

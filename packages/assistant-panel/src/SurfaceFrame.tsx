@@ -1,6 +1,9 @@
 import { kBrainDeskFill } from "@wendoo/ui/brain-editor/brain-desk";
 import { kPutAwayAttribute } from "@wendoo/ui/brain-editor/put-away";
-import type { ButtonHTMLAttributes, ReactNode, RefObject } from "react";
+import { SidePanelTitleContext } from "@wendoo/ui/brain-editor/SidePanelTitleContext";
+import { cn } from "@wendoo/ui/lib/utils";
+import { type ButtonHTMLAttributes, type ReactNode, type RefObject, useContext } from "react";
+import { createPortal } from "react-dom";
 
 /** What stands in the assistant's region, and what heads it. */
 export interface SurfaceFrameProps {
@@ -8,6 +11,8 @@ export interface SurfaceFrameProps {
   name: string;
   /** What stands at the end of the header. */
   controls: ReactNode;
+  /** What a title row shows in place of the controls while it stands without this. */
+  lastWords?: string | undefined;
   children: ReactNode;
   ref?: RefObject<HTMLDivElement | null> | undefined;
 }
@@ -17,28 +22,50 @@ export interface SurfaceFrameProps {
  * can hold the keyboard itself, and is the size container `assistant`. While it is
  * less than 240 px high and a text field in it holds the keyboard, it stands no
  * header. In a narrow one the name keeps its room, and what stands beside it gives
- * way.
+ * way. Under a title row of the brain editor's it has no header, and the controls
+ * stand in that row.
  */
-export function SurfaceFrame({ name, controls, children, ref }: SurfaceFrameProps) {
+export function SurfaceFrame({ name, controls, lastWords, children, ref }: SurfaceFrameProps) {
+  const title = useContext(SidePanelTitleContext);
   return (
     <div
       ref={ref}
       tabIndex={-1}
-      className="group/assistant [container:assistant/size] relative flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border outline-none"
+      className={cn(
+        "group/assistant [container:assistant/size] relative flex h-full min-h-0 flex-col overflow-hidden outline-none",
+        title === undefined && "rounded-lg border border-border"
+      )}
       style={{ background: kBrainDeskFill }}
     >
-      <header
-        {...{ [kPutAwayAttribute]: "typing" }}
-        className="flex min-h-12 shrink-0 items-center gap-2 border-b border-border px-3 py-2 [@container_assistant_(width<18rem)]:gap-1 [@container_assistant_(width<18rem)]:px-2 [@container_assistant_(height<240px)]:group-has-[textarea:focus]/assistant:hidden"
-      >
-        <span
-          data-assistant-entity
-          className="max-w-1/2 shrink-0 grow truncate text-sm font-semibold text-card-foreground"
+      {title === undefined ? (
+        <header
+          {...{ [kPutAwayAttribute]: "typing" }}
+          className="flex min-h-12 shrink-0 items-center gap-2 border-b border-border px-3 py-2 [@container_assistant_(width<18rem)]:gap-1 [@container_assistant_(width<18rem)]:px-2 [@container_assistant_(height<240px)]:group-has-[textarea:focus]/assistant:hidden"
         >
-          {name}
-        </span>
-        {controls}
-      </header>
+          <span
+            data-assistant-entity
+            className="mr-auto max-w-1/2 shrink-0 truncate text-sm font-semibold text-card-foreground"
+          >
+            {name}
+          </span>
+          {controls}
+        </header>
+      ) : (
+        createPortal(
+          <>
+            <span
+              data-assistant-last-words
+              className="hidden min-w-0 grow truncate text-[0.8125rem] text-muted-foreground group-data-title-alone/side-panel-title:block"
+            >
+              {lastWords}
+            </span>
+            <div className="flex min-w-0 items-center gap-1 group-data-title-alone/side-panel-title:hidden">
+              {controls}
+            </div>
+          </>,
+          title
+        )
+      )}
       {children}
     </div>
   );

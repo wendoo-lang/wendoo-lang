@@ -7,7 +7,7 @@ import {
 } from "@wendoo/assistant-panel";
 import type { ITileCatalog } from "@wendoo/core/brain";
 import { DocsSidebar, DocsSidebarProvider } from "@wendoo/docs";
-import { Toaster } from "@wendoo/ui";
+import { kOpeningPanelShare, Toaster } from "@wendoo/ui";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { name as simName } from "../package.json";
 import { dataTypeIconMap, dataTypeNameMap } from "./brain/editor/data-type-icons";
@@ -80,6 +80,7 @@ function App() {
   useEffect(() => store.brainEdits.followTurns(assistant), [store, assistant]);
   const [panelStanding, setPanelStanding] = useState(initialPanelStanding);
   const [editorZoom, setEditorZoom] = useState(openingEditorZoom);
+  const [panelShare, setPanelShare] = useState(kOpeningPanelShare);
   const [seenTurns] = useState(() => new Set<string>());
   const projectActions = useProjectActions();
   useProjectNotices();
@@ -144,6 +145,7 @@ function App() {
           onPanelStandingChange={setPanelStanding}
           seenTurns={seenTurns}
           editorZoom={{ value: editorZoom, onChange: setEditorZoom }}
+          panelShare={{ value: panelShare, onChange: setPanelShare }}
           arrivalRef={arrivalRef}
         />
       )}

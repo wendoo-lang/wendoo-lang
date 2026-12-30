@@ -20,9 +20,13 @@ describe("the shape of an area", () => {
   const kCases = [
     { width: 1120, height: 900, window: "roomy", panel: "beside" },
     { width: 1023, height: 880, window: "roomy", panel: "below" },
-    { width: 1023, height: 879, window: "roomy", panel: "in-rules-place" },
+    { width: 1023, height: 600, window: "roomy", panel: "below" },
+    { width: 1023, height: 599, window: "roomy", panel: "in-rules-place" },
     { width: 640, height: 560, window: "roomy", panel: "in-rules-place" },
-    { width: 639, height: 900, window: "narrow", panel: "in-rules-place" },
+    { width: 639, height: 900, window: "narrow", panel: "below" },
+    { width: 390, height: 664, window: "narrow", panel: "below" },
+    { width: 320, height: 568, window: "narrow", panel: "in-rules-place" },
+    { width: 844, height: 390, window: "low", panel: "in-rules-place" },
     { width: 1120, height: 559, window: "low", panel: "beside" },
     { width: 480, height: 400, window: "low", panel: "in-rules-place" },
   ];

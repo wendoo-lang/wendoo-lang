@@ -58,6 +58,7 @@ export {
 export type {
   BrainEditorDialogProps,
   ContinuousBrainEditorDialogProps,
+  KeptPanelShare,
   KeptZoom,
   SurfaceOverEditor,
 } from "./BrainEditorDialog";
@@ -106,7 +107,10 @@ export {
 export type { RuleReveal } from "./rule-reveal";
 // What marks the region the rules lay out in
 export { kBrainRulesAttribute, kBrainRulesRegionId } from "./rules-region";
+// Where a side panel puts its controls while it has a title row
+export { SidePanelTitleContext } from "./SidePanelTitleContext";
 export { keyboardIsInSidePanel, kOutsidePanelAttribute } from "./side-panel";
+export { kOpeningPanelShare } from "./split";
 export { TileValue } from "./TileValue";
 export type { TileBadge } from "./tile-badges";
 // Tile badges

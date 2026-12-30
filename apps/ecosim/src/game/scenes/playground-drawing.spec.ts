@@ -155,7 +155,7 @@ describe("drawing the world with less effort", () => {
     game.scene.setDesiredCount("herbivore", 61);
     game.refresh(60, 1);
     assert.equal(steps.told?.load, crowded);
-    game.scene.setBrainEditorPlace("over-world");
+    game.scene.setBrainEditorOpen(true);
     game.refresh(60, 1);
     assert.notEqual(steps.told?.load, crowded);
 

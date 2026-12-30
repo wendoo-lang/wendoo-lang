@@ -478,7 +478,7 @@
    ========================================================================== */
 
 :root {
-  --brain-rules-area-solid: 45%;
+  --brain-rules-area-solid: 55%;
   --brain-rule-solid: 92%;
 }
 
@@ -497,6 +497,10 @@
    three while a side panel standing in the rules' place is typed in. The editor's height
    follows from the window and the soft keyboard and from nothing inside the
    editor, so putting these away cannot bring them back. See src/brain-editor/put-away.ts.
+
+   A side panel below the rules takes and gives up room at any height: the first three
+   are away while an on-screen keyboard is up for it, and its title row is while the
+   picker searches.
    ========================================================================== */
 
 @layer utilities {
@@ -506,6 +510,11 @@
     [data-brain-editor-content]:has([data-picker-search-box]) [data-put-away="search"]:not(:focus-within) {
       display: none;
     }
+  }
+
+  [data-brain-editor-content]:has([data-takes-editor]) [data-put-away="picker"]:not(:focus-within),
+  [data-brain-editor-content]:has([data-picker-search-box]) [data-side-panel-alone] {
+    display: none;
   }
 }
 

@@ -187,15 +187,15 @@ const target = getRuleTarget(ctx);
 - The folded side panel: one `Sidebar` stands in its place or as an overlay, and is never mounted anew.
   `components/dashboard/panel-overlay.ts` decides whether an overlay dims and what a resize makes of it, and
   `hooks/use-panel-overlay.ts` moves the keyboard. The editor is told by `surfaceOver`, and the scene by `setCovered`
-- Where the brain editor stands: over the world, or in a `tight` window as a dialog. `ProjectView.tsx` hands
-  `BrainEditorDialog` the `<main>` as its `area` for the first
-  (`ui.instructions.md`, "In an area of the page"). Tell the scene by `setBrainEditorPlace`: it muffles the
-  sounds behind a dialog alone, and lets nothing be dragged while an editor is open, since Phaser hears presses anywhere in
-  the page. The editor's zoom and the turns the person has seen are held in `App.tsx`, above both views
+- Where the brain editor stands: over the world, in every window. `ProjectView.tsx` hands
+  `BrainEditorDialog` the `<main>` as its `area`
+  (`ui.instructions.md`, "In an area of the page"). Tell the scene by `setBrainEditorOpen`: it lets nothing be dragged while an editor is open, since Phaser hears presses anywhere in
+  the page. The editor's zoom, the share of the assistant in the split and the turns the person has seen are held in `App.tsx`, above both views
 - Panel tabs: `components/dashboard/PanelTabs.tsx` holds World and Assistant, which take the box of Edit Brains.
   While the panel is folded away, `WorldButton` stands in the editor's `topRow`, and the button for Assistant is the
-  editor's own, given by `sidePanel` with an `outsideId`.
-  `useAssistantNews` gives the dot. One `AssistantSidePanel` stands at a time, in the tab or in the dialog
+  editor's own, given by `sidePanel` with an `outsideId`. In a `tight` window there are no tabs, and `sidePanel`
+  has the assistant as its `content`. `useAssistantNews` gives the dot. `components/MovableAssistant.tsx` renders the one
+  `AssistantSidePanel` for as long as the editor is open, and moves its element between the tab and the editor
 - Dashboard: `components/Sidebar.tsx` reads the store and holds what is folded; the sections are in
   `components/dashboard/` and keep no state, so `dashboard.spec.ts` calls them as functions. What a press has to
   remember is a ref the sidebar hands them. The populations' scale is in `population-scale.ts`. The chart draws

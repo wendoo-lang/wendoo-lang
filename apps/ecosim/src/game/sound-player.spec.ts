@@ -35,9 +35,9 @@ function make(name: string, actor = creature(), { endsAt = 10_000, immediate = f
 }
 
 /** Show the player the next frame, `ms` after the last. */
-function frame({ speed = 1, isAudible = true, isMuffled = false }: Partial<SoundFrame> = {}, ms = FRAME_MS): void {
+function frame({ speed = 1, isAudible = true }: Partial<SoundFrame> = {}, ms = FRAME_MS): void {
   time += ms;
-  player.update({ voices: voices.playing(), time, speed, isAudible, isMuffled });
+  player.update({ voices: voices.playing(), time, speed, isAudible });
 }
 
 describe("a sound", () => {
@@ -165,18 +165,6 @@ describe("a world that stands still", () => {
     frame();
     assert.equal(output.heard.length, 1);
   });
-});
-
-test("sounds are muffled without being stopped, and new ones start among them", () => {
-  make("sad");
-  frame();
-  make("happy");
-  frame({ isMuffled: true });
-  assert.equal(output.isMuffled, true);
-  assert.equal(output.heard.length, 2);
-  frame();
-  assert.equal(output.isMuffled, false);
-  assert.equal(output.heard.length, 2);
 });
 
 describe("sounds that cannot be heard", () => {

@@ -12,7 +12,6 @@ export interface FakePlaying extends PlayingSound {
 export class FakeSoundOutput implements SoundOutput {
   canPlay = true;
   isHeld = false;
-  isMuffled = false;
   /** How many sounds it was told the person missed. */
   missed = 0;
   /** Every sound handed over, in order. */
@@ -43,10 +42,6 @@ export class FakeSoundOutput implements SoundOutput {
 
   setHeld(isHeld: boolean): void {
     this.isHeld = isHeld;
-  }
-
-  setMuffled(isMuffled: boolean): void {
-    this.isMuffled = isMuffled;
   }
 
   close(): void {}

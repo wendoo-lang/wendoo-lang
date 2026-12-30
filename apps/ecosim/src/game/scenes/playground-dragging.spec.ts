@@ -28,30 +28,28 @@ describe("dragging a creature", () => {
     assert.equal(creature().isBeingDragged, true);
   });
 
-  for (const place of ["over-world", "dialog"] as const) {
-    test(`ends as a brain editor opens, ${place}, and begins again once it has closed`, () => {
-      pressOnCreature();
-      game.scene.setBrainEditorPlace(place);
-      assert.equal(creature().isBeingDragged, false);
-      game.refresh(60, 1);
-      assert.equal(creature().isBeingDragged, false, "the button still held drags nothing");
+  test("ends as a brain editor opens, and begins again once it has closed", () => {
+    pressOnCreature();
+    game.scene.setBrainEditorOpen(true);
+    assert.equal(creature().isBeingDragged, false);
+    game.refresh(60, 1);
+    assert.equal(creature().isBeingDragged, false, "the button still held drags nothing");
 
-      pressOnCreature();
-      assert.equal(creature().isBeingDragged, false);
+    pressOnCreature();
+    assert.equal(creature().isBeingDragged, false);
 
-      game.scene.input.emit("pointerup", undefined);
-      game.scene.setBrainEditorPlace("closed");
-      pressOnCreature();
-      assert.equal(creature().isBeingDragged, true);
-    });
-  }
+    game.scene.input.emit("pointerup", undefined);
+    game.scene.setBrainEditorOpen(false);
+    pressOnCreature();
+    assert.equal(creature().isBeingDragged, true);
+  });
 
   test("ends as the world is covered, and begins again once both that and the editor are gone", () => {
     pressOnCreature();
     game.scene.setCovered(true);
     assert.equal(creature().isBeingDragged, false);
 
-    game.scene.setBrainEditorPlace("closed");
+    game.scene.setBrainEditorOpen(false);
     pressOnCreature();
     assert.equal(creature().isBeingDragged, false);
 

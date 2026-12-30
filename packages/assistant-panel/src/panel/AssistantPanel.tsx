@@ -1,4 +1,5 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { SidePanelTitleContext } from "@wendoo/ui/brain-editor/SidePanelTitleContext";
+import { type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Assistant } from "../assistant/assistant";
 import type { BrainConversationState } from "../assistant/brain-conversation";
 import { diagnosticTranscript } from "../assistant/diagnostic-transcript";
@@ -80,6 +81,7 @@ export function AssistantPanel({
   const readState = () => conversation?.getState() ?? noConversation;
   const state = useSyncExternalStore(assistant.subscribe, readState, readState);
   const places = useCurrentPlaces(brainPlaces);
+  const title = useContext(SidePanelTitleContext);
   const root = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const switcher = useRef<HTMLButtonElement>(null);
@@ -168,48 +170,50 @@ export function AssistantPanel({
             )}
             {/* The conversation stays mounted behind it, so it is come back to as it was left. */}
             <div className={isConversing ? "contents" : "hidden"}>
-              <ConversationPanel
-                name={name}
-                conversation={state}
-                providerOf={(id) => providers.standing(id).provider}
-                heldFor={state.isHeld ? inUse : undefined}
-                onSignIn={() => {
-                  if (inUseId !== undefined) void providers.signIn(inUseId);
-                }}
-                onCancelSignIn={() => {
-                  providers.cancelSignIn();
-                  if (inUseId !== undefined) providers.dismissFailedSignIn(inUseId);
-                  conversation?.takeBackHeld();
-                }}
-                switcher={isConversing && switcherControl}
-                onDraftChange={(draft) => conversation?.setDraft(draft)}
-                onSend={() => conversation?.send()}
-                onStop={() => conversation?.stop()}
-                onTakeBack={(id) => {
-                  conversation?.takeBack(id);
-                  setAnnounced("");
-                  moveKeyboard();
-                }}
-                onSendNow={(id) => conversation?.sendNow(id)}
-                onAskAgain={(turnId) => conversation?.askAgain(turnId)}
-                onStartOver={(turnId) => {
-                  if (brainId !== undefined) assistant.startOver(brainId, turnId);
-                  setAnnounced("This is a new conversation.");
-                  moveKeyboard();
-                }}
-                onManage={manage}
-                transcript={() =>
-                  diagnosticTranscript(conversation?.transcript() ?? [], {
-                    brainName: name,
-                    brainId: brainId ?? "",
-                    providers: state.turns.map(({ listed }) => listed?.id),
-                  })
-                }
-                onLeaveIntent={onLeaveIntent}
-                // A count of zero is no ask.
-                asksForKeyboard={(opens ?? 0) - asksByTouch || undefined}
-                asksByTouch={asksByTouch}
-              />
+              <SidePanelTitleContext.Provider value={isConversing ? title : undefined}>
+                <ConversationPanel
+                  name={name}
+                  conversation={state}
+                  providerOf={(id) => providers.standing(id).provider}
+                  heldFor={state.isHeld ? inUse : undefined}
+                  onSignIn={() => {
+                    if (inUseId !== undefined) void providers.signIn(inUseId);
+                  }}
+                  onCancelSignIn={() => {
+                    providers.cancelSignIn();
+                    if (inUseId !== undefined) providers.dismissFailedSignIn(inUseId);
+                    conversation?.takeBackHeld();
+                  }}
+                  switcher={isConversing && switcherControl}
+                  onDraftChange={(draft) => conversation?.setDraft(draft)}
+                  onSend={() => conversation?.send()}
+                  onStop={() => conversation?.stop()}
+                  onTakeBack={(id) => {
+                    conversation?.takeBack(id);
+                    setAnnounced("");
+                    moveKeyboard();
+                  }}
+                  onSendNow={(id) => conversation?.sendNow(id)}
+                  onAskAgain={(turnId) => conversation?.askAgain(turnId)}
+                  onStartOver={(turnId) => {
+                    if (brainId !== undefined) assistant.startOver(brainId, turnId);
+                    setAnnounced("This is a new conversation.");
+                    moveKeyboard();
+                  }}
+                  onManage={manage}
+                  transcript={() =>
+                    diagnosticTranscript(conversation?.transcript() ?? [], {
+                      brainName: name,
+                      brainId: brainId ?? "",
+                      providers: state.turns.map(({ listed }) => listed?.id),
+                    })
+                  }
+                  onLeaveIntent={onLeaveIntent}
+                  // A count of zero is no ask.
+                  asksForKeyboard={(opens ?? 0) - asksByTouch || undefined}
+                  asksByTouch={asksByTouch}
+                />
+              </SidePanelTitleContext.Provider>
             </div>
             {dialog && (
               <ProvidersDialog

@@ -89,7 +89,6 @@ beforeEach(() => {
     document: new Page(),
     AudioContext: FakeContext,
     GainNode: FakeNode,
-    BiquadFilterNode: FakeNode,
     DynamicsCompressorNode: FakeNode,
   });
 });

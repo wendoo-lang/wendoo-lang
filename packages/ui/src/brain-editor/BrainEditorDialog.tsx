@@ -84,12 +84,21 @@ import { kZoomRange, zoomPercent } from "./editor-zoom";
 import { decideHistoryShortcut, keepsHistoryKeys } from "./history-shortcut";
 import { useEditorShape } from "./hooks/useEditorShape";
 import { useShownSidePanel } from "./hooks/useShownSidePanel";
+import { useTypingPlace } from "./hooks/useTypingPlace";
 import { MarkedRuleProvider, useMarkedRuleState } from "./MarkedRuleContext";
 import { keyboardIsUnheld, takePageGridKeyboard } from "./page-grid-selection";
 import { kPutAwayAttribute } from "./put-away";
 import type { RuleReveal } from "./rule-reveal";
 import { kBrainRulesAttribute } from "./rules-region";
-import { keyboardIsInSidePanel, sidePanelLayoutClasses } from "./side-panel";
+import { keyboardIsInSidePanel, kSidePanelRegionId, sidePanelLayoutClasses } from "./side-panel";
+import {
+  kOpeningPanelShare,
+  kPanelHeight,
+  kPanelShareVar,
+  panelShareValue,
+  type SplitStand,
+  splitStand,
+} from "./split";
 import { keyboardIsInTilePicker } from "./TilePicker";
 
 // Top-edge brand accent. Uses each app's signature strip tokens when defined
@@ -120,6 +129,14 @@ export interface KeptZoom {
   readonly value: number;
   /** Called with the zoom the person chose, for the host to give back as `value`. */
   readonly onChange: (zoom: number) => void;
+}
+
+/** The share of the height a side panel below the rules has, as a host keeps it. */
+export interface KeptPanelShare {
+  /** Between 0 and 1. The editor keeps a least height for the rules and for the panel, whatever it is. */
+  readonly value: number;
+  /** Called with the share the person chose, for the host to give back as `value`. */
+  readonly onChange: (share: number) => void;
 }
 
 /** Something of the host's own that stands over an editor in an area of the page. */
@@ -195,6 +212,8 @@ interface BrainEditorDialogCommonProps {
    * for every brain. Without it the editor keeps one of its own for as long as it is mounted.
    */
   zoom?: KeptZoom | undefined;
+  /** The share of a side panel below the rules, where the host keeps it, as it may the `zoom`. */
+  panelShare?: KeptPanelShare | undefined;
   /**
    * Called with the brain being edited as the editor opens, with another object as
    * it shows another brain, and with undefined as it closes. Give it to an
@@ -313,17 +332,56 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
     { isOpen: panelInside?.isOpen ?? false, isOpenByDefault: panelInside?.isOpenByDefault ?? false },
     panelInside && shape.sidePanelPlace
   );
-  /** Shows or hides the side panel for the person. */
+  // The armed target of the tile picker and the marked rule, shared with the rule
+  // and tile editors. One of them stands at a time: arming lets the marked rule
+  // go here, and marking a rule disarms the picker in the page.
+  const armedTarget = useArmedTargetState();
+  const { arm: armTileTarget, disarm: disarmTileTarget } = armedTarget;
+
+  // How a side panel below the rules shares their height.
+  const isSidePanelBelow = isSidePanelShown && shape.sidePanelPlace === "below";
+  const [ownPanelShare, setOwnPanelShare] = useState(kOpeningPanelShare);
+  const panelShare = props.panelShare?.value ?? ownPanelShare;
+  const setPanelShare = props.panelShare?.onChange ?? setOwnPanelShare;
+  const [isPanelAlone, setIsPanelAlone] = useState(false);
+  if (isPanelAlone && !(isOpen && isSidePanelBelow)) setIsPanelAlone(false);
+  const [draggedStand, setDraggedStand] = useState<SplitStand>();
+  const keyboardIsFor = useTypingPlace(content);
+  const panelStand =
+    draggedStand ?? splitStand({ keyboardIsFor, pickerIsOpen: armedTarget.target !== null, isPanelAlone });
+
+  /** Shows or hides the side panel for the person. Below the rules it takes the place of an open tile picker. */
   const showSidePanel = (isShown: boolean, isByTouch: boolean) => {
+    if (isShown && shape.sidePanelPlace === "below") disarmTileTarget();
     noteSidePanelShown(isShown);
     sidePanel?.setOpen(isShown, isByTouch);
   };
-  // True while the side panel stands in the rules' place.
-  const rulesAreAway = isSidePanelShown && shape.sidePanelPlace === "in-rules-place";
-  /** Shows the rules, where the side panel stands in their place. */
+  // True while the side panel stands in the rules' place, or has it as well as its own below them.
+  const rulesAreAway =
+    isSidePanelShown && (shape.sidePanelPlace === "in-rules-place" || (isSidePanelBelow && panelStand === "panel"));
+  /** Shows the rules, where the side panel has their place. */
   const showRules = () => {
-    if (rulesAreAway) showSidePanel(false, false);
+    if (!rulesAreAway) return;
+    if (isSidePanelBelow) setIsPanelAlone(false);
+    else showSidePanel(false, false);
   };
+  const isClosedFromTitleRef = useRef(false);
+  /** Closes the side panel from its title row, and gives the keyboard to its button in the header. */
+  const closeFromTitle = () => {
+    isClosedFromTitleRef.current = true;
+    showSidePanel(false, false);
+  };
+  useLayoutEffect(() => {
+    if (isSidePanelShown || !isClosedFromTitleRef.current) return;
+    isClosedFromTitleRef.current = false;
+    content
+      ?.querySelector<HTMLElement>(`button[aria-controls="${kSidePanelRegionId}"]`)
+      ?.focus({ preventScroll: true });
+  }, [isSidePanelShown, content]);
+  // Told of the content: a title row alone does not show it.
+  const isPanelContentShown = isOpen && isSidePanelShown && !(isSidePanelBelow && panelStand === "title");
+  const onContentShown = panelInside?.onContentShown;
+  useEffect(() => onContentShown?.(isPanelContentShown), [onContentShown, isPanelContentShown]);
   const showRulesRef = useRef(showRules);
   showRulesRef.current = showRules;
 
@@ -378,12 +436,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
     },
     [state]
   );
-  // The armed target of the tile picker and the marked rule, shared with the rule
-  // and tile editors. One of them stands at a time: arming lets the marked rule
-  // go here, and marking a rule disarms the picker in the page.
-  const armedTarget = useArmedTargetState();
   const markedRule = useMarkedRuleState(commandHistory);
-  const { arm: armTileTarget, disarm: disarmTileTarget } = armedTarget;
   const { letGo: letMarkedRuleGo } = markedRule;
   const arm = useCallback(
     (target: ArmedTileTarget) => {
@@ -1023,11 +1076,12 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
             sidePanel={
               sidePanel && {
                 isOpen: panelInside ? isSidePanelShown : sidePanel.isOpen,
-                isInRulesPlace: panelInside !== undefined && shape.sidePanelPlace === "in-rules-place",
-                toggle: (isByTouch) =>
-                  panelInside
-                    ? showSidePanel(!isSidePanelShown, isByTouch)
-                    : sidePanel.setOpen(!sidePanel.isOpen, isByTouch),
+                isInRulesPlace: rulesAreAway,
+                toggle: (isByTouch) => {
+                  if (panelInside === undefined) sidePanel.setOpen(!sidePanel.isOpen, isByTouch);
+                  else if (rulesAreAway) showRules();
+                  else showSidePanel(!isSidePanelShown, isByTouch);
+                },
                 regionId: sidePanel.outsideId,
                 label: sidePanel.label,
                 icon: sidePanel.icon,
@@ -1043,16 +1097,41 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
             onPageMenuCloseAutoFocus={handlePageMenuCloseAutoFocus}
           />
           {/* The box stands without a side panel too, so that one that comes or goes leaves the rules as they are. */}
-          <div className={sidePanelLayoutClasses(shape.sidePanelPlace)}>
+          <div
+            className={sidePanelLayoutClasses(shape.sidePanelPlace, isInArea)}
+            style={{ [kPanelShareVar]: panelShareValue(panelShare) } as CSSProperties}
+          >
             {rulesRegion}
             {panelInside && (
               <EditedBrainProvider value={editedBrain}>
                 <BrainEditorSidePanel
                   isOpen={isSidePanelShown}
                   place={shape.sidePanelPlace}
+                  stand={panelStand}
+                  isTypedInOnScreen={keyboardIsFor === "panel"}
+                  title={{
+                    label: panelInside.label ?? "Side panel",
+                    icon: panelInside.icon,
+                    newsMark: panelInside.news?.mark,
+                    share: panelShare,
+                    rulesAreAway,
+                    isMovable: keyboardIsFor === undefined,
+                    onPress: draggedStand === undefined && panelStand === "title" ? disarmTileTarget : undefined,
+                    onDrag: setDraggedStand,
+                    onMoved: (to) => {
+                      setIsPanelAlone(to.stand === "panel");
+                      if (to.stand === "split") setPanelShare(to.share);
+                      else if (to.stand === "title") closeFromTitle();
+                    },
+                    onClose: closeFromTitle,
+                  }}
                   content={panelInside.content}
                 />
               </EditedBrainProvider>
+            )}
+            {/* The rules out of sight behind the panel keep the height they come back with, so that a place in them is shown where it will stand. */}
+            {isSidePanelBelow && rulesAreAway && (
+              <div aria-hidden="true" className="shrink-0" style={{ flexBasis: kPanelHeight }} />
             )}
           </div>
           {chrome.footerControls.length > 0 && (

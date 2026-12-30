@@ -1,13 +1,17 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { SidePanelPlace } from "./hooks/useEditorShape";
+import { SidePanelTitleContext } from "./SidePanelTitleContext";
+import { SidePanelTitleRow, type SidePanelTitleRowProps } from "./SidePanelTitleRow";
 import {
-  keepFieldDuringPress,
   kInRulesPlaceAttribute,
   kSidePanelRegionId,
-  leaveFieldAfterPress,
+  kTakesEditorAttribute,
+  kTitleAloneAttribute,
+  settlePresses,
   sidePanelRegionClasses,
   standsSidePanelContent,
 } from "./side-panel";
+import { kPanelHeight, type SplitStand } from "./split";
 
 /** Props for {@link BrainEditorSidePanel}. */
 export interface BrainEditorSidePanelProps {
@@ -15,40 +19,58 @@ export interface BrainEditorSidePanelProps {
   isOpen: boolean;
   /** Where the region stands while it is open. */
   place: SidePanelPlace;
+  /** How it stands below the rules. */
+  stand: SplitStand;
+  /** Whether an on-screen keyboard is up for a text field in it. */
+  isTypedInOnScreen: boolean;
+  /** Its title row, which it has below the rules. */
+  title: Omit<SidePanelTitleRowProps, "controlsRef">;
   /** What the region holds, put in on its first open. */
   content: ReactNode;
 }
 
 /**
  * The region the editor lays out with its rules, or in their place, holding
- * whatever the host put in it. It takes no space while it is closed.
+ * whatever the host put in it. It takes no space while it is closed. The content
+ * stays mounted through every change of place and stand.
  */
-export function BrainEditorSidePanel({ isOpen, place, content }: BrainEditorSidePanelProps) {
+export function BrainEditorSidePanel({
+  isOpen,
+  place,
+  stand,
+  isTypedInOnScreen,
+  title,
+  content,
+}: BrainEditorSidePanelProps) {
   const [hasBeenOpened, setHasBeenOpened] = useState(isOpen);
+  const [titleControls, setTitleControls] = useState<HTMLElement | null>(null);
+  const regionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (isOpen) setHasBeenOpened(true);
   }, [isOpen]);
+  useEffect(() => (regionRef.current ? settlePresses(regionRef.current) : undefined), []);
 
-  // Whether the last press left the keyboard in a text field, for its click to settle.
-  const pressIsKept = useRef(false);
-  const isInRulesPlace = isOpen && place === "in-rules-place";
+  const isBelow = isOpen && place === "below";
+  const isTitleAlone = isBelow && stand === "title";
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: the handlers settle when a press takes the keyboard and act on nothing
-    // biome-ignore lint/a11y/useKeyWithClickEvents: a key press never takes the keyboard from a field
     <div
+      ref={regionRef}
       id={kSidePanelRegionId}
-      {...(isInRulesPlace && { [kInRulesPlaceAttribute]: "" })}
-      className={sidePanelRegionClasses(isOpen, place)}
-      onMouseDown={(event) => {
-        pressIsKept.current = keepFieldDuringPress(event);
+      {...{
+        ...(isOpen && place === "in-rules-place" && { [kInRulesPlaceAttribute]: "" }),
+        ...(isBelow && isTypedInOnScreen && { [kTakesEditorAttribute]: "" }),
+        ...(isTitleAlone && { [kTitleAloneAttribute]: "" }),
       }}
-      onClick={(event) => {
-        if (pressIsKept.current) leaveFieldAfterPress(event);
-        pressIsKept.current = false;
-      }}
+      className={sidePanelRegionClasses(isOpen, place, stand)}
+      style={isBelow && stand === "split" ? { flexBasis: kPanelHeight } : undefined}
     >
-      {standsSidePanelContent(isOpen, hasBeenOpened) && content}
+      {place === "below" && <SidePanelTitleRow {...title} controlsRef={setTitleControls} />}
+      <SidePanelTitleContext.Provider value={titleControls ?? undefined}>
+        <div className={isTitleAlone ? "hidden" : "flex min-h-0 grow flex-col"}>
+          {standsSidePanelContent(isOpen, hasBeenOpened) && content}
+        </div>
+      </SidePanelTitleContext.Provider>
     </div>
   );
 }

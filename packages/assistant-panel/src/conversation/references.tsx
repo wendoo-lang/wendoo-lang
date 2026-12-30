@@ -1,6 +1,7 @@
 import type { ProjectPageRef } from "@wendoo/assistant-bridge";
 import type { RenderMarkdownReference } from "@wendoo/ui/markdown/SafeMarkdown";
-import { MarkdownReferenceForm } from "@wendoo/ui/markdown/safe-markdown-tokens";
+import type { MarkdownSpan } from "@wendoo/ui/markdown/safe-markdown-tokens";
+import { MarkdownReferenceForm, parseMarkdownBlocks } from "@wendoo/ui/markdown/safe-markdown-tokens";
 import type { BrainPlaces } from "./brain-places";
 import { ReferenceChip, ReferenceLink, TileChip } from "./TileChip";
 import type { ReadTileLook } from "./tile-visuals";
@@ -63,4 +64,24 @@ export function referenceRenderer(
       <ReferenceChip form={form} id={id} label={`rule ${line}`} onActivate={show} />
     );
   };
+}
+
+/** What `span` reads as in plain words, with what it names by the word it was last seen under. */
+function spanWords(span: MarkdownSpan, seen: SeenNames): string {
+  if (span.kind !== "reference") return span.text;
+  if (span.words !== undefined) return span.words;
+  if (span.form === MarkdownReferenceForm.Tile) return seen.labels.get(span.id) ?? "";
+  if (span.form === MarkdownReferenceForm.Page) return seen.pages.get(span.id)?.name ?? "";
+  const line = seen.ruleLines.get(span.id);
+  return line === undefined ? "" : `rule ${line}`;
+}
+
+/** The assistant's `message` as one line of plain words. */
+export function plainWords(message: string, seen: SeenNames): string {
+  return parseMarkdownBlocks(message)
+    .flatMap((block) => (block.kind === "list" ? block.items : [block.spans]))
+    .map((spans) => spans.map((span) => spanWords(span, seen)).join(""))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
 }

@@ -132,8 +132,8 @@ rows are phones held sideways.
 
 ### Low spaces
 
-- In a window less than 640 px wide or 560 px high the editor fills the window. In
-  any other it is a dialog, 90% of the height in sight and at least 640 px while
+- In a window less than 640 px wide or 560 px high the editor as a dialog fills the
+  window. In any other it is a dialog, 90% of the height in sight and at least 640 px while
   there is as much. An app can give it an area of the page to fill in place of the
   window, as ecosim does with the world's.
 - The editor counts as LOW while it is less than 520 px high inside its border and
@@ -150,9 +150,10 @@ rows are phones held sideways.
   reader. What holds the keyboard, such as a name being edited, stays until it lets
   go. The search box keeps the keyboard throughout.
 - The rule bar takes little room, so a marked rule puts nothing away.
-- On a phone the assistant stands in the rules' place, not under them
-  (`docs/specs/assistant.md`, "Where the panel stands"), so it takes nothing from the
-  picker's space. Showing it closes the picker. The same rows are put away in a low
+- A side panel takes at most a title row of the picker's space. One below the rules, as the
+  assistant stands on most phones, is its title row alone while the picker is open, and
+  away while it searches (`docs/specs/live-brain-editor.md`, "The split"). One in the
+  rules' place closes the picker as it is shown. The same rows are put away in a low
   editor while a request is typed as well.
 
 The armed rule is then wholly in view above the picker, without a keyboard from 320

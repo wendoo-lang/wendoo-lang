@@ -65,16 +65,22 @@ let subscriberCount = 0;
 /** Removes the listeners attached for the first subscriber, or `null` when none are attached. */
 let stopListening: (() => void) | null = null;
 
-/** Writes the current values onto every attached inset surface. */
-function publishVisibleEdges(): void {
+/** The measurements of the window now, or undefined where the browser has no `visualViewport`. */
+export function readOcclusion(): ViewportOcclusionMetrics | undefined {
   const viewport = window.visualViewport;
-  if (!viewport) return;
-  const metrics = {
+  if (!viewport) return undefined;
+  return {
     layoutHeight: window.innerHeight,
     visualHeight: viewport.height,
     offsetTop: viewport.offsetTop,
     scale: viewport.scale,
   };
+}
+
+/** Writes the current values onto every attached inset surface. */
+function publishVisibleEdges(): void {
+  const metrics = readOcclusion();
+  if (metrics === undefined) return;
   publishInset(kKeyboardInsetVar, `${keyboardInsetPx(metrics)}px`);
   publishInset(kViewportPanVar, `${viewportPanPx(metrics)}px`);
 }

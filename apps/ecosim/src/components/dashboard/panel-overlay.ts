@@ -12,27 +12,27 @@ interface RoomChange {
   room: WindowRoom;
   previous: WindowRoom;
   isEditorOpen: boolean;
-  /** The tab the panel shows, or would show in an open editor. */
+  /** The tab the panel shows where it has tabs, which is Assistant wherever the assistant is open. */
   shown: PanelTab;
-  /** Whether the keyboard is in the panel, or in what an editor that is a dialog holds of it. */
+  /** Whether the keyboard is in the panel, or in the assistant in the editor. */
   holdsKeyboard: boolean;
 }
 
 /**
  * What the overlay of the side panel counts as opened by after `change`, given what
- * it was `openedBy` before, or undefined for no overlay. A panel that loses its
- * place, beside the world or in the editor's dialog, stays as one while it holds
- * the keyboard. None stands where the panel has its place, nor with an editor that
- * is a dialog.
+ * it was `openedBy` before, or undefined for no overlay. What loses its place,
+ * the panel beside the world or the assistant in the editor, stays as one while it
+ * holds the keyboard. None stands where the panel has its place, nor where the
+ * assistant it would show moves into the editor or out of it from behind the overlay.
  */
 export function overlayAfterRoomChange(
   openedBy: PanelOpener | undefined,
   { room, previous, isEditorOpen, shown, holdsKeyboard }: RoomChange
 ): PanelOpener | undefined {
-  if (room === "beside" || (room === "tight" && isEditorOpen)) return undefined;
-  const wasOverlay = previous === "folded" || (previous === "tight" && !isEditorOpen);
-  if (wasOverlay) return openedBy;
-  if (!holdsKeyboard) return undefined;
+  if (room === "beside") return undefined;
+  const isAssistant = isEditorOpen && shown === "assistant";
+  if (openedBy !== undefined) return isAssistant ? undefined : openedBy;
+  if (!holdsKeyboard || (isAssistant && room === "tight")) return undefined;
   return isEditorOpen ? shown : "panel-button";
 }
 

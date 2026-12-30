@@ -4,7 +4,7 @@ import { Globe } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";
 import type { AssistantNews } from "@/hooks/use-assistant-news";
 
-/** The two tabs of the side panel while the brain editor stands over the world. */
+/** The two tabs of the side panel while the brain editor is open. */
 export type PanelTab = "world" | "assistant";
 
 /** The id of the side panel, for the buttons that open it. */

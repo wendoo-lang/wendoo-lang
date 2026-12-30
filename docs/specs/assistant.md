@@ -847,16 +847,21 @@ closes the panel. A panel that opens by itself leaves the keyboard with the edit
 | Window | The open panel stands |
 | --- | --- |
 | at least 1024 px wide | beside the rules |
-| narrower, at least 640 px wide and 880 px high: a tablet held upright | below the rules, with 45% of the height |
-| any other: a phone either way, a low or a narrow window | in the rules' place |
+| narrower, at least 600 px high: a tablet and most phones held upright | below the rules, in the split |
+| any other: a small phone, a phone held sideways, a low window | in the rules' place |
 
-880 px is the height from which both parts serve: the rules hold the tile picker with
-one whole rule above it, and the conversation has about 150 px. The window decides, not
-the device and not the on-screen keyboard, so nothing switches as a keyboard slides in.
+600 px is the height from which both parts serve: the rules keep one whole rule, and the
+conversation a few lines above the request box. The window decides, or the area an app
+gives the editor in its place. Neither the device nor the on-screen keyboard does.
 
-An app can stand the panel outside the editor instead, as ecosim does where its editor stands
-over the world ("In ecosim"). There the panel is open while it is in sight. The rest of this
-section holds in an editor that is a dialog.
+An app can stand the panel outside the editor instead, as ecosim does in all but its small
+windows ("In ecosim"). There the panel is open while it is in sight. The rest of this section
+holds for a panel in the editor.
+
+**In the split** the panel's title row is a divider the person moves, and stands in place of the
+panel's own header: it has the panel's name, the switcher, New conversation, Copy, and a button
+that closes the panel. The dial and an on-screen keyboard take room from the split for as long as
+they need it. All of it is described in `docs/specs/live-brain-editor.md`, "The split".
 
 **In the rules' place** the editor shows either the assistant or the rules:
 
@@ -876,7 +881,7 @@ window resized:
 
 - Where it loses the room for both, the one the keyboard is in stays in sight, and the
   rules where it is in neither.
-- Between windows without room for both, nothing changes.
+- Between windows without room for both, nothing changes. The split has room for both.
 - Where it gains the room, both are in sight if the panel is open, by the person or by
   default.
 - None of this counts as the person opening or closing the panel, so none of it is
@@ -892,25 +897,24 @@ page's selected cell.
 
 **Typing in little room.** Where the panel stands in the rules' place and the editor is
 low (`docs/specs/dial-picker.md`, "Low spaces"), its header and footer are put away while
-the box holds the keyboard, and return when it is let go. In a panel less than 240 px high,
+the box holds the keyboard, and return when it is let go. In the split they are put away while
+an on-screen keyboard is up for the box, whatever the height, and the panel has all that is left.
+In a panel less than 240 px high,
 wherever it stands, the box is one line high and grows to two, and the panel's own header
 is put away with the editor's while the box holds the keyboard.
 
-The conversation, without an on-screen keyboard and with one of the height given:
+The conversation in ecosim's small windows, with the split at half, without an on-screen keyboard
+and with one of the height given:
 
-| Window | Conversation | Typing |
-| --- | --- | --- |
-| 320 x 568 | 308 px | 154 px (250 px) |
-| 360 x 640 | 380 px | 176 px (300 px) |
-| 375 x 667 | 407 px | 243 px (260 px) |
-| 390 x 844 | 584 px | 344 px (336 px) |
-| 667 x 375 | 135 px | 104 px (200 px), 59 px (245 px) |
-| 844 x 390 | 150 px | 119 px (200 px), 74 px (245 px) |
-| 768 x 1024 | 208 px | 162 px (320 px) |
-| 1014 x 620 | 348 px | |
+| Window | The panel stands | Conversation | Typing |
+| --- | --- | --- | --- |
+| 320 x 568 | in the rules' place | 339 px | |
+| 320 x 640 | in the split | 146 px | 256 px (250 px) |
+| 390 x 664 | in the split | 176 px | 230 px (300 px) |
+| 390 x 844 | in the split | 246 px | |
+| 844 x 390 | in the rules' place | 161 px | |
 
-A second line typed takes 18 px of it. The 245 px are a keyboard with a browser's address
-bar beside it.
+A second line typed takes 18 px of it where the box is one line high.
 
 ### The activity indicator
 
@@ -1049,7 +1053,7 @@ the name stays the same.
 | Place | Change |
 | --- | --- |
 | `App.tsx` | builds the identity providers, the `CurrentIdentity` and the model provider list, and passes the manifest and tile docs of `ecosimTargetFacts` |
-| `AssistantSidePanel` | mounts the panel, in the dashboard's Assistant tab while the editor stands over the world, and otherwise in the editor, where it stands as in "Where the panel stands" |
+| `AssistantSidePanel` | mounts the panel once for each opening of the editor. It stands in the dashboard's Assistant tab, or in a window less than 640 px wide or 560 px high in the editor, as in "Where the panel stands", and moves between the two without being mounted anew |
 | `LiveBrainEdits` | hands a turn's edits to the creatures once, when it ends |
 | `SettingsDialog` | an Assistant row in place of "Assistant Service URL": the provider in use, and a button that opens the providers dialog |
 | `HomeBand` | the home screen's text names the AI assistant, and those words are a button that opens the providers dialog |
@@ -1067,9 +1071,9 @@ while a brain editor is open. Where the sidebar is folded away, the chip is in i
 **The Assistant tab** is described in `docs/specs/live-brain-editor.md`, "The panel tabs".
 Choosing it hands the keyboard to the panel as opening the panel does, and moving to it with
 the arrow keys does not. The panel stays mounted while World is shown, with its conversation
-where it was scrolled to. As a window loses or gains the room for the editor over the world,
-the panel moves between the tab and the editor by the rules of "A window that changes", and
-what the person is typing goes on in it.
+where it was scrolled to. As a window becomes small or stops being so, the panel moves between
+the tab and the editor by the rules of "A window that changes", with the text typed, the
+keyboard and the scroll position.
 
 **Folder mode.** Inside VS Code, ecosim runs in a webview and hides Settings.
 There the panel is the only way to the providers dialog. Popups are not assumed to work in a webview; folder mode

@@ -64,12 +64,6 @@ export interface SceneBrainState {
   brainLoadFailure?: BrainLoadFailure;
 }
 
-/**
- * Where the brain editor stands to the scene: nowhere, over the world, which stays
- * in sight behind it, or as a dialog that takes its place.
- */
-export type BrainEditorPlace = "closed" | "over-world" | "dialog";
-
 /** The scene's world-construction draws, taken from the renderer's unseeded RNG. */
 const sceneRandom: WorldRandom = {
   int: (min: number, max: number) => Phaser.Math.Between(min, max),
@@ -82,7 +76,7 @@ export class Playground extends Scene {
   private engine: Engine;
   private ground: Ground;
   private gameplayPaused: boolean = false;
-  private brainEditorPlace: BrainEditorPlace = "closed";
+  private isBrainEditorOpen = false;
   private isCovered = false;
   /** What the person drags creatures and obstacles by. */
   private dragConstraint?: Phaser.Physics.Matter.PointerConstraint;
@@ -425,7 +419,6 @@ export class Playground extends Scene {
       time,
       speed: this.gameplayPaused ? 0 : this.matter.world.engine.timing.timeScale,
       isAudible: !store.getSoundsMuted(),
-      isMuffled: this.brainEditorPlace === "dialog",
     });
   }
 
@@ -439,7 +432,7 @@ export class Playground extends Scene {
     const population = ARCHETYPE_NAMES.reduce((sum, archetype) => sum + this.getDesiredCount(archetype), 0);
     // Whole powers of two apart, so that a small change of the population is the same load.
     const size = Math.round(Math.log2(population + 1));
-    return `${store.activeProjectManifest?.id} ${size} ${this.brainEditorPlace}`;
+    return `${store.activeProjectManifest?.id} ${size} ${this.isBrainEditorOpen}`;
   }
 
   private lookupActorByBody(body: MatterJS.BodyType): Actor | undefined {
@@ -581,12 +574,11 @@ export class Playground extends Scene {
   }
 
   /**
-   * Tell the scene where the brain editor stands. The world runs on behind it, and
-   * nothing is dragged there: a drag under way ends where it has got to. The sounds
-   * are muffled behind a dialog alone.
+   * Tell the scene whether a brain editor is open. The world runs on behind it, and
+   * nothing is dragged there: a drag under way ends where it has got to.
    */
-  setBrainEditorPlace(place: BrainEditorPlace): void {
-    this.brainEditorPlace = place;
+  setBrainEditorOpen(isOpen: boolean): void {
+    this.isBrainEditorOpen = isOpen;
     this.updateDragging();
   }
 
@@ -598,7 +590,7 @@ export class Playground extends Scene {
 
   private updateDragging(): void {
     if (!this.dragConstraint) return;
-    this.dragConstraint.active = this.brainEditorPlace === "closed" && !this.isCovered;
+    this.dragConstraint.active = !this.isBrainEditorOpen && !this.isCovered;
     // A press anywhere in the page counts as one to a pointer the constraint still holds.
     if (!this.dragConstraint.active) this.dragConstraint.stopDrag();
   }

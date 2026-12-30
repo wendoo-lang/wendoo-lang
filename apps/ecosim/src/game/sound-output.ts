@@ -18,8 +18,6 @@ export interface SoundOutput {
   noteMissed(): void;
   /** Hold every sound where it is, or let all go on from there. */
   setHeld(isHeld: boolean): void;
-  /** Have every sound, those under way too, heard as if from behind a wall, or plainly again. */
-  setMuffled(isMuffled: boolean): void;
   /** Go silent and let go of the audio device. */
   close(): void;
 }
@@ -53,18 +51,6 @@ const MAKEUP_UNDONE = 10 ** ((LIMIT_DB * (1 - 1 / LIMIT_RATIO) * 0.6) / 20);
 /** Seconds in which all sounds fade before they are held, and swell when they go on. */
 const HOLD_FADE = 0.01;
 
-/**
- * What a wall does to a sound: how much it takes off the high tones, in
- * decibels, how high in hertz those begin, and the part of the level it leaves
- * to all. A shelf takes no more than its amount off the highest sound, so all
- * stay audible.
- */
-const WALL_DB = -9;
-const WALL_HZ = 500;
-const WALL_LEVEL = 0.8;
-/** Seconds the wall takes to come and to go. */
-const WALL_FADE = 0.2;
-
 /** Events a browser takes for the person's leave to play audio. */
 const GESTURES = ["pointerdown", "pointerup", "keydown", "click"] as const;
 
@@ -82,8 +68,6 @@ export function openSpeakers(): Speakers {
   let context: AudioContext | undefined;
   /** What every sound goes into. */
   let mixer: GainNode | undefined;
-  /** Take the high tones off the mix and turn it down, while it is muffled. */
-  let wall: { readonly shelf: BiquadFilterNode; readonly level: GainNode } | undefined;
   /** The browser's leave to play. It stays `asked` until audio starts or {@link START_PATIENCE_MS} have passed. */
   let leave: "asked" | "given" | "refused" = "asked";
   /** Whether a sound went unheard since there last was leave. */
@@ -92,7 +76,6 @@ export function openSpeakers(): Speakers {
   const listeners = new Set<() => void>();
   let isHeldByGame = false;
   let isHeld = document.hidden;
-  let isMuffled = false;
   let suspension: ReturnType<typeof setTimeout> | undefined;
 
   const blockNow = (): SoundBlock => {
@@ -107,28 +90,13 @@ export function openSpeakers(): Speakers {
     if (blockNow() !== before) for (const listener of [...listeners]) listener();
   };
 
-  /** Move `param` evenly from where it is to `value`. */
-  const glide = (param: AudioParam, value: number, seconds: number) => {
-    const now = context?.currentTime ?? 0;
-    param.cancelScheduledValues(now);
-    param.setValueAtTime(param.value, now);
-    param.linearRampToValueAtTime(value, now + seconds);
-  };
-
   const fadeAllTo = (level: number) => {
-    if (mixer) glide(mixer.gain, level, HOLD_FADE);
-  };
-
-  const wallDb = () => (isMuffled ? WALL_DB : 0);
-  const wallLevel = () => (isMuffled ? WALL_LEVEL : 1);
-  const setMuffled = (muffled: boolean) => {
-    if (muffled === isMuffled) return;
-    isMuffled = muffled;
-    if (!wall) return;
-    // The clock of a held context stands, so a glide would be heard once it goes on.
-    const seconds = isHeld ? 0 : WALL_FADE;
-    glide(wall.shelf.gain, wallDb(), seconds);
-    glide(wall.level.gain, wallLevel(), seconds);
+    if (!mixer) return;
+    const { gain } = mixer;
+    const now = context?.currentTime ?? 0;
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(gain.value, now);
+    gain.linearRampToValueAtTime(level, now + HOLD_FADE);
   };
 
   /** Fade out, and call `then` when that is done. */
@@ -200,10 +168,6 @@ export function openSpeakers(): Speakers {
       return;
     }
     mixer = new GainNode(context, { gain: isHeld ? 0 : LEVEL });
-    wall = {
-      shelf: new BiquadFilterNode(context, { type: "highshelf", frequency: WALL_HZ, gain: wallDb() }),
-      level: new GainNode(context, { gain: wallLevel() }),
-    };
     const limiter = new DynamicsCompressorNode(context, {
       threshold: LIMIT_DB,
       ratio: LIMIT_RATIO,
@@ -212,8 +176,6 @@ export function openSpeakers(): Speakers {
       release: 0.1,
     });
     mixer
-      .connect(wall.shelf)
-      .connect(wall.level)
       .connect(limiter)
       .connect(new GainNode(context, { gain: MAKEUP_UNDONE }))
       .connect(context.destination);
@@ -283,7 +245,6 @@ export function openSpeakers(): Speakers {
       isHeldByGame = held;
       followHold();
     },
-    setMuffled,
     close: () => {
       clearTimeout(patience);
       listeners.clear();

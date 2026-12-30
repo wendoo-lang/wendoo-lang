@@ -114,12 +114,15 @@ export type EditorSidePanel = {
   buttonRef?: (button: HTMLButtonElement | null) => void;
 } & (
   | {
-      /** What the editor lays out beside its rules, put in on the first open. */
+      /** What the editor lays out with its rules, put in on the first open. */
       content: ReactNode;
+      /** Told whether the content is in sight, as that changes. A title row alone does not show it. */
+      onContentShown?: ((isShown: boolean) => void) | undefined;
       outsideId?: undefined;
     }
   | {
       content?: undefined;
+      onContentShown?: undefined;
       /** Id of the element the host stands the panel in, outside the editor, which then has the button alone. */
       outsideId: string;
     }

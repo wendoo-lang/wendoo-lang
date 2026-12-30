@@ -1,6 +1,6 @@
 /**
- * Pins which windows fold the side panel away, and in which the brain editor stands
- * over the world. The queries are read with the two limits each holds, a rem being
+ * Pins which windows fold the side panel away, and in which the assistant is part of
+ * the brain editor. The queries are read with the two limits each holds, a rem being
  * 16 px as in a browser left as it comes.
  */
 

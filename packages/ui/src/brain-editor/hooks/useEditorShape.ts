@@ -10,8 +10,9 @@ import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 export type EditorWindow = "roomy" | "narrow" | "low";
 
 /**
- * Where an open side panel stands: `beside` the rules, `below` them, or
- * `in-rules-place`, where the editor shows either the one or the other.
+ * Where an open side panel stands: `beside` the rules, `below` them in a split the
+ * person moves, or `in-rules-place`, where the editor shows either the one or the
+ * other.
  */
 export type SidePanelPlace = "beside" | "below" | "in-rules-place";
 
@@ -58,10 +59,10 @@ const kCoarseQuery = "(pointer: coarse)";
 /** A window with room for the rules and the side panel side by side. */
 const kBesideQuery = "(width >= 64rem)";
 /**
- * A window with room for the rules and the side panel one above the other: the
- * rules then hold the tile picker with one whole rule above it.
+ * A window with room for the rules and the side panel one above the other: for the
+ * rows above them, and for the least of each in `split.ts` with some to spare.
  */
-const kBelowQuery = "(width >= 40rem) and (height >= 880px)";
+const kBelowQuery = "(height >= 600px)";
 
 function subscribe(onChange: () => void): () => void {
   const queries = [kLowQuery, kNarrowQuery, kCoarseQuery, kBesideQuery, kBelowQuery].map((query) =>
@@ -102,7 +103,7 @@ export function areaWindow({ width, height }: AreaSize): EditorWindow {
 /** Where an open side panel stands in an area of `size`, by the limits a window has. */
 export function areaSidePanelPlace({ width, height }: AreaSize): SidePanelPlace {
   if (width >= 1024) return "beside";
-  return width >= 640 && height >= 880 ? "below" : "in-rules-place";
+  return height >= 600 ? "below" : "in-rules-place";
 }
 
 /**
@@ -134,7 +135,12 @@ export function useEditorShape(
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(area);
-    return () => observer.disconnect();
+    // An observer answers a frame late, in which a panel at its old place would lose its scroll position.
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
   }, [area]);
   const [width, setWidth] = useState(Number.POSITIVE_INFINITY);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the inset is an intentional trigger signal
@@ -146,7 +152,7 @@ export function useEditorShape(
     observer.observe(dialog);
     return () => observer.disconnect();
   }, [dialog, rightInset]);
-  const window = area === null ? browserWindow : areaAsWindow;
+  const heldBy = area === null ? browserWindow : areaAsWindow;
   const sidePanelPlace = area === null ? windowPanelPlace : areaPanelPlace;
-  return { window, isSlim: window !== "roomy" || width < fullToolbarWidth(pointer, toolbar), sidePanelPlace };
+  return { window: heldBy, isSlim: heldBy !== "roomy" || width < fullToolbarWidth(pointer, toolbar), sidePanelPlace };
 }

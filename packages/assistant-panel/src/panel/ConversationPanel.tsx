@@ -6,6 +6,7 @@ import { seenNames } from "../assistant/seen-names";
 import { CopyControl } from "../conversation/CopyControl";
 import { useFollowingScroll } from "../conversation/following-scroll";
 import { RequestBox } from "../conversation/RequestBox";
+import { plainWords } from "../conversation/references";
 import { WaitingAskView } from "../conversation/WaitingAskView";
 import { HeaderButton, SurfaceFrame } from "../SurfaceFrame";
 import type { ProviderStanding } from "../setup/providers";
@@ -70,6 +71,8 @@ export function ConversationPanel(props: ConversationPanelProps) {
   const seen = useMemo(() => seenNames(turns), [turns]);
   const newest = turns[turns.length - 1];
   const running = newest && !newest.ending ? newest : undefined;
+  const lastMessage = newest?.ending?.kind === "finished" ? newest.ending.message : undefined;
+  const lastWords = useMemo(() => lastMessage && plainWords(lastMessage, seen), [lastMessage, seen]);
   const isEmpty = turns.length === 0 && waiting.length === 0;
 
   useEffect(() => {
@@ -100,6 +103,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
     <SurfaceFrame
       ref={surface}
       name={name}
+      lastWords={lastWords}
       controls={
         <>
           {switcher}

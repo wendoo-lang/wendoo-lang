@@ -33,6 +33,7 @@ test("the editor gives the overlay room from the assistant on, until the overlay
 describe("a window that changes", () => {
   const closed = { isEditorOpen: false, shown: "world", holdsKeyboard: false } as const;
   const open = { isEditorOpen: true, shown: "assistant", holdsKeyboard: false } as const;
+  const onWorld = { ...open, shown: "world" } as const;
   const shrinks = { previous: "beside", room: "folded" } as const;
   const shrinksFar = { previous: "beside", room: "tight" } as const;
   const cases = [
@@ -40,11 +41,15 @@ describe("a window that changes", () => {
     ["folds it with the keyboard in it", undefined, { ...open, ...shrinks, holdsKeyboard: true }, "assistant"],
     ["folds it so with no editor", undefined, { ...closed, ...shrinks, holdsKeyboard: true }, "panel-button"],
     ["folds it far, with no editor", undefined, { ...closed, ...shrinksFar, holdsKeyboard: true }, "panel-button"],
-    ["makes the editor a dialog", undefined, { ...open, ...shrinksFar, holdsKeyboard: true }, undefined],
-    ["makes it one under an overlay", "world", { ...open, previous: "folded", room: "tight" }, undefined],
-    ["ends the dialog", undefined, { ...open, previous: "tight", room: "folded" }, undefined],
+    ["takes the assistant into the editor", undefined, { ...open, ...shrinksFar, holdsKeyboard: true }, undefined],
+    ["takes it there from the overlay", "assistant", { ...open, previous: "folded", room: "tight" }, undefined],
+    ["leaves World over the editor", "world", { ...onWorld, previous: "folded", room: "tight" }, "world"],
+    ["folds World with the keyboard in it", undefined, { ...onWorld, ...shrinksFar, holdsKeyboard: true }, "world"],
+    ["gives the assistant back from behind World", "world", { ...open, previous: "tight", room: "folded" }, undefined],
+    ["gives World back", "world", { ...onWorld, previous: "tight", room: "folded" }, "world"],
+    ["gives the assistant back", undefined, { ...open, previous: "tight", room: "folded" }, undefined],
     [
-      "ends the dialog with the keyboard in the assistant",
+      "gives the assistant back with the keyboard in it",
       undefined,
       { ...open, previous: "tight", room: "folded", holdsKeyboard: true },
       "assistant",

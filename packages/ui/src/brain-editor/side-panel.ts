@@ -2,6 +2,7 @@ import { kSidePanelLayer } from "./editor-layers";
 import { kEditorContentAttribute } from "./editor-return-focus";
 import type { SidePanelPlace } from "./hooks/useEditorShape";
 import { kPutAwayAttribute } from "./put-away";
+import type { SplitStand } from "./split";
 
 /** The id the editor's side region carries, which its toolbar toggle names as the region it controls. */
 export const kSidePanelRegionId = "brain-editor-side-panel";
@@ -41,28 +42,38 @@ export function sidePanelToggleLabel(label: string | undefined): string {
   return label ? `Toggle ${label}` : "Toggle side panel";
 }
 
-/** The classes the box holding the rules and the side region carries, by where an open region stands. */
-export function sidePanelLayoutClasses(place: SidePanelPlace): string {
-  return `relative flex grow min-h-0 gap-2 sm:gap-3 ${place === "beside" ? "flex-row" : "flex-col"}`;
+/**
+ * The classes the box holding the rules and the side region carries, by where an
+ * open region stands. With `isFlush` nothing stands between the two.
+ */
+export function sidePanelLayoutClasses(place: SidePanelPlace, isFlush = false): string {
+  return `relative flex grow min-h-0 ${isFlush ? "" : "gap-2 sm:gap-3 "}${place === "beside" ? "flex-row" : "flex-col"}`;
 }
 
 /** What the region carries whatever it stands: its column, its own overflow, and its step. */
 const regionClasses = `min-h-0 flex-col overflow-hidden ${kSidePanelLayer}`;
 
 /** What an open region takes of the box it shares with the rules, by where it stands. */
-const openRegionClasses: Record<SidePanelPlace, string> = {
+const openRegionClasses: Record<Exclude<SidePanelPlace, "below">, string> = {
   beside: "flex shrink-0 grow-0 order-first w-80",
-  below: "flex shrink-0 grow-0 basis-[45%]",
   "in-rules-place": "flex absolute inset-0",
 };
 
+/** What a region below the rules takes of that box, by how it stands. In the split its height is `kPanelHeight`. */
+const belowRegionClasses: Record<SplitStand, string> = {
+  split: "flex shrink-0 grow-0",
+  title: "flex shrink-0 grow-0",
+  panel: openRegionClasses["in-rules-place"],
+};
+
 /**
- * The classes the side region carries while it stands `isOpen` at `place`. A
- * closed region is laid out nowhere, so what it holds takes no space, no pointer
- * and no keyboard.
+ * The classes the side region carries while it stands `isOpen` at `place`, one
+ * below the rules as `stand` says. A closed region is laid out nowhere, so what it
+ * holds takes no space, no pointer and no keyboard.
  */
-export function sidePanelRegionClasses(isOpen: boolean, place: SidePanelPlace): string {
-  return isOpen ? `${openRegionClasses[place]} ${regionClasses}` : `hidden ${regionClasses}`;
+export function sidePanelRegionClasses(isOpen: boolean, place: SidePanelPlace, stand: SplitStand = "split"): string {
+  if (!isOpen) return `hidden ${regionClasses}`;
+  return `${place === "below" ? belowRegionClasses[stand] : openRegionClasses[place]} ${regionClasses}`;
 }
 
 /**
@@ -72,14 +83,26 @@ export function sidePanelRegionClasses(isOpen: boolean, place: SidePanelPlace): 
  */
 export const kInRulesPlaceAttribute = "data-in-rules-place";
 
+/**
+ * Attribute the side region carries, valued empty, while an on-screen keyboard is up
+ * for it below the rules. `ui.css` then puts the header and the footer away.
+ */
+export const kTakesEditorAttribute = "data-takes-editor";
+
+/** Attribute the side region carries, valued empty, while its title row stands alone, which `ui.css` puts away as the tile picker searches. */
+export const kTitleAloneAttribute = "data-side-panel-alone";
+
 const kTextFieldSelector = "input, textarea, select, [contenteditable]";
+
+/** Whether `element` is something that is typed in or chosen in with the keyboard. */
+export function isTextField(element: Element): boolean {
+  return element.matches(kTextFieldSelector);
+}
 
 /** The text field in `region` that holds the keyboard, or undefined. */
 function heldField(region: Element): HTMLElement | undefined {
   const active = document.activeElement;
-  return active instanceof HTMLElement && region.contains(active) && active.matches(kTextFieldSelector)
-    ? active
-    : undefined;
+  return active instanceof HTMLElement && region.contains(active) && isTextField(active) ? active : undefined;
 }
 
 /** Whether anything of the editor around `region` is put away, which leaving a text field may bring back. */
@@ -89,32 +112,46 @@ function somethingIsPutAway(region: Element): boolean {
 }
 
 /**
- * Keep the keyboard in the text field of the region that holds it, as a press goes
+ * Keep the keyboard in the text field of `region` that holds it, as a press goes
  * down elsewhere in the region while something is put away for it, and answer
  * whether it did. Leaving the field brings that back, which would move what is
- * pressed from under the finger before it is let go. Call {@link leaveFieldAfterPress} on the click of a
- * press this kept.
+ * pressed from under the finger before it is let go.
  */
-export function keepFieldDuringPress(event: PressEvent): boolean {
-  const { currentTarget: region, target } = event;
+function keepFieldDuringPress(region: HTMLElement, event: MouseEvent): boolean {
+  const { target } = event;
   if (heldField(region) === undefined || !(target instanceof Element)) return false;
-  if (!region.contains(target) || target.closest(kTextFieldSelector) !== null) return false;
-  if (!somethingIsPutAway(region)) return false;
+  if (target.closest(kTextFieldSelector) !== null || !somethingIsPutAway(region)) return false;
   event.preventDefault();
   return true;
 }
 
-/** Give the keyboard to what was pressed in the region, or to what stands around it. */
-export function leaveFieldAfterPress({ currentTarget: region, target }: PressEvent): void {
-  if (!(target instanceof Element) || !region.contains(target)) return;
+/** Give the keyboard to what was pressed in `region`, or to what stands around it. */
+function leaveFieldAfterPress(region: HTMLElement, { target }: MouseEvent): void {
+  if (!(target instanceof Element)) return;
   const holder = target.closest<HTMLElement>("button:enabled, a[href], summary, [tabindex]");
   if (holder !== null && region.contains(holder)) holder.focus({ preventScroll: true });
   else heldField(region)?.blur();
 }
 
-/** What the two press handlers read of a mouse event of the region. */
-interface PressEvent {
-  readonly currentTarget: Element;
-  readonly target: EventTarget;
-  preventDefault(): void;
+/**
+ * Have a press in `region` take the keyboard from a text field there only as it
+ * ends, while something is put away for the field. It listens on the element, so it
+ * hears a press on content rendered from elsewhere in React's tree too. Returns the
+ * way to stop.
+ */
+export function settlePresses(region: HTMLElement): () => void {
+  let isKept = false;
+  const handleMouseDown = (event: MouseEvent) => {
+    isKept = keepFieldDuringPress(region, event);
+  };
+  const handleClick = (event: MouseEvent) => {
+    if (isKept) leaveFieldAfterPress(region, event);
+    isKept = false;
+  };
+  region.addEventListener("mousedown", handleMouseDown);
+  region.addEventListener("click", handleClick);
+  return () => {
+    region.removeEventListener("mousedown", handleMouseDown);
+    region.removeEventListener("click", handleClick);
+  };
 }
