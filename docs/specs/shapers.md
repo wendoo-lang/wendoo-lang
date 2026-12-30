@@ -996,8 +996,8 @@ feeding the picker and the docs panel exactly as they do for sensors and actuato
   directly and never parks. An `async` `onSignal` returns a `Promise` of its output type,
   may `await` the asynchronous APIs available to user code, and, because user code
   compiles to a bytecode body, parks its rule at its position on every invocation (see
-  Evaluation cadence). A synchronous `onSignal` that calls an asynchronous API is
-  rejected with the diagnostic a synchronous `onExecute` gets for the same call, and a
+  Evaluation cadence). A synchronous `onSignal`, as a synchronous `onExecute`, starts an
+  asynchronous API it calls as a statement of its own and goes on without waiting. A
   `Promise`-returning `onSignal` not declared `async` is rejected with a precise
   diagnostic.
 - **State** uses the established user-code scoping: module-level `let` is
