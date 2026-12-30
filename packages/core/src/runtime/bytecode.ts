@@ -60,6 +60,14 @@ export enum Op {
   HOST_ACTION_CALL = 44,
   HOST_ACTION_CALL_ASYNC,
 
+  /**
+   * Starts the async host function `a` with the `b` arguments on the stack and
+   * keeps no handle: `[arg0 .. arg(b-1)] -> []`. The function is given an
+   * `AsyncHandle` of id `NO_HANDLE_ID`, which settles nothing. Legal in every
+   * frame, one that may not suspend included.
+   */
+  HOST_CALL_DETACHED = 46,
+
   // Async operations and cooperative scheduling
   AWAIT = 50,
   YIELD,
@@ -228,6 +236,7 @@ export const OPERAND_SCHEMA: Readonly<Record<Op, readonly OperandSpec[]>> = {
   [Op.ACTION_CALL_ASYNC]: [UVAR, UVAR, UVAR],
   [Op.HOST_ACTION_CALL]: [UVAR, UVAR, UVAR],
   [Op.HOST_ACTION_CALL_ASYNC]: [UVAR, UVAR, UVAR],
+  [Op.HOST_CALL_DETACHED]: [UVAR, UVAR, UVAR],
   [Op.AWAIT]: [],
   [Op.YIELD]: [],
   [Op.TRY]: [SVAR],
@@ -361,14 +370,15 @@ export interface FunctionBytecode {
 
 /**
  * Whether `op` is a call instruction: `HOST_CALL`, `HOST_CALL_ASYNC`,
- * `ACTION_CALL`, `ACTION_CALL_ASYNC`, `HOST_ACTION_CALL` or
- * `HOST_ACTION_CALL_ASYNC`. Operand `c` of a call instruction is its
- * call-site operand.
+ * `HOST_CALL_DETACHED`, `ACTION_CALL`, `ACTION_CALL_ASYNC`,
+ * `HOST_ACTION_CALL` or `HOST_ACTION_CALL_ASYNC`. Operand `c` of a call
+ * instruction is its call-site operand.
  */
 export function isCallInstruction(op: Op): boolean {
   return (
     op === Op.HOST_CALL ||
     op === Op.HOST_CALL_ASYNC ||
+    op === Op.HOST_CALL_DETACHED ||
     op === Op.ACTION_CALL ||
     op === Op.ACTION_CALL_ASYNC ||
     op === Op.HOST_ACTION_CALL ||

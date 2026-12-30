@@ -1,3 +1,4 @@
+import { Error } from "../platform/error";
 import type { ReadonlyList } from "../platform/list";
 import { TARGET_FUNC_ID_BASE } from "../runtime/abi-ids";
 import { type Instr, Op } from "../runtime/bytecode";
@@ -9,10 +10,12 @@ import {
   mkShaperCallDef,
   type ShaperSignature,
 } from "../runtime/function-defs";
+import type { IBrain } from "../runtime/host-bindings";
 import type { ProfileNumerics } from "../runtime/profile-numerics";
 import type { IRngServices } from "../runtime/services";
 import type { Value } from "../runtime/value";
 import { installCoreBrainComponents } from ".";
+import { Brain } from "./brain";
 import type { IBrainTileDef, IBrainTileSet } from "./interfaces";
 import type { BrainServices } from "./services";
 import { createAppServices, createBrainServices } from "./services-factory";
@@ -90,6 +93,17 @@ export function __test__appendTile(tileSet: IBrainTileSet, tileDef: IBrainTileDe
     tileSet.rule()?.page()?.brain()?.catalog().registerTileDef(tileDef);
   }
   tileSet.appendTile(tileDef);
+}
+
+/**
+ * TEST-ONLY. How many handles of asynchronous calls `brain` holds that count
+ * against its `maxHandles`, pending or settled and not yet reclaimed. Throws
+ * when `brain` is not initialized.
+ */
+export function __test__liveHandleCount(brain: IBrain): number {
+  const runtime = brain instanceof Brain ? brain["runtime"] : undefined;
+  if (runtime === undefined) throw new Error("__test__liveHandleCount: the brain is not initialized");
+  return runtime["vm"].handles.cappedSize();
 }
 
 /**

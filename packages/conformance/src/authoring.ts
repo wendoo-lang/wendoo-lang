@@ -118,6 +118,8 @@ export interface ConformanceTiles {
   readonly tallyTile: IBrainTileDef;
   /** DO-side synchronous actuator tile of `receiver tile`, whose body is a bytecode artifact linked into the program. */
   readonly receiverTile: IBrainTileDef;
+  /** DO-side synchronous actuator tile of `detached tile`, whose body is a bytecode artifact linked into the program. */
+  readonly detachedTile: IBrainTileDef;
   /** DO-side synchronous actuator tile of `enum values`, whose body is a bytecode artifact linked into the program. */
   readonly enumValues: IBrainTileDef;
   /** DO-side synchronous actuator tile of `enum operands`, whose body is a bytecode artifact linked into the program. */
@@ -237,6 +239,7 @@ export function conformanceTiles(environment: WendooEnvironment): ConformanceTil
     slowTile: requireTile(environment, mkActuatorTileId(ConformanceActionKeys.SlowTile)),
     tallyTile: requireTile(environment, mkActuatorTileId(ConformanceActionKeys.TallyTile)),
     receiverTile: requireTile(environment, mkActuatorTileId(ConformanceActionKeys.ReceiverTile)),
+    detachedTile: requireTile(environment, mkActuatorTileId(ConformanceActionKeys.DetachedTile)),
     enumValues: requireTile(environment, mkActuatorTileId(ConformanceActionKeys.EnumValues)),
     enumOperands: requireTile(environment, mkActuatorTileId(ConformanceActionKeys.EnumOperands)),
     pointOutputs: requireTile(environment, mkSensorTileId(ConformanceHostActions.PointOutputs.key)),

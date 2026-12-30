@@ -536,6 +536,23 @@
       "schedule": [16, 16, 16, 16]
     },
     {
+      "id": "detached-host-call",
+      "source": "packages/conformance/src/cases/detached-host-call.spec.ts",
+      "summary": "A synchronous bytecode-bound action, placed in two rules, whose body starts an asynchronous host function twice by HOST_CALL_DETACHED on every think, beside rules whose handles fill the handle table: each start reaches the function in the think it is made in, leaves nothing on the operand stack, has a call site of its own for each placement, and passes arguments that keep their values after the body reuses their stack slots, and the function's later settles touch none of the handles the other rules wait on.",
+      "behaviors": [
+        "async-handle-resolve",
+        "bytecode-action-body-call-site",
+        "bytecode-action-call",
+        "fiber-await-park",
+        "host-async-action-dispatch",
+        "host-async-function-detached",
+        "host-sync-action-call",
+        "root-rule-respawn"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16]
+    },
+    {
       "id": "enum-constant-render",
       "source": "packages/conformance/src/cases/enum-constant-render.spec.ts",
       "summary": "The profile's enum literal emitted every think, landing the program-local enum constant's symbol token in the dispatch's argument position.",

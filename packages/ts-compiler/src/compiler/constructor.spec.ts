@@ -253,13 +253,19 @@ class Q { a = 7; m(n: number): number { return n + 700; } }`,
     ],
   });
 
-  test("the promise of a host method is an object", () => {
-    const promise =
+  test("a constructor cannot return the promise of a host method", () => {
+    const above =
       'class K { a = 1; constructor(w: Widget) { return (w.fetchData("u") as Promise<string> | K) as K; } get g(): number { return 10; } }';
-    const body = "const k = new K(args.w!); return [k.a ?? -9, new K(args.w!).a ?? -9, new K(args.w!).g ?? -9].join();";
-    assert.equal(
-      given({ above: promise, body, returns: "string", hostValues: { w: "Widget" } }),
-      JSON.stringify("-9,-9,-9")
+    const { end } = runRow({
+      title: "constructor",
+      above,
+      body: "return new K(args.w!).a ?? -9;",
+      hostValues: { w: "Widget" },
+    });
+    assert.ok(end.kind === "diagnostics", JSON.stringify(end));
+    assert.deepEqual(
+      end.diagnostics.map(({ code }) => code),
+      [LoweringDiagCode.AsyncResultUsedWithoutAwait]
     );
   });
   // A limit: a call of an async function of user code gives its value here, and a number is no object. TypeScript gives -9.

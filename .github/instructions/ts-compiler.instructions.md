@@ -93,8 +93,9 @@ modules are initialized, and inside a module in its source order.
   it faults as the key of a `Map` or a record.
 - A statement that a function body refuses is refused at module level with the same code
   (`try`, a comma expression, `void 0`, `typeof a;`, a label), also where it has no
-  effect. `this` is refused with `ThisOutsideClassContext`, and a direct call of an
-  async host function with `AsyncHostCallInNonSuspendableContext`. A file has no
+  effect. `this` is refused with `ThisOutsideClassContext`, and `await` with TypeScript's
+  own error. A call of an async host function as a statement starts it ("Async Host
+  Calls"). A file has no
   `<module-init>` when it has no module-level code, and neither it nor a module it
   imports has a variable with an initializer, or a static field.
 - `onPageEntered` runs after the function, and a System's `init` before it, by the start
@@ -206,6 +207,56 @@ name, and each file's code uses its own.
   variable of the file, from any file, is refused with `UndefinedVariable`.
 - Limit: importing a file whose top level builds an argument (`const p = param(...)`), as
   another tile's file does, is refused.
+
+### Async Host Calls
+
+A call of an async host function is lowered by the place that takes its value, past any
+`( )`, `!` or `as` around it (`emitAsyncHostCall`):
+
+| The place | In an `async` function | In any other body |
+| --- | --- | --- |
+| one that drops the value | `HostCallDetached` and nothing as its value, with the warning `UnawaitedAsyncCall` | `HostCallDetached` and nothing as its value |
+| the operand of `await` | `HostCallAsync` and `Await` | TypeScript's own error |
+| any other | refused with `AsyncResultUsedWithoutAwait` | the same |
+
+- These places drop the value (`isValueDropped`): a whole statement; the initializer and
+  the incrementor of a `for`; the body of an arrow without braces whose contextual type
+  returns `void`, as in `xs.forEach((x) => ctx.f(x))`; and the right operand of `&&`, `||`
+  or `??`, and each branch of `?:`, where the value of that whole expression is dropped.
+  The body of an arrow that is assigned (`h = () => ctx.f()`) counts only where the value
+  of the assignment is dropped too.
+  The left operand and the condition are uses.
+- `onPageEntered`, `onPageExited` and the `init`, the `think` and the methods of a System
+  never wait (`nonSuspendableContext`). Declared `async`, they refuse the `await` of an
+  async host call with `AwaitInBodyThatCannotWait`, and a dropped one has no warning.
+  A `convert` declared `async` is refused.
+- An async host call leaves one value, as every expression does. `HostCallDetached` keeps
+  no handle. `emit.ts` leaves out a nothing that is pushed and dropped at once, where
+  neither node has a source span (`isDroppedNil`).
+- `emitAsyncHostCall` emits the suspension of an `await` with the call it waits for. An
+  `await` for which it emitted none is refused with `AwaitOnNonAsyncHostCall`
+  (`servedAwait`).
+- At the end of a `?.` chain (`a?.f()`), the call is started or awaited where the receiver
+  is present. Where the receiver is nothing, the call and its arguments are skipped, and
+  the value is nothing, of an `await` too. A `!` between two links, as in `a?.b!.f()`, is
+  part of the chain, for a call of any kind.
+- `.then()` and `.catch()` on the result are refused with `UnsupportedAsyncResultMethod`.
+- Limit: an `async` helper function, closure or class method that awaits an async host
+  function compiles, and faults at the `await` when a body that cannot wait calls it: an
+  `onExecute` or `onSignal` that is not `async`, a page handler, a function of a System, a
+  `convert` or module-level code. The warning `UnawaitedAsyncCall` in such a function
+  advises that `await`. No diagnostic reports the fault.
+- Limit: an arrow without braces that TypeScript types as returning `void` gives nothing
+  when its body starts an async host call. Code that reads its result under another type
+  reads nothing, where TypeScript has a promise: through a wider type (a `() => void`
+  function passed where `() => unknown` is taken, or `h() as unknown`), or where the arrow
+  reaches an assignment whose value is used through `? :`, `??`, `||` or `&&`
+  (`const q = (h = c ? () => ctx.f() : () => ctx.g())`). No diagnostic reports it.
+- Limit: a result that is stored, returned or passed on without `await` is refused, where
+  TypeScript accepts it. The body of an arrow without braces returns it where the
+  contextual type returns another type than `void`: `const g = () => ctx.f()`, and an
+  actuator's `onExecute: (ctx) => ctx.f()`. `xs.map((x) => ctx.f(x))` is refused with
+  `CannotDetermineMapResultListType`, because no list type holds a promise.
 
 ### Truthiness
 
@@ -1207,8 +1258,9 @@ so a value's own struct type can differ from its static type anywhere.
 - Where the static type of the receiver is a host struct type that declares a
   method `n`, a value of no candidate class, whose field `n` holds nothing, gets
   the host call, synchronous or asynchronous. A receiver that is nothing gets it
-  too, with its arguments evaluated. The warning on a host call that is not awaited
-  (`UnawaitedAsyncCall`) does not depend on the classes of the program.
+  too, with its arguments evaluated. Which call instruction an asynchronous one gets, and
+  what is reported for it ("Async Host Calls"), do not depend on the classes of the
+  program.
 - A class is found by its declaration (`ClassInfo.node`) or its struct type id,
   never by its bare name: two modules can each declare a class of one name, and
   each has its own constructor, members and struct type. The static and the
@@ -1274,8 +1326,7 @@ so a value's own struct type can differ from its static type anywhere.
   properties in parameter order, the field initializers, the body. A field
   initializer can therefore read a parameter property. Where the body returns a value,
   `new` gives the instance when that value is nothing, a boolean, a number, a string or
-  a member of an enum. Any other value is an object, a buffer and a promise of the host
-  included, and `new` gives it.
+  a member of an enum. Any other value is an object, a buffer included, and `new` gives it.
 - Limit: a call of an `async` function of user code that is not awaited gives the
   function's value, not a promise. No diagnostic reports it.
 - The id-keyed store is the IR node `StructSet`, emitted only for the struct the

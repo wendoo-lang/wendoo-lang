@@ -480,8 +480,8 @@ export enum LoweringDiagCode {
   ReadOnlyFieldAssignment = 3171,
   /** onPageExited function has no body */
   OnPageExitedHasNoBody = 3172,
-  /** Async host call lowered into a body that cannot suspend (sync onExecute, page hook, or module initializer) */
-  AsyncHostCallInNonSuspendableContext = 3173,
+  /** An async host call is awaited in a body the runtime never lets wait, such as a page handler declared `async` */
+  AwaitInBodyThatCannotWait = 3173,
   /** A method (e.g. `.then`/`.catch`) is called on an async result */
   UnsupportedAsyncResultMethod = 3174,
   /** An async action's result is discarded without `await` (warning) */
@@ -499,8 +499,8 @@ export enum LoweringDiagCode {
   SystemStateUnresolvable = 3184,
   /** A `const X = System({...})` binding's declaration symbol cannot be resolved */
   SystemBindingUnresolvable = 3185,
-  /** Free slot -- available for reuse. */
-  Unused3186 = 3186,
+  /** The result of an async host call is used without `await`: stored, returned, passed on, tested */
+  AsyncResultUsedWithoutAwait = 3186,
 
   /** `setOutput(ctx, name, value)` was not called with exactly three arguments */
   SetOutputWrongArgCount = 3187,

@@ -3,6 +3,7 @@ import {
   type FunctionBytecode,
   type IFunctionRegistry,
   mkFunctionValue,
+  NativeType,
   NIL_VALUE,
   type TypeId,
 } from "@wendoo/core/runtime";
@@ -135,6 +136,12 @@ export function emitFunction(
     if (originalIndex !== undefined) {
       irIndexToPc[originalIndex] = pcBefore;
     }
+    const next = emittableIr[emittableIdx + 1];
+    if (next && isDroppedNil(node, next.node)) {
+      if (next.originalIndex !== undefined) irIndexToPc[next.originalIndex] = pcBefore;
+      emittableIdx++;
+      continue;
+    }
 
     switch (node.kind) {
       case "PushConst": {
@@ -206,7 +213,8 @@ export function emitFunction(
         callSites.push({ pc: callPc, callSiteId: csId, targetDebugFunctionId: null, isAsync: false });
         break;
       }
-      case "HostCallAsync": {
+      case "HostCallAsync":
+      case "HostCallDetached": {
         const fnEntry = fns.get(node.fnName);
         if (fnEntry === undefined) {
           diagnostics.push({
@@ -227,7 +235,8 @@ export function emitFunction(
         }
         const csId = nextCallSiteId++;
         const callPc = emitter.pos();
-        emitter.hostCallAsync(fnEntry.id, node.argc, csId);
+        if (node.kind === "HostCallDetached") emitter.hostCallDetached(fnEntry.id, node.argc, csId);
+        else emitter.hostCallAsync(fnEntry.id, node.argc, csId);
         callSites.push({ pc: callPc, callSiteId: csId, targetDebugFunctionId: null, isAsync: true });
         break;
       }
@@ -448,6 +457,16 @@ export function emitFunction(
   };
 }
 
+/**
+ * True when `node` pushes nothing and `next`, the node after it, drops it, so neither is
+ * emitted. A label is a node of its own, so no jump lands between the two. A pair with a
+ * source span is emitted: the debugger can stop at it.
+ */
+function isDroppedNil(node: IrNode, next: IrNode): boolean {
+  if (node.kind !== "PushConst" || node.value.t !== NativeType.Nil || next.kind !== "Pop") return false;
+  return node.span === undefined && next.span === undefined;
+}
+
 function mapScopeMetadata(
   scopeMetadata: readonly ScopeMetadata[] | undefined,
   irIndexToPc: number[],
@@ -619,6 +638,9 @@ export function stackEffect(node: IrNode): { pops: number; pushes: number } {
     case "HostCall":
     case "HostCallAsync":
       return { pops: node.argc, pushes: 1 };
+
+    case "HostCallDetached":
+      return { pops: node.argc, pushes: 0 };
 
     case "CallIndirect":
     case "CallIndirectArgs":

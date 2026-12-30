@@ -6,7 +6,15 @@ import { Time } from "../platform/time";
 import { UniqueSet } from "../platform/uniqueset";
 import type { ExecutionContext } from "./context";
 import type { ActionKey } from "./function-defs";
-import { type AsyncHandle, ErrorCode, type ErrorValue, type HandleId, type StructValue, type Value } from "./value";
+import {
+  type AsyncHandle,
+  ErrorCode,
+  type ErrorValue,
+  type HandleId,
+  NO_HANDLE_ID,
+  type StructValue,
+  type Value,
+} from "./value";
 
 ///////////////////////////
 // Capacity-violation signaling
@@ -365,7 +373,7 @@ export type HandleTableEvents = {
 
 /** Tracks pending async operations: creates handles, resolves/rejects/cancels them, and notifies waiters. */
 export class HandleTable {
-  private nextId = 1;
+  private nextId = NO_HANDLE_ID + 1;
   private handles = new Dict<HandleId, Handle>();
   private cappedCount = 0;
   private eventEmitter = new EventEmitter<HandleTableEvents>();

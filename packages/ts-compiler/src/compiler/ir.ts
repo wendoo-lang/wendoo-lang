@@ -36,6 +36,7 @@ export type IrNode =
   | IrLoadCapture
   | IrHostCall
   | IrHostCallAsync
+  | IrHostCallDetached
   | IrStackSetRel
   | IrAwait
   | IrGetField
@@ -174,6 +175,17 @@ export interface IrHostCallAsync extends IrNodeBase {
   argc: number;
   /** Optional supplied-slot ids; omitted means dense in-order slots `0..argc-1`. */
   argSlotIds?: readonly number[];
+}
+
+/**
+ * Starts the async host function `fnName` and goes on without waiting. Takes `argc`
+ * arguments in slot order `0..argc-1` and pushes no value. Emits HOST_CALL_DETACHED.
+ */
+export interface IrHostCallDetached extends IrNodeBase {
+  kind: "HostCallDetached";
+  fnName: string;
+  /** How many arguments HOST_CALL_DETACHED takes from the stack. */
+  argc: number;
 }
 
 /**

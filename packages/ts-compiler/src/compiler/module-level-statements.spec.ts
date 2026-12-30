@@ -407,11 +407,22 @@ describe("a statement a function body refuses is refused at module level with th
     });
   }
 
-  test("a direct call of an asynchronous function of the host, as in a function that cannot suspend", () => {
-    const code = LoweringDiagCode.AsyncHostCallInNonSuspendableContext;
-    assert.deepEqual(refusedWith({ above: `${WIDGET} w.fetchData("k");`, body: "return 1;" }), [code]);
-    assert.deepEqual(refusedWith({ above: WIDGET, body: 'w.fetchData("k"); return 1;' }), [code]);
+  test("a use of the result of an asynchronous function of the host", () => {
+    const code = LoweringDiagCode.AsyncResultUsedWithoutAwait;
+    assert.deepEqual(refusedWith({ above: `${WIDGET} const p = w.fetchData("k");`, body: "return 1;" }), [code]);
+    assert.deepEqual(refusedWith({ above: WIDGET, body: 'const p = w.fetchData("k"); return 1;' }), [code]);
   });
+});
+
+test("a direct call of an asynchronous function of the host starts it, as in a function body", () => {
+  for (const source of [
+    { above: `${WIDGET} w.fetchData("k");`, body: "return 1;" },
+    { above: WIDGET, body: 'w.fetchData("k"); return 1;' },
+  ]) {
+    rowHost.log.length = 0;
+    assert.equal(run(source), 1);
+    assert.deepEqual(rowHost.log, ['call Widget.fetchData("k")']);
+  }
 });
 
 describe("other refusals at module level", () => {
@@ -429,6 +440,8 @@ describe("other refusals at module level", () => {
   test("`await` is an error of TypeScript", () => {
     const above = "let a = 1; async function f(): Promise<number> { return 4; } a = await f();";
     assert.equal(compile({ above, body: "return a;" }).kind, "typescript-error");
+    const ofHost = `${WIDGET} await w.fetchData("k");`;
+    assert.equal(compile({ above: ofHost, body: "return 1;" }).kind, "typescript-error");
   });
 });
 

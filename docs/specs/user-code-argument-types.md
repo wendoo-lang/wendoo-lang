@@ -153,7 +153,9 @@ pass each of them, and an enum member whose value is `0`, not-a-number, or `""` 
 each. The compiler chooses each test by the static type of the tested value, as it does
 for `!`. A `not` overload of a host has no part in a test: a value of such a type is
 tested by the table. A value whose type is a promise, or a union with one, where
-TypeScript accepts it in a test, is tested as a value of type `unknown` is.
+TypeScript accepts it in a test, is tested as a value of type `unknown` is. The result of
+an asynchronous API is tested only through `await`: a test of the call itself is a compile
+error.
 
 `a && b` and `a || b` give the operand that decides. It is given as it is, but for a
 member of an enum that TypeScript takes for a number or a string: where `&&`, `||`, `??`,
