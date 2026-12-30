@@ -158,8 +158,16 @@ or the manager left a deleted project. Changes are ordered by the manager's queu
   `ProjectChangeReason`: `requested`, or `deleted` when the open project was deleted in another
   tab. The load `initialize` runs announces nothing, and a close to no project announces the
   unload alone.
-- `ProjectManager.moveLeavingCopy` saves the host's state and announces nothing: the host
-  stays loaded on the same project.
+- `ProjectManager.moveLeavingCopy` saves the host's state and announces no unload or load: the
+  host stays loaded on the same project.
+- `onProjectSaving` fires as the host is about to save, before a project closes and before
+  `moveLeavingCopy`. An app that holds unsaved brains hands them to `saveBrainForKey` there. A
+  save that fails leaves the project open, so keep what is held until `onProjectUnloading`. A
+  project deleted in another tab is not saved.
+- All brains of a project are one stored record, read and written whole. The host runs its reads
+  and writes one after another, so overlapping saves lose nothing, and `loadBrainFromProject` and
+  `reconcileBrainsFromStore` see every save asked for before them. `saveBrainForKey` updates the
+  cached brain and its diagnostics before it returns.
 - Over a project manager with `allowsNoProject`, no project open is an ordinary state. The host
   then holds no compiler, served file system, brains, libraries, compile diagnostics or bridge.
   What reads the project answers as for an empty one, `connectBridge` and `initBridge` do nothing,
@@ -167,7 +175,8 @@ or the manager left a deleted project. Changes are ordered by the manager's queu
   `servedProjectFileSystem` and `updateProjectMetadata` fail with `NO_ACTIVE_PROJECT`. Read the
   open project through the private `openProject`, which throws that code, where the code cannot
   run without one.
-- The host's state belongs to one project from the end of its load until its unload.
+- The host's state belongs to one project from the end of its load until its unload, the
+  `onProjectUnloading` listeners included.
   `saveBrainForKey` and `removeBrain` write to that project even when another opens meanwhile, and
   reject with `PROJECT_NOT_OPEN` in between.
 - `updateProjectExtensions` fetches with changes of project allowed and commits in

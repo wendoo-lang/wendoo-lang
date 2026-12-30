@@ -8,12 +8,14 @@
 import "./test-only-vite-modules";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it } from "node:test";
 import { ProjectManager } from "@wendoo/app-host";
 import type { FolderAppMessage, FolderHostMessage, FolderHostPort, FolderHostSession } from "@wendoo/bridge-app";
 import { AppEnvironmentHost } from "@wendoo/bridge-app";
 import { BrainDef, coreModule } from "@wendoo/core/app";
+import { RenameBrainCommand } from "@wendoo/core/brain/model";
 import { isCompilerControlledPath } from "@wendoo/ts-compiler";
+import type { BrainEditingState } from "@wendoo/ui/brain-editor/brain-editing-state";
 import { name as simName } from "../../package.json";
 import { createEcosimModule } from "../brain";
 import type { EcosimEnvironmentStore, ExternalProjectDataChange } from "./ecosim-environment-store";
@@ -230,6 +232,77 @@ describe("sim store in folder host mode", () => {
     } finally {
       store.dispose();
     }
+  });
+
+  describe("while a brain is open in the editor", () => {
+    const manifestWrites = (folderHost: FakeFolderHost) =>
+      folderHost.posted.filter((message) => message.type === "folder:manifestWrite").length;
+    /** Write `manifest` to the folder's wendoo.json from outside the app, and wait until the app has taken it up. */
+    async function writeOutside(folderHost: FakeFolderHost, manifest: Record<string, unknown>): Promise<void> {
+      folderHost.send({
+        type: "folder:externalChange",
+        payload: { action: "write", path: "wendoo.json", content: JSON.stringify(manifest), newEtag: "disk-2" },
+      });
+      await settle();
+    }
+    const rename = (state: BrainEditingState, name: string) =>
+      state.history.executeCommand(new RenameBrainCommand(state.brainDef, name));
+
+    let folderHost: FakeFolderHost;
+    let store: EcosimEnvironmentStore;
+    let plant: BrainEditingState;
+
+    beforeEach(async () => {
+      folderHost = fakeFolderHost({ ...MANIFEST_WITH_COUNTS, brains: { plant: STARTER_MANIFEST.brains.plant } });
+      store = await folderBackedStore(folderHost);
+      await store.initialize();
+      plant = store.brainEdits.open("plant")!;
+    });
+    afterEach(() => store.dispose());
+
+    it("a brain changed outside is a step of its history that is not written back, and the undo of it is", async () => {
+      const opened = plant.brainDef.name();
+      const theirs = BrainDef.emptyBrainDef(store.env.brainServices, "Theirs");
+      const brains = { plant: store.host.serializeBrainForStorage(theirs) };
+      await writeOutside(folderHost, { ...MANIFEST_WITH_COUNTS, brains });
+
+      assert.strictEqual(plant.brainDef.name(), "Theirs");
+      assert.strictEqual(plant.history.undoDepth(), 1);
+      assert.strictEqual(await store.brainEdits.flush(), true);
+      assert.strictEqual(manifestWrites(folderHost), 0);
+
+      plant.history.undo();
+      await store.brainEdits.flush();
+      const written = lastManifestWrite(folderHost).brains as Record<string, { name: string }>;
+      assert.strictEqual(written.plant?.name, opened);
+    });
+
+    it("the app's own write coming back changes nothing, and an edit that waits stays", async () => {
+      rename(plant, "Mine");
+      await store.brainEdits.flush();
+      rename(plant, "Mine, further");
+      const heard: ExternalProjectDataChange[] = [];
+      store.onExternalProjectDataChange((change) => heard.push(change));
+
+      await writeOutside(folderHost, lastManifestWrite(folderHost));
+
+      assert.deepStrictEqual(heard, []);
+      assert.strictEqual(plant.brainDef.name(), "Mine, further");
+      assert.strictEqual(plant.history.undoDepth(), 2);
+      await store.brainEdits.flush();
+      const written = lastManifestWrite(folderHost).brains as Record<string, { name: string }>;
+      assert.strictEqual(written.plant?.name, "Mine, further");
+    });
+
+    it("a brain removed outside becomes an empty one, as one step", async () => {
+      await writeOutside(folderHost, MANIFEST_WITH_COUNTS);
+
+      const rules = plant.brainDef.pages().get(0).children();
+      assert.strictEqual(plant.brainDef.pages().size(), 1);
+      assert.strictEqual(rules.size(), 1);
+      assert.strictEqual(rules.get(0).when().isEmpty() && rules.get(0).do().isEmpty(), true);
+      assert.strictEqual(plant.history.undoDepth(), 1);
+    });
   });
 
   it("applies an external project file edit to the live project file system", async () => {

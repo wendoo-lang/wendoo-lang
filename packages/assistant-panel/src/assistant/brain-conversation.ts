@@ -162,6 +162,12 @@ export class BrainConversation {
 
   readonly getState = (): BrainConversationState => this.state;
 
+  /** Whether a turn has begun and not ended. */
+  isTurnRunning(): boolean {
+    const last = this.state.turns[this.state.turns.length - 1];
+    return last !== undefined && last.ending === undefined;
+  }
+
   setDraft(draft: string): void {
     this.change({ draft });
   }

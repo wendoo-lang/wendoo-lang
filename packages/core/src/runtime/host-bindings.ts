@@ -274,7 +274,9 @@ export interface IBrainRuntime {
   /** Per-page metadata for the loaded program (page activation, call sites, sensors, actuators). */
   getPages(): List<PageMetadata>;
   /**
-   * Begin execution. Activates the first page and resets all FSM state.
+   * Begin execution. Resets all FSM state and activates the first page. The
+   * first startup of a program that replaced a running one activates the page
+   * that one was on instead, where the new program has it.
    * Must be called after {@link IBrain.initialize} and before `think`.
    */
   startup(): void;

@@ -26,10 +26,9 @@ export interface EditedBrainPlace {
  * into view.
  *
  * The working copy carries the source brain's id, so `brainDef.id()` names the
- * brain being edited. Both objects are the editor's own: a command run through
- * `history` changes what the editor shows, and the editor's undo takes it back.
- * They are replaced when the editor opens on another brain and are gone once it
- * closes.
+ * brain being edited. A command run through `history` changes what the editor
+ * shows, and the editor's undo takes it back. Other objects stand here when the
+ * editor shows another brain, and none once it closes.
  */
 export interface EditedBrain {
   readonly brainDef: BrainDef;

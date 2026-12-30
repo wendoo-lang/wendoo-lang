@@ -407,7 +407,10 @@ export interface CreateBrainOptions {
    * The brain the new one takes the place of, such as the one that ran an
    * earlier edit of the same definition. It is disposed, and each variable the
    * new brain declares under the same name keeps its value where the value fits
-   * the variable's type. Nothing else carries over, listeners included.
+   * the variable's type. The first startup of the new brain begins on the page
+   * the replaced one was on, found by its page id, or on the first page where
+   * the new brain does not have it. Nothing else carries over, listeners
+   * included.
    */
   replaces?: WendooBrain;
 }
@@ -418,10 +421,11 @@ export interface WendooBrain extends IBrain {
   readonly status: "active" | "invalidated" | "disposed";
   /**
    * Recompile and rebuild this brain against the current environment. A started
-   * brain starts again on its first page, with the variables it had, each where
-   * its value fits the type the variable has now. Throws a
-   * {@link BrainBuildError} when the brain does not build: it is then stopped,
-   * and a later rebuild that succeeds starts it with those variables.
+   * brain enters the page it was on afresh, or its first page where that one is
+   * gone, with the variables it had, each where its value fits the type the
+   * variable has now. Throws a {@link BrainBuildError} when the brain does not
+   * build: it is then stopped, and a later rebuild that succeeds starts it on
+   * that page with those variables.
    */
   rebuild(): void;
   /**
@@ -1476,10 +1480,10 @@ class ManagedWendooBrain extends Brain implements WendooBrain {
     this.environment.markBrainActive(this);
   }
 
-  /** Give this brain's variables to `successor`, which has no runtime yet, and dispose this brain. */
+  /** Give this brain's variables and page to `successor`, which has no runtime yet, and dispose this brain. */
   handOverTo(successor: ManagedWendooBrain): void {
     this.stop();
-    successor.takeOverVariables(this);
+    successor.takeOverRun(this);
     this.dispose();
   }
 

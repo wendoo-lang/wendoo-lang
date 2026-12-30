@@ -8,9 +8,8 @@ import {
   panelAtEditorOpening,
   panelSetByPerson,
 } from "@wendoo/assistant-panel";
-import type { BrainDef } from "@wendoo/core/app";
 import { useDocsSidebar } from "@wendoo/docs";
-import { BrainEditorDialog, type BrainEditorDialogProps, BrainEditorProvider } from "@wendoo/ui";
+import { type BrainEditingState, BrainEditorDialog, BrainEditorProvider } from "@wendoo/ui";
 import { PanelRight, X } from "lucide-react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -166,33 +165,30 @@ function DocsBrainEditorProvider({
   return <BrainEditorProvider config={config}>{children}</BrainEditorProvider>;
 }
 
+interface LiveBrainEditorProps {
+  assistant: Assistant;
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** The brain to edit. Absent until the editor is first opened. */
+  editingState: BrainEditingState | undefined;
+}
+
 /**
- * The brain editor as this app stands it. Closing it -- by saving, by
- * discarding, or by the app closing it itself -- ends whatever the assistant is
- * still doing.
+ * The brain editor as this app stands it, its edits going live as they are made.
+ * Closing it, by the person or by the app, ends whatever the assistant is still
+ * doing and sends what waits live.
  */
-function ClosingBrainEditor({
-  assistant,
-  isOpen,
-  onOpenChange,
-  srcBrainDef,
-  onSubmit,
-}: BrainEditorDialogProps & { assistant: Assistant }) {
+function LiveBrainEditor({ assistant, isOpen, onOpenChange, editingState }: LiveBrainEditorProps) {
+  const store = useEcosimEnvironment();
   useEffect(() => {
     if (!isOpen) return;
-    return () => assistant.stopAll();
-  }, [isOpen, assistant]);
-  return (
-    <BrainEditorDialog
-      isOpen={isOpen}
-      onOpenChange={onOpenChange}
-      srcBrainDef={srcBrainDef}
-      onSubmit={(newBrainDef) => {
-        assistant.stopAll();
-        onSubmit(newBrainDef);
-      }}
-    />
-  );
+    return () => {
+      assistant.stopAll();
+      store.brainEdits.close();
+    };
+  }, [isOpen, assistant, store]);
+  const session = editingState ? { editingState } : { onChange: () => {} };
+  return <BrainEditorDialog continuous isOpen={isOpen} onOpenChange={onOpenChange} {...session} />;
 }
 
 interface ProjectViewProps {
@@ -222,6 +218,8 @@ export function ProjectView({
   const store = useEcosimEnvironment();
   const [isBrainEditorOpen, setIsBrainEditorOpen] = useState(false);
   const [editingArchetype, setEditingArchetype] = useState<Archetype | null>(null);
+  // Stays as the editor closes, which it does with its content standing.
+  const [editingState, setEditingState] = useState<BrainEditingState | undefined>();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [timeSpeed, setTimeSpeed] = useState(() => store.getUiPreferences().timeScale);
   const [debugEnabled, setDebugEnabled] = useState(() => store.getUiPreferences().debugEnabled);
@@ -245,8 +243,7 @@ export function ProjectView({
   }, [onPanelStandingChange]);
 
   useEffect(() => {
-    // An open editor holds a working copy of the outgoing project's brain,
-    // which submitting would write into the next project.
+    // An open editor holds a brain of the outgoing project, whose edits go nowhere from here on.
     const unsubUnloading = store.onProjectUnloading(leaveProject);
     const unsubLoaded = store.onProjectLoaded(() => {
       const prefs = store.getUiPreferences();
@@ -326,8 +323,11 @@ export function ProjectView({
 
   const handleEditBrain = useCallback(
     (archetype: Archetype) => {
+      const state = store.brainEdits.open(archetype);
+      if (!state) return;
       store.track("brain.edit", { archetype });
       setEditingArchetype(archetype);
+      setEditingState(state);
       const isProviderInUse = assistant.providers.getState().inUse !== undefined;
       onPanelStandingChange((standing) => panelAtEditorOpening(standing, isProviderInUse));
       setIsBrainEditorOpen(true);
@@ -350,18 +350,6 @@ export function ProjectView({
     scene?.toggleDebugMode();
     store.track("debug.toggle", { enabled: next });
   }, [debugEnabled, scene, store]);
-
-  const brainDefForEditing: BrainDef | undefined = editingArchetype ? scene?.getBrainDef(editingArchetype) : undefined;
-
-  const handleBrainSubmit = (brainDef: BrainDef) => {
-    if (editingArchetype) {
-      const archetype = editingArchetype;
-      scene?.updateBrainDef(archetype, brainDef);
-      void store.saveBrainForArchetype(archetype, brainDef).then(() => store.track("brain.submit", { archetype }));
-    }
-    setEditingArchetype(null);
-    setIsBrainEditorOpen(false);
-  };
 
   const handleSceneBrainState = useCallback((state: SceneBrainState) => {
     setScene(state.scene);
@@ -423,23 +411,24 @@ export function ProjectView({
       {/* Brain Editor Dialog (rendered at root for proper overlay) */}
       <DocsBrainEditorProvider
         archetype={editingArchetype}
-        brainKey={project && brainDefForEditing && brainKeyOf(project.id, brainDefForEditing.id())}
+        brainKey={
+          project && editingState && editingArchetype !== null
+            ? brainKeyOf(project.id, editingState.brainDef.id())
+            : undefined
+        }
         panelStanding={panelStanding}
         onPanelStandingChange={onPanelStandingChange}
         workspaces={assistantWorkspaces}
         assistant={assistant}
       >
-        <ClosingBrainEditor
+        <LiveBrainEditor
           assistant={assistant}
           isOpen={isBrainEditorOpen}
           onOpenChange={(open) => {
             setIsBrainEditorOpen(open);
-            if (!open) {
-              setEditingArchetype(null);
-            }
+            if (!open) setEditingArchetype(null);
           }}
-          srcBrainDef={brainDefForEditing}
-          onSubmit={handleBrainSubmit}
+          editingState={editingState}
         />
       </DocsBrainEditorProvider>
     </div>

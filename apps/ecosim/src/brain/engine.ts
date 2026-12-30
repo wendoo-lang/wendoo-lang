@@ -239,6 +239,7 @@ export class Engine {
    */
   tick(time: number, dt: number) {
     if (this._isShutdown) return;
+    this.takeUpNewestBrains();
     this.store.flushPendingBrainRebuilds();
 
     // Ahead of every brain, so that all of them find the same sounds playing.
@@ -310,6 +311,19 @@ export class Engine {
 
     // Tick blips -- expire old ones and handle out-of-bounds
     this.tickBlips();
+  }
+
+  /**
+   * Have each actor whose brain is due a rebuild rebuild it from the newest def
+   * of its archetype, which it may not run yet for having the same program.
+   */
+  private takeUpNewestBrains(): void {
+    const { brains } = this;
+    if (!brains) return;
+    for (const actor of this.world.entities) {
+      const newest = brains[actor.archetype];
+      if (actor.brain.status === "invalidated" && actor.brainDef !== newest) actor.replaceBrain(newest);
+    }
   }
 
   /**
@@ -410,16 +424,19 @@ export class Engine {
   }
 
   /**
-   * Replace the archetype's brain def and push it onto every live actor of
-   * that archetype, which keeps its variables ({@link Actor.replaceBrain}). Does nothing until {@link loadBrains} has resolved.
+   * Replace the archetype's brain def. Each live actor of that archetype whose
+   * program differs from the one the new def links to takes it up, keeping its
+   * page and its variables ({@link Actor.replaceBrain}); the others run on
+   * undisturbed. Where the new def does not build, every one takes it up and
+   * stands still until a def that builds takes its place, or its missing action
+   * comes back. Does nothing until {@link loadBrains} has resolved.
    */
   updateBrainDef(archetype: Archetype, newBrainDef: BrainDef) {
     if (!this.brains) return;
     this.brains[archetype] = newBrainDef;
-    // Update all existing actors of this archetype with the new brain
-    const actorsQuery = this.actors[archetype];
-    for (const actor of actorsQuery.entities) {
-      actor.replaceBrain(newBrainDef);
+    const linked = this.env.linkBrain(newBrainDef).program;
+    for (const actor of this.actors[archetype].entities) {
+      if (!linked || !actor.runsProgram(linked)) actor.replaceBrain(newBrainDef);
     }
   }
 

@@ -10,12 +10,19 @@ import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 
 import { LogLevel, logger } from "@wendoo/core";
-import { type BrainServices, type IBrainTileDef, mkVariableTileId } from "@wendoo/core/brain";
+import { type BrainServices, type IBrainTileDef, mkVariableTileId, RuleSide } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
-import { BrainDef, type BrainJson, UnregisteredTileErrorCode } from "@wendoo/core/brain/model";
+import {
+  BrainDef,
+  type BrainJson,
+  type BrainRuleDef,
+  RemoveTileCommand,
+  UnregisteredTileErrorCode,
+} from "@wendoo/core/brain/model";
 import {
   BrainTileActuatorDef,
   BrainTileLiteralDef,
+  BrainTileMissingDef,
   BrainTileOperatorDef,
   BrainTileParameterDef,
   BrainTileVariableDef,
@@ -187,6 +194,19 @@ describe("deserialization materializes tiles below the guard", () => {
     assert.equal(tiles.length, 1);
     assert.equal(tiles[0].kind, "missing");
     assert.equal(tiles[0].persist, true);
+  });
+
+  test("a loaded placeholder is taken out and put back, though no catalog holds it", () => {
+    const { brainDef, when } = emptyRule();
+    when.appendTile(new BrainTileMissingDef("tile.sensor->gone", "sensor", "gone"));
+    const rule = BrainDef.fromJson(brainDef.toJson(), services).pages().get(0).children().get(0) as BrainRuleDef;
+    const placeholder = rule.when().tiles().get(0);
+    const removal = new RemoveTileCommand(rule, RuleSide.When, 0);
+
+    removal.execute();
+    assert.equal(rule.when().tiles().size(), 0);
+    removal.undo();
+    assert.equal(rule.when().tiles().get(0), placeholder);
   });
 });
 

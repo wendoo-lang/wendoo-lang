@@ -177,7 +177,13 @@ has moved since the turn began, the call does not run and the turn ends with
 `person-took-over`. Edits already landed stay. The person's next request
 starts from the brain as they left it.
 
-A turn belongs to the open working copy. Closing the brain editor stops it.
+A turn belongs to the open working copy. Closing the brain editor stops it, and
+what it has done by then stays, a proposal still being applied included.
+
+An app whose edits reach what it runs as they are made follows
+`Assistant.isTurnRunning` and `Assistant.subscribe`, so that a turn's edits
+reach it together at the turn's end. ecosim's rule is in
+`docs/specs/live-brain-editor.md`, "The assistant".
 
 ### Turn events
 
@@ -1040,6 +1046,7 @@ the name stays the same.
 | --- | --- |
 | `App.tsx` | builds the identity providers, the `CurrentIdentity` and the model provider list, and passes the manifest and tile docs of `ecosimTargetFacts` |
 | `AssistantSidePanel` | mounts the same region with the new surface |
+| `LiveBrainEdits` | hands a turn's edits to the creatures once, when it ends |
 | `SettingsDialog` | an Assistant row in place of "Assistant Service URL": the provider in use, and a button that opens the providers dialog |
 | `HomeBand` | the home screen's text names the AI assistant, and those words are a button that opens the providers dialog |
 | `AppSettings` | drops `assistantServiceUrl`. The provider in use is kept in a storage entry of its own, since these settings are written as a whole and a Save would undo a choice made elsewhere |

@@ -37,6 +37,8 @@ if (import.meta.env.DEV) {
     ecosimStore.dispose();
   };
   window.addEventListener("pagehide", disposeSimStore, { once: true });
+  // A write begun as the page hides may not finish. One begun here, ahead of a reload or a way out, has time to.
+  window.addEventListener("beforeunload", () => void ecosimStore.flushPendingSaves());
   // Going hidden commits the pending project saves and the picture of the open project; the store stays alive.
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {

@@ -710,8 +710,9 @@ describe("wendoo environment", () => {
     brain.think(16);
     brain.rebuild();
     brain.rebuild();
-    assert.deepEqual(log, ["+0", "-0", "+1", "-1", "+0", "-0", "+0"]);
+    assert.deepEqual(log, ["+0", "-0", "+1", "-1", "+1", "-1", "+1"]);
 
+    brain.requestPageChange(0);
     gates.length = 0;
     brain.think(32);
     assert.ok(gates.length > 0);
@@ -729,6 +730,58 @@ describe("wendoo environment", () => {
     assert.deepEqual(log, ["+0", "-0"]);
     install();
     assert.deepEqual(log, ["+0", "-0", "+0"]);
+  });
+
+  test("a brain that does not build goes on with its page in the build that succeeds", () => {
+    const { environment, def, install, uninstall } = newEventStage();
+    const onSecondPage = () => {
+      const brain = environment.createBrain(def);
+      brain.startup();
+      brain.requestPageChange(1);
+      brain.think(16);
+      return brain;
+    };
+    const rebuilt = onSecondPage();
+    const replaced = onSecondPage();
+
+    // One goes through two failed rebuilds, the other through two brains that never build.
+    uninstall();
+    environment.rebuildInvalidatedBrains();
+    const first = environment.createBrain(def, { replaces: replaced });
+    first.startup();
+    const second = environment.createBrain(def, { replaces: first });
+    second.startup();
+    for (const brain of [rebuilt, second]) assert.equal(brain.status, "invalidated");
+    const logs = [pageLog(rebuilt), pageLog(second)];
+
+    install();
+    assert.deepEqual(logs, [["+1"], ["+1"]]);
+    for (const brain of [rebuilt, second]) {
+      assert.equal(brain.getPreviousPageId(), def.pages().get(0)!.pageId());
+      brain.shutdown();
+      brain.startup();
+    }
+    assert.deepEqual(logs, [
+      ["+1", "-1", "+0"],
+      ["+1", "-1", "+0"],
+    ]);
+  });
+
+  test("a brain shut down while it does not build starts on its first page", () => {
+    const { environment, def, install, uninstall } = newEventStage();
+    const running = environment.createBrain(def);
+    running.startup();
+    running.requestPageChange(1);
+    running.think(16);
+    uninstall();
+    const brain = environment.createBrain(def, { replaces: running });
+    brain.startup();
+    brain.shutdown();
+    const log = pageLog(brain);
+    install();
+    assert.deepEqual(log, []);
+    brain.startup();
+    assert.deepEqual(log, ["+0"]);
   });
 
   test("a listener added before the brain first builds hears it start", () => {

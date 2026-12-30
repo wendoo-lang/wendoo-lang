@@ -71,6 +71,9 @@ export {
   hasBrainInClipboard,
   onBrainClipboardChanged,
 } from "./brain-clipboard";
+export type { BrainEditingStateOptions, ScrollPlace, ShownPage } from "./brain-editing-state";
+// What the editor keeps of one brain, for a host that has it outlive the editor's closing
+export { BrainEditingState } from "./brain-editing-state";
 export { CreateLiteralDialog } from "./CreateLiteralDialog";
 export { CreateVariableDialog } from "./CreateVariableDialog";
 export { DisplayFormatPicker } from "./DisplayFormatPicker";

@@ -76,6 +76,7 @@ function App() {
     () => pageIdentity && watchForLeaving(pageIdentity.current, () => assistant.forgetConversations()),
     [assistant]
   );
+  useEffect(() => store.brainEdits.followTurns(assistant), [store, assistant]);
   const [panelStanding, setPanelStanding] = useState(initialPanelStanding);
   const projectActions = useProjectActions();
   useProjectNotices();

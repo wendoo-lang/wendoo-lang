@@ -154,10 +154,11 @@ export class BrainTileSet implements IBrainTileSet {
    * Rejects `tileDef` when its `persist` flag makes the owning brain's catalog
    * its only persisted home and that catalog does not hold it. Throws
    * {@link UnregisteredTileErrorCode.NotInDocumentCatalog}; register the tile in
-   * the brain's catalog before placing it.
+   * the brain's catalog before placing it. A placeholder for a missing tile needs
+   * no entry: the rule persists the id it is made from.
    */
   private requireDocumentCatalogEntry_(tileDef: IBrainTileDef): void {
-    if (!tileDef.persist) return;
+    if (!tileDef.persist || tileDef.kind === "missing") return;
     const brain = this.rule_?.page()?.brain();
     if (!brain || brain.catalog().has(tileDef.tileId)) return;
     throw new Error(

@@ -12,6 +12,7 @@ import {
   type ProjectFileSnapshot,
   type ProjectFileSystem,
   type ProjectManager,
+  type ProjectManifest,
   type ProjectTransitionHandler,
 } from "@wendoo/app-host";
 import { BridgeSessionErrorCode } from "@wendoo/bridge-protocol";
@@ -284,6 +285,9 @@ function stubProjectManagerWithAppData(
     },
     async whileOpen<T>(_projectId: string, work: () => Promise<T>): Promise<T> {
       return work();
+    },
+    async listProjects(): Promise<ProjectManifest[]> {
+      return [activeProject.manifest];
     },
     async open(id: string): Promise<ActiveProject> {
       await transitions.save();

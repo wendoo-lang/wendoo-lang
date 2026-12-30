@@ -1,6 +1,6 @@
 --[[
 	Runs an edited brain on living creatures through the emitted engine, and
-	checks what each keeps: its variables, and neither its page nor its timers.
+	checks what each keeps: its variables and its page, and not its timers.
 	Also checks that a creature follows the pages of its brain through an update.
 ]]
 
@@ -30,9 +30,10 @@ end
 --[[
 	A two-page brain that reads `score`, `spot`, `friend` and `label`, and sets
 	`rang` when one second has passed on its first page. `label` is of `labelType`.
+	With `pageBefore`, a page of that id stands before the two.
 ]]
-local function timedBrain(labelType)
-	return {
+local function timedBrain(labelType, pageBefore)
+	local brain = {
 		version = 1,
 		name = "Timed Brain",
 		catalog = {
@@ -64,6 +65,11 @@ local function timedBrain(labelType)
 			page("VariablesSecond", { rule({}) }),
 		},
 	}
+	if pageBefore then
+		table.insert(brain.catalog, { version = 2, kind = "page", pageId = pageBefore, label = pageBefore })
+		table.insert(brain.pages, 1, page(pageBefore, { rule({}) }))
+	end
+	return brain
 end
 
 --[[
@@ -81,8 +87,8 @@ function Suite.run(world, expect)
 	local environment = app.createWendooEnvironment({
 		modules = { app.coreModule(), world.server("brain").createEcosimModule() },
 	})
-	local function definition(labelType)
-		return environment:deserializeBrainJsonFromPlain(timedBrain(labelType), "ecosim-rbx")
+	local function definition(labelType, pageBefore)
+		return environment:deserializeBrainJsonFromPlain(timedBrain(labelType, pageBefore), "ecosim-rbx")
 	end
 	local function numberOf(actor, name)
 		return value.extractNumberValue(actor.brain:getVariable(name))
@@ -135,19 +141,49 @@ function Suite.run(world, expect)
 	one.brain:requestPageChange(1)
 	think(2300, 2300)
 	expect:equal("variables: the creature goes to its second page", one.brain:getCurrentPageId(), "VariablesSecond")
-	engine:updateBrainDef("herbivore", definition("string:<string>"))
-	expect:equal("variables: an edited brain starts on the first", one.brain:getCurrentPageId(), "VariablesFirst")
+	engine:updateBrainDef("herbivore", definition("string:<string>", "VariablesAdded"))
+	expect:equal(
+		"variables: an edited brain stays on it, with a page added before it",
+		one.brain:getCurrentPageId(),
+		"VariablesSecond"
+	)
+	expect:equal("variables: and keeps the page it came from", one.brain:getPreviousPageId(), "VariablesFirst")
+	expect:equal("variables: each creature stays on its own", two.brain:getCurrentPageId(), "VariablesFirst")
 
 	one.brain:rebuild()
+	expect:equal("variables: a rebuilt brain stays on it", one.brain:getCurrentPageId(), "VariablesSecond")
 	expect:equal("variables: a rebuilt brain keeps them", numberOf(one, "score"), 7)
 	expect:equal("variables: a struct too", one.brain:getVariable("spot").v:get(1).v, 2)
 
-	expect:equal("variables: a new creature starts with none", numberOf(newCreature(), "score"), 0)
+	local spawned = newCreature()
+	expect:equal("variables: a new creature starts with none", numberOf(spawned, "score"), 0)
+	expect:equal("variables: and on the first page", spawned.brain:getCurrentPageId(), "VariablesAdded")
+
+	one.brain:requestPageChange(1)
+	engine:updateBrainDef("herbivore", definition("string:<string>"))
+	expect:equal(
+		"variables: an edited brain starts on the page it was about to go to",
+		one.brain:getCurrentPageId(),
+		"VariablesFirst"
+	)
+	engine:updateBrainDef("herbivore", definition("string:<string>", "VariablesAdded"))
+	one.brain:requestPageChange(0)
+	think(2350, 2350)
+	expect:equal("variables: the creature goes to the added page", one.brain:getCurrentPageId(), "VariablesAdded")
+	engine:updateBrainDef("herbivore", definition("string:<string>"))
+	expect:equal(
+		"variables: an edited brain without its page starts on the first",
+		one.brain:getCurrentPageId(),
+		"VariablesFirst"
+	)
+	one.brain:shutdown()
+	one.brain:startup()
+	expect:equal("variables: so does one shut down and started", one.brain:getCurrentPageId(), "VariablesFirst")
 
 	-- Pages ------------------------------------------------------------
 
-	--- A brain that sees on its first page alone.
-	local function seeingBrain()
+	--- A brain that sees on its first page, and on its second with `secondSees`.
+	local function seeingBrain(secondSees)
 		return environment:deserializeBrainJsonFromPlain({
 			version = 1,
 			name = "Seeing Brain",
@@ -155,20 +191,28 @@ function Suite.run(world, expect)
 				{ version = 2, kind = "page", pageId = "SeeingFirst", label = "First" },
 				{ version = 2, kind = "page", pageId = "SeeingSecond", label = "Second" },
 			},
-			pages = { page("SeeingFirst", { rule({ SEE }) }), page("SeeingSecond", { rule({}) }) },
+			pages = {
+				page("SeeingFirst", { rule({ SEE }) }),
+				page("SeeingSecond", { rule(if secondSees then { SEE } else {}) }),
+			},
 		}, "ecosim-rbx")
 	end
-	local function goToBlindPage(when)
-		one.brain:requestPageChange(1)
+	local function goToPage(index)
+		one.brain:requestPageChange(index)
 		think(2400, 2400)
-		expect:equal("pages: a creature stops looking on a page that does not see, " .. when, one.hasVision, false)
 	end
-	engine:updateBrainDef("herbivore", seeingBrain())
+	engine:updateBrainDef("herbivore", seeingBrain(false))
 	expect:equal("pages: a creature with an edited brain looks on a page that sees", one.hasVision, true)
-	goToBlindPage("edited")
+	goToPage(1)
+	expect:equal("pages: and stops looking on a page that does not", one.hasVision, false)
 	one.brain:rebuild()
-	expect:equal("pages: so does one with a rebuilt brain", one.hasVision, true)
-	goToBlindPage("rebuilt")
+	expect:equal("pages: a rebuilt brain is still on that page", one.hasVision, false)
+	goToPage(0)
+	expect:equal("pages: the creature follows the rebuilt brain to a page that sees", one.hasVision, true)
+	goToPage(1)
+	expect:equal("pages: and to one that does not", one.hasVision, false)
+	engine:updateBrainDef("herbivore", seeingBrain(true))
+	expect:equal("pages: an edit lets the page the creature is on see", one.hasVision, true)
 end
 
 return Suite

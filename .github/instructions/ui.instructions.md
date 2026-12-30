@@ -54,6 +54,7 @@ src/
     BrainEditorDialog.tsx    Full editor: the dialog, its session, its history and its footer
     BrainEditorHeader.tsx    The editor's header in both its shapes: pages, names, undo/redo, the host's panels, the menu
     put-away.ts              The attribute on what the editor puts away in a low space, for the tile picker or for typing in the side panel
+    brain-editing-state.ts   BrainEditingState: the working copy, history, page and scroll place of one brain, Undo All Changes, and content from outside
     editor-session.ts        What a host sees of a session: edit reporting, the brain it is handed, whole-brain loads, footer chrome
     discard-guard.ts         Whether closing a modal session would lose user work
     edit-telemetry.ts        createEditTelemetryBatcher(): the history's edits counted into brain.edits bursts
@@ -581,19 +582,21 @@ See `docs/specs/dial-picker.md`, "Low spaces".
   confirmation while the session holds user work.
 - **Continuous** -- `ContinuousBrainEditorDialogProps`, `continuous: true`. The
   footer stands a single close control, Escape closes without confirming, and
-  there is no `onSubmit`: the host already holds every edit through `onChange`.
+  there is no `onSubmit`: the host already holds every edit, through `onChange` or
+  the editing state.
 
 `brainEditorChrome` (`brain-editor/editor-session.ts`) is the one reading of
 that choice: the footer's controls in order, and whether a close confirms a
 discard. The dialog renders its footer from it.
 
-`onChange` is optional in a modal session and required in a continuous one.
+`onChange` is optional in a modal session and required in a continuous one,
+unless the host gives an `editingState` and listens on that.
 `watchBrainEdits` feeds it from the command history, never from `BrainDef`
 model events, which fire mid-drag:
 
-- **Person and Tool origins report; the Editor origin never does.** Standing the
-  working copy up and taking it down -- the history cleared, the starting rule
-  given to an empty brain -- reach no host.
+- **Person and Tool origins report; the Editor origin never does.** The starting
+  rule given to an empty brain and content a host brings in from outside reach
+  no host.
 - **The unit is the command or the batch.** Each command, undo and redo reports once.
   Names commit on blur or Enter and drags record at drop, so no keystroke or
   pointer move reports on its own. A batch reports once as it closes, ended or
@@ -614,11 +617,52 @@ catalog no longer holds.
 Default Brain and Load Brain from File go through `replaceBrainContent`, which
 carries the loaded brain's persisted references over and runs a
 `ReplaceBrainCommand`, as Paste Brain does. The working copy keeps its id
-across a load, and a load undoes like any edit. The undo floor is the opening
-state: the history is cleared as the editor opens and standing the working
-copy up is not a command, so undo never reaches below it, and undoing back to
-it reads clean again -- `hasDiscardableEdits` compares the undo depth with the
-depth the editor opened at, and nothing else.
+across a load, and a load undoes like any edit. The page shown stays where the
+new content holds a page of its id, and is the first otherwise. In a modal
+session the undo floor is the opening state: the history begins as the editor
+opens and standing the working copy up is not a command, so undoing back to it
+reads clean again -- `hasDiscardableEdits` compares the undo depth with the depth
+the editor opened at, and nothing else.
+
+### The editing state
+
+The dialog always edits through a `BrainEditingState`
+(`brain-editor/brain-editing-state.ts`). Given `srcBrainDef` it makes one on each
+opening and drops it at the close. A host with a continuous session may make one
+for each brain, keep it, and pass it as `editingState` in place of `srcBrainDef`:
+
+```tsx
+const state = new BrainEditingState(brainDef, { tileCatalogs: () => environment.tileCatalogs() });
+
+state.watchEdits((snapshot, origin) => save(snapshot, origin));
+
+<BrainEditorDialog continuous editingState={state} isOpen={isOpen} onOpenChange={setIsOpen} />
+```
+
+- It holds the working copy, its history, the page shown and the scroll place, so
+  all four are there after a close. Passing another state while the editor stands
+  open shows that one, and neither loses anything. It never follows the brain it
+  was made from, so a host may replace that one as edits are saved.
+- `tileCatalogs` is read again wherever tiles are resolved. Give it where the
+  project's libraries can change while the state is kept. Each opening, undo and
+  redo resolves the placed tiles anew, as loading the brain would: one whose library
+  has gone shows as missing, and one whose library is back is whole. No step is added.
+- `watchEdits(listener)` reports by the rule of `watchBrainEdits`, with the origin,
+  person or tool, whether the editor shows the state, shows another or is closed.
+  The dialog's `onChange` reports only while the state is shown.
+- A batch still open as the state goes out of sight plays on, and reports once as
+  it closes. Undo, redo and Undo All Changes are disabled until then, in a new
+  opening too.
+- `snapshot()` is the detached copy, read with the editor open or closed.
+- `replaceFromOutside(brain)` puts content from elsewhere in as one undoable step
+  that is not reported; its undo is an edit and is reported. End a
+  running assistant turn first.
+- **Undo All Changes** stands in the menu for a kept state only. It returns to the
+  content the state had when it was first shown in this opening, held as JSON, so
+  ids of pages and rules survive and the limit of the history does not matter. It
+  is one ordinary step. It is disabled while the content is the same, which leaves
+  out tiles placed nowhere and rule ids, and while a batch is open.
+- The starting rule for an empty brain is given once, as the state is first shown.
 
 ## Edit Marks
 
@@ -719,7 +763,8 @@ reports each as one `brain.edits { userEdits, toolEdits, undos }`:
 
 `BrainEditorDialog` runs one over its history while it stands open with a
 config carrying `telemetry`, in modal and continuous sessions alike, and
-disposes it as it closes, so a closed editor holds no burst.
+disposes it as it closes or shows another editing state, so a closed editor holds
+no burst.
 
 ## Dialogs, Portals and Focus
 

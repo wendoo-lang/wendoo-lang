@@ -257,7 +257,7 @@ export class Actor {
    * and invalidated by the environment; the per-tick rebuild revives it once
    * the action becomes available.
    *
-   * @param replaces - The brain the actor runs now, which the new one takes the place and the variables of.
+   * @param replaces - The brain the actor runs now, whose place, page and variables the new one takes over.
    */
   private createBrain(replaces?: WendooBrain): WendooBrain {
     const env = this.engine.env;
@@ -277,8 +277,9 @@ export class Actor {
 
   /**
    * Run `brainDef` in place of the current brain, which is disposed. The new
-   * brain starts on its first page. Each variable keeps its value where the
-   * new brain has one of its name that can hold it.
+   * brain enters the page the current one is on afresh, or its first page where
+   * it does not have that one. Each variable keeps its value where the new
+   * brain has one of its name that can hold it.
    *
    * @param brainDef - The new def; defaults to re-instantiating the current one.
    */

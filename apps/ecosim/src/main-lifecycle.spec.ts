@@ -15,6 +15,10 @@ describe("the app commits pending project writes before the page goes away", () 
     assert.match(mainSource, /disposed = true;\s*ecosimStore\.dispose\(\);/);
   });
 
+  test("a page about to unload flushes the pending project saves while it can still write", () => {
+    assert.match(mainSource, /addEventListener\("beforeunload", \(\) => void ecosimStore\.flushPendingSaves\(\)\)/);
+  });
+
   test("a document that goes hidden flushes the pending project save without disposing", () => {
     const listener = mainSource.match(
       /document\.addEventListener\("visibilitychange", \(\) => \{([\s\S]*?)\n {2}\}\);/

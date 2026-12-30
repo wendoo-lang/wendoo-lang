@@ -356,7 +356,9 @@ export class Engine {
 
   /**
    * Replace the archetype's brain def and push it onto every live actor of
-   * that archetype, which keeps its variables ({@link Actor.replaceBrain}). Does nothing until {@link loadBrains} has run.
+   * that archetype, which keeps its page and its variables
+   * ({@link Actor.replaceBrain}). Does nothing until {@link loadBrains} has
+   * run.
    *
    * @param archetype - The archetype whose brain changes.
    * @param newBrainDef - The replacement brain.

@@ -38,6 +38,7 @@ import {
   BrainTileSensorDef,
   BrainTileShaperDef,
   BrainTileVariableDef,
+  TileCatalog,
 } from "@wendoo/core/brain/tiles";
 import {
   bag,
@@ -660,6 +661,22 @@ describe("persisted brain JSON codec", () => {
     assert.deepEqual(cloneEncoded.pages[0].rules[0].when, [
       { k: "action", area: "sensor", id: "zzz999", ns: "ghost/ext" },
     ]);
+  });
+
+  test("a tile placed by an edit keeps the identity it was saved with once no catalog holds it", () => {
+    const library = new TileCatalog();
+    const sensor = userSensor(NS, "beam");
+    library.registerTileDef(sensor);
+    const brainDef = BrainDef.emptyBrainDef(services, "Edited");
+    brainDef.setExtraCatalogs(List.from([library]));
+    brainDef.pages().get(0).children().get(0).when().appendTile(sensor);
+    const saved = JSON.stringify(encodePersistedBrainJson(brainDef, NS));
+
+    library.clear();
+    const copy = brainDef.workingCopy();
+
+    assert.equal(copy.pages().get(0).children().get(0).when().tiles().get(0).kind, "missing");
+    assert.equal(JSON.stringify(encodePersistedBrainJson(copy, NS)), saved);
   });
 
   test("a missing catalog entry keeps its persisted tile ref", () => {

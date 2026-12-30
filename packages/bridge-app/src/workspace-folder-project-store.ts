@@ -425,8 +425,14 @@ export class WorkspaceFolderProjectStore implements ProjectStore {
     if (content === this.lastManifestContent) {
       return;
     }
-    await this.rpc.writeManifest(content);
+    const previous = this.lastManifestContent;
     this.lastManifestContent = content;
+    try {
+      await this.rpc.writeManifest(content);
+    } catch (error) {
+      if (this.lastManifestContent === content) this.lastManifestContent = previous;
+      throw error;
+    }
   }
 
   private async writeSnapshotDiff(target: ProjectFileSnapshot): Promise<void> {

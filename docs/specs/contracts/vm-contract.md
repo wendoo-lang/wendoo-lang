@@ -669,14 +669,28 @@ of the replaced program. The native handle of a struct is the host's and
 carries as it is. A slot a host write allocated carries the same way into a
 revision declaring its name, and a name the revision does not declare is
 dropped with its value: a renamed variable starts at its starting value.
-Nothing else carries over. The brain starts on its first page, and callsite
-state, rule variables and System state start as on a first load.
+
+Where the replaced program's run stood among its pages carries over too, by
+page id and never by index or name. The first startup of the revision
+activates the page the run was on, or, where a page change was requested and
+not yet taken, the page it was about to go to. The page the run was on before
+that one becomes the revision's previous page. A revision without the page
+starts on its first page, and one without the previous page has none. The
+place is read as the replaced program stops, before its deactivation hooks
+run, and a revision that does not build leaves it for the next one that does.
+One startup uses it up: every later startup begins on the first page. A
+program that was shut down has no place to hand over, and one that was never
+started has only the place it took over itself.
+
+The page begins afresh, entered as any page is, and no other page is activated
+before it. Nothing else carries over: callsite state, rule variables, System
+state and the clock start as on a first load.
 
 The type of each variable comes from the compile that produced the revision;
 the program does not carry it. Every other start of a program -- its first
 load on a brain, or a brain switching to a different program -- carries
-nothing and seeds every slot. The C++ MCU port never hot-reloads: a device
-takes a new program by flashing, which is a fresh start.
+nothing, seeds every slot and begins on the first page. The C++ MCU port never
+hot-reloads: a device takes a new program by flashing, which is a fresh start.
 
 Each seed stores a fresh deep copy of the referenced constant: a struct
 constant materializes into a new struct cell, field by field, at every seed

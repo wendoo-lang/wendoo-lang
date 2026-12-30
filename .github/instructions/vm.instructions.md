@@ -181,6 +181,10 @@ The reserved rule variable `__whenResult` is the rule's WHEN result: each WHEN g
 - `gc()` -- removes DONE/FAULT/CANCELLED fibers
 - Defaults: `maxFibersPerTick: 64`, `defaultBudget: 1000`, `autoGcHandles: true`
 
+## Startup and the Page
+
+`BrainRuntime.startup()` activates the first page. Given a `BrainPlace` (a page id and the id of the page before it), it activates that page instead, where the program has it. `stop()` records the place before the deactivation hooks run, `getStoppedPlace()` returns it, and `shutdown()` forgets it. `Brain` hands it over with the variables, to the runtime that `initialize` builds and to the brain that `takeOverRun`s it, and the first `startup()` of the new runtime uses it up.
+
 ## Brain.think() Loop
 
 1. Stamp the clock: `executionContext.time/dt/currentTick`, once per think, so a page hook, the rules and the action bodies of the same think read the same values. `startup()` sets `time`, `dt` and `currentTick` to 0.

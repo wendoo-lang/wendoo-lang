@@ -38,6 +38,14 @@ import { FiberState, VmStatus } from "./vm-types";
  */
 const EMPTY_SLOT: Value = { t: NativeType.Nil };
 
+/** Where a run stands among the pages of its brain, by page identity. */
+export interface BrainPlace {
+  /** The page the run is on, or is about to go to. */
+  readonly pageId: string;
+  /** The page it was on before that one. Absent when the run has entered no other page. */
+  readonly previousPageId?: string;
+}
+
 /**
  * Runtime entry point for a compiled Wendoo brain. Owns the VM, the fiber
  * scheduler, the page lifecycle FSM, and brain- and rule-scoped variable
@@ -145,6 +153,9 @@ export class BrainRuntime implements IBrainRuntime {
 
   /** Whether {@link startup} has begun a run that {@link stop} has not ended. */
   private started: boolean = false;
+
+  /** Where the last run stood when {@link stop} ended it. */
+  private stoppedPlace: BrainPlace | undefined;
 
   // Page lifecycle FSM state
   private enabled: boolean = true;
@@ -698,13 +709,18 @@ export class BrainRuntime implements IBrainRuntime {
 
   /**
    * Begin execution. Resets all FSM state and the clock (`time`, `dt`,
-   * `currentTick`) to 0, then activates the first page. Must be called after
-   * construction and before `think`.
+   * `currentTick`) to 0, then activates one page as just entered: the page of
+   * `place`, or the first page when `place` is omitted or its page is not in
+   * the program. Must be called after construction and before `think`.
+   *
+   * @param place - Where the run this one continues stood. Its previous page, where the program has it, is what
+   *   {@link getPreviousPageId} returns.
    */
-  startup(): void {
+  startup(place?: BrainPlace): void {
     this.started = true;
-    this.currentPageIndex = this.desiredPageIndex = 0;
-    this.previousPageIndex = -1;
+    this.stoppedPlace = undefined;
+    this.currentPageIndex = this.desiredPageIndex = this.pageIndexOf(place?.pageId) ?? 0;
+    this.previousPageIndex = this.pageIndexOf(place?.previousPageId) ?? -1;
     this.restartPageRequested = false;
     this.lastThinkTime = 0;
     this.executionContext.time = 0;
@@ -715,14 +731,38 @@ export class BrainRuntime implements IBrainRuntime {
     this.runSystemInits();
 
     if (this.pageMetadata.size() > 0) {
-      this.activatePage(0);
+      this.activatePage(this.currentPageIndex);
     }
   }
 
-  /** {@link stop}, and return every variable to its starting value. */
+  /** {@link stop}, forget where the run stood, and return every variable to its starting value. */
   shutdown(): void {
     this.stop();
+    this.stoppedPlace = undefined;
     this.clearVariables();
+  }
+
+  /**
+   * Where the last run stood when {@link stop} ended it, for the
+   * {@link startup} of a runtime that replaces this one. `undefined` while the
+   * runtime is started, before its first startup, and after {@link shutdown}.
+   */
+  getStoppedPlace(): BrainPlace | undefined {
+    return this.stoppedPlace;
+  }
+
+  /** Where the run stands. A page change that is requested and not yet taken counts as taken. */
+  private currentPlace(): BrainPlace | undefined {
+    const page = this.pageMetadata.at(this.desiredPageIndex);
+    if (!page) return undefined;
+    const switching = this.desiredPageIndex !== this.currentPageIndex;
+    const previousIndex = switching ? this.currentPageIndex : this.previousPageIndex;
+    const previous = this.isValidPageIndex(previousIndex) ? this.pageMetadata.get(previousIndex) : undefined;
+    return { pageId: page.pageId, previousPageId: previous?.pageId };
+  }
+
+  private pageIndexOf(pageId: string | undefined): number | undefined {
+    return pageId === undefined ? undefined : this.pageIdToIndex.get(pageId);
   }
 
   /**
@@ -733,6 +773,8 @@ export class BrainRuntime implements IBrainRuntime {
   stop(): void {
     if (!this.started) return;
     this.started = false;
+    // Read first: a deactivation hook can request a page.
+    this.stoppedPlace = this.currentPlace();
     this.deactivateCurrentPage();
     this.vm.shutdown();
     this.callsiteStore.clearAll();

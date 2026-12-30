@@ -80,6 +80,7 @@ export class Playground extends Scene {
   /** Makes the sounds of the creatures audible; undefined in a game with no sound output. */
   private soundPlayer?: SoundPlayer;
   private withdrawPictureSource?: () => void;
+  private withdrawCreatures?: () => void;
   private unsubProjectUnloading?: () => void;
   private unsubProjectLoaded?: () => void;
   private unsubExternalProjectData?: () => void;
@@ -305,6 +306,9 @@ export class Playground extends Scene {
     engine.loadBrains().then(
       () => {
         if (engine.isShutdown) return;
+        this.withdrawCreatures = store.brainEdits.setCreatures((archetype, brain) =>
+          engine.updateBrainDef(archetype, brain)
+        );
         this.scene.resume();
         this.reportBrainState();
       },
@@ -343,6 +347,8 @@ export class Playground extends Scene {
     this.scale.off("resize", this.fitCamera, this);
     this.withdrawPictureSource?.();
     this.withdrawPictureSource = undefined;
+    this.withdrawCreatures?.();
+    this.withdrawCreatures = undefined;
     this.unsubProjectUnloading?.();
     this.unsubProjectUnloading = undefined;
     this.unsubProjectLoaded?.();
@@ -557,23 +563,6 @@ export class Playground extends Scene {
   /** Set how much simulation time each physics step, and the gameplay tick ahead of it, covers: 1 is real time. */
   setTimeSpeed(speed: number) {
     this.matter.world.engine.timing.timeScale = speed;
-  }
-
-  /**
-   * The archetype's current brain def, or undefined while the scene's engine
-   * is still loading brains. A scene restart puts the engine back into that
-   * state.
-   */
-  getBrainDef(archetype: Archetype): BrainDef | undefined {
-    return this.engine.getBrainDef(archetype);
-  }
-
-  /**
-   * Replace the archetype's brain def and push it onto every live actor of
-   * that archetype. Does nothing while the engine is still loading brains.
-   */
-  updateBrainDef(archetype: Archetype, newBrainDef: BrainDef) {
-    this.engine.updateBrainDef(archetype, newBrainDef);
   }
 
   getScoreSnapshot(): ScoreSnapshot {

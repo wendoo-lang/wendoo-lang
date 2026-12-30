@@ -86,6 +86,20 @@ export class Assistant {
   }
 
   /**
+   * Whether a turn about the brain `brainId` of the scope that is open runs.
+   * {@link subscribe} tells of its start and its end. A stopped turn runs until
+   * it has ended, and a tool call that was under way can finish even after that.
+   */
+  isTurnRunning(brainId: string): boolean {
+    return this.conversations.get(this.keyOf(brainId))?.isTurnRunning() ?? false;
+  }
+
+  /** Stop the running turn about the brain `brainId` of the scope that is open, if there is one. What waits behind it runs next. */
+  stopTurn(brainId: string): void {
+    this.conversations.get(this.keyOf(brainId))?.stop();
+  }
+
+  /**
    * Begin a new conversation about the brain `brainId` of the scope that is open, forgetting the one it
    * has: its running turn stops, what waits is dropped, and what is typed in the
    * box stays. Name the turn whose request is to be kept for the box as `turnId`.

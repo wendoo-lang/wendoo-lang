@@ -27,20 +27,21 @@ export function detachedBrainSnapshot(brainDef: BrainDef): BrainDef {
  * reports nothing.
  *
  * `onChange` is handed a function taking a {@link detachedBrainSnapshot} of the
- * brain `readBrain` returned at the change, read when the function is called.
+ * brain `readBrain` returned at the change, read when the function is called, and
+ * who the edit came from.
  *
  * @returns A function that stops the reporting.
  */
 export function watchBrainEdits(
   history: BrainCommandHistory,
   readBrain: () => BrainDef | undefined,
-  onChange: (snapshot: () => BrainDef) => void
+  onChange: (snapshot: () => BrainDef, origin: BrainEditOrigin) => void
 ): () => void {
   return history.onChange((origin) => {
     if (origin === BrainEditOrigin.Editor || history.isBatchOpen()) return;
     const brainDef = readBrain();
     if (brainDef === undefined) return;
-    onChange(() => detachedBrainSnapshot(brainDef));
+    onChange(() => detachedBrainSnapshot(brainDef), origin);
   });
 }
 

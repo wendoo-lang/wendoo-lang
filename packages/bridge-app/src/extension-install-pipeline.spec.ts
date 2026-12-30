@@ -12,6 +12,7 @@ import type {
   ProjectCollection,
   ProjectFileSystem,
   ProjectManager,
+  ProjectManifest,
   ProjectTransitionHandler,
 } from "@wendoo/app-host";
 import {
@@ -157,6 +158,9 @@ function createManager(
     },
     async whileOpen<T>(_projectId: string, work: () => Promise<T>): Promise<T> {
       return work();
+    },
+    async listProjects(): Promise<ProjectManifest[]> {
+      return [activeProject.manifest];
     },
     async open(id: string): Promise<ActiveProject> {
       await transitions.save();

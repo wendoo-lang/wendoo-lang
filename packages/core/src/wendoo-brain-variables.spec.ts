@@ -89,7 +89,7 @@ function spotOf(brain: WendooBrain, name: string): StructValue {
 const numberIn = (brain: WendooBrain, name: string) => extractNumberValue(brain.getVariable(name));
 
 describe("a rebuilt brain", () => {
-  test("keeps its variables, and starts again on its first page", () => {
+  test("keeps its variables on whichever page it is", () => {
     const environment = newEnvironment();
     const def = brainWith(environment, { score: NUMBER, name: TEXT });
     def.appendNewPage();
@@ -106,7 +106,6 @@ describe("a rebuilt brain", () => {
 
     assert.equal(numberIn(brain, "score"), 7);
     assert.deepEqual(brain.getVariable("name"), mkStringValue("Ada"));
-    assert.equal(brain.getCurrentPageId(), firstPage);
   });
 
   test("goes on computing with the value it had", () => {

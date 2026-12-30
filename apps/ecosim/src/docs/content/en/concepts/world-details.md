@@ -34,7 +34,7 @@ The score is high when carnivores and herbivores both live long. If only one of 
 
 ## Saving a Brain
 
-**OK** saves the brain, and every living actor of that kind starts it from its first page. Variables keep their values, while timers and shapers start over.
+A brain is saved as you edit it, and every living actor of that kind takes up the change. It stays on its page and its variables keep their values, while timers and shapers start over.
 
 ## Debug Draw
 

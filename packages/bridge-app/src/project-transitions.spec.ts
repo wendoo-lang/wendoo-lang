@@ -224,6 +224,72 @@ describe("AppEnvironmentHost follows every change of the open project", () => {
     ]);
   });
 
+  it("takes a brain handed over as the save begins into that save, whether the project then closes or stays", async () => {
+    let handed = "as it moved";
+    b.host.onProjectSaving(() => void b.host.saveBrainForKey("robot", brain(b, handed)));
+
+    await b.manager.moveLeavingCopy("person");
+    const left = (await a.store.listProjects(DEFAULT_PROJECT_COLLECTION_ID)).find(({ name }) => name === "In B")!;
+    assert.deepStrictEqual(await storedBrains(left.id), { robot: "as it moved" });
+    assert.strictEqual(b.manager.activeProject?.manifest.id, openInB);
+
+    handed = "as it closed";
+    await b.manager.switchProjectCollection(DEFAULT_PROJECT_COLLECTION_ID);
+    assert.deepStrictEqual(await storedBrains(openInB), { robot: "as it closed" });
+  });
+
+  it("stores a brain saved while the project unloads in that project", async () => {
+    const next = await projectWithBrain("Next");
+    let saving: Promise<void> | undefined;
+    b.host.onProjectUnloading(() => {
+      saving ??= b.host.saveBrainForKey("robot", brain(b, "the last edit"));
+    });
+
+    await b.host.switchProject(next);
+    await saving;
+
+    assert.deepStrictEqual(await storedBrains(openInB), { robot: "the last edit" });
+    await assertOnProject(next, { robot: "of Next" });
+  });
+
+  it("does not save a project that was deleted in another tab", async () => {
+    let saves = 0;
+    b.host.onProjectSaving(() => {
+      saves++;
+    });
+
+    await a.manager.delete(openInB);
+    await settled();
+
+    assert.strictEqual(saves, 0);
+  });
+
+  it("keeps every brain when saves overlap", async () => {
+    const reading = new Gate();
+    holdStore("loadAppData", "brains", reading);
+
+    const first = b.host.saveBrainForKey("robot", brain(b, "first"));
+    await reading.reached;
+    const second = b.host.saveBrainForKey("other", brain(b, "second"));
+    const reconciled = b.host.reconcileBrainsFromStore();
+    reading.open();
+    await Promise.all([first, second]);
+
+    assert.deepStrictEqual(await storedBrains(openInB), { robot: "first", other: "second" });
+    assert.deepStrictEqual(await reconciled, { changed: [], removed: [] }, "neither is taken for an outside change");
+  });
+
+  it("saves the next brain after one whose write failed", async () => {
+    const save = b.store.saveAppData.bind(b.store);
+    const failing = mock.method(b.store, "saveAppData", async () => assert.fail("quota"));
+    await assert.rejects(b.host.saveBrainForKey("robot", brain(b, "not stored")));
+    failing.mock.mockImplementation(save);
+
+    await b.host.saveBrainForKey("other", brain(b, "stored"));
+
+    assert.deepStrictEqual(await storedBrains(openInB), { robot: "of the deleted project", other: "stored" });
+  });
+
   it("starts in the project collection it is given", async () => {
     await b.manager.close();
     await a.store.getOrCreateProjectCollection("person");

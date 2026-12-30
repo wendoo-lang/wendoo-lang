@@ -282,6 +282,8 @@ export class AppEnvironmentHost {
   // -- Brain cache --
   private readonly _brainCache = new Map<string, IBrainDef>();
   private readonly _defaultBrainCache = new Map<string, IBrainDef>();
+  /** Settles once every use of the stored brain record asked for so far has. */
+  private _brainRecordUses: Promise<void> = Promise.resolve();
 
   // -- First stored-record read failure of the active project's load --
   private _projectRecordFailure: AppHostError | undefined;
@@ -304,6 +306,7 @@ export class AppEnvironmentHost {
   private readonly _compileDiagnosticsListeners = new Set<() => void>();
 
   // -- Project lifecycle --
+  private readonly _projectSavingListeners = new Set<() => void>();
   private readonly _projectUnloadingListeners = new Set<(reason: ProjectChangeReason) => void>();
   private readonly _projectLoadedListeners = new Set<(reason: ProjectChangeReason) => void>();
   /** The project this host's state belongs to; undefined from an unload until the next load has finished. */
@@ -582,19 +585,40 @@ export class AppEnvironmentHost {
   // ---------------------------------------------------------------------------
 
   /**
-   * Store a brain under `key` in the loaded project and cache it. The write
-   * goes to that project even when another opens meanwhile. Rejects with
-   * `PROJECT_NOT_FOUND` when the project was deleted, and with
-   * `PROJECT_NOT_OPEN` while no project is loaded.
+   * Store a brain under `key` in the loaded project. It is cached, with its
+   * diagnostics, before this method returns. Writes of brains run one after
+   * another, so none loses what another stored. The write goes to that project
+   * even when another opens meanwhile. Rejects with `PROJECT_NOT_FOUND` when the
+   * project was deleted, and with `PROJECT_NOT_OPEN` while no project is loaded.
    */
   async saveBrainForKey(key: string, brainDef: IBrainDef): Promise<void> {
     const projectId = this.requireLoadedProject();
     const stored = this.serializeBrainForStorage(brainDef);
+    typecheckBrainProblems(brainDef);
     this._brainCache.set(key, brainDef);
-    const record = await this.loadBrainRecord();
-    record[key] = stored;
-    await this.projectManager.saveAppData(BRAINS_APP_DATA_KEY, JSON.stringify(record), projectId);
     this.bumpBrainDiagnosticsRevision();
+    await this.updateBrainRecord(projectId, (record) => {
+      record[key] = stored;
+    });
+  }
+
+  /** Run `work`, which reads or writes the stored brain record, once every use of it before has settled. */
+  private useBrainRecord<T>(work: () => Promise<T>): Promise<T> {
+    const result = this._brainRecordUses.then(work);
+    this._brainRecordUses = result.then(
+      () => {},
+      () => {}
+    );
+    return result;
+  }
+
+  /** Read the brain record of the project `projectId`, have `update` change it, and write it back whole. */
+  private updateBrainRecord(projectId: string, update: (record: Record<string, unknown>) => void): Promise<void> {
+    return this.useBrainRecord(async () => {
+      const { record } = await this.readStoredBrains(projectId);
+      update(record);
+      await this.projectManager.saveAppData(BRAINS_APP_DATA_KEY, JSON.stringify(record), projectId);
+    });
   }
 
   /**
@@ -609,9 +633,9 @@ export class AppEnvironmentHost {
   async removeBrain(key: string): Promise<void> {
     const projectId = this.requireLoadedProject();
     this._brainCache.delete(key);
-    const record = await this.loadBrainRecord();
-    delete record[key];
-    await this.projectManager.saveAppData(BRAINS_APP_DATA_KEY, JSON.stringify(record), projectId);
+    await this.updateBrainRecord(projectId, (record) => {
+      delete record[key];
+    });
   }
 
   private requireLoadedProject(): string {
@@ -621,8 +645,10 @@ export class AppEnvironmentHost {
     return this._loadedProjectId;
   }
 
+  /** Load the brain stored under `key` in the open project, once the writes asked for before have settled. */
   async loadBrainFromProject(key: string): Promise<IBrainDef | undefined> {
-    const record = await this.loadBrainRecord();
+    const projectId = this.projectManager.activeProject?.manifest.id;
+    const { record } = await this.useBrainRecord(() => this.readStoredBrains(projectId));
     const json = record[key];
     if (!json) return undefined;
     return this.deserializeBrainForKey(key, json);
@@ -652,24 +678,24 @@ export class AppEnvironmentHost {
   private async saveAllBrains(): Promise<void> {
     // Overlay the cache onto the stored record: an entry that failed to
     // deserialize on load has no cache slot, and its stored bytes must survive.
-    const record = await this.loadBrainRecord();
-    for (const [key, def] of this._brainCache) {
-      record[key] = this.serializeBrainForStorage(def);
-    }
-    await this.projectManager.saveAppData(BRAINS_APP_DATA_KEY, JSON.stringify(record));
+    await this.updateBrainRecord(this.openProject.manifest.id, (record) => {
+      for (const [key, def] of this._brainCache) {
+        record[key] = this.serializeBrainForStorage(def);
+      }
+    });
   }
 
   /**
-   * Read the active project's stored brain record together with the raw stored
-   * text it was parsed from. Both are empty -- `raw` undefined, `record` `{}` --
-   * when the project has never stored a record. Throws {@link AppHostError} with
-   * code `BRAIN_RECORD_UNREADABLE` -- and no other error -- when a stored record
-   * exists but cannot be read or parsed.
+   * Read the stored brain record of the project `projectId`, the open one when
+   * omitted, together with the raw stored text it was parsed from. Both are empty
+   * -- `raw` undefined, `record` `{}` -- when the project has never stored a
+   * record. Throws {@link AppHostError} with code `BRAIN_RECORD_UNREADABLE` -- and
+   * no other error -- when a stored record exists but cannot be read or parsed.
    */
-  private async readStoredBrains(): Promise<StoredBrains> {
+  private async readStoredBrains(projectId?: string): Promise<StoredBrains> {
     let raw: string | undefined;
     try {
-      raw = await this.projectManager.loadAppData(BRAINS_APP_DATA_KEY);
+      raw = await this.projectManager.loadAppData(BRAINS_APP_DATA_KEY, projectId);
     } catch (err) {
       throw brainRecordUnreadable(err);
     }
@@ -679,16 +705,6 @@ export class AppEnvironmentHost {
     } catch (err) {
       throw brainRecordUnreadable(err);
     }
-  }
-
-  /**
-   * Read the active project's stored brain record. Returns an empty record when
-   * the project has never stored one. Throws {@link AppHostError} with code
-   * `BRAIN_RECORD_UNREADABLE` -- and no other error -- when a stored record
-   * exists but cannot be read or parsed.
-   */
-  private async loadBrainRecord(): Promise<Record<string, unknown>> {
-    return (await this.readStoredBrains()).record;
   }
 
   /**
@@ -756,10 +772,13 @@ export class AppEnvironmentHost {
    * Reconcile the in-memory brain cache against the project store's current
    * brain record: cached brains absent from the record are dropped, and
    * record entries whose stored form differs from the cached brain are
-   * deserialized into the cache. Returns the changed and removed brain keys.
+   * deserialized into the cache. Writes asked for before settle first, so a
+   * brain saved here is never taken for a change. Returns the changed and
+   * removed brain keys.
    */
   async reconcileBrainsFromStore(): Promise<{ changed: readonly string[]; removed: readonly string[] }> {
-    const record = await this.loadBrainRecord();
+    const projectId = this.projectManager.activeProject?.manifest.id;
+    const { record } = await this.useBrainRecord(() => this.readStoredBrains(projectId));
     const changed: string[] = [];
     const removed: string[] = [];
     for (const key of [...this._brainCache.keys()]) {
@@ -1645,11 +1664,23 @@ export class AppEnvironmentHost {
   // ---------------------------------------------------------------------------
 
   /**
+   * Subscribe to the open project being about to be saved: before it closes, and
+   * before it moves to another project collection, where it stays open. What a
+   * listener hands to {@link saveBrainForKey} before it returns is part of that
+   * save. A save that fails leaves the project open. A project that was deleted in
+   * another tab is not saved. Returns an unsubscribe function.
+   */
+  onProjectSaving(listener: () => void): () => void {
+    this._projectSavingListeners.add(listener);
+    return () => this._projectSavingListeners.delete(listener);
+  }
+
+  /**
    * Subscribe to the loaded project's unload. Listeners run once it has been
    * saved, or was deleted, while it is still the active project, and are told
-   * why: `requested` by the app, or `deleted` in another tab. Fires once per
-   * loaded project, whether or not another opens in its place. Returns an
-   * unsubscribe function.
+   * why: `requested` by the app, or `deleted` in another tab. A brain they save
+   * still goes to that project. Fires once per loaded project, whether or not
+   * another opens in its place. Returns an unsubscribe function.
    */
   onProjectUnloading(listener: (reason: ProjectChangeReason) => void): () => void {
     this._projectUnloadingListeners.add(listener);
@@ -1690,6 +1721,14 @@ export class AppEnvironmentHost {
   }
 
   private async saveOpenProject(): Promise<void> {
+    // A deleted project has nothing to save to, and a write to it may still be under way.
+    const { id } = this.openProject.manifest;
+    if (!(await this.projectManager.listProjects()).some((project) => project.id === id)) {
+      return;
+    }
+    for (const listener of this._projectSavingListeners) {
+      listener();
+    }
     // A project whose load hit an unreadable record has an empty brain cache,
     // and flushing it would write over brains the store still holds.
     if (!this._projectRecordFailure) {
@@ -1699,10 +1738,10 @@ export class AppEnvironmentHost {
 
   private unloadProject(reason: ProjectChangeReason): void {
     if (this._loadedProjectId !== undefined) {
-      this._loadedProjectId = undefined;
       for (const listener of this._projectUnloadingListeners) {
         listener(reason);
       }
+      this._loadedProjectId = undefined;
     }
     this._brainCache.clear();
     this._projectRecordFailure = undefined;

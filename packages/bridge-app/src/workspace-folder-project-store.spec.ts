@@ -325,6 +325,19 @@ describe("WorkspaceFolderProjectStore", () => {
     assert.strictEqual(await reopened.store.loadAppData(PROJECT_ID, ORDER_APP_DATA_KEY), JSON.stringify(["brain-9"]));
   });
 
+  it("writes the content of a later save that takes back one still being written", async () => {
+    const host = new FakeFolderHost(manifestText());
+    const session = await connect(host);
+    const brains = (name: string) => JSON.stringify({ "brain-1": { name } });
+    await session.store.saveAppData(PROJECT_ID, "brains", brains("first"));
+
+    const changed = session.store.saveAppData(PROJECT_ID, "brains", brains("second"));
+    const takenBack = session.store.saveAppData(PROJECT_ID, "brains", brains("first"));
+    await Promise.all([changed, takenBack]);
+
+    assert.deepStrictEqual(parseDiskManifest(host).brains, { "brain-1": { name: "first" } });
+  });
+
   it("session-scoped app data keys stay out of the manifest", async () => {
     const host = new FakeFolderHost(manifestText());
     const session = await connect(host);

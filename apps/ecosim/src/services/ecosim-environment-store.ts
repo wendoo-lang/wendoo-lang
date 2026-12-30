@@ -48,7 +48,7 @@ import type { PrintTransport } from "@wendoo/ui";
 import { type EcosimEventArgs, type EcosimEventName, trackEcosimEvent } from "@/analytics";
 import { createEcosimModule } from "@/brain";
 import type { Archetype } from "@/brain/actor";
-import { ARCHETYPES } from "@/brain/archetypes";
+import { ARCHETYPES, createArchetypeFallbackBrain } from "@/brain/archetypes";
 import type { Obstacle } from "@/brain/vision";
 import type { SoundBlock, Speakers } from "@/game/sound-output";
 import { name as simName } from "../../package.json";
@@ -60,6 +60,7 @@ import { ecosimApprovedCatalogEntry, ecosimLibraryCatalogMoves } from "./ecosim-
 import { type AppChrome, appChromeForMode, connectEcosimFolderSession, isFolderHostMode } from "./folder-host-mode";
 import { personOf } from "./identity";
 import { projectCollectionIdOf } from "./identity-projects";
+import { LiveBrainEdits } from "./live-brain-edits";
 import {
   buildEcosimExportDocument,
   OBSTACLES_KEY,
@@ -241,6 +242,8 @@ function sameObstacles(a: readonly Obstacle[] | undefined, b: readonly Obstacle[
 
 export class EcosimEnvironmentStore {
   readonly host: AppEnvironmentHost;
+  /** The open project's brains as the editor edits them. */
+  readonly brainEdits: LiveBrainEdits;
 
   userTileDocEntries: DocsTileEntry[] = [];
 
@@ -294,6 +297,7 @@ export class EcosimEnvironmentStore {
       this.setSoundsMuted(loadSoundsMuted(person));
     });
     this._desiredCounts = new DesiredCounts(host);
+    this.brainEdits = new LiveBrainEdits(host, (archetype) => this.track("brain.submit", { archetype }));
     this._folderSession = folderSession;
     this._chrome = appChromeForMode(folderSession !== undefined);
     this._printTransport = folderSession
@@ -576,17 +580,18 @@ export class EcosimEnvironmentStore {
   }
 
   /**
-   * Save the project changes still waiting out a save delay: project files
-   * and population counts. Resolves when the writes settle and does not
+   * Save the project changes still waiting out a save delay: brains, project
+   * files and population counts. Resolves when the writes settle and does not
    * reject when one fails.
    */
   async flushPendingSaves(): Promise<void> {
-    await Promise.all([this._desiredCounts.flush(), this.host.projectManager.flushAutoSave()]);
+    await Promise.all([this.brainEdits.flush(), this._desiredCounts.flush(), this.host.projectManager.flushAutoSave()]);
   }
 
   /** Start saving pending changes, then release the host resources owned by this store. */
   dispose(): void {
     void this._desiredCounts.flush();
+    void this.brainEdits.flush();
     this._stopFollowingIdentity?.();
     this._stopFollowingSoundsMuted?.();
     this._folderSession?.dispose();
@@ -611,16 +616,26 @@ export class EcosimEnvironmentStore {
 
   /**
    * Applies an external `wendoo.json` edit to the live app state: the brain
-   * cache reconciles against the stored brains, the desired counts and
-   * obstacles reload (desired-count listeners fire), and the external
-   * project-data listeners hear which brains and whether the obstacles
-   * changed.
+   * cache reconciles against the stored brains, an archetype whose brain the
+   * edit removed gets an empty one, the editing states take the new brains up,
+   * the desired counts and obstacles reload (desired-count listeners fire), and
+   * the external project-data listeners hear which brains and whether the
+   * obstacles changed.
    */
   private async refreshFromExternalManifest(): Promise<void> {
     const { changed, removed } = await this.host.reconcileBrainsFromStore();
+    const isArchetype = (key: string): key is Archetype => key in ARCHETYPES;
+    const brains = [...changed, ...removed].filter(isArchetype);
+    for (const archetype of removed.filter(isArchetype)) {
+      this.saveBrainForArchetype(archetype, createArchetypeFallbackBrain(this.env, archetype)).catch((error) => {
+        logger.error(`[ecosim] saving an empty ${archetype} brain failed`, error);
+      });
+    }
+    for (const archetype of brains) {
+      this.brainEdits.replaceFromOutside(archetype, this.host.getCachedBrain(archetype) as BrainDef);
+    }
     const obstaclesBefore = this._obstacles;
     await this.reloadProjectData();
-    const brains = [...changed, ...removed].filter((key): key is Archetype => key in ARCHETYPES);
     const obstaclesChanged = !sameObstacles(obstaclesBefore, this._obstacles);
     if (brains.length === 0 && !obstaclesChanged) {
       return;
@@ -809,7 +824,14 @@ export class EcosimEnvironmentStore {
 
   // -- Project export / import --
 
+  /**
+   * The open project as the text of a `.wendoo` file, the edits still waiting
+   * included. Rejects when those could not be saved.
+   */
   async exportProject(): Promise<string> {
+    if (!(await this.brainEdits.flush())) {
+      throw new Error("the edited brains could not be saved, so an export would lack them");
+    }
     return buildEcosimExportDocument(this.host.projectManager, this.getDesiredCounts(), this._obstacles);
   }
 

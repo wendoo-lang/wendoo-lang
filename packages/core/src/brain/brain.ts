@@ -4,6 +4,7 @@ import { List } from "../platform/list";
 import {
   type BrainEvents,
   type BrainLinkEnvironment,
+  type BrainPlace,
   BrainRuntime,
   fitVariableSnapshot,
   type IBrain,
@@ -34,10 +35,13 @@ export class Brain implements IBrain {
 
   /**
    * Variables taken over from the brain this one replaces, held from
-   * {@link takeOverVariables} until the first {@link initialize} that builds a
+   * {@link takeOverRun} until the first {@link initialize} that builds a
    * runtime. From then on the runtime holds the variables.
    */
   private inheritedVariables: VariableSnapshot | undefined;
+
+  /** Where the replaced run stood, held until the first {@link startup} of a runtime that continues it. */
+  private inheritedPlace: BrainPlace | undefined;
 
   /** Carries the events of every runtime this brain builds; its page bridge is the first listener. */
   private readonly emitter: EventEmitter<BrainEvents> = new EventEmitter<BrainEvents>();
@@ -67,10 +71,11 @@ export class Brain implements IBrain {
   /**
    * Compile the brain, link its actions, and initialize the VM.
    * Must be called before think() can execute rules. Called again, it replaces
-   * the running program: it stops the runtime it replaces, and each variable the
-   * new program declares keeps its value where the value fits its type. When
-   * the build fails it throws a {@link BrainBuildError}, and the runtime and
-   * its variables stay as they are.
+   * the running program: it stops the runtime it replaces, each variable the
+   * new program declares keeps its value where the value fits its type, and the
+   * next {@link startup} begins on the page the replaced runtime was on, where
+   * the new program has it. When the build fails it throws a
+   * {@link BrainBuildError}, and the runtime and its variables stay as they are.
    */
   initialize(contextData?: unknown, vmEvents?: VmEvents): void {
     const result = runBrainLinkPipeline(this.brainDef, this.getLinkEnvironment(), this.services.shared.conversions);
@@ -91,6 +96,7 @@ export class Brain implements IBrain {
       app: this.services.app,
     };
     this.runtime?.stop();
+    const previousPlace = this.placeToHandOver();
     const previousVariables = this.snapshotVariables();
     const carriedVariables =
       previousVariables &&
@@ -110,6 +116,7 @@ export class Brain implements IBrain {
       this.emitter
     );
     this.inheritedVariables = undefined;
+    this.inheritedPlace = previousPlace;
   }
 
   /**
@@ -185,12 +192,18 @@ export class Brain implements IBrain {
   }
 
   /**
-   * Start with the variables `brain` holds now, each where the value fits the
-   * type this brain gives the variable of its name. Call before the first
-   * {@link initialize}.
+   * Go on from where `brain` stopped: with the variables it holds, each where
+   * the value fits the type this brain gives the variable of its name, and on
+   * the page it was on, where this brain has it. Call after `brain` is stopped
+   * and before the first {@link initialize}.
    */
-  takeOverVariables(brain: Brain): void {
+  takeOverRun(brain: Brain): void {
     this.inheritedVariables = brain.snapshotVariables();
+    this.inheritedPlace = brain.placeToHandOver();
+  }
+
+  private placeToHandOver(): BrainPlace | undefined {
+    return this.runtime?.getStoppedPlace() ?? this.inheritedPlace;
   }
 
   private snapshotVariables(): VariableSnapshot | undefined {
@@ -242,12 +255,17 @@ export class Brain implements IBrain {
   }
 
   startup(): void {
-    this.runtime?.startup();
+    if (!this.runtime) return;
+    const place = this.inheritedPlace;
+    this.inheritedPlace = undefined;
+    this.runtime.startup(place);
   }
 
   shutdown(): void {
     this.stop();
-    this.clearVariables();
+    this.runtime?.shutdown();
+    this.inheritedVariables = undefined;
+    this.inheritedPlace = undefined;
   }
 
   /** Halt execution as {@link shutdown} does, and keep the brain variables. */

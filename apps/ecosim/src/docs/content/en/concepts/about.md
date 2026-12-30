@@ -28,7 +28,7 @@ This is a small world to play with. **Carnivores**, **herbivores** and **plants*
 ## Try It
 
 1. **Watch** the world for a moment.
-2. **Change a brain.** Select **Edit Brain** on a card, add or change a rule, then select **OK**. Every creature of that kind follows the new brain at once.
+2. **Change a brain.** Select **Edit Brain** on a card, and add or change a rule. Every creature of that kind takes up each change as you make it.
    - To add a tile, select a **+** in the rule and choose a tile from the dial at the bottom.
    - Select a tile to replace or delete it. Select a rule's number to move or delete the rule.
 3. **Change the world.** Move a **Population** slider, or drag creatures and obstacles around.

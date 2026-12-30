@@ -18,6 +18,7 @@ import { scrollCellIntoScroller } from "../scroll-into-scroller";
 import { useArmedTargetActions } from "./ArmedTargetContext";
 import { useBrainEditorConfig, useLocalizer } from "./BrainEditorContext";
 import { BrainRuleEditor, kAddButtonClasses } from "./BrainRuleEditor";
+import type { ScrollPlace } from "./brain-editing-state";
 import { endEditMark, showEditMarks } from "./edit-mark-display";
 import { type EditMarks, editMarkHolds } from "./edit-marks";
 import { kOfferingLayer, kRuleContentLayer } from "./editor-layers";
@@ -67,6 +68,10 @@ interface BrainPageEditorProps {
   revealRule?: RuleReveal | undefined;
   /** What the latest edits placed and removed, each shown by a mark that fades. */
   editMarks?: readonly EditMarks[] | undefined;
+  /** How far the rules are scrolled as the page is first rendered; from their start when absent. */
+  openingScroll?: ScrollPlace | undefined;
+  /** Told how far the rules are scrolled, each time they are. */
+  onScroll?: ((place: ScrollPlace) => void) | undefined;
 }
 
 /** The ids of `tiles`, in the order they stand. */
@@ -160,7 +165,15 @@ function markedPlace(ruleDef: BrainRuleDef, pageDef: BrainPageDef): string {
  * Renders the rules of a single brain page as a flattened, indented list of
  * {@link BrainRuleEditor} rows, with the rule bar over them while a rule is marked.
  */
-export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule, editMarks }: BrainPageEditorProps) {
+export function BrainPageEditor({
+  pageDef,
+  commandHistory,
+  zoom = 1,
+  revealRule,
+  editMarks,
+  openingScroll,
+  onScroll,
+}: BrainPageEditorProps) {
   const localizer = useLocalizer();
   const { tileCatalogs, brainServices } = useBrainEditorConfig();
   // Bumped by every change the page can see, which re-reads the rules the page
@@ -208,6 +221,11 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule,
   const revisions = ruleRevisions(revisionNodes(topLevelRules));
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const openingScrollRef = useRef(openingScroll);
+  useLayoutEffect(() => {
+    const { current: place } = openingScrollRef;
+    if (place !== undefined) containerRef.current?.scrollTo({ ...place, behavior: "instant" });
+  }, []);
   // The rules, and the picker or the rule bar docked over them.
   const frameRef = useRef<HTMLDivElement | null>(null);
   useKeyboardUse(frameRef);
@@ -805,6 +823,9 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule,
             style={{ scrollPaddingBottom: dockHeight }}
             role="list"
             aria-label="Brain rules"
+            onScroll={({ currentTarget: { scrollLeft, scrollTop } }) =>
+              onScroll?.({ left: scrollLeft, top: scrollTop })
+            }
             onPointerDownCapture={endReveal}
             onKeyDownCapture={endReveal}
             onPointerDown={handleGridPointerDown}

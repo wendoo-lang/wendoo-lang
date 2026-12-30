@@ -281,6 +281,56 @@ describe("a library the assistant offered", () => {
   });
 });
 
+describe("whether a turn runs", () => {
+  test("changes for its own brain at the start and at the end, and a subscriber is told of both", async () => {
+    const { stand, requests } = await playing(({ ruleId }) => [{ toolCalls: [placing(ruleId, signalTile)] }, silent]);
+    const told: boolean[] = [];
+    stand.assistant.subscribe(() => {
+      const isRunning = stand.assistant.isTurnRunning(stand.brainId);
+      if (told[told.length - 1] !== isRunning) told.push(isRunning);
+    });
+    assert.equal(stand.assistant.isTurnRunning(stand.brainId), false);
+
+    stand.say("wait for the signal");
+    await stand.until(() => requests().length === 2);
+    assert.equal(stand.assistant.isTurnRunning(stand.other.brainId), false);
+    stand.assistant.stopTurn(stand.other.brainId);
+    assert.equal(stand.assistant.isTurnRunning(stand.brainId), true);
+    stand.assistant.stopTurn(stand.brainId);
+    await stand.rests();
+
+    assert.deepEqual(told, [false, true, false]);
+    assert.deepEqual(endings(stand), [{ kind: "stopped" }]);
+  });
+
+  const otherEndings: { kind: string; script: readonly ScriptedCall[]; isTakenOver?: true }[] = [
+    { kind: "finished", script: [done] },
+    { kind: "gave-up", script: [{ text: [" "] }, { text: [" "] }] },
+    { kind: "failed", script: [failure(ProviderErrorCode.CredentialRejected)] },
+    {
+      kind: "person-took-over",
+      script: [{ toolCalls: [{ id: "look", name: "read_catalog", input: {} }] }, done],
+      isTakenOver: true,
+    },
+  ];
+  for (const { kind, script, isTakenOver } of otherEndings) {
+    test(`is told once more as a turn ends as ${kind}`, async () => {
+      const { stand } = await playing(() => script);
+      const told: boolean[] = [];
+      stand.assistant.subscribe(() => {
+        const isRunning = stand.assistant.isTurnRunning(stand.brainId);
+        if (isTakenOver && isRunning) stand.activity.noteMutation(stand.brainId);
+        if (told[told.length - 1] !== isRunning) told.push(isRunning);
+      });
+
+      await stand.ask("wait for the signal");
+
+      assert.deepEqual(told, [false, true, false]);
+      assert.deepEqual(kinds(stand), [kind]);
+    });
+  }
+});
+
 describe("a turn that is interrupted", () => {
   test("by Stop keeps what landed and lists it, calls the model no more, and leaves the box alone", async () => {
     const { stand, requests } = await playing(({ ruleId }) => [{ toolCalls: [placing(ruleId, signalTile)] }, silent]);

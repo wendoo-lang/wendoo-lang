@@ -146,6 +146,13 @@ const target = getRuleTarget(ctx);
   after a short delay. It saves a pending change to the project it was made in when that project is
   about to close (`onProjectUnloading`), and at `store.flushPendingSaves()`, which `main.tsx` calls
   when the page goes hidden, and at `store.dispose()`
+- Live brain edits: `services/live-brain-edits.ts` (`store.brainEdits`) is the one way an edited brain reaches the
+  project and the creatures; the rules are in `docs/specs/live-brain-editor.md`, "Live edits". It keeps a
+  `BrainEditingState` for each creature from the first opening of its brain until the project closes, and follows the
+  assistant's turns through `followTurns`. Get the state to edit from `open(archetype)`, never from the engine's def.
+  The Playground scene gives it the creatures (`setCreatures`) once their brains have loaded, and
+  `Engine.updateBrainDef` passes over a creature that already runs the same program (`brain/same-program.ts`). Before
+  reading the stored project, as an export does, await `store.brainEdits.flush()`; it answers whether every edit is stored
 - Two views: `App.tsx` shows `HomeView.tsx` or `ProjectView.tsx` by the store's `getView()`, and holds
   what serves both, or outlasts a project's view: the assistant and where its panel stands, the
   documentation, the project actions and the notices. The view is
@@ -179,8 +186,8 @@ const target = getRuleTarget(ctx);
 - What a person does with projects is in `hooks/use-project-actions.ts`, used once in `App.tsx`: one change
   of project at a time, and a request made meanwhile does nothing. `hooks/use-project-notices.ts` tells of
   the changes they did not ask for by name
-- Change of project: `ProjectView.tsx` closes the brain editor on `onProjectUnloading`, which also ends a
-  running assistant turn. The store drops what it holds of a project there, and turns the bridge
+- Change of project: `LiveBrainEdits` hands waiting edits over as the host is about to save (`onProjectSaving`). On
+  `onProjectUnloading` it stops the assistant and drops its states, and `ProjectView.tsx` closes the brain editor. The store drops what it holds of a project there, and turns the bridge
   preference off for every project opened after the page has loaded
 - The documentation page (`/docs`) does not call `store.initialize()`: it opens no project and leaves the
   tab's session as it is
@@ -311,7 +318,9 @@ session contract is in `bridge-app.instructions.md` and the host end in
   external `wendoo.json` write also reconciles the brain cache, reloads the desired counts
   and obstacles, and notifies `onExternalProjectDataChange` listeners when a brain or the
   obstacles changed; the Playground scene swaps changed brains onto live actors
-  (`Engine.reloadBrain`), which keep their variables, and restarts when the obstacles changed.
+  (`Engine.reloadBrain`), which keep their variables and their page, and restarts when the obstacles changed.
+  A brain that has an editing state takes the change as one step of its history
+  (`LiveBrainEdits.replaceFromOutside`).
 - Each compile's diagnostics go to the host (`createFolderCompileDiagnosticsPublisher`), and the
   compiler-controlled files are published at startup and on every change.
 - Printing routes to the host (`store.printTransport`), which opens the document in the system
@@ -368,7 +377,7 @@ a cancel or a failure, except `assistant.provider.fail`, `assistant.turn.fail` a
 | `sim.play` / `sim.pause` | ecosim | the round button of the dashboard pauses or resumes the simulation; the autoplay at load emits no `sim.play` | -- |
 | `debug.toggle` | ecosim | the Debug Draw switch flips | `enabled` |
 | `brain.edit` | ecosim | Edit Brain opens the brain editor | `archetype` |
-| `brain.submit` | ecosim | a brain the editor saved is stored in the project | `archetype` |
+| `brain.submit` | ecosim | the first edit made since the editor opened on a creature's brain is stored in the project, once for each creature and opening | `archetype` |
 | `brain.edits` | ui | a burst of edits in the open brain editor ends: 60 seconds pass with no counted change, the page is hidden, or the editor closes; a burst counting nothing emits nothing | `userEdits` (history entries the user added, a batch once), `toolEdits` (entries the assistant's tool calls added), `undos` (entries either took back); redos, clears, and the editor's own changes count nothing |
 | `assistant.open` | ecosim | the person opens the assistant panel in the brain editor | -- |
 | `assistant.provider.select` | assistant-panel | another provider comes into use by what the person did in this tab: choosing it, setting it up, or signing in; a reload, another tab's choice, and a choice a change of person brings back send nothing | `provider`: its id |

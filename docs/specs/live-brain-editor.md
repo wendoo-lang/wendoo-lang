@@ -1,6 +1,6 @@
 ---
 title: Live brain editor
-status: Draft
+status: In-Progress
 # Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
 # Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
 created: 2026-12-29
@@ -174,9 +174,10 @@ Unfinished rules run as the language has them. A condition that lacks something 
 the ELSE after it runs. A rule with an empty WHEN always runs. An action that lacks something it
 needs is left out. The editor holds nothing back and adds no notice.
 
-A problem that keeps the whole brain from being built, such as a tile whose library is missing,
-stops the creatures of that kind. The tab's mark says so. They go on with the next edit that builds,
-with their variables and on their page.
+A tile whose library is missing loads as a placeholder, and its rule runs as an unfinished one. What
+keeps the whole brain from being built, such as an action with nothing bound to it, stops the
+creatures of that kind. The tab's mark says so. They go on with the next edit that builds, with their
+variables and on their page.
 
 ### Changes from outside
 

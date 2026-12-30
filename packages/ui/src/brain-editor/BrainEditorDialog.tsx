@@ -1,11 +1,8 @@
 import { List } from "@wendoo/core";
 import {
   AddPageCommand,
-  AddRuleCommand,
   BrainCommandHistory,
   BrainDef,
-  BrainEditOrigin,
-  type BrainPageDef,
   brainJsonFromPlain,
   deserializePersistedBrainJson,
   encodePersistedBrainJson,
@@ -19,13 +16,23 @@ import {
   ClipboardPaste,
   Copy,
   Download,
+  History,
   Minus,
   Plus,
   Printer,
   RotateCcw,
   Upload,
 } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { toast } from "sonner";
 import { downloadTextFile, pickFile } from "../lib/file-transfer";
 import { cn } from "../lib/utils";
@@ -45,6 +52,7 @@ import {
   hasBrainInClipboard,
   onBrainClipboardChanged,
 } from "./brain-clipboard";
+import { BrainEditingState } from "./brain-editing-state";
 import { hasDiscardableEdits } from "./discard-guard";
 import { type EditedBrainPlace, EditedBrainProvider } from "./EditedBrainContext";
 import { addEditMarks, type EditMarks, watchEditMarks } from "./edit-marks";
@@ -58,13 +66,7 @@ import {
   returnFocusTarget,
   takeReturnFocus,
 } from "./editor-return-focus";
-import {
-  type BrainEditorFooterControl,
-  brainEditorChrome,
-  detachedBrainSnapshot,
-  replaceBrainContent,
-  watchBrainEdits,
-} from "./editor-session";
+import { type BrainEditorFooterControl, brainEditorChrome, replaceBrainContent } from "./editor-session";
 import { decideHistoryShortcut, keepsHistoryKeys } from "./history-shortcut";
 import { useEditorShape } from "./hooks/useEditorShape";
 import { useShownSidePanel } from "./hooks/useShownSidePanel";
@@ -95,18 +97,12 @@ const kRoomyDialogClasses =
 const kFillingDialogClasses =
   "left-0 top-(--viewport-pan,0px) translate-x-0 translate-y-0 h-[calc(100dvh-var(--keyboard-inset,0px)-var(--viewport-pan,0px))] max-w-[calc(100%-var(--docs-panel-inset,0%))] p-2 gap-2 border-2 border-border rounded-none sm:rounded-none";
 
-/** True when no page of `brainDef` holds a rule. */
-function brainHoldsNoRule(brainDef: BrainDef): boolean {
-  const pages = brainDef.pages();
-  for (let index = 0; index < pages.size(); index++) {
-    if (pages.get(index).children().size() > 0) return false;
-  }
-  return true;
-}
-
 /** What every host of {@link BrainEditorDialog} passes, whichever kind of session it stands. */
 interface BrainEditorDialogCommonProps {
-  /** True while the editor stands open. Opening it stands a fresh working copy of `srcBrainDef`. */
+  /**
+   * True while the editor stands open. Opening it stands a fresh working copy of
+   * `srcBrainDef`, unless the host gives an editing state it keeps.
+   */
   isOpen: boolean;
   /** Called with false when the editor closes itself: from its footer, on Escape, or once a discard is confirmed. */
   onOpenChange: (open: boolean) => void;
@@ -130,34 +126,58 @@ export interface BrainEditorDialogProps extends BrainEditorDialogCommonProps {
   continuous?: false;
   /** Called with a detached copy of the edited brain, its unused tiles purged, when the user confirms. */
   onSubmit: (newBrainDef: BrainDef) => void;
+  /** Taken by a continuous session alone. */
+  editingState?: undefined;
 }
 
 /**
  * Props for a continuous {@link BrainEditorDialog}: every edit reaches the host
- * through `onChange` as it is made, and closing hands nothing over and
- * discards nothing.
+ * as it is made, and closing hands nothing over and discards nothing. The host
+ * takes the edits through `onChange`, or listens on an editing state it keeps.
  */
-export interface ContinuousBrainEditorDialogProps extends BrainEditorDialogCommonProps {
+export type ContinuousBrainEditorDialogProps = BrainEditorDialogCommonProps & {
   /** True for a continuous session. */
   continuous: true;
-  /** Called after each edit, as in any session; a continuous session's edits reach the host through it. */
-  onChange: (snapshot: () => BrainDef) => void;
-}
+  /**
+   * The state to edit in, which the host made and keeps, in place of
+   * `srcBrainDef`. It outlives the editor's closing: opening on it again shows
+   * the same rules, page and scroll place, with the history as it was. Giving
+   * another one while the editor stands open shows that one instead. With it the
+   * editor's menu holds Undo All Changes.
+   */
+  editingState?: BrainEditingState | undefined;
+} & (
+    | {
+        /** Called after each edit, as in any session; a continuous session's edits reach the host through it. */
+        onChange: (snapshot: () => BrainDef) => void;
+      }
+    | {
+        editingState: BrainEditingState;
+        /**
+         * Called after each edit made while the state is shown. Listen with
+         * {@link BrainEditingState.watchEdits} to hear of the others as well.
+         */
+        onChange?: ((snapshot: () => BrainDef) => void) | undefined;
+      }
+  );
 
 /**
  * Brain editor with page navigation, toolbar (undo/redo, copy, paste, print,
- * docs toggle), and save/load. Edits are made on a working copy of
- * `srcBrainDef`, which carries the source brain's id, and every edit, loading a
- * whole brain included, is a step on the editor's undo history.
+ * docs toggle), and save/load. Edits are made on the working copy of a
+ * {@link BrainEditingState}, which carries the source brain's id: the one the
+ * host gives, or one the editor makes from `srcBrainDef` as it opens and drops
+ * as it closes. Every edit, loading a whole brain included, is a step on that
+ * state's undo history.
  *
  * A modal session ({@link BrainEditorDialogProps}) hands the edited brain to
  * `onSubmit` when the user confirms, and asks before a close discards edits. A
  * continuous session ({@link ContinuousBrainEditorDialogProps}) hands each edit
- * to `onChange` as it is made and closes from a single control without asking.
+ * to the host as it is made and closes from a single control without asking.
  */
 export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrainEditorDialogProps) {
   const { isOpen, onOpenChange, srcBrainDef, onChange } = props;
   const onSubmit = props.continuous === true ? undefined : props.onSubmit;
+  const keptState = props.continuous === true ? props.editingState : undefined;
   const chrome = brainEditorChrome(props);
   const [content, setContent] = useState<HTMLElement | null>(null);
   const shape = useEditorShape(content);
@@ -186,58 +206,57 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
   const showRulesRef = useRef(showRules);
   showRulesRef.current = showRules;
 
-  const createEditableBrain = useCallback(
-    (sourceBrainDef?: BrainDef): BrainDef => {
-      const extraCatalogs = tileCatalogs ? List.from(tileCatalogs) : undefined;
-      const nextBrainDef = sourceBrainDef
-        ? sourceBrainDef.workingCopy(extraCatalogs)
-        : BrainDef.emptyBrainDef(brainServices!);
-      if (nextBrainDef.pages().size() === 0) {
-        nextBrainDef.appendNewPage();
-      }
-      return nextBrainDef;
-    },
-    [brainServices, tileCatalogs]
+  const tileCatalogsRef = useRef(tileCatalogs);
+  tileCatalogsRef.current = tileCatalogs;
+  /** An editing state for the present opening alone, on a working copy of `source`, or on an empty brain without one. */
+  const makePassingState = (source: BrainDef | undefined) =>
+    new BrainEditingState(source ?? BrainDef.emptyBrainDef(brainServices!), {
+      tileCatalogs: () => tileCatalogsRef.current,
+    });
+  const [passingState, setPassingState] = useState(() =>
+    keptState === undefined ? makePassingState(srcBrainDef) : undefined
   );
+  // The state being edited. A kept one is shown only while the editor stands open.
+  const state = keptState === undefined ? passingState : isOpen ? keptState : undefined;
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const subscribeToState = useCallback((listener: () => void) => state?.subscribe(listener) ?? (() => {}), [state]);
+  const readStateVersion = () => state?.version();
+  useSyncExternalStore(subscribeToState, readStateVersion, readStateVersion);
 
-  const [brainDef, setBrainDef] = useState<BrainDef | undefined>(() => createEditableBrain(srcBrainDef));
-  const [currentPageNumber, setCurrentPageNumber] = useState(brainDef ? 1 : 0);
-  const [totalPageCount, setTotalPageCount] = useState(brainDef?.pages()?.size() ?? 0);
-  const [pageChangeCounter, setPageChangeCounter] = useState(0);
+  const brainDef = state?.brainDef;
+  // The page whose rules the editor is showing. Another object stands for another
+  // state, a move to another page, and a change to the page list.
+  const shownPage = state?.shownPage();
+  const currentPageDef = shownPage?.pageDef;
+  const currentPageNumber = shownPage?.pageNumber ?? 0;
+  const totalPageCount = shownPage?.pageCount ?? 0;
   // True while a menu is closing on a move to another page, whose own landing
   // takes the keyboard.
   const landsOnNewPageRef = useRef(false);
-  const currentPageDef = brainDef ? brainDef.pages().get(currentPageNumber - 1) : undefined;
 
-  // The identity of the page whose rules the editor is showing. A fresh working
-  // copy, a move to another page, and a change to the page list each stand a
-  // new one.
-  const shownPage = useMemo(
-    () => (currentPageDef === undefined ? undefined : { pageDef: currentPageDef, pageChangeCounter }),
-    [currentPageDef, pageChangeCounter]
-  );
-
-  // Command history for undo/redo
-  const [commandHistory] = useState(() => new BrainCommandHistory());
+  // Command history for undo/redo; one that stays empty stands in while no brain does.
+  const [idleHistory] = useState(() => new BrainCommandHistory());
+  const commandHistory = state?.history ?? idleHistory;
+  // An open batch takes no undo and no redo until it closes.
+  const batchIsOpen = commandHistory.isBatchOpen();
+  const canUndo = !batchIsOpen && commandHistory.canUndo();
+  const canRedo = !batchIsOpen && commandHistory.canRedo();
+  const undoDepth = commandHistory.undoDepth();
   // The rule the editor has been asked to bring into view, which the page
   // showing it scrolls to as it renders.
   const [revealRule, setRevealRule] = useState<RuleReveal | undefined>(undefined);
   // What the latest edits placed and removed, on whichever page they did.
   const [editMarks, setEditMarks] = useState<readonly EditMarks[] | undefined>(undefined);
-  const brainDefRef = useRef(brainDef);
-  brainDefRef.current = brainDef;
 
-  const reveal = useCallback((place: EditedBrainPlace, isAskedByPerson = false) => {
-    const pages = brainDefRef.current?.pages();
-    if (pages === undefined) return;
-    for (let index = 0; index < pages.size(); index++) {
-      if ((pages.get(index) as BrainPageDef).pageId() !== place.pageId) continue;
+  const reveal = useCallback(
+    (place: EditedBrainPlace, isAskedByPerson = false) => {
+      if (state === undefined || stateRef.current !== state || !state.showPageOfId(place.pageId)) return;
       if (isAskedByPerson) showRulesRef.current();
-      setCurrentPageNumber(index + 1);
       if (place.ruleId !== undefined) setRevealRule({ ruleId: place.ruleId, tiles: place.tiles });
-      return;
-    }
-  }, []);
+    },
+    [state]
+  );
   // The armed target of the tile picker and the marked rule, shared with the rule
   // and tile editors. One of them stands at a time: arming lets the marked rule
   // go here, and marking a rule disarms the picker in the page.
@@ -263,12 +282,9 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
   const editorMode: EditorMode = armedTarget.mode ?? deriveEditorMode({ ruleIsMarked });
   useEffect(() => reportModeRef.current?.(isOpen ? editorMode : undefined), [isOpen, editorMode]);
   useEffect(() => () => reportModeRef.current?.(undefined), []);
-  const [canUndo, setCanUndo] = useState(false);
   const [hasBrainClipboard, setHasBrainClipboard] = useState(hasBrainInClipboard);
-  const [canRedo, setCanRedo] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
-  const [undoDepth, setUndoDepth] = useState(0);
   const [openingDepth, setOpeningDepth] = useState(0);
   const [isConfirmingDiscard, setIsConfirmingDiscard] = useState(false);
   // The element holding the keyboard when the discard confirmation opened.
@@ -284,31 +300,28 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
     openerReturnFocusRef.current = returnFocusChain(opener instanceof HTMLElement ? opener : null, document);
   }, [isOpen]);
 
-  // Update undo/redo state when history changes
+  // One object from the editor's opening to its close.
+  const openingRef = useRef<object | undefined>(undefined);
   useEffect(() => {
-    const updateUndoRedoState = () => {
-      setCanUndo(commandHistory.canUndo());
-      setCanRedo(commandHistory.canRedo());
-      setUndoDepth(commandHistory.undoDepth());
+    if (!isOpen) return;
+    openingRef.current = {};
+    return () => {
+      openingRef.current = undefined;
     };
-
-    const stopListening = commandHistory.onChange(updateUndoRedoState);
-    updateUndoRedoState();
-    return stopListening;
-  }, [commandHistory]);
+  }, [isOpen]);
 
   // Hands each edit the history records to the host's current onChange.
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
-  useEffect(
-    () =>
-      watchBrainEdits(
-        commandHistory,
-        () => brainDefRef.current,
-        (snapshot) => onChangeRef.current?.(snapshot)
-      ),
-    [commandHistory]
-  );
+  useEffect(() => {
+    if (state === undefined) return;
+    const stopWatching = state.watchEdits((snapshot) => onChangeRef.current?.(snapshot));
+    return () => {
+      stopWatching();
+      setRevealRule(undefined);
+      setIsPrintDialogOpen(false);
+    };
+  }, [state]);
 
   useEffect(() => {
     if (brainDef === undefined) return;
@@ -329,45 +342,35 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
     return createEditTelemetryBatcher(commandHistory, telemetry);
   }, [isOpen, telemetry, commandHistory]);
 
-  // Read through a ref so the working copy resets only when the dialog opens
-  // or the source brain changes. The host config (and with it this callback's
-  // identity) legitimately rebuilds mid-edit -- docs sidebar toggles, tile
-  // installs, asset revision bumps -- and an open draft must survive those.
-  const createEditableBrainRef = useRef(createEditableBrain);
-  useEffect(() => {
-    createEditableBrainRef.current = createEditableBrain;
-  }, [createEditableBrain]);
+  // The host config legitimately rebuilds mid-edit -- docs sidebar toggles, tile
+  // installs, asset revision bumps. The brain being edited stands through that,
+  // and resolves its tiles against the catalogs of the day.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the catalogs are an intentional trigger signal
+  useEffect(() => state?.refreshTileCatalogs(), [state, tileCatalogs]);
 
-  // Clone brainDef when the source brain changes or the dialog opens
+  // Stand the state the host keeps in the present opening.
   useEffect(() => {
-    if (isOpen && srcBrainDef) {
-      const newBrainDef = createEditableBrainRef.current(srcBrainDef);
-      setBrainDef(newBrainDef);
-      setCurrentPageNumber(1);
-      setTotalPageCount(newBrainDef.pages().size());
-      // Standing the working copy up is the editor's own change, not the
-      // person's: it clears the history and, for a brain holding no rule at
-      // all, gives it one to start from through the history so it can be taken
-      // straight back.
-      commandHistory.runAs(BrainEditOrigin.Editor, () => {
-        commandHistory.clear();
-        if (brainHoldsNoRule(newBrainDef)) {
-          commandHistory.executeCommand(new AddRuleCommand(newBrainDef.pages().get(0) as BrainPageDef));
-        }
-      });
+    if (isOpen && openingRef.current !== undefined) keptState?.showIn(openingRef.current);
+  }, [isOpen, keptState]);
+
+  // Without one, stand a passing state on a fresh working copy when the source
+  // brain changes or the dialog opens, and drop it when the dialog closes.
+  const makePassingStateRef = useRef(makePassingState);
+  makePassingStateRef.current = makePassingState;
+  useEffect(() => {
+    setIsConfirmingDiscard(false);
+    if (isOpen && keptState === undefined) {
+      if (srcBrainDef === undefined || openingRef.current === undefined) return;
+      const passing = makePassingStateRef.current(srcBrainDef);
+      passing.showIn(openingRef.current);
+      setPassingState(passing);
       // Everything on the history from here on is the user's own work.
-      setOpeningDepth(commandHistory.undoDepth());
-      setIsConfirmingDiscard(false);
-      setRevealRule(undefined);
-    } else if (!isOpen) {
-      // Clear working copy when dialog closes
-      setBrainDef(undefined);
-      commandHistory.runAs(BrainEditOrigin.Editor, () => commandHistory.clear());
+      setOpeningDepth(passing.history.undoDepth());
+    } else {
+      setPassingState(undefined);
       setOpeningDepth(0);
-      setIsConfirmingDiscard(false);
-      setRevealRule(undefined);
     }
-  }, [isOpen, srcBrainDef, commandHistory]);
+  }, [isOpen, srcBrainDef, keptState]);
 
   useEffect(() => {
     return onBrainClipboardChanged(() => setHasBrainClipboard(hasBrainInClipboard()));
@@ -390,44 +393,9 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
     toast.success("Brain pasted");
   }, [brainDef, commandHistory, tileCatalogs]);
 
-  useEffect(() => {
-    if (brainDef) {
-      const onBrainChanged = ({
-        what,
-        pageWhat,
-        ruleWhat,
-      }: {
-        what: string;
-        pageWhat?: unknown;
-        ruleWhat?: unknown;
-      }) => {
-        if (what === "page_added") {
-          setTotalPageCount(brainDef.pages().size());
-          setPageChangeCounter((c) => c + 1);
-          if (currentPageNumber === 0) {
-            setCurrentPageNumber(1);
-          }
-        } else if (what === "page_removed") {
-          setTotalPageCount(brainDef.pages().size());
-          setPageChangeCounter((c) => c + 1);
-          setCurrentPageNumber((prev) => Math.min(prev, brainDef.pages().size()));
-        } else if (what === "brain_replaced") {
-          setTotalPageCount(brainDef.pages().size());
-          setPageChangeCounter((c) => c + 1);
-          setCurrentPageNumber(1);
-        }
-      };
-
-      const unsub = brainDef.events().on("brain_changed", onBrainChanged);
-      return () => {
-        unsub();
-      };
-    }
-  }, [brainDef, currentPageNumber]);
-
   const handleSubmit = useCallback(() => {
-    onSubmit?.(brainDef ? detachedBrainSnapshot(brainDef) : createEditableBrain());
-  }, [brainDef, onSubmit, createEditableBrain]);
+    onSubmit?.(state ? state.snapshot() : BrainDef.emptyBrainDef(brainServices!));
+  }, [state, onSubmit, brainServices]);
 
   const holdsDiscardableEdits = chrome.closeConfirmsDiscard && hasDiscardableEdits({ undoDepth, openingDepth });
 
@@ -443,16 +411,18 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
 
   const rulesRegion = (
     <LatchedBrainRulesRegion shownPage={shownPage} isAway={rulesAreAway}>
-      {currentPageDef === undefined ? null : (
+      {state === undefined || shownPage === undefined || currentPageDef === undefined ? null : (
         <ArmedTargetProvider value={armedTargetController}>
           <MarkedRuleProvider value={markedRule}>
             <BrainPageEditor
-              key={`${currentPageNumber}-${pageChangeCounter}`}
-              pageDef={currentPageDef as BrainPageDef}
+              key={shownPage.key}
+              pageDef={currentPageDef}
               commandHistory={commandHistory}
               zoom={zoom}
               revealRule={revealRule}
               editMarks={editMarks}
+              openingScroll={state.scroll()}
+              onScroll={(place) => state.noteScroll(currentPageDef, place)}
             />
           </MarkedRuleProvider>
         </ArmedTargetProvider>
@@ -532,12 +502,12 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
       const currentIndex = currentPageNumber - 1;
       const command = new AddPageCommand(brainDef, currentIndex + 1);
       commandHistory.executeCommand(command);
-      setCurrentPageNumber(currentIndex + 2); // Move to the newly added page
+      state?.showPage(currentIndex + 2); // Move to the newly added page
     } else if (brainDef && totalPageCount === 0) {
       // If no pages exist, just append a new page
       const command = new AddPageCommand(brainDef, undefined);
       commandHistory.executeCommand(command);
-      setCurrentPageNumber(1);
+      state?.showPage(1);
     }
   };
 
@@ -547,12 +517,12 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
       const currentIndex = currentPageNumber - 1;
       const command = new AddPageCommand(brainDef, currentIndex);
       commandHistory.executeCommand(command);
-      setCurrentPageNumber(currentIndex + 1); // Move to the newly added page
+      state?.showPage(currentIndex + 1); // Move to the newly added page
     } else if (brainDef && totalPageCount === 0) {
       // If no pages exist, just append a new page
       const command = new AddPageCommand(brainDef, undefined);
       commandHistory.executeCommand(command);
-      setCurrentPageNumber(1);
+      state?.showPage(1);
     }
   };
 
@@ -569,12 +539,6 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
         const command = new RemovePageCommand(brainDef, pageIndexToRemove);
         commandHistory.executeCommand(command);
       }
-
-      // Immediately update state to reflect the change
-      const newPageCount = brainDef.pages().size();
-      setTotalPageCount(newPageCount);
-      setPageChangeCounter((c) => c + 1);
-      setCurrentPageNumber((prev) => Math.min(prev, newPageCount));
     }
   };
 
@@ -585,7 +549,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
   const goToPageFromMenu = (pageNumber: number) => {
     if (pageNumber === currentPageNumber) showRules();
     else landOnNewPage();
-    setCurrentPageNumber(pageNumber);
+    state?.showPage(pageNumber);
   };
 
   /**
@@ -605,12 +569,12 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
   // The armed target carries closures from the arming components, which are
   // remounted on a page switch or page-editor key bump. Disarm at those
   // boundaries so a stale target never survives them. A marked rule is let go
-  // there too, as it is where another working copy stands, keeping its steps.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the brain, currentPageNumber and pageChangeCounter are intentional trigger signals
+  // there too, as it is where another state stands, keeping its steps.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the page shown is an intentional trigger signal
   useEffect(() => {
     disarmTileTarget();
     letMarkedRuleGo();
-  }, [brainDef, currentPageNumber, pageChangeCounter, disarmTileTarget, letMarkedRuleGo]);
+  }, [shownPage, disarmTileTarget, letMarkedRuleGo]);
 
   // Rules that go out of sight close the picker and let a marked rule go, keeping
   // its steps.
@@ -676,14 +640,15 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
       loadedBrain.compile();
 
       // Read after the picker's wait, so a load lands on the working copy
-      // standing once the file is read.
-      const workingBrainDef = brainDefRef.current;
-      if (!workingBrainDef) return;
-      replaceBrainContent(commandHistory, workingBrainDef, loadedBrain, extraCatalogs);
+      // standing once the file is read. One asked for in a state the host keeps
+      // lands in no other.
+      const standing = stateRef.current;
+      if (standing === undefined || (keptState !== undefined && standing !== keptState)) return;
+      replaceBrainContent(standing.history, standing.brainDef, loadedBrain, extraCatalogs);
     } catch (err) {
       console.error("Failed to load brain:", err);
     }
-  }, [commandHistory, brainServices, tileCatalogs, projectNamespace]);
+  }, [keptState, brainServices, tileCatalogs, projectNamespace]);
 
   const handleLoadDefault = useCallback(() => {
     if (!brainDef) return;
@@ -702,6 +667,19 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
 
   // What the editor's menu holds, in the groups it stands in.
   const brainActions: readonly (readonly BrainMenuAction[])[] = [
+    ...(keptState === undefined
+      ? []
+      : [
+          [
+            {
+              key: "undo-all-changes",
+              label: "Undo All Changes",
+              icon: <History />,
+              isDisabled: state?.canUndoAllChanges() !== true,
+              run: () => state?.undoAllChanges(),
+            },
+          ],
+        ]),
     [
       {
         key: "load-default",
@@ -872,9 +850,10 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
             style={{ background: brandStripBackground }}
           />
           <BrainEditorHeader
+            key={brainDef?.id()}
             isSlim={isSlim}
             brainDef={brainDef}
-            pageDef={currentPageDef as BrainPageDef | undefined}
+            pageDef={currentPageDef}
             pageNumber={currentPageNumber}
             pageCount={totalPageCount}
             commandHistory={commandHistory}
@@ -891,7 +870,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
               }
             }
             actions={brainActions}
-            onStepToPage={setCurrentPageNumber}
+            onStepToPage={(pageNumber) => state?.showPage(pageNumber)}
             onChoosePage={goToPageFromMenu}
             onPageMenuCloseAutoFocus={handlePageMenuCloseAutoFocus}
           />

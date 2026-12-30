@@ -301,12 +301,13 @@ near, plants sway where they stand, and no two bodies touch.
 The `PhaserGame` component creates the Phaser game instance in a `useLayoutEffect` and registers a `SCENE_READY_KEY` callback in Phaser's registry. When the Playground scene initializes, it invokes this callback, passing a reference to itself back to React. App.tsx then holds this scene reference in state and uses it to:
 
 - Call `scene.setTimeSpeed(speed)` when the time slider changes
-- Call `scene.getBrainDef(archetype)` / `scene.updateBrainDef(archetype, def)` for brain editing; each live actor of the archetype starts the new brain on its first page and keeps its variables
 - Call `scene.setDesiredCount(archetype, count)` for population sliders
 - Call `scene.toggleDebugMode()` for debug visualization
 - Poll `scene.getScoreSnapshot()` every 250ms with dedup logic
 
 Communication is unidirectional: React calls methods on the Playground scene. The scene never pushes state to React.
+
+Edited brains do not go through React. Once its brains are loaded, the scene gives the store's `LiveBrainEdits` the way to hand it a brain, `Engine.updateBrainDef(archetype, def)`. Each live actor of the archetype whose program the edit changes keeps its variables and enters the page it was on afresh, or the first page where the new brain does not have it. The others run on undisturbed. An actor that spawns runs the newest brain from its first page.
 
 ---
 
@@ -911,6 +912,8 @@ Brain programs are saved in the project, as persisted brain JSON keyed by archet
 
 An archetype the project stores no brain for runs an empty brain, which is saved to the project.
 
+The edits of an open brain are saved as they go live (`docs/specs/live-brain-editor.md`, "Live edits"). They are also saved before the project closes, moves or is exported, and as the page is hidden. A save that fails is made again with the next edit or as the editor closes.
+
 ---
 
 ## UI Layer
@@ -957,7 +960,7 @@ The panel is 20rem wide from `lg` up and 18rem between `md` and `lg`; as a slide
 
 ### Brain Editor Dialog
 
-Opens as a modal overlay when "Edit Brain" is clicked for an archetype. Uses `BrainEditorDialog` from `@wendoo/ui`, configured via `BrainEditorConfig`. The editor displays the full brain program as pages of rules, each rule having When-side (sensors/conditions) and Do-side (actuators/actions) tiles. Users choose tiles from the picker docked at the bottom of the rules (`docs/specs/dial-picker.md`), set parameters, and see the edited brain at work in the simulation once they choose OK.
+Opens as a modal overlay when "Edit Brain" is clicked for an archetype. Uses `BrainEditorDialog` from `@wendoo/ui`, configured via `BrainEditorConfig`. The editor displays the full brain program as pages of rules, each rule having When-side (sensors/conditions) and Do-side (actuators/actions) tiles. Users choose tiles from the picker docked at the bottom of the rules (`docs/specs/dial-picker.md`), set parameters, and see each edit at work in the simulation as they make it. The editor closes with a single Close control and asks nothing. Each archetype's undo history lasts until the project closes, and the menu has Undo All Changes. When edits go live, and what reaches the actors, is in `docs/specs/live-brain-editor.md`, "Live edits".
 
 ### Score Snapshot Polling
 
@@ -1212,7 +1215,7 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 - Edit Brain button opens the brain editor dialog for the correct archetype
 - Brain changes in editor are applied to all actors of that archetype immediately
 - Brain changes persist to the project
-- Closing and reopening the editor restores the last saved brain
+- Closing and reopening the editor shows the brain and its undo history as they were left
 - "Load Default Brain" loads the starter project's brain for the archetype
 - Mobile sidebar slides in/out with backdrop
 - Score polling dedup prevents unnecessary React re-renders

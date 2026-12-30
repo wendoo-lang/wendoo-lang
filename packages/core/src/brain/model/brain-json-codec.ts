@@ -148,6 +148,12 @@ class BrainJsonEncoder {
   }
 
   encodeTypeRefById(typeId: TypeId, position: string): PersistedTypeRef {
+    const ref = this.typeRefOf(typeId, position);
+    if (!TypeUtils.isString(ref)) this.idRefs.set(typeId, ref);
+    return ref;
+  }
+
+  private typeRefOf(typeId: TypeId, position: string): PersistedTypeRef {
     const def = this.registry.get(typeId);
     if (!def) {
       const preserved = this.idRefs.get(typeId);
@@ -214,6 +220,12 @@ class BrainJsonEncoder {
   }
 
   encodeTileRef(tileDef: IBrainTileDef): PersistedTileRef {
+    const ref = this.tileRefOf(tileDef);
+    if (!TypeUtils.isString(ref)) this.idRefs.set(tileDef.tileId, ref);
+    return ref;
+  }
+
+  private tileRefOf(tileDef: IBrainTileDef): PersistedTileRef {
     const kind = tileDef.kind;
     switch (kind) {
       case "sensor":
@@ -385,8 +397,10 @@ class BrainJsonEncoder {
  * Serialize a brain definition into its persisted JSON form for the project
  * identified by `projectNamespace`. Identifiers qualified by that namespace
  * serialize with the namespace absent; identifiers qualified by any other
- * namespace carry it as a field. Throws when an identifier carries a
- * namespace that cannot be structured from the model.
+ * namespace carry it as a field. The structured references are retained on the
+ * brain, as {@link deserializePersistedBrainJson} retains those it reads. Throws
+ * when an identifier carries a namespace that cannot be structured from the
+ * model.
  */
 export function encodePersistedBrainJson(brainDef: IBrainDef, projectNamespace: string): PersistedBrainJson {
   const model = brainDef as BrainDef;

@@ -13,7 +13,7 @@ The assistant is a helper in the brain editor. Ask it in your own words:
 2. **Write what you want**, and send it.
 3. **Read the answer.** Under it is a list of the rules it added, changed or removed.
 
-**Undo** takes back its changes as it does yours. Nothing reaches the world until you select **OK**.
+**Undo** takes back its changes as it does yours. The creatures follow the changed brain once the assistant has finished.
 
 The assistant can be wrong, so watch what the creatures do.
 
