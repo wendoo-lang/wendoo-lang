@@ -1,0 +1,336 @@
+---
+title: Live brain editor
+status: Draft
+# Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
+# Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
+created: 2026-12-29
+updated: 2026-12-29
+---
+
+# Spec: Live brain editor
+
+In ecosim a person edits a creature's brain with the world in sight, and the creatures take each
+change as it is made. The editor stands over the world, partly see-through, beside a side panel that
+stays in use.
+
+Terms:
+
+- CREATURE: here a kind of creature, carnivore, herbivore or plant. Each kind has one brain, which
+  every living creature of the kind runs.
+- THE WORLD'S AREA: the part of the window the side panel leaves to the world.
+- CREATURE TABS, PANEL TABS: the editor's tabs, one for each creature, and the side panel's two,
+  World and Assistant.
+- GOING LIVE: an edit reaching the project, and the creatures where it changes what they run.
+- EDITING STATE: what the editor keeps of one creature's brain: its content as it is edited, its
+  undo history, the page shown and the scroll position.
+- TURN: one request to the assistant, from its start to its end (`docs/specs/assistant.md`, "A
+  turn").
+
+Every measurement below is a starting value, to be tuned in the running app.
+
+## The side panel
+
+From top to bottom:
+
+1. The row with sign-in, About and Documentation. The profile chip is unavailable while the editor
+   is open.
+2. Playback, in one row: play or pause, the time scale with its figure, and a speaker button for the
+   sound.
+3. Edit Brains. While the editor is open the panel tabs, WORLD and ASSISTANT, take its exact place
+   and height, so nothing else moves as the editor opens or closes.
+4. Liveliness and Populations, which are the World tab. The Assistant tab holds the conversation, at
+   the height that is left. While the editor is closed, World's cards stand without tabs.
+5. The Dev Panel, at the bottom of the panel in both tabs. It opens upward. The VS Code bridge is in
+   it, and the GitHub link stands under it. The cards above scroll where they do not fit.
+
+THE SPEAKER BUTTON looks and is named differently on and off. It is off while the sounds are muted
+or blocked by the browser. A press that finds it off turns the sounds on, even when that press
+itself lifts the block. The first sound missed in a blocked spell, unless the sounds are muted,
+makes the button glow once.
+
+EDIT BRAINS opens the editor on the creature last edited in this project, and on the herbivore where
+none has been. It carries a mark with the number of problems in all brains together. It is disabled
+while brains cannot be opened. Where they failed to load, a notice under it says so.
+
+LIVELINESS is a card with the score and the chart of the last minute, with its line of running time
+and deaths. Its label folds it down to the label and the score.
+
+### Populations
+
+A card of its own: a row for each creature, with its face and one bar on a track from 0 to 100.
+
+- The FLAG marks how many are wanted and carries that number. It is what the person drags, and it is
+  the slider for keys, one creature a step. A screen reader hears the number wanted and how many are
+  alive.
+- The FILL shows how many are alive. Up to the flag it is solid. Where it falls short of the flag,
+  the rest of the bar is outlined. Past the flag it goes on in a dimmer shade.
+- The scale is by square root, which gives small numbers more room. No second number is shown.
+- More alive than wanted is a lasting state: the engine never removes a surplus, which goes down
+  only as creatures die.
+
+### The panel tabs
+
+- As the editor opens, Assistant shows where the assistant's panel would be open by
+  `docs/specs/assistant.md`, "The panel", and World where it would be closed. Choosing a panel tab
+  counts as opening or closing the assistant for the brain that is open.
+- Changing the creature tab leaves the panel tab as it is.
+- A dot on the Assistant tab says, while World is shown, that the assistant is working or has
+  answered. Showing the Assistant tab clears an answer's dot.
+
+## The editor over the world
+
+The editor covers the world's area. The side panel keeps its place, its width and its use. Nothing
+moves as the editor opens or closes, and the world runs on behind it. "Windows without room" says
+how it stands where the side panel is folded away.
+
+### Its parts
+
+- TOP ROW: the creature tabs, each with a face and a name, and a close button at the end.
+- SECOND ROW: the page's name, which can be renamed, Undo, Redo, the page controls and the menu. The
+  slim header row takes its place where the editor is too narrow for it.
+- THE MENU also holds the zoom and Undo All Changes, and Documentation where the side panel is
+  folded away.
+- There is no OK, no Cancel and no footer. The brain's name is not shown and cannot be renamed. A
+  saved file, a print and the assistant's panel name the brain after its creature.
+
+### Seeing the world through it
+
+| Part | Ground |
+| --- | --- |
+| the rules area, between and around the rules | about 45% solid |
+| a rule, lit or not | about 92% solid |
+| tiles, association panels, rows of controls, the dial, the bars, menus, dialogs | solid |
+
+Creatures are drawn with the same art as tiles. What shows between the rules must therefore stay
+clearly behind them, and nothing shows through a tile. The world is not blurred. Where the system
+asks for less transparency, every ground is solid.
+
+### Pointer and keyboard
+
+- The editor takes every press over its area, on empty ground too: no creature is dragged through
+  it. What it covers, such as the project's name and its controls, is out of reach of Tab and of a
+  screen reader.
+- The editor is not modal. The side panel can be used at any time, and the keyboard moves freely
+  between the two. Undo and redo keys act on the brain from both, except in a text field, which
+  keeps them.
+- Escape takes the first of these that applies: it closes the dial, or puts a marked rule back; it
+  closes an open documentation panel; it closes the side panel where that is open as an overlay; it
+  closes the editor. In a name being edited it takes that edit back. While the keyboard is in a side
+  panel that is not an overlay, it does nothing to the editor.
+- Closing the editor gives the keyboard to Edit Brains, or where the side panel is folded away, to
+  the button that opens the editor.
+
+### Zoom and documentation
+
+The editor opens at 70% with a fine pointer. The longest page of the shipped brains, seven rules, is
+then whole in a window of 1440 x 900. With a coarse pointer it opens at 100%, so that touch targets
+keep their size. One zoom serves all creatures and stays as the person set it while the app runs.
+
+The documentation panel opens at the right edge of the window, over the side panel. The editor ends
+where the documentation begins, so no rule is covered. The side panel, the assistant included, is
+back in sight as it closes.
+
+## Creature tabs
+
+- A tab shows its creature's brain in the same place. Changing tab first sends a waiting edit live.
+- Each creature keeps its editing state for as long as the project is open, closing the editor
+  included.
+- A creature whose brain has problems has a mark with their number on its tab. Pressing the mark
+  opens the list of them.
+- The tabs are one stop for Tab. Left and Right move between them, Home and End go to the first and
+  the last, and the tab moved to is shown. The problem mark is a control of its own beside the tab,
+  with its own stop.
+
+## Live edits
+
+### When an edit goes live
+
+Edits go live 700 ms after the last one, and at once when the editor closes, the creature tab
+changes, the project is left, saved or exported, or the page is hidden. A paused world takes an edit
+all the same and shows it when it plays on. Undo, redo, Load Default Brain, Load Brain from File and
+Paste Brain are edits like any other.
+
+### What reaches the creatures
+
+The project always gets the edit. The creatures get it only when the brain as compiled and linked
+differs from the one they run. An edit undone before it goes live leaves them undisturbed. Every
+other change of the program reaches them, and that includes an added rule that is still empty, a new
+page and a renamed page.
+
+A creature that takes an edited brain:
+
+- keeps its variables, each where the new brain has one of its name that can hold the value;
+- stays on its page, found by the page's identity and not by its number or name. Where that page is
+  gone, it starts on the first page;
+- begins that page afresh: timers and shapers such as `once` start over, and the page counts as just
+  entered.
+
+This is a rule of core, wherever one program takes another's place in a running brain, an update of
+TypeScript code included. A creature that spawns starts on the first page.
+
+### Unfinished rules
+
+Unfinished rules run as the language has them. A condition that lacks something does not fire, and
+the ELSE after it runs. A rule with an empty WHEN always runs. An action that lacks something it
+needs is left out. The editor holds nothing back and adds no notice.
+
+A problem that keeps the whole brain from being built, such as a tile whose library is missing,
+stops the creatures of that kind. The tab's mark says so. They go on with the next edit that builds,
+with their variables and on their page.
+
+### Changes from outside
+
+In folder mode a brain can change outside the app, in the project's `wendoo.json`. The creatures
+take it as they take an edit. Where the brain has an editing state, the new content replaces the old
+as one step of its history, which undo takes back. That step is not written to the project again. It
+takes the place of an edit still waiting, and it ends a running turn on that brain. A compile of
+TypeScript code updates the running brains and leaves the editing states as they are.
+
+## Going back
+
+- A history lasts as long as the project is open, and holds up to 100 steps.
+- UNDO ALL CHANGES, in the menu, returns the brain to how it was when the editor was opened, or for
+  a tab first shown later in that opening, when it was first shown. It is one step, which can itself
+  be undone, and it reaches past the limit of the history. It is disabled when nothing differs.
+  Nothing ever asks whether to discard.
+
+## The assistant
+
+The assistant stands in the side panel's Assistant tab and works on the brain that is open. It
+stands outside the editor, so it names the creature: in the heading of the conversation, and in the
+empty request box, which asks for a change to that creature. The conversation is the open creature's
+and changes with the creature tab.
+
+During a turn:
+
+- An edit of the person's that is still waiting goes live as the turn starts.
+- The assistant's edits show in the rules one by one. They go live together when the turn ends,
+  however it ends.
+- Stop, an edit of the person's, changing the creature tab, closing the editor and leaving the
+  project each end the turn. What it has done stays, and goes live.
+- After an edit of the person's nothing more of the turn can land, so the 700 ms run from that edit,
+  whether or not the model has finished its answer.
+- A page that is hidden during a turn saves what stands to the project, since the browser may end
+  the page. The turn goes on, and the creatures get its edits at its end.
+
+## Windows without room
+
+The side panel folds away in a window narrower than 1120 px, where the world would have less than
+800 px beside it. It folds away too in the windows `useEditorShape.ts` calls `narrow` and `low`,
+less than 640 px wide or 560 px high. The world then has the whole window.
+
+- A button over the world opens the panel as an OVERLAY over the right edge, at most 20rem and 88%
+  of the window wide. A second button beside it opens the editor directly, on the creature Edit
+  Brains would.
+- While the editor is open it covers the whole window, with the world centered behind it. Its top
+  row has a button for each panel tab, World and Assistant, before the close button. Each opens the
+  overlay on its tab. The Assistant button carries the dot while its tab is not in sight.
+- The editor opens without the overlay, also from Edit Brains in the overlay. Opening an overlay
+  that dims closes the dial and lets a marked rule go. Closing the overlay gives the keyboard to the
+  button that opened it.
+- Where a window grows and the panel has room again, it stands in its place on the same tab. Where
+  it loses the room, the panel folds away, but stays as an overlay while it holds the keyboard.
+
+| The overlay shows | In other windows | In a `narrow` or `low` window |
+| --- | --- | --- |
+| World | dims what is behind it; a press there closes it | the same |
+| Assistant | dims nothing and is not modal, so the rules are seen changing and can be edited | dims what is behind it; a press there closes it |
+
+- In a `narrow` or `low` window the overlay covers most of the rules. Pressing a rule or a page the
+  assistant names closes it and brings that place into view.
+- The slim header row stands where the full one does not fit. Parts of the header are put away as in
+  `docs/specs/dial-picker.md`, "Low spaces", and the top row with them.
+- The overlay stands above an on-screen keyboard. In a low window, while the request box holds the
+  keyboard, the overlay keeps the conversation and the box alone, and its other parts return as the
+  box lets go.
+
+## Sound
+
+The world is in sight behind the editor, so its sounds are not muffled. This is open; see the end.
+
+## The shared editor
+
+`packages/ui` serves other apps too. Everything here is optional for a host. An editor whose host
+asks for none of it is a dialog with the brain's name, its footer and solid grounds.
+
+A host must be able to give, each on its own:
+
+- the area the editor stands in, in place of the window;
+- a row above the header, here with the creature tabs, the panel's buttons and the close button;
+- that the brain's name is not shown, and what a file and a print are named instead;
+- see-through grounds for the rules area and the rules, and that the editor is not modal;
+- the zoom it opens at, and that the zoom stands in the menu;
+- an editing state for each brain, which the host keeps, so that it outlives a close;
+- a place for the assistant's panel outside the editor, still bound to the brain that is open, and
+  word when the person asks for a place in the rules;
+- where the keyboard goes as the editor closes.
+
+What stands in the way:
+
+- `BrainEditorDialog` makes a new working copy and clears the history whenever `isOpen` turns true
+  or `srcBrainDef` changes, and drops both as it closes. ecosim passes the brain the engine holds,
+  which each update replaces, so what is saved must not come back as a new source.
+- `EditedBrainProvider` stands inside the dialog, around the side panel the dialog lays out itself.
+  The Assistant tab and the edited-brain workspaces need the open brain outside it.
+- ecosim's assistant panel hands the open brain to a turn only while it is mounted, so it stays
+  mounted while World is shown or the overlay is closed.
+- The dialog returns the keyboard to what held it at opening. Edit Brains is not in the document
+  while the editor is open.
+- The app host saves the brains it holds before it tells that a project is unloading, and an export
+  reads the stored project. Waiting edits must be handed over before either begins.
+
+## What changes elsewhere
+
+| Document or code | What changes |
+| --- | --- |
+| `docs/specs/assistant.md` | "When the person edits during a turn" and "In ecosim". "Where the panel stands": in ecosim a tab and an overlay take the place of beside, below and in the rules' place, which the micro:bit app keeps |
+| `docs/specs/dial-picker.md` | the header, the footer and the dialog's size, in "Low spaces" |
+| `docs/specs/apps/ecosystem-sim.md` | the React and Phaser bridge, the sounds behind an editor, the layout, the sidebar, the editor |
+| `docs/specs/contracts/vm-contract.md` | what carries over when a program replaces a running one: "The brain starts on its first page". `apps/ecosim-rbx` follows through the shared core |
+| `ui.instructions.md`, `ecosim.instructions.md` | the editor's shapes and host contract; the usage event `brain.submit`, sent once for each creature and opening of the editor, when its first edit is stored |
+| ecosim's docs pages `about`, `assistant`, `world-details` | OK, Edit Brain, the cards, the Sound switch, where the assistant is, and the page a creature is on after an edit |
+
+## Order of work
+
+Each step leaves a working app.
+
+1. LIVE EDITS in the dialog: the continuous session, the delay, the comparison, staying on the page,
+   histories that last, Undo All Changes, one update for each turn.
+2. THE SIDE PANEL: the playback row, Edit Brains, Liveliness, Populations, the Dev Panel at the
+   bottom, and no creature cards. The creature tabs come to the editor in the same step. Below 768
+   px the panel slides in from its button as it does now.
+3. THE EDITOR OVER THE WORLD: see-through, not modal, with the panel tabs. Below 768 px and in low
+   windows the editor stays the dialog, with the assistant in the rules' place.
+4. THE FOLDING PANEL, tight windows and phones. The layout has not been tried on a phone.
+
+## Testing
+
+Each is a fixed list of cases. None pins display prose.
+
+- DELAY: edits within 700 ms go live as one; each event that sends an edit at once does.
+- COMPARISON: the creatures get no update for an unchanged program, and the project still gets the
+  edit.
+- PAGE: a creature stays on its page, also where pages before it were added or removed; it starts on
+  the first where its page is gone; a page begins afresh. Variables are kept, also through a brain
+  that does not build.
+- POPULATIONS: the bar's parts where fewer, as many and more are alive than wanted; keys change the
+  number wanted by one; the slider tells both numbers.
+- PANEL: the parts around Edit Brains keep their place as the editor opens and closes.
+- HISTORY: it is there after a close, a change of tab and a save. Undo All Changes restores the
+  brain at opening, and its undo brings the edits back.
+- TURN: one update for a turn, at each kind of ending; an edit of the person's goes live without
+  waiting for the model.
+- OUTSIDE CHANGE: it is one undoable step, and is not written back.
+
+Staying on the page changes core's behavior, so core has a case that a runtime without it fails. The
+Luau build of core has the same case in ecosim-rbx's suites. The conformance corpus cannot hold it,
+since it replays one program from its start, and the C++ port only ever starts a program afresh.
+
+## Open questions
+
+| Question | Recommendation |
+| --- | --- |
+| Are the world's sounds lowered while the editor is open? | No: full level. |
+| Should a click on a creature in the world open its brain? | Not planned. Dragging a creature uses the same press. |
+| Should the assistant be able to edit every brain of the project? | Decide it on its own, after this is built. Until then it names the creature it works on. |
+| How solid are the rules area and the rules? | Start at 45% and 92%, and settle it in the running app over a busy world. |
