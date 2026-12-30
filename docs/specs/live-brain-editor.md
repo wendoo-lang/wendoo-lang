@@ -136,6 +136,15 @@ The editor opens at 70% with a fine pointer. The longest page of the shipped bra
 then whole in a window of 1440 x 900. With a coarse pointer it opens at 100%, so that touch targets
 keep their size. One zoom serves all creatures and stays as the person set it while the app runs.
 
+A pinch over the rules sets the same zoom as the menu, freely between 50% and 300%: two fingers on a
+touch screen, a pinch on a trackpad, or Ctrl with the mouse wheel. The place of the rules under the
+middle of the fingers, or under the pointer, stays there as far as the rules can scroll. At every
+zoom they scroll as far as they reach and no further, and not at all where all are in sight. Two
+fingers moving together pan, and a finger left after the other is lifted goes on panning. A second
+finger takes back what the first began: a rule being dragged goes back to its place, and nothing is
+pressed. An open dial stays open and a marked rule stays marked. The page itself never zooms from a
+pinch over the rules; everywhere else a pinch is the browser's.
+
 The documentation panel opens at the right edge of the window, over the side panel. The editor ends
 where the documentation begins, so no rule is covered. The side panel, the assistant included, is
 back in sight as it closes.
@@ -412,7 +421,7 @@ Each step leaves a working app.
       editor, and the editor over the whole window.
    2. SMALL WINDOWS, built: the assistant in the editor, the split, what gives way to the dial and
       the on-screen keyboard. It has not been tried on a phone.
-   3. PINCH ZOOM.
+   3. PINCH ZOOM, built, in the shared editor. It has not been tried in Safari, nor on a phone.
 
 ## Testing
 
@@ -436,6 +445,8 @@ Each is a fixed list of cases. None pins display prose.
   last; a save that is done at once and one that is not; a brain that is forgotten; no assistant.
 - SPLIT: which arrangement stands at which size; the ends of the divider, what each key and a drag past
   an end does; what gives way when; the share kept through a close and a change of brain.
+- PINCH: the place under the fingers stays there, at both ends of the zoom and past an end of the
+  scroll too; which events are a pinch; a second finger cancels what the first pressed.
 - CLOSE BUTTON: there is one, at the end of the host's row, of the header, of the slim header, or in
   the footer.
 

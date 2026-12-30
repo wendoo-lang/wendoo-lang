@@ -602,6 +602,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
               pageDef={currentPageDef}
               commandHistory={commandHistory}
               zoom={zoom}
+              onZoomChange={setZoom}
               revealRule={revealRule}
               editMarks={editMarks}
               openingScroll={state.scroll()}

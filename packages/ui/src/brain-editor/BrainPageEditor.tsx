@@ -24,9 +24,11 @@ import { endEditMark, showEditMarks } from "./edit-mark-display";
 import { type EditMarks, editMarkHolds } from "./edit-marks";
 import { keyboardPlace } from "./editor-keyboard";
 import { kOfferingLayer, kRuleContentLayer } from "./editor-layers";
+import { rulesLayerStyle } from "./editor-zoom";
 import { type FlattenedRule, flattenRules } from "./flatten-rules";
 import { kHistoryStepAttribute } from "./history-shortcut";
 import { useKeyboardUse } from "./hooks/useKeyboardUse";
+import { usePinchZoom } from "./hooks/usePinchZoom";
 import { useRuleDrag } from "./hooks/useRuleDrag";
 import { useMarkedRule } from "./MarkedRuleContext";
 import { currentMoveDirections, ruleInPlaceOf, ruleMoveCommand } from "./marked-rule-steps";
@@ -65,6 +67,8 @@ interface BrainPageEditorProps {
   pageDef: BrainPageDef;
   commandHistory: BrainCommandHistory;
   zoom?: number;
+  /** Told the zoom a pinch over the rules came to, which is to be given back as `zoom`. */
+  onZoomChange?: ((zoom: number) => void) | undefined;
   /** The rule to bring into view; absent while nothing has been asked for. */
   revealRule?: RuleReveal | undefined;
   /** What the latest edits placed and removed, each shown by a mark that fades. */
@@ -170,6 +174,7 @@ export function BrainPageEditor({
   pageDef,
   commandHistory,
   zoom = 1,
+  onZoomChange,
   revealRule,
   editMarks,
   openingScroll,
@@ -233,7 +238,8 @@ export function BrainPageEditor({
   }, []);
   const noteScroll = () => {
     const scroller = containerRef.current;
-    if (scroller !== null) onScroll?.({ left: scroller.scrollLeft / zoom, top: scroller.scrollTop / zoom });
+    const { current: shownZoom } = shownZoomRef;
+    if (scroller !== null) onScroll?.({ left: scroller.scrollLeft / shownZoom, top: scroller.scrollTop / shownZoom });
   };
   // The same distance on the screen is another of the rules at another zoom.
   const noteScrollRef = useRef(noteScroll);
@@ -830,6 +836,18 @@ export function BrainPageEditor({
   // The room kept at the bottom of the rules for what is docked there.
   const dockHeight = marked === undefined ? pickerHeight : kRuleBarHeight;
 
+  const layerRef = useRef<HTMLDivElement | null>(null);
+  const dockRoomRef = useRef<HTMLDivElement | null>(null);
+  const shownZoomRef = usePinchZoom({
+    scrollerRef: containerRef,
+    layerRef,
+    roomRef: dockRoomRef,
+    roomHeight: dockHeight,
+    zoom,
+    onZoomChange,
+    onPinchStart: endReveal,
+  });
+
   return (
     <RuleDragProvider value={dragContextValue}>
       <PageGridProvider value={gridBinding}>
@@ -841,7 +859,7 @@ export function BrainPageEditor({
           {/* biome-ignore lint/a11y/useSemanticElements: changing to ul/li requires restructuring BrainRuleEditor */}
           <div
             ref={containerRef}
-            className="relative h-full overflow-auto"
+            className="relative h-full touch-pan-x touch-pan-y overflow-auto"
             style={{ scrollPaddingBottom: dockHeight }}
             role="list"
             aria-label="Brain rules"
@@ -854,15 +872,12 @@ export function BrainPageEditor({
             onKeyDown={handleGridKeyDown}
             onAnimationEnd={endEditMark}
           >
-            {/* The column the rule cards lay out in. */}
+            {/* The column the rule cards lay out in, as wide as the widest and at least as large as the
+                area. Out of flow, it is scrolled by the size it is seen at and not by the one it is laid out at. */}
             <div
-              className="p-2 sm:p-4"
-              style={{
-                transform: `scale(${zoom})`,
-                transformOrigin: "top left",
-                width: `${100 / zoom}%`,
-                minHeight: `${100 / zoom}%`,
-              }}
+              ref={layerRef}
+              className="absolute top-0 left-0 w-max origin-top-left p-2 sm:p-4"
+              style={rulesLayerStyle(zoom)}
             >
               {flattenedRules.map((flatRule, index) => (
                 <RuleSelectionProvider
@@ -902,7 +917,7 @@ export function BrainPageEditor({
                 </button>
               </div>
               {/* The room the picker or the rule bar takes, so the last rule scrolls clear of it. */}
-              <div style={{ height: dockHeight / zoom }} />
+              <div ref={dockRoomRef} style={{ height: dockHeight / zoom }} />
             </div>
             <output aria-live="polite" className="sr-only">
               {announcement}

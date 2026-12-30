@@ -61,7 +61,8 @@ src/
     editor-area.ts           Lays the editor over an element of the page and follows it
     editor-keyboard.ts       Where the keyboard is as the editor sees it, and keeping it from getting lost beside a page in use
     editor-escape.ts         What Escape does to the editor
-    editor-zoom.ts           The range of the zoom and the stops the menu steps through
+    editor-zoom.ts           The range of the zoom, the stops the menu steps through, the view a pinch makes, and the style of the zoomed column
+    pinch-input.ts           Which touch, wheel and gesture events are a pinch over the rules
     put-away.ts              The attribute on what the editor puts away, for the tile picker or for typing in the side panel
     brain-editing-state.ts   BrainEditingState: the working copy, history, page and scroll place of one brain, Undo All Changes, and content from outside
     live-brain-edits.ts      LiveBrainEdits: keeps the editing state of each brain and decides when its edits reach the project and what runs it
@@ -968,6 +969,21 @@ container, so `renderToStaticMarkup(<SomeDialog isOpen />)` returns the empty st
 no attribute, no marker, no text inside a dialog, menu, popover or tooltip ever reaches
 server markup. Verify those surfaces in a browser; pin the module-level predicates behind
 them instead, which is what `keyboard-hold.spec.ts` does.
+
+## Pinch Zoom of the Rules
+
+`hooks/usePinchZoom.ts` zooms the rules by hand. Four facts bind anything touching this:
+
+- **While a pinch runs, the rules are seen at another zoom than the `zoom` prop.** The hook
+  styles the column and the room for the dock directly and hands the zoom over as it ends.
+  What turns the scroll place into the rules' own size reads the ref the hook returns.
+- **`rulesLayerStyle` is the only style that depends on the zoom**, beside the height of the
+  dock's room. The hook and the render both use it, so nothing moves at the hand-over.
+- **The column is out of flow (`absolute`) and `w-max`.** A transform leaves the size an element
+  is laid out at as it was, and a scroller counts that size for a child in flow. Out of flow,
+  only the size the column is seen at counts, so the scroll range ends where the rules end.
+- **A press in the rules ends at `pointercancel`.** A second finger sends one to whatever is
+  pressed. A drag or a timer started by a press has to hear it.
 
 ## Touch Targets
 

@@ -21,3 +21,48 @@ export function steppedZoom(zoom: number, direction: "out" | "in"): number | und
       : [...kZoomStops].reverse().find((candidate) => candidate < percent);
   return stop === undefined ? undefined : stop / 100;
 }
+
+/** A place on the screen or in an area of it, in CSS pixels. */
+export interface ScreenPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** The zoom of the rules and how far they are scrolled, in CSS pixels of the screen. */
+export interface RulesView {
+  readonly zoom: number;
+  readonly left: number;
+  readonly top: number;
+}
+
+/**
+ * What a pinch makes of `view`, in which it began at `began`: the rules `spread`
+ * times as large, within {@link kZoomRange}, and scrolled so that what stood at
+ * `began` stands at `middle`. Both points are measured from the top left corner
+ * of the area the rules scroll in. The scroll may lie past an end of the range.
+ */
+export function pinchedView(view: RulesView, began: ScreenPoint, middle: ScreenPoint, spread: number): RulesView {
+  const zoom = Math.min(kZoomRange.max, Math.max(kZoomRange.min, view.zoom * spread));
+  const growth = zoom / view.zoom;
+  return { zoom, left: (view.left + began.x) * growth - middle.x, top: (view.top + began.y) * growth - middle.y };
+}
+
+/** The greatest change of one wheel event, so that a notch of a mouse wheel is a step and not a leap. */
+const kWheelDeltaMost = 20;
+
+/** Pixels in a line of a wheel that turns by lines. */
+const kWheelLine = 16;
+
+/**
+ * How many times as large a wheel event of a pinch makes what it turns over.
+ * Browsers report a pinch on a trackpad as -100 times the logarithm of that.
+ */
+export function wheelSpread({ deltaY, deltaMode }: Pick<WheelEvent, "deltaY" | "deltaMode">): number {
+  const pixels = deltaMode === 0 ? deltaY : deltaY * kWheelLine;
+  return Math.exp(-Math.min(kWheelDeltaMost, Math.max(-kWheelDeltaMost, pixels)) / 100);
+}
+
+/** The style that shows the column of the rules at `zoom`, no smaller than the area it scrolls in. */
+export function rulesLayerStyle(zoom: number) {
+  return { transform: `scale(${zoom})`, minWidth: `${100 / zoom}%`, minHeight: `${100 / zoom}%` };
+}

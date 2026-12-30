@@ -472,7 +472,8 @@ The editor stands exactly in what is in sight. It gives up the height of the
 on-screen keyboard, read from `--keyboard-inset`, so the picker stands above the
 keyboard. Where the browser pans the page to show the search box, the editor starts
 that much lower, read from `--viewport-pan`, so that its top stays in sight. A
-pinch-zoom moves nothing. What makes room for the rule is under Low spaces.
+pinch-zoom of the page moves nothing. A pinch over the rules zooms them alone, and
+the dial stays open at its size. What makes room for the rule is under Low spaces.
 
 The search box takes no autocorrection, capitals or spelling marks. Its text is 16
 px, so that the browser does not zoom in on it, and the keyboard's Enter key reads as
