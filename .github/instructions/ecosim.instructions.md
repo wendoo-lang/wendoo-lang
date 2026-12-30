@@ -200,7 +200,7 @@ const target = getRuleTarget(ctx);
   `components/dashboard/` and keep no state, so `dashboard.spec.ts` calls them as functions. What a press has to
   remember is a ref the sidebar hands them. The populations' scale is in `population-scale.ts`. The chart draws
   `population-chart.ts`, a history the panel builds from the score snapshots it is given; nothing else polls the
-  engine for it. The Dev Panel is always there, since Debug Draw is; its VS Code bridge part follows
+  engine for it. The Dev Panel stands wherever World's cards are shown, and stays mounted behind the assistant; its VS Code bridge part follows
   `chrome.showBridgePanel` and the setting. Text is 13px at least, with sizes and widths in rem
 - What a person does with projects is in `hooks/use-project-actions.ts`, used once in `App.tsx`: one change
   of project at a time, and a request made meanwhile does nothing. `hooks/use-project-notices.ts` tells of

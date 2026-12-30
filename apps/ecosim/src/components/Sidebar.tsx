@@ -69,8 +69,9 @@ export interface SidebarProps {
  * place of Edit Brains choose between the cards and the assistant, or nothing stands
  * there where the assistant is part of the editor. The cards between Edit Brains and
  * the Dev Panel scroll where they do not fit, and in a low window playback and Edit
- * Brains with them. Folded away, it slides in over the right edge of the window,
- * with a button that closes it.
+ * Brains with them. While the assistant is shown, it has the height of the Dev Panel
+ * too, which stays mounted. Folded away, the dashboard slides in over the right edge
+ * of the window, with a button that closes it.
  */
 export function Sidebar({
   snapshot,
@@ -222,9 +223,7 @@ export function Sidebar({
         />
       </div>
 
-      <div
-        className={cn("flex max-h-1/2 shrink-0 flex-col px-2 pt-2 pb-1", tabs?.shown === "assistant" && "hidden")}
-      >
+      <div className={cn("flex max-h-1/2 shrink-0 flex-col px-2 pt-2 pb-1", tabs?.shown === "assistant" && "hidden")}>
         <DevPanel
           isFolded={devPanelCollapsed}
           onToggleFolded={toggleDevPanelCollapsed}

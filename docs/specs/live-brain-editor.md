@@ -39,11 +39,12 @@ From top to bottom:
    sound.
 3. Edit Brains. While the editor is open the panel tabs, WORLD and ASSISTANT, take its exact place
    and height, so nothing else moves as the editor opens or closes.
-4. Liveliness and Populations, which are the World tab. The Assistant tab holds the conversation, at
-   the height that is left. While the editor is closed, and in a small window, World's cards stand
+4. Liveliness and Populations, which are the World tab with the Dev Panel. The Assistant tab holds
+   the conversation, down to the bottom of the panel. While the editor is closed, and in a small window, World's cards stand
    without tabs.
-5. The Dev Panel, at the bottom of the panel in both tabs. It opens upward. The VS Code bridge is in
-   it, and the GitHub link stands under it. The cards above scroll where they do not fit.
+5. The Dev Panel, at the bottom of the panel wherever World's cards are shown. It opens upward. The
+   VS Code bridge is in it, and the GitHub link stands under it. The cards above scroll where they do
+   not fit.
 
 THE SPEAKER BUTTON looks and is named differently on and off. It is off while the sounds are muted
 or blocked by the browser. A press that finds it off turns the sounds on, even when that press
