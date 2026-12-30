@@ -59,9 +59,9 @@ const HOLD_FADE = 0.01;
  * to all. A shelf takes no more than its amount off the highest sound, so all
  * stay audible.
  */
-const WALL_DB = -14;
+const WALL_DB = -9;
 const WALL_HZ = 500;
-const WALL_LEVEL = 0.4;
+const WALL_LEVEL = 0.8;
 /** Seconds the wall takes to come and to go. */
 const WALL_FADE = 0.2;
 
