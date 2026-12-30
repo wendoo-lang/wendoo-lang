@@ -45,6 +45,7 @@ import type { DocsTileEntry } from "@wendoo/docs";
 import type { CurrentIdentity } from "@wendoo/identity";
 import { isCompilerControlledPath, type Mount } from "@wendoo/ts-compiler";
 import type { PrintTransport } from "@wendoo/ui";
+import type { LiveBrainEdits } from "@wendoo/ui/brain-editor/live-brain-edits";
 import { type EcosimEventArgs, type EcosimEventName, trackEcosimEvent } from "@/analytics";
 import { createEcosimModule } from "@/brain";
 import type { Archetype } from "@/brain/actor";
@@ -60,7 +61,7 @@ import { ecosimApprovedCatalogEntry, ecosimLibraryCatalogMoves } from "./ecosim-
 import { type AppChrome, appChromeForMode, connectEcosimFolderSession, isFolderHostMode } from "./folder-host-mode";
 import { personOf } from "./identity";
 import { projectCollectionIdOf } from "./identity-projects";
-import { LiveBrainEdits } from "./live-brain-edits";
+import { createLiveBrainEdits } from "./live-brain-edits";
 import {
   buildEcosimExportDocument,
   OBSTACLES_KEY,
@@ -243,7 +244,7 @@ function sameObstacles(a: readonly Obstacle[] | undefined, b: readonly Obstacle[
 export class EcosimEnvironmentStore {
   readonly host: AppEnvironmentHost;
   /** The open project's brains as the editor edits them. */
-  readonly brainEdits: LiveBrainEdits;
+  readonly brainEdits: LiveBrainEdits<Archetype>;
 
   userTileDocEntries: DocsTileEntry[] = [];
 
@@ -297,7 +298,7 @@ export class EcosimEnvironmentStore {
       this.setSoundsMuted(loadSoundsMuted(person));
     });
     this._desiredCounts = new DesiredCounts(host);
-    this.brainEdits = new LiveBrainEdits(host, (archetype) => this.track("brain.submit", { archetype }));
+    this.brainEdits = createLiveBrainEdits(host, (archetype) => this.track("brain.submit", { archetype }));
     this._folderSession = folderSession;
     this._chrome = appChromeForMode(folderSession !== undefined);
     this._printTransport = folderSession

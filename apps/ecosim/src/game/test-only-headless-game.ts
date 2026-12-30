@@ -198,7 +198,7 @@ export async function startHeadlessGame(options: HeadlessGameOptions): Promise<H
     onProjectUnloading: subscribe,
     onProjectLoaded: subscribe,
     onExternalProjectDataChange: subscribe,
-    brainEdits: { setCreatures: () => () => {} },
+    brainEdits: { setRunner: () => () => {} },
     setPictureSource: () => () => {},
   } as unknown as EcosimEnvironmentStore;
   return startHeadlessGameOver(store, options.sound?.output);

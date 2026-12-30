@@ -306,7 +306,7 @@ export class Playground extends Scene {
     engine.loadBrains().then(
       () => {
         if (engine.isShutdown) return;
-        this.withdrawCreatures = store.brainEdits.setCreatures((archetype, brain) =>
+        this.withdrawCreatures = store.brainEdits.setRunner((archetype, brain) =>
           engine.updateBrainDef(archetype, brain)
         );
         this.scene.resume();

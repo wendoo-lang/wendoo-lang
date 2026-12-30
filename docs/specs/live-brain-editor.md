@@ -85,7 +85,7 @@ how it stands where the side panel is folded away.
 
 ### Its parts
 
-- TOP ROW: the creature tabs, each with a face and a name, and a close button at the end.
+- TOP ROW: the creature tabs, each with a face and a name, and the editor's close button at the end.
 - SECOND ROW: the page's name, which can be renamed, Undo, Redo, the page controls and the menu. The
   slim header row takes its place where the editor is too narrow for it.
 - THE MENU also holds the zoom and Undo All Changes, and Documentation where the side panel is
@@ -187,6 +187,28 @@ as one step of its history, which undo takes back. That step is not written to t
 takes the place of an edit still waiting, and it ends a running turn on that brain. A compile of
 TypeScript code updates the running brains and leaves the editing states as they are.
 
+### What every app shares, and what each chooses
+
+The rules above are written for ecosim. These hold in every app with live edits, whatever its brains
+are called:
+
+- An edit waits for the next one, and goes live at once when the editor closes or shows another
+  brain, or when the app asks for it, as before a save.
+- A turn of the assistant's goes live as one, at its end.
+- Each brain keeps its editing state until the app forgets it. An app forgets a brain that is
+  removed, and all of them as the project closes or what they were made in is replaced. Forgetting
+  saves nothing, so an app that wants the edits has them handed over first.
+- A save that fails is made again with the next edit or the next hand-over.
+- Content from outside that is taken up is one undoable step, and is not written back.
+
+Each app chooses:
+
+| Choice | ecosim | What else an app may need |
+| --- | --- | --- |
+| the delay | 700 ms, the value where an app states none | An app whose store limits how often it can be written keeps the delay above what that allows. The Arcade editor must not go under 667 ms. |
+| when what runs the brain is updated | each time edits go live | As the editor closes or turns to another brain: the project still gets the edits as they are made, and what runs the brain gets one update, if there were edits since its last. This suits the micro:bit app, where an update restarts the board. |
+| who wins when content changes outside | the content from outside | The person's edits, while one of them is not stored. The Arcade editor takes a change from outside only when none is. |
+
 ## Going back
 
 - A history lasts as long as the project is open, and holds up to 100 steps.
@@ -251,13 +273,18 @@ The world is in sight behind the editor, so its sounds are not muffled. This is 
 
 ## The shared editor
 
-`packages/ui` serves other apps too. Everything here is optional for a host. An editor whose host
-asks for none of it is a dialog with the brain's name, its footer and solid grounds.
+`packages/ui` serves other apps too. It knows neither tabs nor creatures: it edits one brain at a
+time, the one its host gives it. The creature tabs, the panel tabs and the populations are ecosim's
+own. What of them stands in the editor comes through the host's row and slots below.
+
+Everything here is optional for a host. An editor whose host asks for none of it is a dialog with
+the brain's name, its footer and solid grounds.
 
 A host must be able to give, each on its own:
 
 - the area the editor stands in, in place of the window;
-- a row above the header, here with the creature tabs, the panel's buttons and the close button;
+- a row above the header, here with the creature tabs and the panel's buttons;
+- that there is no footer;
 - that the brain's name is not shown, and what a file and a print are named instead;
 - see-through grounds for the rules area and the rules, and that the editor is not modal;
 - the zoom it opens at, and that the zoom stands in the menu;
@@ -266,19 +293,33 @@ A host must be able to give, each on its own:
   word when the person asks for a place in the rules;
 - where the keyboard goes as the editor closes.
 
-What stands in the way:
+THE CLOSE BUTTON is the editor's own and no part of the host's row. It stands at the end of that row
+where a host gives one, and otherwise at the end of the header, the slim one included. A host that
+keeps the footer has Close there instead.
 
-- `BrainEditorDialog` makes a new working copy and clears the history whenever `isOpen` turns true
-  or `srcBrainDef` changes, and drops both as it closes. ecosim passes the brain the engine holds,
-  which each update replaces, so what is saved must not come back as a new source.
+### The editor of one brain
+
+An app with no tabs opens the editor on one brain, chosen elsewhere in the app, and closes it before
+another is chosen. The micro:bit app and the Arcade editor are such apps.
+
+- There is no top row. The header is the first row, with the close button at its end.
+- The brain's name is shown and can be renamed, unless the host hides it.
+- The editor is a dialog with solid grounds, unless the host asks otherwise.
+- Everything else is as with tabs: edits go live as they are made, the history and the page are kept
+  after a close, and the menu holds Undo All Changes.
+
+It needs no world behind it and nothing that runs the brain: the edits then reach the project alone.
+It needs no assistant either: the editor then has no panel for one, and every edit goes by the
+delay.
+
+### What stands in the way
+
 - `EditedBrainProvider` stands inside the dialog, around the side panel the dialog lays out itself.
   The Assistant tab and the edited-brain workspaces need the open brain outside it.
 - ecosim's assistant panel hands the open brain to a turn only while it is mounted, so it stays
   mounted while World is shown or the overlay is closed.
 - The dialog returns the keyboard to what held it at opening. Edit Brains is not in the document
   while the editor is open.
-- The app host saves the brains it holds before it tells that a project is unloading, and an export
-  reads the stored project. Waiting edits must be handed over before either begins.
 
 ## What changes elsewhere
 
@@ -322,6 +363,10 @@ Each is a fixed list of cases. None pins display prose.
 - TURN: one update for a turn, at each kind of ending; an edit of the person's goes live without
   waiting for the model.
 - OUTSIDE CHANGE: it is one undoable step, and is not written back.
+- WHAT AN APP CHOOSES: another delay; one update at the close, and none without an edit since the
+  last; a save that is done at once and one that is not; a brain that is forgotten; no assistant.
+- CLOSE BUTTON: there is one, at the end of the host's row, of the header, of the slim header, or in
+  the footer.
 
 Staying on the page changes core's behavior, so core has a case that a runtime without it fails. The
 Luau build of core has the same case in ecosim-rbx's suites. The conformance corpus cannot hold it,

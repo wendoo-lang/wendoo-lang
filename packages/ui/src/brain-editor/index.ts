@@ -86,6 +86,9 @@ export type { EditorArmingFacts, EditorMode, EditorModeFacts } from "./editor-mo
 export { deriveEditorMode, kEditorModes } from "./editor-mode";
 // Hooks
 export { useTileSelection } from "./hooks/useTileSelection";
+export type { BrainTurns, LiveBrainEditsOptions } from "./live-brain-edits";
+// When the edits of kept states reach the project and what runs the brains
+export { LiveBrainEdits } from "./live-brain-edits";
 export { RenameVariableDialog } from "./RenameVariableDialog";
 // Clipboard utilities
 export {

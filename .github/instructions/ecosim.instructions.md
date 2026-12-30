@@ -146,11 +146,12 @@ const target = getRuleTarget(ctx);
   after a short delay. It saves a pending change to the project it was made in when that project is
   about to close (`onProjectUnloading`), and at `store.flushPendingSaves()`, which `main.tsx` calls
   when the page goes hidden, and at `store.dispose()`
-- Live brain edits: `services/live-brain-edits.ts` (`store.brainEdits`) is the one way an edited brain reaches the
-  project and the creatures; the rules are in `docs/specs/live-brain-editor.md`, "Live edits". It keeps a
+- Live brain edits: `store.brainEdits` is the one way an edited brain reaches the
+  project and the creatures; the rules are in `docs/specs/live-brain-editor.md`, "Live edits". It is a `LiveBrainEdits`
+  of `@wendoo/ui` (`ui.instructions.md`, "Live edits"), which `services/live-brain-edits.ts` ties to the host's project. It keeps a
   `BrainEditingState` for each creature from the first opening of its brain until the project closes, and follows the
   assistant's turns through `followTurns`. Get the state to edit from `open(archetype)`, never from the engine's def.
-  The Playground scene gives it the creatures (`setCreatures`) once their brains have loaded, and
+  The Playground scene gives it the creatures (`setRunner`) once their brains have loaded, and
   `Engine.updateBrainDef` passes over a creature that already runs the same program (`brain/same-program.ts`). Before
   reading the stored project, as an export does, await `store.brainEdits.flush()`; it answers whether every edit is stored
 - Two views: `App.tsx` shows `HomeView.tsx` or `ProjectView.tsx` by the store's `getView()`, and holds
@@ -186,7 +187,7 @@ const target = getRuleTarget(ctx);
 - What a person does with projects is in `hooks/use-project-actions.ts`, used once in `App.tsx`: one change
   of project at a time, and a request made meanwhile does nothing. `hooks/use-project-notices.ts` tells of
   the changes they did not ask for by name
-- Change of project: `LiveBrainEdits` hands waiting edits over as the host is about to save (`onProjectSaving`). On
+- Change of project: `services/live-brain-edits.ts` hands waiting edits over as the host is about to save (`onProjectSaving`). On
   `onProjectUnloading` it stops the assistant and drops its states, and `ProjectView.tsx` closes the brain editor. The store drops what it holds of a project there, and turns the bridge
   preference off for every project opened after the page has loaded
 - The documentation page (`/docs`) does not call `store.initialize()`: it opens no project and leaves the

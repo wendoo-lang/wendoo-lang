@@ -55,6 +55,7 @@ src/
     BrainEditorHeader.tsx    The editor's header in both its shapes: pages, names, undo/redo, the host's panels, the menu
     put-away.ts              The attribute on what the editor puts away in a low space, for the tile picker or for typing in the side panel
     brain-editing-state.ts   BrainEditingState: the working copy, history, page and scroll place of one brain, Undo All Changes, and content from outside
+    live-brain-edits.ts      LiveBrainEdits: keeps the editing state of each brain and decides when its edits reach the project and what runs it
     editor-session.ts        What a host sees of a session: edit reporting, the brain it is handed, whole-brain loads, footer chrome
     discard-guard.ts         Whether closing a modal session would lose user work
     edit-telemetry.ts        createEditTelemetryBatcher(): the history's edits counted into brain.edits bursts
@@ -663,6 +664,34 @@ state.watchEdits((snapshot, origin) => save(snapshot, origin));
   is one ordinary step. It is disabled while the content is the same, which leaves
   out tiles placed nowhere and rule ids, and while a batch is open.
 - The starting rule for an empty brain is given once, as the state is first shown.
+
+### Live edits
+
+`LiveBrainEdits` (`brain-editor/live-brain-edits.ts`) keeps an editing state for each brain and is
+the one way its edits leave the editor. The rules are in `docs/specs/live-brain-editor.md`, "Live
+edits". It knows brains by the host's own string keys, is no React code, and must not depend on
+`bridge-app` or `assistant-panel`: a host hands it functions.
+
+```ts
+const edits = new LiveBrainEdits<string>({
+  sourceOf: (id) => brains.get(id),
+  tileCatalogs: () => environment.tileCatalogs(),
+  save: (id, brain) => store.save(id, brain),
+});
+```
+
+- Pair each `open(key)`, which answers the state to show, with a `close()`. Opening another brain
+  hands over what waits on the one before.
+- `save` may be synchronous or answer a promise. A throw or a rejection is logged, and the save is
+  made again with the next edit or hand-over.
+- `setRunner(update, when)` is for a host where something runs the brains. `when` is `live`, or
+  `close` for one update as the editor closes or turns to another brain. Leave it out where nothing does.
+- `followTurns(turns)` is for a host with an assistant; an `Assistant` of `assistant-panel` fits as it is.
+- Call `flush()` before the stored project is read or left, and as the page is hidden.
+- For content from outside call `replaceFromOutside(key, brain)`. A host where the person's edits
+  win asks `hasUnsaved(key)` first.
+- `forget(key)` and `forgetAll()` save nothing. Call one when a brain is removed, the project closes,
+  or the environment the states were made in is replaced.
 
 ## Edit Marks
 
