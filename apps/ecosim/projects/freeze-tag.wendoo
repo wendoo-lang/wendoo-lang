@@ -90,6 +90,16 @@
                     "version": 1,
                     "when": [],
                     "do": [
+                      "tile.actuator->actuator.play_sound",
+                      "tile.literal->struct:<Sound>->laugh"
+                    ],
+                    "children": [],
+                    "ruleId": "CQBdTbZ4iORZl8hU"
+                  },
+                  {
+                    "version": 1,
+                    "when": [],
+                    "do": [
                       "tile.actuator->switch-page",
                       "tile.page->EzRAMTveJF9HDzcP"
                     ],

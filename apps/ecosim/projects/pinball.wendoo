@@ -334,6 +334,19 @@
                 ],
                 "children": [],
                 "ruleId": "P6jwIEl4FT2WJZhc"
+              },
+              {
+                "version": 1,
+                "when": [
+                  "tile.sensor->sensor.bump",
+                  "tile.shaper->once"
+                ],
+                "do": [
+                  "tile.actuator->actuator.play_sound",
+                  "tile.literal->struct:<Sound>->pew"
+                ],
+                "children": [],
+                "ruleId": "mR4rnCkby4qgZY8Z"
               }
             ]
           }

@@ -109,6 +109,20 @@
                 "children": [],
                 "ruleId": "NJHdAI6uWr46AAvb",
                 "trigger": "otherwise"
+              },
+              {
+                "version": 1,
+                "when": [
+                  "tile.sensor->sensor.bump",
+                  "tile.modifier->modifier.actor_kind.herbivore",
+                  "tile.shaper->once"
+                ],
+                "do": [
+                  "tile.actuator->actuator.play_sound",
+                  "tile.literal->struct:<Sound>->yum"
+                ],
+                "children": [],
+                "ruleId": "WZFURcmxuxqYGKeG"
               }
             ]
           }

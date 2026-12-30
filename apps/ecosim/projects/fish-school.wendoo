@@ -110,6 +110,26 @@
                 "children": [],
                 "ruleId": "2C8axymYvNTIpQ9w",
                 "trigger": "otherwise"
+              },
+              {
+                "version": 1,
+                "when": [
+                  "tile.sensor->sensor.see",
+                  "tile.modifier->modifier.actor_kind.herbivore",
+                  "tile.modifier->modifier.sight_side.front",
+                  "tile.op->and",
+                  "tile.literal->struct:<ActorRef>->me",
+                  "tile.accessor->struct:<ActorRef>->energy pct",
+                  "tile.op->lt",
+                  "tile.literal->number:<number>->0.6[percent]",
+                  "tile.shaper->once"
+                ],
+                "do": [
+                  "tile.actuator->actuator.play_sound",
+                  "tile.literal->struct:<Sound>->zoom"
+                ],
+                "children": [],
+                "ruleId": "Ydn54LnDNFU4fpNV"
               }
             ]
           }
