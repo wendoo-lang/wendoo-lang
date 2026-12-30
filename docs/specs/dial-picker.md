@@ -140,8 +140,8 @@ rows are phones held sideways.
   whole rule. A phone with its keyboard up is low, and so is one held sideways; a
   tablet, a desktop window and an upright phone without its keyboard normally are
   not.
-- In a low editor the header and the footer are put away while the picker is open,
-  and return as it closes. The picker's bar is put away too while a search is open.
+- In a low editor the header, the row an app may have above it, and the footer are
+  put away while the picker is open, and return as it closes. The picker's bar is put away too while a search is open.
 - The height alone decides, whatever the device. It follows from the window and the
   keyboard and not from what is put away, so putting something away never brings it
   back.
@@ -151,8 +151,8 @@ rows are phones held sideways.
 - The rule bar takes little room, so a marked rule puts nothing away.
 - On a phone the assistant stands in the rules' place, not under them
   (`docs/specs/assistant.md`, "Where the panel stands"), so it takes nothing from the
-  picker's space. Showing it closes the picker. The header and the footer are put
-  away in a low editor while a request is typed as well.
+  picker's space. Showing it closes the picker. The same rows are put away in a low
+  editor while a request is typed as well.
 
 The armed rule is then wholly in view above the picker, without a keyboard from 320
 px of width and 352 px of rules area on. The space for the rules above the picker,

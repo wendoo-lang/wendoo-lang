@@ -45,6 +45,7 @@ import type { DocsTileEntry } from "@wendoo/docs";
 import type { CurrentIdentity } from "@wendoo/identity";
 import { isCompilerControlledPath, type Mount } from "@wendoo/ts-compiler";
 import type { PrintTransport } from "@wendoo/ui";
+import type { BrainEditingState } from "@wendoo/ui/brain-editor/brain-editing-state";
 import type { LiveBrainEdits } from "@wendoo/ui/brain-editor/live-brain-edits";
 import { type EcosimEventArgs, type EcosimEventName, trackEcosimEvent } from "@/analytics";
 import { createEcosimModule } from "@/brain";
@@ -100,23 +101,21 @@ const DEFAULT_UI_PREFS: UiPreferences = {
   debugEnabled: false,
 };
 
-// -- Collapsed dashboard sections by name: the archetypes and "liveliness" (global, not per-project) --
+// -- Collapsed Liveliness card (global, not per-project) --
 
-const COLLAPSED_SECTIONS_KEY = `${simName}:collapsed-archetypes`;
+const LIVELINESS_COLLAPSED_KEY = `${simName}:liveliness-collapsed`;
 
-function loadCollapsedSections(): Record<string, boolean> {
+function loadLivelinessCollapsed(): boolean {
   try {
-    const raw = localStorage.getItem(COLLAPSED_SECTIONS_KEY);
-    if (raw) return JSON.parse(raw) as Record<string, boolean>;
+    return localStorage.getItem(LIVELINESS_COLLAPSED_KEY) === "true";
   } catch {
-    // corrupted data
+    return false;
   }
-  return {};
 }
 
-function persistCollapsedSections(value: Record<string, boolean>): void {
+function persistLivelinessCollapsed(value: boolean): void {
   try {
-    localStorage.setItem(COLLAPSED_SECTIONS_KEY, JSON.stringify(value));
+    localStorage.setItem(LIVELINESS_COLLAPSED_KEY, String(value));
   } catch {
     // storage full or unavailable
   }
@@ -253,7 +252,7 @@ export class EcosimEnvironmentStore {
 
   private _uiPreferences: UiPreferences = { ...DEFAULT_UI_PREFS };
   private readonly _uiPreferencesListeners = new Set<() => void>();
-  private _collapsedSections: Record<string, boolean> = loadCollapsedSections();
+  private _livelinessCollapsed: boolean = loadLivelinessCollapsed();
   private _devPanelCollapsed: boolean = loadDevPanelCollapsed();
   private _homeWorldPaused: boolean = loadHomeWorldPaused();
   private _soundsMuted: boolean;
@@ -263,6 +262,8 @@ export class EcosimEnvironmentStore {
   private readonly _soundBlockListeners = new Set<() => void>();
 
   private readonly _desiredCounts: DesiredCounts;
+  /** The creature whose brain the editor last showed, by the id of its project. */
+  private readonly _lastShownBrains = new Map<string, Archetype>();
 
   private _obstacles: Obstacle[] | undefined;
   /** The project {@link _obstacles} was loaded from. */
@@ -298,7 +299,10 @@ export class EcosimEnvironmentStore {
       this.setSoundsMuted(loadSoundsMuted(person));
     });
     this._desiredCounts = new DesiredCounts(host);
-    this.brainEdits = createLiveBrainEdits(host, (archetype) => this.track("brain.submit", { archetype }));
+    this.brainEdits = createLiveBrainEdits(host, {
+      onFirstShown: (archetype) => this.track("brain.edit", { archetype }),
+      onFirstStored: (archetype) => this.track("brain.submit", { archetype }),
+    });
     this._folderSession = folderSession;
     this._chrome = appChromeForMode(folderSession !== undefined);
     this._printTransport = folderSession
@@ -685,6 +689,22 @@ export class EcosimEnvironmentStore {
   };
 
   /**
+   * The state to edit the brain of `archetype` in, for an editor that opens on it
+   * or turns to it. Undefined while the project holds no such brain.
+   */
+  showBrain(archetype: Archetype): BrainEditingState | undefined {
+    const state = this.brainEdits.open(archetype);
+    const projectId = this.activeProjectManifest?.id;
+    if (state && projectId) this._lastShownBrains.set(projectId, archetype);
+    return state;
+  }
+
+  /** The creature whose brain the editor last showed in the open project, and the herbivore where it has shown none. */
+  getLastShownBrain(): Archetype {
+    return this._lastShownBrains.get(this.activeProjectManifest?.id ?? "") ?? "herbivore";
+  }
+
+  /**
    * The verbatim error diagnostics an archetype brain surfaces: the stored
    * per-rule typecheck errors, followed by the compile diagnostics of any
    * broken user tile the brain uses (deduplicated per distinct tile key).
@@ -940,15 +960,15 @@ export class EcosimEnvironmentStore {
     }
   }
 
-  // -- Collapsed dashboard sections by name: the archetypes and "liveliness" (global) --
+  // -- Collapsed Liveliness card (global) --
 
-  getCollapsedSections(): Record<string, boolean> {
-    return this._collapsedSections;
+  getLivelinessCollapsed(): boolean {
+    return this._livelinessCollapsed;
   }
 
-  updateCollapsedSections(value: Record<string, boolean>): void {
-    this._collapsedSections = value;
-    persistCollapsedSections(value);
+  updateLivelinessCollapsed(value: boolean): void {
+    this._livelinessCollapsed = value;
+    persistLivelinessCollapsed(value);
   }
 
   // -- Collapsed Dev Panel (global) --

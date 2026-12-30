@@ -1,6 +1,6 @@
 # World Details
 
-Facts and figures about the world, for when you want to fine-tune a brain. The tile pages call every creature an **actor**, and give times in seconds at a **Time Scale** of 1.0x.
+Facts and figures about the world, for when you want to fine-tune a brain. The tile pages call every creature an **actor**, and give times in seconds at the normal speed, **1.0x**.
 
 ## Energy
 
@@ -20,13 +20,13 @@ The most an actor can have is 100. At 0, it dies. The gauge under a hungry actor
 | Herbivore | 5                | 6 seconds               |
 | Plant     | 5                | 4 seconds               |
 
-An actor that dies is replaced while fewer are alive than its **Population** slider sets. Raising the slider adds actors at once. Lowering it removes none: the extra ones are not replaced when they die.
+An actor that dies is replaced while fewer are alive than the number set under **Populations**. Raising the number adds actors at once. Lowering it removes none: the extra ones are not replaced when they die.
 
 ## Space and Sound
 
 - The world is 1024 pixels wide and 768 pixels tall, with walls around its edges.
 - Obstacles block movement and sight, but not sound. Drag one to move it, or pull a corner to turn it.
-- Actors hear sounds up to 600 pixels away. The **Sound** switch turns the sounds off for you, but the actors still hear each other.
+- Actors hear sounds up to 600 pixels away. The speaker button turns the sounds off for you, but the actors still hear each other.
 
 ## Liveliness
 

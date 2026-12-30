@@ -43,6 +43,7 @@ import { ArmedTargetProvider, type ArmedTileTarget, useArmedTargetState } from "
 import { useBrainEditorConfig } from "./BrainEditorContext";
 import { BrainEditorHeader, type BrainMenuAction, nameFieldHoldsKeyboard } from "./BrainEditorHeader";
 import { BrainEditorSidePanel } from "./BrainEditorSidePanel";
+import { BrainEditorTopRow } from "./BrainEditorTopRow";
 import { BrainPageEditor } from "./BrainPageEditor";
 import { BrainPrintDialog } from "./BrainPrintDialog";
 import { LatchedBrainRulesRegion } from "./BrainRulesRegion";
@@ -66,7 +67,8 @@ import {
   returnFocusTarget,
   takeReturnFocus,
 } from "./editor-return-focus";
-import { type BrainEditorFooterControl, brainEditorChrome, replaceBrainContent } from "./editor-session";
+import { type BrainEditorFooterControl, brainEditorChrome, replaceBrainContent, standsTopRow } from "./editor-session";
+import { kZoomRange, zoomPercent } from "./editor-zoom";
 import { decideHistoryShortcut, keepsHistoryKeys } from "./history-shortcut";
 import { useEditorShape } from "./hooks/useEditorShape";
 import { useShownSidePanel } from "./hooks/useShownSidePanel";
@@ -104,7 +106,7 @@ interface BrainEditorDialogCommonProps {
    * `srcBrainDef`, unless the host gives an editing state it keeps.
    */
   isOpen: boolean;
-  /** Called with false when the editor closes itself: from its footer, on Escape, or once a discard is confirmed. */
+  /** Called with false when the editor closes itself: from its close control, on Escape, or once a discard is confirmed. */
   onOpenChange: (open: boolean) => void;
   /** The brain to edit. The editor edits a working copy carrying its id, never this brain itself. */
   srcBrainDef?: BrainDef;
@@ -115,6 +117,21 @@ interface BrainEditorDialogCommonProps {
    * copy of the working copy as it stands when called, its unused tiles purged.
    */
   onChange?: (snapshot: () => BrainDef) => void;
+  /**
+   * What the host stands in a row above the header, such as tabs that choose the
+   * brain to edit. The row spans the dialog, 48 px high, or 40 px where the header
+   * is slim, on `--color-background`, above the header's `--color-card`. Content
+   * takes its height with `h-full`. While the keyboard is in the row, showing
+   * another editing state leaves it there. Null, undefined and a boolean stand no
+   * row.
+   */
+  topRow?: ReactNode;
+  /**
+   * What the host calls the brain, where its own name is to be neither shown nor
+   * renamed. A saved file, a print and the dialog's accessible name take this one.
+   * The brain itself keeps its name.
+   */
+  givenBrainName?: string | undefined;
 }
 
 /**
@@ -128,6 +145,8 @@ export interface BrainEditorDialogProps extends BrainEditorDialogCommonProps {
   onSubmit: (newBrainDef: BrainDef) => void;
   /** Taken by a continuous session alone. */
   editingState?: undefined;
+  /** A modal session keeps its footer, which holds OK and Cancel. */
+  hideFooter?: false | undefined;
 }
 
 /**
@@ -146,6 +165,12 @@ export type ContinuousBrainEditorDialogProps = BrainEditorDialogCommonProps & {
    * editor's menu holds Undo All Changes.
    */
   editingState?: BrainEditingState | undefined;
+  /**
+   * True for an editor without a footer. The zoom then stands in the editor's
+   * menu, and the close button at the end of the top row, or of the header where
+   * the host gives no such row.
+   */
+  hideFooter?: boolean | undefined;
 } & (
     | {
         /** Called after each edit, as in any session; a continuous session's edits reach the host through it. */
@@ -175,12 +200,15 @@ export type ContinuousBrainEditorDialogProps = BrainEditorDialogCommonProps & {
  * to the host as it is made and closes from a single control without asking.
  */
 export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrainEditorDialogProps) {
-  const { isOpen, onOpenChange, srcBrainDef, onChange } = props;
+  const { isOpen, onOpenChange, srcBrainDef, onChange, topRow, givenBrainName } = props;
   const onSubmit = props.continuous === true ? undefined : props.onSubmit;
   const keptState = props.continuous === true ? props.editingState : undefined;
   const chrome = brainEditorChrome(props);
   const [content, setContent] = useState<HTMLElement | null>(null);
-  const shape = useEditorShape(content);
+  const shape = useEditorShape(content, {
+    withoutBrainName: givenBrainName !== undefined,
+    withCloseButton: chrome.closeButtonPlace === "header",
+  });
   const { isSlim } = shape;
   const { getDefaultBrain, docsIntegration, sidePanel, brainServices, tileCatalogs, projectNamespace, telemetry } =
     useBrainEditorConfig();
@@ -444,6 +472,8 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
     setIsConfirmingDiscard(true);
   }, [holdsDiscardableEdits, onOpenChange]);
 
+  const closeFromButton = () => onOpenChange(false);
+
   const footerButtonClasses = cn("rounded-lg", isSlim && "pointer-coarse:min-h-10");
 
   // Every control the footer can stand; the session's chrome picks which stand, and in what order.
@@ -477,7 +507,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
         title="Close"
         aria-label="Close the brain editor"
         className={footerButtonClasses}
-        onClick={() => onOpenChange(false)}
+        onClick={closeFromButton}
       >
         Close
       </Button>
@@ -613,11 +643,11 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
       // Serialize the brain to its persisted JSON form
       const json =
         projectNamespace !== undefined ? encodePersistedBrainJson(brainDef, projectNamespace) : brainDef.toJson();
-      downloadTextFile(JSON.stringify(json, null, 2), `${brainDef.name()}.brain`);
+      downloadTextFile(JSON.stringify(json, null, 2), `${givenBrainName ?? brainDef.name()}.brain`);
     } catch (err) {
       console.error("Failed to save brain:", err);
     }
-  }, [brainDef, projectNamespace]);
+  }, [brainDef, givenBrainName, projectNamespace]);
 
   const handleLoadFromFile = useCallback(async () => {
     const file = await pickFile(".brain");
@@ -849,10 +879,20 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
             className={`pointer-events-none absolute inset-x-0 top-0 ${kDialogChromeLayer} h-0.75`}
             style={{ background: brandStripBackground }}
           />
+          {standsTopRow(topRow) && (
+            <BrainEditorTopRow
+              window={shape.window}
+              isSlim={isSlim}
+              onClose={chrome.closeButtonPlace === "top-row" ? closeFromButton : undefined}
+            >
+              {topRow}
+            </BrainEditorTopRow>
+          )}
           <BrainEditorHeader
             key={brainDef?.id()}
             isSlim={isSlim}
             brainDef={brainDef}
+            givenBrainName={givenBrainName}
             pageDef={currentPageDef}
             pageNumber={currentPageNumber}
             pageCount={totalPageCount}
@@ -870,6 +910,8 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
               }
             }
             actions={brainActions}
+            zoom={chrome.zoomPlace === "menu" ? { zoom, onZoomChange: setZoom } : undefined}
+            onClose={chrome.closeButtonPlace === "header" ? closeFromButton : undefined}
             onStepToPage={(pageNumber) => state?.showPage(pageNumber)}
             onChoosePage={goToPageFromMenu}
             onPageMenuCloseAutoFocus={handlePageMenuCloseAutoFocus}
@@ -888,32 +930,39 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
           ) : (
             rulesRegion
           )}
-          <DialogFooter
-            {...{ [kPutAwayAttribute]: "picker" }}
-            className={
-              isSlim
-                ? "flex-row items-center justify-between gap-2 sm:justify-between"
-                : "pt-3 border-t border-border flex-row flex-wrap items-center gap-2 sm:justify-between"
-            }
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="text-xs text-muted-foreground whitespace-nowrap">{Math.round(zoom * 100)}%</span>
-              <Slider
-                className={isSlim ? "h-10 w-24" : "w-32"}
-                min={0.5}
-                max={3}
-                step={0.1}
-                value={[zoom]}
-                onValueChange={([v]) => setZoom(v)}
-                aria-label="Zoom level"
-              />
-            </div>
-            <div className="flex gap-2">{chrome.footerControls.map((control) => footerControls[control])}</div>
-          </DialogFooter>
+          {chrome.footerControls.length > 0 && (
+            <DialogFooter
+              {...{ [kPutAwayAttribute]: "picker" }}
+              className={
+                isSlim
+                  ? "flex-row items-center justify-between gap-2 sm:justify-between"
+                  : "pt-3 border-t border-border flex-row flex-wrap items-center gap-2 sm:justify-between"
+              }
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-xs text-muted-foreground whitespace-nowrap">{zoomPercent(zoom)}%</span>
+                <Slider
+                  className={isSlim ? "h-10 w-24" : "w-32"}
+                  min={kZoomRange.min}
+                  max={kZoomRange.max}
+                  step={0.1}
+                  value={[zoom]}
+                  onValueChange={([v]) => setZoom(v)}
+                  aria-label="Zoom level"
+                />
+              </div>
+              <div className="flex gap-2">{chrome.footerControls.map((control) => footerControls[control])}</div>
+            </DialogFooter>
+          )}
         </DialogContent>
       </Dialog>
       {brainDef && (
-        <BrainPrintDialog isOpen={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen} brainDef={brainDef} />
+        <BrainPrintDialog
+          isOpen={isPrintDialogOpen}
+          onOpenChange={setIsPrintDialogOpen}
+          brainDef={brainDef}
+          name={givenBrainName}
+        />
       )}
       <Dialog
         open={isConfirmingDiscard}

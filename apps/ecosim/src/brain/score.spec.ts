@@ -1,9 +1,8 @@
 /**
  * Pins the one average lifespan the score snapshot carries for each kind of
- * actor. The Dashboard's average life and the ecosystem score both read
- * `avgLifespan` from the snapshot, so the two cannot disagree: the completed
- * lifespans over the deaths once a death is recorded, before that the
- * survival time accumulated by `update` over the number alive.
+ * actor, which the ecosystem score is found from: the completed lifespans over
+ * the deaths once a death is recorded, before that the survival time accumulated
+ * by `update` over the number alive.
  */
 
 import assert from "node:assert/strict";
@@ -16,10 +15,10 @@ function counts(carnivore: number, herbivore: number): Record<Archetype, number>
   return { carnivore, herbivore, plant: 0 };
 }
 
-/** Runs `update` for `seconds` one-second ticks with the given alive counts and no energy. */
+/** Runs `update` for `seconds` one-second ticks with the given alive counts. */
 function runSeconds(tracker: ScoreTracker, seconds: number, alive: Record<Archetype, number>): void {
   for (let i = 1; i <= seconds; i++) {
-    tracker.update(alive, counts(0, 0), i * 1000, 1000);
+    tracker.update(alive, i * 1000, 1000);
   }
 }
 

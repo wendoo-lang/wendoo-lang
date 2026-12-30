@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { LoadingIndicator } from "../ui/loading-indicator";
 import { kBrainDeskFill } from "./brain-desk";
 import { type RulesAreaStand, rulesAreaStand, useLatchedPage } from "./rules-latch";
-import { kBrainRulesAttribute, kRulesAwayAttribute } from "./rules-region";
+import { kBrainRulesAttribute, kBrainRulesRegionId, kRulesAwayAttribute } from "./rules-region";
 
 /** Props for {@link BrainRulesRegion}. */
 export interface BrainRulesRegionProps {
@@ -22,6 +22,7 @@ export interface BrainRulesRegionProps {
 export function BrainRulesRegion({ stand, isAway = false, children }: BrainRulesRegionProps) {
   return (
     <section
+      id={kBrainRulesRegionId}
       {...{ [kBrainRulesAttribute]: "", ...(isAway && { [kRulesAwayAttribute]: "" }) }}
       className="overflow-hidden grow rounded-lg data-rules-away:invisible"
       style={{

@@ -6,14 +6,10 @@ export interface ArchetypeStats {
   deaths: number;
   /** Sum of all completed lifespans in seconds (used for average). */
   totalLifespan: number;
-  /** Longest single life in seconds. */
-  longestLife: number;
   /** Running total of seconds survived across all actors (living + dead). */
   totalSurvivalTime: number;
   /** Current number of alive actors. */
   aliveCount: number;
-  /** Sum of current energy across alive actors (for average energy calc). */
-  totalEnergy: number;
 }
 
 /** One archetype's entry in a {@link ScoreSnapshot}: its statistics and the average lifespan found from them. */
@@ -21,8 +17,7 @@ export interface ArchetypeScore extends ArchetypeStats {
   /**
    * Average lifespan in seconds of simulation time: the completed lifespans
    * over the deaths once one has died, before that the survival time over the
-   * number alive, and 0 with neither. The ecosystem score and the Dashboard
-   * both read this value.
+   * number alive, and 0 with neither. The ecosystem score is found from it.
    */
   avgLifespan: number;
 }
@@ -51,10 +46,8 @@ function emptyStats(): ArchetypeStats {
   return {
     deaths: 0,
     totalLifespan: 0,
-    longestLife: 0,
     totalSurvivalTime: 0,
     aliveCount: 0,
-    totalEnergy: 0,
   };
 }
 
@@ -63,7 +56,7 @@ function emptyStats(): ArchetypeStats {
  *
  * The engine calls:
  * - `recordDeath(archetype, lifespanMs)` when an actor dies
- * - `update(aliveCountsByArchetype, energySumsByArchetype, elapsedMs)` each tick
+ * - `update(aliveCounts, elapsedMs, dtMs)` each tick
  *
  * After `update()`, call `getSnapshot()` to read the latest scoreboard data.
  */
@@ -80,34 +73,23 @@ export class ScoreTracker {
   /** Record the death of an actor, given its lifespan in milliseconds. */
   recordDeath(archetype: Archetype, lifespanMs: number): void {
     const s = this.stats[archetype];
-    const lifespanSec = lifespanMs / 1000;
     s.deaths++;
-    s.totalLifespan += lifespanSec;
-    if (lifespanSec > s.longestLife) {
-      s.longestLife = lifespanSec;
-    }
+    s.totalLifespan += lifespanMs / 1000;
   }
 
   /**
    * Called once per tick to refresh live population data.
    *
    * @param aliveCounts  Number of alive actors per archetype
-   * @param energySums   Sum of energy values of alive actors per archetype
    * @param elapsedMs    Total simulation time elapsed in milliseconds
    * @param dtMs         Delta time for this tick in milliseconds
    */
-  update(
-    aliveCounts: Record<Archetype, number>,
-    energySums: Record<Archetype, number>,
-    elapsedMs: number,
-    dtMs: number
-  ): void {
+  update(aliveCounts: Record<Archetype, number>, elapsedMs: number, dtMs: number): void {
     this.elapsed = elapsedMs / 1000;
     const dtSec = dtMs / 1000;
     for (const arch of ARCHETYPE_KEYS) {
       const s = this.stats[arch];
       s.aliveCount = aliveCounts[arch];
-      s.totalEnergy = energySums[arch];
       // Accumulate survival time: each alive actor contributes dtSec per tick
       s.totalSurvivalTime += aliveCounts[arch] * dtSec;
     }

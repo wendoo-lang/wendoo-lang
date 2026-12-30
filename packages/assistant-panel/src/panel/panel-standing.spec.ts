@@ -14,6 +14,7 @@ import {
   isPanelOpen,
   isPanelOpenByDefault,
   panelAtBrainChange,
+  panelAtBrainTurn,
   panelAtEditorOpening,
   panelSetByPerson,
 } from "./panel-standing";
@@ -48,6 +49,17 @@ describe("the assistant panel's standing", () => {
     const closed = panelSetByPerson(panelAtEditorOpening(initialPanelStanding, true), original, false);
     assert.equal(isPanelOpen(closed, brainKeyOf("copy", "a")), true);
     assert.equal(isPanelOpen(panelAtEditorOpening(closed, true), original), false);
+  });
+
+  test("stays as it is when the open editor turns to another brain, however that one was left", () => {
+    const opened = panelSetByPerson(panelAtEditorOpening(initialPanelStanding, false), "a", true);
+    assert.equal(isPanelOpen(panelAtBrainTurn(opened, "a", "b"), "b"), true);
+    assert.equal(isPanelOpen(panelAtBrainTurn(opened, "b", "a"), "a"), false);
+
+    const byDefault = panelSetByPerson(panelAtEditorOpening(initialPanelStanding, true), "b", false);
+    const turned = panelAtBrainTurn(byDefault, "a", "b");
+    assert.equal(isPanelOpen(turned, "b"), true);
+    assert.equal(isPanelOpenByDefault(turned, "b"), true, "a turn is no open of the person's");
   });
 
   test("tells a panel open by default from one the person opened, and counts opening the first as an open", () => {

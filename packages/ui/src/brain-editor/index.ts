@@ -100,7 +100,7 @@ export {
 } from "./rule-clipboard";
 export type { RuleReveal } from "./rule-reveal";
 // What marks the region the rules lay out in
-export { kBrainRulesAttribute } from "./rules-region";
+export { kBrainRulesAttribute, kBrainRulesRegionId } from "./rules-region";
 export { TileValue } from "./TileValue";
 export type { TileBadge } from "./tile-badges";
 // Tile badges

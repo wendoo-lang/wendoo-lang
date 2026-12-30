@@ -185,7 +185,8 @@ apps/ecosim/
     components/
       home/                      # The band at the top of the home screen, and the live world in it
       ProjectHeader.tsx          # Project menu, project name and rename
-      Sidebar.tsx                # Dashboard: playback, Liveliness, archetype cards, Dev Panel
+      Sidebar.tsx                # Dashboard: playback, Edit Brains, Liveliness, Populations, Dev Panel
+      CreatureTabs.tsx           # The brain editor's tabs, one for each archetype
       dashboard/                 # The sections of the dashboard, and the history its chart draws
 
     docs/
@@ -625,7 +626,7 @@ A creature can make one of 17 sounds: happy, sad, angry, scared, surprise, bored
 - **Behind a brain editor**: the world runs on while an editor is open, and its sounds are heard as if from behind a wall. The mix of all sounds, those under way too, goes through a high shelf that takes 9dB off the tones above about 500Hz, and is turned down to 0.8. The change takes 200ms each way. A shelf rather than a low-pass filter, which would make sparkle, all high tones, inaudible. Holding and muting work as with the editor closed.
 - **Silence**: with the sounds muted, what plays fades out within 80ms and no new sound is played.
 - **Leave to play**: audio tries to start as the game does. A browser may refuse it until the person clicks or presses a key on the page, or stop it later, as for a phone call; each click and key press asks again. Audio that is not running after 1 second counts as blocked. Sounds that start before it runs are missed, not played later. Where a browser has no audio, the app is silent and never counts as blocked.
-- **Being told of a block**: the page's speakers alone know whether they are blocked (`Speakers.block`). `StartGame` hands them to the store, which the dashboard subscribes to. The first sound missed in each blocked spell, unless the sounds are muted, makes the Sound row glow once; with reduced motion it does not.
+- **Being told of a block**: the page's speakers alone know whether they are blocked (`Speakers.block`). `StartGame` hands them to the store, which the dashboard subscribes to. The first sound missed in each blocked spell, unless the sounds are muted, makes the speaker button glow once; with reduced motion it does not.
 - **Output**: `game/sound-output.ts` holds the page's audio context, one for each game, and closes it with the game. The context is made with the game. Phaser's own sound manager is off: it resumes a suspended context on every step, which a held world must not do, and has no limiter. The live world of the home screen and the headless runs have no sound output.
 
 ### Scoring
@@ -634,9 +635,8 @@ A creature can make one of 17 sounds: happy, sad, angry, scared, surprise, bored
 
 - `deaths`: total actors killed
 - `totalLifespan`: sum of lifespans (for averaging)
-- `longestLife`: record longest-lived actor
+- `totalSurvivalTime`: seconds survived by all actors, which gives the average before the first death
 - `aliveCount`: current population
-- `totalEnergy`: sum of current energy across living actors
 
 **Ecosystem score**: Geometric mean of animal average lifespans:
 
@@ -942,17 +942,16 @@ On mobile (below md breakpoint): Sidebar is a fixed right-side panel (z-50) with
 Top to bottom:
 
 1. **Toolbar**: the profile chip at the left, About and Documentation at the right. It stays while the rest scrolls
-2. **Playback**: round play/pause button, labeled with what pressing it does, and beside it the Time Scale slider, 0-2x (0.1 steps), under its name and value; below them the Sound switch. The switch is on while the sounds are neither muted nor blocked by the browser. A press that finds it off turns the sounds on, even when the press itself lifts the block before its click. A block is never kept as a choice
-3. **Liveliness**: the ecosystem score as a large figure, the chart of the populations, elapsed time (M:SS) and total death count. Its name is the control that folds it down to the name and the score. The history goes on while it is folded
-4. **Card per archetype** (carnivore, herbivore, plant):
-   - The archetype's tile art, name and alive count, which together are the control that folds the card, and the "Edit Brain" button. A folded card keeps these
-   - The number of problems in the brain, when it has any, which expands their list
-   - Average life and Longest (M:SS), and average Energy as a percentage of the most an actor can have. Longest is of completed lives, and "--" while there is none
-   - Population slider (0-100, saved after 200ms without a change) with its value, in one row
-5. **Dev Panel**, folding: the Debug Draw switch, and the VS Code bridge with its build issues where the host and the settings show it
-6. **GitHub link**
+2. **Playback**, in one row: round play/pause button, labeled with what pressing it does; the Time Scale slider, 0-2x (0.1 steps), with its value; and the speaker button. The speaker is on while the sounds are neither muted nor blocked by the browser, and is drawn and named differently on and off. A press that finds it off turns the sounds on, even when the press itself lifts the block before its click. A block is never kept as a choice
+3. **Edit Brains**: opens the brain editor on the archetype it last showed in this project, kept while the app runs, and on the herbivore where it has shown none. It has a mark with the number of problems in all brains together. An alert stands under it when the brains could not be loaded, since it is unavailable then
+4. **Liveliness**: its name, the ecosystem score as a large figure, the chart of the populations, elapsed time (M:SS) and total death count. Its name is the control that folds it down to the name and the score. The history goes on while it is folded
+5. **Populations**: for each archetype its tile art and one bar, on a scale by square root from 0 to 100. The flag marks how many are wanted and carries the number; it is the slider, dragged, or moved by keys one at a time, by ten with Page Up and Page Down, and to the ends with Home and End. The bar is solid up to the number alive, outlined from there to the flag, and dimmer past it. A press elsewhere on the bar brings the flag there. A touch does so as it is lifted or once it has gone 8px along the bar, so that the panel can be scrolled from it. The number wanted is saved after 200ms without a change
+6. **Dev Panel**, folding: the Debug Draw switch, and the VS Code bridge with its build issues where the host and the settings show it. It stands at the bottom of the panel and opens upward, up to half of the panel's height; what it holds then scrolls
+7. **GitHub link**
 
-What is folded and whether the sounds are muted are kept in the browser, for all projects. The mute choice of a person who is signed in is kept under an entry that names them, and leaves the shared one as it is; without one of their own they have the shared one. A sign-in or sign-out takes effect at once. Folder host mode uses the shared one. With nothing kept, the Dev Panel is folded, the rest is unfolded and the sounds are on. An alert stands above the cards when the brains could not be loaded, since Edit Brain is unavailable then.
+Liveliness and Populations scroll where they do not fit. In a low window (less than 560px high) playback and Edit Brains scroll with them.
+
+What is folded and whether the sounds are muted are kept in the browser, for all projects. The mute choice of a person who is signed in is kept under an entry that names them, and leaves the shared one as it is; without one of their own they have the shared one. A sign-in or sign-out takes effect at once. Folder host mode uses the shared one. With nothing kept, the Dev Panel is folded, Liveliness is unfolded and the sounds are on.
 
 The chart shows how many of each archetype were alive over the last 60 seconds of simulation time, one line each in the archetype's color, named at its end by a letter. Its scale runs from 0 to the largest number in the history. The lines are set apart by a line's width, so equal counts do not hide each other. The history is built from the score snapshots the panel is given: it stands still while no simulation time passes and starts over when the time goes back, as it does with another project or a rebuilt world. The chart has a text alternative with the current numbers.
 
@@ -960,11 +959,15 @@ The panel is 20rem wide from `lg` up and 18rem between `md` and `lg`; as a slide
 
 ### Brain Editor Dialog
 
-Opens as a modal overlay when "Edit Brain" is clicked for an archetype. Uses `BrainEditorDialog` from `@wendoo/ui`, configured via `BrainEditorConfig`. The editor displays the full brain program as pages of rules, each rule having When-side (sensors/conditions) and Do-side (actuators/actions) tiles. Users choose tiles from the picker docked at the bottom of the rules (`docs/specs/dial-picker.md`), set parameters, and see each edit at work in the simulation as they make it. The editor closes with a single Close control and asks nothing. Each archetype's undo history lasts until the project closes, and the menu has Undo All Changes. When edits go live, and what reaches the actors, is in `docs/specs/live-brain-editor.md`, "Live edits".
+Opens as a modal overlay from Edit Brains. Uses `BrainEditorDialog` from `@wendoo/ui`, configured via `BrainEditorConfig`. The editor displays the full brain program as pages of rules, each rule having When-side (sensors/conditions) and Do-side (actuators/actions) tiles. Users choose tiles from the picker docked at the bottom of the rules (`docs/specs/dial-picker.md`), set parameters, and see each edit at work in the simulation as they make it. The editor closes with a single Close control and asks nothing.
+
+Its top row has a tab for each archetype, with tile art and name. Changing tab sends a waiting edit live and stops the assistant, whose edits stay; the assistant's panel stays open or closed and shows the conversation about the other brain. A brain with problems has a mark with their number beside its tab, which opens the list of them. The archetype's name stands for its brain's: in the assistant's panel, a saved file and a print. The brain's own name is not shown. The rules are in `docs/specs/live-brain-editor.md`, "Creature tabs".
+
+Each archetype's undo history lasts until the project closes, and the menu has Undo All Changes. When edits go live, and what reaches the actors, is in `docs/specs/live-brain-editor.md`, "Live edits".
 
 ### Score Snapshot Polling
 
-App.tsx polls `scene.getScoreSnapshot()` every 250ms. Uses smart dedup: only triggers React re-render if any rounded display value differs from the previous snapshot (comparing formatted strings for avg lifespan, best life, avg energy per archetype, plus alive counts, deaths, elapsed time, and ecosystem score).
+App.tsx polls `scene.getScoreSnapshot()` every 250ms. Uses smart dedup: only triggers React re-render if a value the dashboard shows differs from the previous snapshot: the alive counts, the deaths, the elapsed time in whole seconds, and the ecosystem score.
 
 ### Theme
 
@@ -1200,7 +1203,7 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 
 **Deliverables**:
 
-- `components/Sidebar.tsx`: complete dashboard with all sections (playback, Liveliness with its chart, archetype cards, Dev Panel, GitHub link). Mobile responsive (slide-in panel, backdrop).
+- `components/Sidebar.tsx`: complete dashboard with all sections (playback, Edit Brains, Liveliness with its chart, Populations, Dev Panel, GitHub link). Mobile responsive (slide-in panel, backdrop).
 - `brain-editor-config.tsx`: BrainEditorConfig builder with data type icons, names, variable factory predicate, Vector2 custom literal type (dual number inputs with validation), getDefaultBrain() loader
 - App.tsx: full layout wiring -- scene ready callback, score polling (250ms + dedup), time speed sync, population count sync (load from the project), brain editor open/close state, mobile sidebar toggle
 - `services/starter-project.ts`: the starter project, its brains for `getDefaultBrain()`, and seeding a folder project from it
@@ -1208,11 +1211,11 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 
 **Verification**:
 
-- Sidebar displays live ecosystem score, per-archetype alive counts, avg lifespan, best life, avg energy
+- Sidebar displays live ecosystem score and, for each archetype, how many are alive and how many are wanted
 - Time slider (0-2x) correctly speeds up/slows down simulation
-- Population sliders change desired counts; actors spawn/despawn to match
+- Population sliders change desired counts; missing actors spawn at once, and a surplus goes down as actors die
 - Population counts persist across page reloads
-- Edit Brain button opens the brain editor dialog for the correct archetype
+- Edit Brains opens the brain editor on the archetype last shown, and the tabs turn it to the others
 - Brain changes in editor are applied to all actors of that archetype immediately
 - Brain changes persist to the project
 - Closing and reopening the editor shows the brain and its undo history as they were left

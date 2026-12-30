@@ -32,10 +32,12 @@ import {
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 import { Input } from "../ui/input";
+import { EditorCloseButton } from "./BrainEditorTopRow";
 import { kHistoryStepAttribute } from "./history-shortcut";
 import { keyboardIsUnheld } from "./page-grid-selection";
 import { kPutAwayAttribute } from "./put-away";
 import { kSidePanelRegionId, sidePanelToggleLabel } from "./side-panel";
+import { ZoomMenuRow, type ZoomMenuRowProps } from "./ZoomMenuRow";
 
 /** Attribute marking the field a name is edited in, valued empty. */
 const kNameFieldAttribute = "data-name-field";
@@ -80,6 +82,11 @@ export interface BrainEditorHeaderProps {
   isSlim: boolean;
   /** The brain being edited, or undefined while none stands. */
   brainDef: BrainDef | undefined;
+  /**
+   * What the host calls the brain. Given, it names the dialog to a screen reader,
+   * and the brain's own name is neither shown nor renamed.
+   */
+  givenBrainName?: string | undefined;
   /** The page shown, or undefined in a brain without pages. */
   pageDef: BrainPageDef | undefined;
   /** The number of the page shown, counting from one. */
@@ -95,6 +102,10 @@ export interface BrainEditorHeaderProps {
   sidePanel?: HeaderSidePanel | undefined;
   /** What the menu holds, in the groups it stands in. */
   actions: readonly (readonly BrainMenuAction[])[];
+  /** The zoom, where it stands in the menu. */
+  zoom?: ZoomMenuRowProps | undefined;
+  /** Closes the editor, where the close button stands at the end of the header. */
+  onClose?: (() => void) | undefined;
   /** Shows the page before or after the one shown. */
   onStepToPage: (pageNumber: number) => void;
   /** Shows a page chosen in the list of pages, as the list closes. */
@@ -159,6 +170,7 @@ function MenuIcon({ children }: { children: ReactNode }) {
 export function BrainEditorHeader({
   isSlim,
   brainDef,
+  givenBrainName,
   pageDef,
   pageNumber,
   pageCount,
@@ -168,6 +180,8 @@ export function BrainEditorHeader({
   docs,
   sidePanel,
   actions,
+  zoom,
+  onClose,
   onStepToPage,
   onChoosePage,
   onPageMenuCloseAutoFocus,
@@ -239,6 +253,9 @@ export function BrainEditorHeader({
       onKeyDown={handleFieldKeyDown}
     />
   );
+
+  const showsBrainName = givenBrainName === undefined;
+  const closeButton = onClose && <EditorCloseButton isSlim={isSlim} onClose={onClose} />;
 
   const undoAndRedo = (["undo", "redo"] as const).map((step) => {
     const Icon = step === "undo" ? Undo : Redo;
@@ -368,18 +385,28 @@ export function BrainEditorHeader({
         collisionPadding={isSlim ? 8 : undefined}
         className={cn("bg-popover border-border text-popover-foreground", isSlim && "w-70")}
       >
+        {zoom && (
+          <>
+            <ZoomMenuRow {...zoom} />
+            <DropdownMenuSeparator className="bg-border" />
+          </>
+        )}
         {isSlim && (
           <>
-            <DropdownMenuItem
-              onClick={() => editNameFromMenu("brain")}
-              disabled={brainDef === undefined}
-              className={kMenuItemClasses}
-            >
-              <NameIcon kind="brain" className="h-8 w-8 shrink-0" />
-              <span className="line-clamp-2 min-w-0 flex-1 font-semibold wrap-anywhere">{names.brain}</span>
-              <span className="shrink-0 pl-2 text-muted-foreground">Rename</span>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator className="bg-border" />
+            {showsBrainName && (
+              <>
+                <DropdownMenuItem
+                  onClick={() => editNameFromMenu("brain")}
+                  disabled={brainDef === undefined}
+                  className={kMenuItemClasses}
+                >
+                  <NameIcon kind="brain" className="h-8 w-8 shrink-0" />
+                  <span className="line-clamp-2 min-w-0 flex-1 font-semibold wrap-anywhere">{names.brain}</span>
+                  <span className="shrink-0 pl-2 text-muted-foreground">Rename</span>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator className="bg-border" />
+              </>
+            )}
             {docsToggle && (
               <>
                 <DropdownMenuItem {...docsToggle} className={kMenuItemClasses}>
@@ -478,6 +505,7 @@ export function BrainEditorHeader({
           {menu}
         </>
       )}
+      {closeButton}
     </div>
   );
 
@@ -485,8 +513,12 @@ export function BrainEditorHeader({
     <div className="flex justify-center items-center gap-3">
       {nameGroup("page")}
       <div className="grow" />
-      {nameGroup("brain")}
-      <div className="grow" />
+      {showsBrainName && (
+        <>
+          {nameGroup("brain")}
+          <div className="grow" />
+        </>
+      )}
       {/* biome-ignore lint/a11y/useSemanticElements: a fieldset would add form semantics to a toolbar */}
       <div className={cn(kToolbarGroupClasses, "mr-2")} role="group" aria-label="Undo, redo, and panel controls">
         {sidePanelButton && (
@@ -533,8 +565,10 @@ export function BrainEditorHeader({
         </Button>
         {menu}
       </div>
+      {closeButton}
     </div>
   );
+  const row = isSlim ? slimRow : toolbar;
 
   return (
     <DialogHeader
@@ -544,7 +578,14 @@ export function BrainEditorHeader({
       <DialogDescription className="sr-only">
         Edit brain pages, rules, and tiles. Use the toolbar to navigate pages, undo/redo, and manage the brain.
       </DialogDescription>
-      <DialogTitle>{isSlim ? slimRow : toolbar}</DialogTitle>
+      {showsBrainName ? (
+        <DialogTitle>{row}</DialogTitle>
+      ) : (
+        <>
+          <DialogTitle className="sr-only">{givenBrainName}</DialogTitle>
+          <div className="text-lg font-semibold leading-none tracking-tight">{row}</div>
+        </>
+      )}
     </DialogHeader>
   );
 }

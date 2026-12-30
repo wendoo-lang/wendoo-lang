@@ -62,10 +62,14 @@ describe("the assistant region opens and takes the keyboard only when it should"
   test("ProjectView.tsx reads the provider in use nowhere but where the editor opens", () => {
     assertOnlyWithin(
       "panelAtEditorOpening",
-      "const handleEditBrain = useCallback(",
-      "[assistant, onPanelStandingChange, store]"
+      "const handleEditBrains = useCallback(",
+      "[assistant, onPanelStandingChange, showCreature, store]"
     );
-    assertOnlyWithin("inUse", "const handleEditBrain = useCallback(", "[assistant, onPanelStandingChange, store]");
+    assertOnlyWithin(
+      "inUse",
+      "const handleEditBrains = useCallback(",
+      "[assistant, onPanelStandingChange, showCreature, store]"
+    );
   });
 
   test("ProjectView.tsx hands the count to the region's tenant", () => {

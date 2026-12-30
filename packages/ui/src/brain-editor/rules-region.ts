@@ -4,6 +4,9 @@
  */
 export const kBrainRulesAttribute = "data-brain-rules";
 
+/** Id of the rules' region. A host's tabs that choose the brain to edit name it as what they control. */
+export const kBrainRulesRegionId = "brain-editor-rules";
+
 /**
  * Attribute the rules' region carries while the side panel stands in its place,
  * valued empty. The rules are then laid out as ever, so they scroll and keep

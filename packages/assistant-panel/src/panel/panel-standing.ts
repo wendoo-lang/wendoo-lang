@@ -67,3 +67,14 @@ export function panelSetByPerson(
 export function panelAtBrainChange(standing: AssistantPanelStanding): AssistantPanelStanding {
   return standing.opensByPerson === undefined ? standing : { ...standing, opensByPerson: undefined, opensByTouch: 0 };
 }
+
+/**
+ * The standing as the open editor turns from the brain `from` names to the one
+ * `to` names, which leaves the panel open or closed as it is: the one turned to
+ * takes over how the person left it for the other.
+ */
+export function panelAtBrainTurn(standing: AssistantPanelStanding, from: string, to: string): AssistantPanelStanding {
+  const { [to]: _, ...others } = standing.leftByBrain;
+  const left = standing.leftByBrain[from];
+  return { ...standing, leftByBrain: left === undefined ? others : { ...others, [to]: left } };
+}

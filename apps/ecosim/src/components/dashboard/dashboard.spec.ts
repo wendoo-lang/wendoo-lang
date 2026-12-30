@@ -7,26 +7,37 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { Children, type FunctionComponent, isValidElement, type ReactElement, type ReactNode } from "react";
+import type { Archetype } from "@/brain/actor";
 import type { ArchetypeScore } from "@/brain/score";
 import type { SoundBlock } from "@/game/sound-output";
-import { ArchetypeCard, type ArchetypeCardProps } from "./ArchetypeCard";
 import { DevPanel } from "./DevPanel";
+import { EditBrainsSection } from "./EditBrainsSection";
 import { formatTime } from "./format-time";
 import { LivelinessSection } from "./LivelinessSection";
 import { PlaybackSection } from "./PlaybackSection";
+import { type FlagHold, PopulationsSection } from "./PopulationsSection";
+import { countAfterKey, countAt, shareOf } from "./population-scale";
 
 interface ControlProps {
   onClick?: () => void;
   onValueChange?: (value: number[]) => void;
   onCheckedChange?: (checked: boolean) => void;
-  onPointerDown?: () => void;
+  onPointerDown?: (event?: unknown) => void;
+  onPointerMove?: (event: unknown) => void;
+  onPointerUp?: (event: unknown) => void;
+  onPointerCancel?: () => void;
   onKeyDown?: (event: { key: string; repeat: boolean; preventDefault(): void }) => void;
-  checked?: boolean;
-  isNudged?: boolean;
-  htmlFor?: string;
   value?: number[];
   disabled?: boolean;
+  id?: string;
+  role?: string;
+  style?: { width?: string; left?: string };
+  "aria-describedby"?: string;
   "aria-expanded"?: boolean;
+  "aria-valuemax"?: number;
+  "aria-valuenow"?: number;
+  "data-nudged"?: boolean;
+  "data-state"?: string;
   "data-testid"?: string;
   children?: ReactNode;
 }
@@ -50,6 +61,8 @@ function only(node: ReactNode, matches: (props: ControlProps) => boolean): Contr
 }
 
 const slider = (node: ReactNode) => only(node, ({ onValueChange }) => onValueChange !== undefined);
+const byTestId = (node: ReactNode, testId: string) => only(node, (props) => props["data-testid"] === testId);
+const draws = (node: ReactNode, testId: string) => drawn(node).some((props) => props["data-testid"] === testId);
 const foldButton = (node: ReactNode) => only(node, (props) => props["aria-expanded"] !== undefined);
 
 describe("playback", () => {
@@ -74,20 +87,15 @@ describe("playback", () => {
   test("the button pauses a running simulation and resumes a paused one", () => {
     const asked: unknown[] = [];
     for (const isPlaying of [true, false]) {
-      only(playback(isPlaying, asked), (props) => props["data-testid"] === "play-toggle").onClick?.();
+      byTestId(playback(isPlaying, asked), "play-toggle").onClick?.();
     }
     assert.deepEqual(asked, [false, true]);
   });
 
-  const soundSwitch = (node: ReactNode) => only(node, ({ onCheckedChange }) => onCheckedChange !== undefined);
+  const soundButton = (node: ReactNode) => byTestId(node, "sound-toggle");
+  const click = (node: ReactNode) => soundButton(node).onClick?.();
 
-  /** Click the switch as Radix does: it asks for the opposite of what it shows at that moment. */
-  const click = (node: ReactNode) => {
-    const { checked, onCheckedChange } = soundSwitch(node);
-    onCheckedChange?.(!checked);
-  };
-
-  test("the sound switch mutes sounds that are on and turns muted ones on", () => {
+  test("the speaker button mutes sounds that are on and turns muted ones on", () => {
     const asked: unknown[] = [];
     for (const soundsMuted of [false, true]) click(playback(true, asked, soundsMuted));
     assert.deepEqual(asked, [
@@ -96,7 +104,7 @@ describe("playback", () => {
     ]);
   });
 
-  test("the sound switch is on only while the sounds are neither muted nor blocked", () => {
+  test("the speaker button is on only while the sounds are neither muted nor blocked", () => {
     for (const [soundsMuted, soundBlock, isOn] of [
       [false, "none", true],
       [true, "none", false],
@@ -105,19 +113,17 @@ describe("playback", () => {
       [true, "blocked", false],
     ] as const) {
       assert.equal(
-        soundSwitch(playback(true, [], soundsMuted, soundBlock)).checked,
-        isOn,
+        soundButton(playback(true, [], soundsMuted, soundBlock))["data-state"],
+        isOn ? "on" : "off",
         `${soundsMuted} ${soundBlock}`
       );
     }
   });
 
   const pressStarts: Record<string, (node: ReactNode) => void> = {
-    "the switch, by pointer": (node) => soundSwitch(node).onPointerDown?.(),
-    "its label, by pointer": (node) => only(node, ({ htmlFor }) => htmlFor === "sound-toggle").onPointerDown?.(),
-    "the switch, by Space": (node) => soundSwitch(node).onKeyDown?.({ key: " ", repeat: false, preventDefault() {} }),
-    "the switch, by Enter": (node) =>
-      soundSwitch(node).onKeyDown?.({ key: "Enter", repeat: false, preventDefault() {} }),
+    "by pointer": (node) => soundButton(node).onPointerDown?.(),
+    "by Space": (node) => soundButton(node).onKeyDown?.({ key: " ", repeat: false, preventDefault() {} }),
+    "by Enter": (node) => soundButton(node).onKeyDown?.({ key: "Enter", repeat: false, preventDefault() {} }),
   };
   for (const [name, startPress] of Object.entries(pressStarts)) {
     test(`a press that finds the sound blocked never mutes it: ${name}`, () => {
@@ -139,8 +145,8 @@ describe("playback", () => {
     });
   }
 
-  test("Enter held down on the sound switch is one press", () => {
-    const { onKeyDown } = soundSwitch(playback(true, []));
+  test("Enter held down on the speaker button is one press", () => {
+    const { onKeyDown } = soundButton(playback(true, []));
     const isClickPrevented = (repeat: boolean) => {
       let isPrevented = false;
       onKeyDown?.({ key: "Enter", repeat, preventDefault: () => (isPrevented = true) });
@@ -149,15 +155,15 @@ describe("playback", () => {
     assert.deepEqual([isClickPrevented(false), isClickPrevented(true)], [false, true]);
   });
 
-  test("the sound row is nudged once a sound was missed for the block, and never while muted", () => {
+  test("the speaker button is nudged once a sound was missed for the block, and never while muted", () => {
     for (const [soundsMuted, soundBlock, isNudged] of [
       [false, "none", false],
       [false, "blocked", false],
       [false, "missed", true],
       [true, "missed", false],
     ] as const) {
-      const row = only(playback(true, [], soundsMuted, soundBlock), (props) => props.isNudged !== undefined);
-      assert.equal(row.isNudged, isNudged, `${soundsMuted} ${soundBlock}`);
+      const button = soundButton(playback(true, [], soundsMuted, soundBlock));
+      assert.equal(button["data-nudged"] ?? false, isNudged, `${soundsMuted} ${soundBlock}`);
     }
   });
 
@@ -180,9 +186,8 @@ describe("Liveliness", () => {
         isFolded,
         onToggleFolded: () => asked.push("fold"),
       });
-      const shows = (testId: string) => drawn(section).some((props) => props["data-testid"] === testId);
-      assert.ok(shows("liveliness-score"));
-      assert.equal(shows("liveliness-details"), !isFolded);
+      assert.ok(draws(section, "liveliness-score"));
+      assert.equal(draws(section, "liveliness-details"), !isFolded);
       const button = foldButton(section);
       assert.equal(button["aria-expanded"], !isFolded);
       button.onClick?.();
@@ -191,84 +196,201 @@ describe("Liveliness", () => {
   });
 });
 
-describe("the card of an archetype", () => {
-  const score: ArchetypeScore = {
-    aliveCount: 100,
-    deaths: 3,
-    totalLifespan: 0,
-    longestLife: 0,
-    totalSurvivalTime: 0,
-    totalEnergy: 0,
-    avgLifespan: 0,
-  };
-
-  /** The card with `props` over an unfolded one whose brain has no problems. */
-  function card(props: Partial<ArchetypeCardProps>, asked: unknown[] = []): ReactNode {
-    return ArchetypeCard({
-      archetype: "herbivore",
-      score,
-      population: 14,
-      onPopulationChange: (population) => asked.push(["population", population]),
-      isFolded: false,
-      onToggleFolded: () => asked.push("fold"),
-      diagnostics: [],
-      isDiagnosticsExpanded: false,
-      onToggleDiagnostics: () => asked.push("problems"),
-      canEditBrain: true,
-      onEditBrain: () => asked.push("edit"),
-      ...props,
+describe("Edit Brains", () => {
+  const editBrains = (props: { problemCount?: number; canEdit?: boolean; failed?: boolean }, asked: unknown[] = []) =>
+    EditBrainsSection({
+      problemCount: props.problemCount ?? 0,
+      canEdit: props.canEdit ?? true,
+      loadFailure: props.failed ? { message: "message" } : undefined,
+      onEdit: () => asked.push("edit"),
     });
-  }
 
-  const editButton = (node: ReactNode) => only(node, ({ disabled }) => disabled !== undefined);
-  const draws = (node: ReactNode, testId: string) => drawn(node).some((props) => props["data-testid"] === testId);
-  const diagnostics = [{ code: 1008, location: "Page 1/Rule 1", message: "message" }];
-
-  test("the slider stands at the population and sets it", () => {
+  test("asks for the editor, and cannot while brains cannot be opened", () => {
     const asked: unknown[] = [];
-    const { value, onValueChange } = slider(card({}, asked));
-    assert.deepEqual(value, [14]);
-    onValueChange?.([100]);
-    assert.deepEqual(asked, [["population", 100]]);
-  });
-
-  test("the fold control says whether the card is unfolded, and asks for the other", () => {
-    const asked: unknown[] = [];
-    for (const isFolded of [false, true]) {
-      const button = foldButton(card({ isFolded }, asked));
-      assert.equal(button["aria-expanded"], !isFolded);
-      button.onClick?.();
-    }
-    assert.deepEqual(asked, ["fold", "fold"]);
-  });
-
-  test("a folded card keeps the count, the problems and the way into the brain, without the slider", () => {
-    const asked: unknown[] = [];
-    const folded = card({ isFolded: true, diagnostics }, asked);
-    assert.ok(draws(folded, "alive-count"));
-    assert.ok(draws(folded, "brain-error-badge"));
-    assert.ok(!drawn(folded).some(({ onValueChange }) => onValueChange));
-    editButton(folded).onClick?.();
+    const button = byTestId(editBrains({}, asked), "edit-brains");
+    assert.equal(button.disabled, false);
+    button.onClick?.();
     assert.deepEqual(asked, ["edit"]);
+    assert.equal(byTestId(editBrains({ canEdit: false }), "edit-brains").disabled, true);
   });
 
-  test("the brain cannot be opened while it is not ready", () => {
-    assert.equal(editButton(card({ canEditBrain: false })).disabled, true);
-    assert.equal(editButton(card({ canEditBrain: true })).disabled, false);
+  test("has a mark with the number of problems, and none without any", () => {
+    assert.equal(byTestId(editBrains({ problemCount: 3 }), "problem-mark").children, 3);
+    assert.ok(!draws(editBrains({}), "problem-mark"));
   });
 
-  test("the problems are listed when their badge is expanded, and there is no badge without any", () => {
+  test("stands over a notice only where the brains failed to load", () => {
+    assert.ok(draws(editBrains({ canEdit: false, failed: true }), "brain-load-failure"));
+    assert.ok(!draws(editBrains({ canEdit: false }), "brain-load-failure"));
+  });
+});
+
+/**
+ * The scale is by square root over 0 to 100, so 25 stands at half of it and 1 at a
+ * tenth. The bar in these cases is 200 px long and begins at 50, which puts the
+ * flag of 25 at 150.
+ */
+describe("the populations", () => {
+  const score = (aliveCount: number): ArchetypeScore => ({
+    aliveCount,
+    deaths: 0,
+    totalLifespan: 0,
+    totalSurvivalTime: 0,
+    avgLifespan: 0,
+  });
+
+  /** The card with this many herbivores wanted and alive, and one of each other kind. */
+  const populations = (
+    wanted: number,
+    alive: number,
+    asked: unknown[] = [],
+    holdRef: { current: FlagHold | undefined } = { current: undefined }
+  ) =>
+    PopulationsSection({
+      snapshot: { carnivore: score(1), herbivore: score(alive), plant: score(1), ecosystemScore: 0, elapsed: 1 },
+      wanted: { carnivore: 1, herbivore: wanted, plant: 1 },
+      onWantedChange: (archetype: Archetype, count: number) => asked.push([archetype, count]),
+      holdRef,
+    });
+  const herbivoreBar = (node: ReactNode) => byTestId(node, "herbivore-population");
+  const widthOf = (bar: ReactNode, part: string) =>
+    draws(bar, part) ? Number.parseFloat(byTestId(bar, part).style?.width ?? "") : undefined;
+
+  test("a bar is solid up to the number alive, outlined on to the flag, and dimmer past it", () => {
+    for (const [wanted, alive, solid, missing, surplus] of [
+      [25, 4, 20, 50, undefined],
+      [25, 25, 50, undefined, undefined],
+      [4, 25, 20, undefined, 50],
+      [0, 0, 0, undefined, undefined],
+      [0, 25, 0, undefined, 50],
+      [100, 0, 0, 100, undefined],
+    ]) {
+      const bar = herbivoreBar(populations(wanted as number, alive as number)).children;
+      assert.deepEqual(
+        [widthOf(bar, "alive"), widthOf(bar, "missing"), widthOf(bar, "surplus")],
+        [solid, missing, surplus],
+        `${wanted} wanted, ${alive} alive`
+      );
+      const flag = only(bar, ({ role }) => role === "slider");
+      assert.equal(Number.parseFloat(flag.style?.left ?? ""), missing ?? solid, "the flag stands at the number wanted");
+    }
+  });
+
+  test("the slider tells both numbers", () => {
+    const bar = herbivoreBar(populations(25, 4)).children;
+    const flag = only(bar, ({ role }) => role === "slider");
+    assert.equal(flag["aria-valuenow"], 25);
+    assert.equal(flag["aria-valuemax"], 100);
+    const alive = only(bar, ({ id }) => id !== undefined && id === flag["aria-describedby"]);
+    assert.ok([alive.children].flat().includes(4));
+  });
+
+  test("its keys set the number wanted, as those of a slider do", () => {
+    for (const [key, from, to] of [
+      ["ArrowRight", 25, 26],
+      ["ArrowUp", 25, 26],
+      ["ArrowLeft", 25, 24],
+      ["ArrowDown", 25, 24],
+      ["PageUp", 25, 35],
+      ["PageDown", 25, 15],
+      ["Home", 25, 0],
+      ["End", 25, 100],
+      ["ArrowRight", 100, 100],
+      ["PageUp", 95, 100],
+      ["ArrowLeft", 0, 0],
+      ["PageDown", 5, 0],
+      ["Tab", 25, undefined],
+    ] as const) {
+      assert.equal(countAfterKey(key, from), to, `${key} at ${from}`);
+    }
+
     const asked: unknown[] = [];
-    const closed = card({ diagnostics }, asked);
-    assert.ok(!draws(closed, "brain-diagnostics"));
-    only(closed, (props) => props["data-testid"] === "brain-error-badge").onClick?.();
-    assert.deepEqual(asked, ["problems"]);
-    assert.ok(draws(card({ diagnostics, isDiagnosticsExpanded: true }), "brain-diagnostics"));
-    assert.ok(!draws(card({}), "brain-error-badge"));
+    const flag = only(herbivoreBar(populations(25, 4, asked)).children, ({ role }) => role === "slider");
+    flag.onKeyDown?.({ key: "ArrowRight", repeat: false, preventDefault() {} });
+    flag.onKeyDown?.({ key: "Tab", repeat: false, preventDefault: () => assert.fail("Tab leaves the slider") });
+    assert.deepEqual(asked, [["herbivore", 26]]);
   });
 
-  test("a card is drawn before the world has given any scores", () => {
-    assert.ok(draws(card({ score: undefined }), "alive-count"));
+  test("the scale gives every number a place of its own, and takes one past its ends to the end", () => {
+    for (let count = 0; count <= 100; count++) assert.equal(countAt(shareOf(count)), count);
+    assert.deepEqual([shareOf(25), shareOf(100), shareOf(130), countAt(-0.2), countAt(1.2)], [0.5, 1, 1, 0, 100]);
+  });
+
+  /** A pointer event on the bar, `x` px from the left of the page. */
+  const at = (x: number, pointerType = "mouse") => ({
+    button: 0,
+    clientX: x,
+    pointerId: 1,
+    pointerType,
+    preventDefault() {},
+    currentTarget: {
+      getBoundingClientRect: () => ({ left: 50, width: 200 }),
+      querySelector: () => null,
+      setPointerCapture() {},
+    },
+  });
+
+  test("a flag taken hold of beside its middle does not jump, and is dragged from there", () => {
+    const asked: unknown[] = [];
+    const ref = { current: undefined };
+    const { onPointerDown, onPointerMove, onPointerUp } = herbivoreBar(populations(25, 4, asked, ref));
+    onPointerMove?.(at(200));
+    assert.deepEqual(asked, [], "a pointer that is not down drags nothing");
+    onPointerDown?.(at(160));
+    onPointerMove?.(at(160));
+    assert.deepEqual(asked, []);
+    // 10 px beside the flag, so 180 brings it to 170: 0.6 of the scale.
+    onPointerMove?.(at(180));
+    onPointerMove?.(at(900));
+    onPointerUp?.(at(180));
+    onPointerMove?.(at(100));
+    assert.deepEqual(asked, [
+      ["herbivore", 36],
+      ["herbivore", 100],
+      ["herbivore", 36],
+    ]);
+  });
+
+  test("a press elsewhere on the bar brings the flag there", () => {
+    const asked: unknown[] = [];
+    herbivoreBar(populations(25, 4, asked)).onPointerDown?.(at(90));
+    assert.deepEqual(asked, [["herbivore", 4]]);
+  });
+
+  // The browser takes a touch that scrolls the panel away with a cancel, after a move or two.
+  test("a touch elsewhere on the bar brings the flag there once lifted, and not where it scrolls", () => {
+    for (const isScroll of [false, true]) {
+      const asked: unknown[] = [];
+      const bar = herbivoreBar(populations(25, 4, asked));
+      bar.onPointerDown?.(at(90, "touch"));
+      bar.onPointerMove?.(at(93, "touch"));
+      assert.deepEqual(asked, []);
+      if (isScroll) bar.onPointerCancel?.();
+      bar.onPointerUp?.(at(90, "touch"));
+      assert.deepEqual(asked, isScroll ? [] : [["herbivore", 4]]);
+    }
+  });
+
+  test("a touch that goes along the bar takes the flag with it", () => {
+    const asked: unknown[] = [];
+    const bar = herbivoreBar(populations(25, 4, asked));
+    bar.onPointerDown?.(at(80, "touch"));
+    bar.onPointerMove?.(at(110, "touch"));
+    bar.onPointerMove?.(at(90, "touch"));
+    assert.deepEqual(asked, [
+      ["herbivore", 9],
+      ["herbivore", 4],
+    ]);
+  });
+
+  test("are drawn before the world has given any scores", () => {
+    const card = PopulationsSection({
+      snapshot: null,
+      wanted: { carnivore: 2, herbivore: 5, plant: 5 },
+      onWantedChange: () => {},
+      holdRef: { current: undefined },
+    });
+    assert.equal(drawn(card).filter(({ role }) => role === "slider").length, 3);
   });
 });
 

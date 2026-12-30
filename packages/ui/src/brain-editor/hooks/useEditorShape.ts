@@ -30,6 +30,27 @@ export interface EditorShape {
  */
 const kFullToolbarWidth = { fine: 916, coarse: 1024 } as const;
 
+/** How much less is enough without the brain's name, which leaves the page's name some of its room. */
+const kBrainNameWidth = 200;
+
+/** What the close button at the end of the toolbar adds, the gap before it included. */
+const kCloseButtonWidth = { fine: 52, coarse: 56 } as const;
+
+/** What the full toolbar holds in an editor whose host changes it. */
+export interface ToolbarContent {
+  readonly withoutBrainName: boolean;
+  readonly withCloseButton: boolean;
+}
+
+/** The least width of the dialog that the full toolbar stands in with `content`, in CSS pixels. */
+export function fullToolbarWidth(pointer: "fine" | "coarse", content: ToolbarContent): number {
+  return (
+    kFullToolbarWidth[pointer] -
+    (content.withoutBrainName ? kBrainNameWidth : 0) +
+    (content.withCloseButton ? kCloseButtonWidth[pointer] : 0)
+  );
+}
+
 const kLowQuery = "(height < 560px)";
 const kNarrowQuery = "(width < 40rem)";
 const kCoarseQuery = "(pointer: coarse)";
@@ -68,9 +89,10 @@ function readSidePanelPlace(): SidePanelPlace {
 /**
  * The shape for the window and for the width of `dialog`, the editor's dialog
  * content, or null while none stands. Neither depends on the shape: `dialog`
- * takes its width from the window and the documentation panel alone.
+ * takes its width from the window and the documentation panel alone. `toolbar` says
+ * what the full toolbar would hold.
  */
-export function useEditorShape(dialog: HTMLElement | null): EditorShape {
+export function useEditorShape(dialog: HTMLElement | null, toolbar: ToolbarContent): EditorShape {
   const window = useSyncExternalStore<EditorWindow>(subscribe, readWindow, () => "roomy");
   const pointer = useSyncExternalStore(subscribe, readPointer, () => "fine" as const);
   const sidePanelPlace = useSyncExternalStore<SidePanelPlace>(subscribe, readSidePanelPlace, () => "beside");
@@ -83,5 +105,5 @@ export function useEditorShape(dialog: HTMLElement | null): EditorShape {
     observer.observe(dialog);
     return () => observer.disconnect();
   }, [dialog]);
-  return { window, isSlim: window !== "roomy" || width < kFullToolbarWidth[pointer], sidePanelPlace };
+  return { window, isSlim: window !== "roomy" || width < fullToolbarWidth(pointer, toolbar), sidePanelPlace };
 }

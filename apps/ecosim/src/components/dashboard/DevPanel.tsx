@@ -11,11 +11,14 @@ interface DevPanelProps {
   children?: ReactNode;
 }
 
-/** The folding section at the end of the dashboard, for people who make tiles. */
+/**
+ * The folding section at the bottom of the dashboard, for people who make tiles.
+ * Its heading stays in sight while what it holds scrolls.
+ */
 export function DevPanel({ isFolded, onToggleFolded, debugEnabled, onToggleDebug, children }: DevPanelProps) {
   return (
-    <section aria-labelledby="dev-panel-heading" className="rounded-2xl bg-panel">
-      <h2 id="dev-panel-heading">
+    <section aria-labelledby="dev-panel-heading" className="flex min-h-11 flex-col rounded-2xl bg-panel">
+      <h2 id="dev-panel-heading" className="shrink-0">
         <button
           type="button"
           onClick={onToggleFolded}
@@ -27,7 +30,7 @@ export function DevPanel({ isFolded, onToggleFolded, debugEnabled, onToggleDebug
         </button>
       </h2>
       {!isFolded && (
-        <div className="space-y-1 px-3.5 pb-3">
+        <div className="min-h-0 space-y-1 overflow-y-auto px-3.5 pb-3">
           <SwitchRow id="debug-toggle" label="Debug Draw" checked={debugEnabled} onCheckedChange={onToggleDebug} />
           {children}
         </div>

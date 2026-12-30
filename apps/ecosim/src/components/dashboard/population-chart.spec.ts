@@ -15,9 +15,7 @@ function score(aliveCount: number): ArchetypeScore {
     aliveCount,
     deaths: 0,
     totalLifespan: 0,
-    longestLife: 0,
     totalSurvivalTime: 0,
-    totalEnergy: 0,
     avgLifespan: 0,
   };
 }

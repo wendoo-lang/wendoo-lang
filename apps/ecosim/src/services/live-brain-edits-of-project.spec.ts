@@ -111,11 +111,30 @@ describe("an edit that waits", () => {
 
   it("is saved as the page goes hidden, and reported once stored", async () => {
     rename(plant, "Mine");
-    assert.deepEqual(events, []);
+    assert.deepEqual(events, ["brain.edit plant"]);
     await store.flushPendingSaves();
 
     assert.equal(await storedName(id), "Mine");
-    assert.deepEqual(events, ["brain.submit plant"]);
+    assert.deepEqual(events, ["brain.edit plant", "brain.submit plant"]);
+  });
+});
+
+describe("the creature the editor opens on", () => {
+  it("is the herbivore in a project whose brains it has not shown", () => {
+    assert.equal(store.getLastShownBrain(), "herbivore");
+  });
+
+  it("is the one it last showed in the project that is open, after leaving it too", async () => {
+    store.showBrain("carnivore");
+    store.showBrain("plant");
+    store.brainEdits.close();
+    assert.equal(store.getLastShownBrain(), "plant");
+
+    await store.createProject();
+    assert.equal(store.getLastShownBrain(), "herbivore");
+    store.showBrain("carnivore");
+    await store.switchProject(id);
+    assert.equal(store.getLastShownBrain(), "plant");
   });
 });
 

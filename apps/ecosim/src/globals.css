@@ -144,9 +144,9 @@
   --color-canvas: #2d3561;
   /* The backdrop darkened, for text that stands over the simulation's ground. */
   --color-canvas-shade: #232b55;
-  /* Solid button on a dashboard card. Its foreground ink reaches 4.5:1 on both. */
-  --color-panel-action: oklch(46% 0.13 264);
-  --color-panel-action-hover: oklch(52% 0.13 264);
+  /* The dashboard's main button. --color-primary-foreground reaches 4.5:1 on both. */
+  --color-panel-action: oklch(55% 0.15 258);
+  --color-panel-action-hover: oklch(50% 0.15 258);
   /* The kinds' own hues, bright enough for lines and letters on a panel. */
   --color-kind-carnivore: #ff6b74;
   --color-kind-herbivore: #f4a261;

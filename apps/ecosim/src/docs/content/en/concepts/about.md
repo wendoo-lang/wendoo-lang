@@ -28,10 +28,10 @@ This is a small world to play with. **Carnivores**, **herbivores** and **plants*
 ## Try It
 
 1. **Watch** the world for a moment.
-2. **Change a brain.** Select **Edit Brain** on a card, and add or change a rule. Every creature of that kind takes up each change as you make it.
+2. **Change a brain.** Select **Edit Brains**, choose a creature at the top of the editor, and add or change a rule. Every creature of that kind takes up each change as you make it.
    - To add a tile, select a **+** in the rule and choose a tile from the dial at the bottom.
    - Select a tile to replace or delete it. Select a rule's number to move or delete the rule.
-3. **Change the world.** Move a **Population** slider, or drag creatures and obstacles around.
+3. **Change the world.** Under **Populations**, drag a number to have more or fewer of a creature, or drag creatures and obstacles around.
 
 Need an idea? Make the plants tell jokes, have the herbivores follow each other, or let the carnivores be afraid of plants. You can also open a brain and ask the AI assistant.
 
@@ -47,9 +47,9 @@ A creature that gets hungry shows a small gauge under it. One that runs out of e
 
 ## Beside the World
 
-- **Time Scale** slows the world down or speeds it up.
+- **The slider beside the play button** slows the world down or speeds it up.
 - **Liveliness** rises when carnivores and herbivores both live long.
-- **The cards** show how each kind is doing.
+- **Populations** shows how many of each kind are alive, and how many you want.
 - **Dev Panel** has tools for a closer look, and the connection to VS Code.
 
 ## See Also

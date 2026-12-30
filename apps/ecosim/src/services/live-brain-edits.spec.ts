@@ -51,7 +51,7 @@ function newStand() {
   const cached: Partial<Record<string, BrainDef>> = { herbivore: brainOf("Herbivore"), plant: brainOf("Plant") };
   const saved: string[] = [];
   const live: string[] = [];
-  const firstStored: Archetype[] = [];
+  const told: string[] = [];
   let save = () => {};
   let unload = (_: ProjectChangeReason) => {};
   const edits = createLiveBrainEdits(
@@ -70,7 +70,10 @@ function newStand() {
         return () => {};
       },
     },
-    (archetype) => firstStored.push(archetype)
+    {
+      onFirstShown: (archetype) => told.push(`shown ${archetype}`),
+      onFirstStored: (archetype) => told.push(`stored ${archetype}`),
+    }
   );
   edits.setRunner((archetype, brain) => live.push(`${archetype} ${brain.name()}`));
   const turns = new WrittenTurns();
@@ -79,7 +82,7 @@ function newStand() {
     cached,
     saved,
     live,
-    firstStored,
+    told,
     edits,
     turns,
     saveProject: () => save(),
@@ -126,7 +129,7 @@ describe("an edit that waits", () => {
     });
   }
 
-  it("goes live after 700 ms, and is told of once stored", async () => {
+  it("goes live after 700 ms, and is told of once stored, as its brain was once shown", async () => {
     rename(herbivore, "One");
     mock.timers.tick(699);
     assertHanded([]);
@@ -134,7 +137,7 @@ describe("an edit that waits", () => {
     mock.timers.tick(1);
     assertHanded(["herbivore One"]);
     await stand.edits.flush();
-    assert.deepEqual(stand.firstStored, ["herbivore"]);
+    assert.deepEqual(stand.told, ["shown herbivore", "stored herbivore"]);
   });
 });
 

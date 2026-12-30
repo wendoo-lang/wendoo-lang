@@ -1,22 +1,17 @@
-import { CircleAlert } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Archetype } from "@/brain/actor";
+import { ARCHETYPE_NAMES } from "@/brain/archetypes";
 import type { BrainLoadFailure } from "@/brain/brain-load-failure";
 import type { ScoreSnapshot } from "@/brain/score";
 import { AppControls } from "@/components/AppControls";
-import { toggledBrainKey } from "@/components/BrainDiagnostics";
-import { ArchetypeCard } from "@/components/dashboard/ArchetypeCard";
 import { DevPanel } from "@/components/dashboard/DevPanel";
+import { EditBrainsSection } from "@/components/dashboard/EditBrainsSection";
 import { LivelinessSection } from "@/components/dashboard/LivelinessSection";
 import { PlaybackSection } from "@/components/dashboard/PlaybackSection";
+import { type FlagHold, PopulationsSection } from "@/components/dashboard/PopulationsSection";
 import { EMPTY_HISTORY, withSnapshot } from "@/components/dashboard/population-chart";
 import { VsCodeBridgeControls } from "@/components/dashboard/VsCodeBridgeControls";
 import { useEcosimEnvironment } from "@/contexts/ecosim-environment";
-
-/** A section whose folding is kept with the store's `updateCollapsedSections`. */
-type CollapsibleSection = Archetype | "liveliness";
-
-const ARCHETYPES_LIST: Archetype[] = ["carnivore", "herbivore", "plant"];
 
 export interface SidebarProps {
   snapshot: ScoreSnapshot | null;
@@ -24,14 +19,13 @@ export interface SidebarProps {
   onTimeSpeedChange: (speed: number) => void;
   isPlaying: boolean;
   onTogglePlay: (playing: boolean) => void;
-  onEditBrain: (archetype: Archetype) => void;
+  onEditBrains: () => void;
   /** Whether a brain editor is open, over which nobody signs in or out from here. */
   isBrainEditorOpen: boolean;
   /**
-   * Whether an archetype's brain can be resolved right now. False until the
-   * simulation has finished starting up, after a brain load has failed, and
-   * while a project switch reloads the brains; the brain edit controls stay
-   * disabled while it is false.
+   * Whether the brains can be opened right now. False until the simulation has
+   * finished starting up, after a brain load has failed, and while a project
+   * switch reloads the brains; Edit Brains stays disabled while it is false.
    */
   brainsReady: boolean;
   /**
@@ -49,9 +43,10 @@ export interface SidebarProps {
 }
 
 /**
- * The dashboard beside the simulation: playback, the Liveliness score, a card
- * for each archetype and the Dev Panel. Below the `md` breakpoint it slides in
- * over the simulation.
+ * The dashboard beside the simulation: playback, Edit Brains, the Liveliness
+ * score, the populations and the Dev Panel. The cards between Edit Brains and the
+ * Dev Panel scroll where they do not fit, and in a low window playback and Edit
+ * Brains with them. Below the `md` breakpoint it slides in over the simulation.
  */
 export function Sidebar({
   snapshot,
@@ -59,7 +54,7 @@ export function Sidebar({
   onTimeSpeedChange,
   isPlaying,
   onTogglePlay,
-  onEditBrain,
+  onEditBrains,
   isBrainEditorOpen,
   brainsReady,
   brainLoadFailure,
@@ -72,10 +67,13 @@ export function Sidebar({
   const store = useEcosimEnvironment();
   const { chrome } = store;
   const [desiredCounts, setDesiredCounts] = useState<Record<Archetype, number>>(() => store.getDesiredCounts());
-  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>(() =>
-    store.getCollapsedSections()
-  );
-  const [expandedDiagnostics, setExpandedDiagnostics] = useState<ReadonlySet<string>>(new Set());
+  const [livelinessCollapsed, setLivelinessCollapsed] = useState(() => store.getLivelinessCollapsed());
+  const toggleLivelinessCollapsed = () =>
+    setLivelinessCollapsed((previous) => {
+      const next = !previous;
+      store.updateLivelinessCollapsed(next);
+      return next;
+    });
   const [devPanelCollapsed, setDevPanelCollapsed] = useState(() => store.getDevPanelCollapsed());
   const toggleDevPanelCollapsed = () =>
     setDevPanelCollapsed((previous) => {
@@ -86,6 +84,7 @@ export function Sidebar({
   const soundsMuted = useSyncExternalStore(store.subscribeToSoundsMuted, store.getSoundsMuted);
   const soundBlock = useSyncExternalStore(store.subscribeToSoundBlock, store.getSoundBlock);
   const wasSoundOnRef = useRef<boolean | undefined>(undefined);
+  const populationHoldRef = useRef<FlagHold | undefined>(undefined);
   useSyncExternalStore(store.subscribeToBrainDiagnostics, store.getBrainDiagnosticsRevision);
   const bridgeEnabled = useSyncExternalStore(
     store.subscribeToUiPreferences,
@@ -118,12 +117,7 @@ export function Sidebar({
     onDesiredCountChange(archetype, count);
   };
 
-  const toggleFolded = (section: CollapsibleSection) =>
-    setCollapsedSections((previous) => {
-      const next = { ...previous, [section]: !previous[section] };
-      store.updateCollapsedSections(next);
-      return next;
-    });
+  const problemCount = ARCHETYPE_NAMES.reduce((sum, archetype) => sum + store.getBrainDiagnostics(archetype).length, 0);
 
   return (
     <aside
@@ -136,7 +130,7 @@ export function Sidebar({
         <AppControls isProfileDisabled={isBrainEditorOpen} />
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2 [&>*]:shrink-0">
+      <div className="flex min-h-0 flex-1 flex-col gap-2 px-2 low:overflow-y-auto">
         <PlaybackSection
           isPlaying={isPlaying}
           onTogglePlay={onTogglePlay}
@@ -147,56 +141,32 @@ export function Sidebar({
           timeSpeed={timeSpeed}
           onTimeSpeedChange={onTimeSpeedChange}
         />
-        <LivelinessSection
-          snapshot={snapshot}
-          history={currentHistory}
-          isFolded={collapsedSections.liveliness ?? false}
-          onToggleFolded={() => toggleFolded("liveliness")}
+        <EditBrainsSection
+          problemCount={problemCount}
+          canEdit={brainsReady}
+          loadFailure={brainLoadFailure}
+          onEdit={() => {
+            onEditBrains();
+            onClose?.();
+          }}
         />
+        <div className="flex min-h-0 flex-col gap-2 overflow-y-auto low:shrink-0 low:overflow-visible [&>*]:shrink-0">
+          <LivelinessSection
+            snapshot={snapshot}
+            history={currentHistory}
+            isFolded={livelinessCollapsed}
+            onToggleFolded={toggleLivelinessCollapsed}
+          />
+          <PopulationsSection
+            snapshot={snapshot}
+            wanted={desiredCounts}
+            onWantedChange={updateDesiredCount}
+            holdRef={populationHoldRef}
+          />
+        </div>
+      </div>
 
-        {/* Why the Edit Brain buttons below are unavailable */}
-        {brainLoadFailure && (
-          <div
-            role="alert"
-            data-testid="brain-load-failure"
-            className="flex gap-2.5 rounded-2xl border border-destructive bg-panel px-3.5 py-3"
-          >
-            <CircleAlert className="mt-px size-5 shrink-0 text-destructive" aria-hidden="true" />
-            <div className="min-w-0 space-y-1">
-              <p className="text-sm font-medium">
-                Brains failed to load, so Edit Brain is unavailable. Reload the page to try again.
-              </p>
-              <p className="font-mono text-[0.8125rem] break-words text-muted-foreground">
-                {brainLoadFailure.code ? `${brainLoadFailure.code}: ` : ""}
-                {brainLoadFailure.message}
-              </p>
-            </div>
-          </div>
-        )}
-
-        {ARCHETYPES_LIST.map((archetype) => {
-          const diagnostics = store.getBrainDiagnostics(archetype);
-          return (
-            <ArchetypeCard
-              key={archetype}
-              archetype={archetype}
-              score={snapshot?.[archetype]}
-              population={desiredCounts[archetype]}
-              onPopulationChange={(count) => updateDesiredCount(archetype, count)}
-              isFolded={collapsedSections[archetype] ?? false}
-              onToggleFolded={() => toggleFolded(archetype)}
-              diagnostics={diagnostics}
-              isDiagnosticsExpanded={expandedDiagnostics.has(archetype)}
-              onToggleDiagnostics={() => setExpandedDiagnostics((previous) => toggledBrainKey(previous, archetype))}
-              canEditBrain={brainsReady}
-              onEditBrain={() => {
-                onEditBrain(archetype);
-                onClose?.();
-              }}
-            />
-          );
-        })}
-
+      <div className="flex max-h-1/2 shrink-0 flex-col px-2 pt-2 pb-1">
         <DevPanel
           isFolded={devPanelCollapsed}
           onToggleFolded={toggleDevPanelCollapsed}
@@ -210,7 +180,7 @@ export function Sidebar({
           href="https://github.com/wendoo-lang/wendoo-lang"
           target="_blank"
           rel="noopener noreferrer"
-          className="mt-auto flex size-9 shrink-0 items-center justify-center self-end rounded-lg text-muted-foreground transition-colors hover:bg-panel hover:text-foreground"
+          className="mt-1 flex size-9 shrink-0 items-center justify-center self-end rounded-lg text-muted-foreground transition-colors hover:bg-panel hover:text-foreground"
           aria-label="GitHub repository"
         >
           <svg className="size-5" viewBox="0 0 16 16" fill="currentColor" role="img" aria-label="GitHub">

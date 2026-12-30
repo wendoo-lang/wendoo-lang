@@ -89,21 +89,26 @@ interface LivelinessSectionProps {
 export function LivelinessSection({ snapshot, history, isFolded, onToggleFolded }: LivelinessSectionProps) {
   const deaths = snapshot ? snapshot.carnivore.deaths + snapshot.herbivore.deaths + snapshot.plant.deaths : 0;
   return (
-    <section aria-labelledby="liveliness-heading" className="rounded-2xl bg-panel px-3.5 py-1.5">
-      <div className="flex flex-wrap items-center gap-x-3">
-        <div className="group relative flex min-h-9 flex-1 items-center gap-1 pointer-coarse:min-h-11">
+    <section aria-labelledby="liveliness-heading" className="@container rounded-2xl bg-panel px-3.5 py-1.5">
+      <div className="flex items-center gap-x-2">
+        <div className="group relative flex min-h-9 items-center gap-1 pointer-coarse:min-h-11">
           <h2 id="liveliness-heading" className="text-base font-semibold">
             <FoldButton label="Liveliness" isFolded={isFolded} onToggleFolded={onToggleFolded} />
           </h2>
           <FoldArrow isFolded={isFolded} />
         </div>
-        <span data-testid="liveliness-score" className="text-[1.625rem] leading-none font-bold tabular-nums">
+        {!isFolded && (
+          <p className="min-w-0 truncate text-[0.8125rem] leading-tight text-muted-foreground">
+            <span className="@max-[16.5rem]:hidden">Alive, last minute</span>
+            <span className="@min-[16.5rem]:hidden">Last minute</span>
+          </p>
+        )}
+        <span data-testid="liveliness-score" className="ml-auto text-[1.625rem] leading-none font-bold tabular-nums">
           {snapshot?.ecosystemScore ?? "--"}
         </span>
       </div>
       {!isFolded && (
         <div data-testid="liveliness-details" className="pb-1">
-          <p className="text-[0.8125rem] leading-tight text-muted-foreground">Alive over the last minute</p>
           <PopulationLines history={history} />
           <div className="mt-2 flex flex-wrap justify-between gap-x-3 text-[0.8125rem] leading-tight text-muted-foreground tabular-nums">
             <span>Running {formatTime(snapshot?.elapsed ?? 0)}</span>

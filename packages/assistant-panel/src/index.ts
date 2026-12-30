@@ -21,6 +21,7 @@ export {
   isPanelOpen,
   isPanelOpenByDefault,
   panelAtBrainChange,
+  panelAtBrainTurn,
   panelAtEditorOpening,
   panelSetByPerson,
 } from "./panel/panel-standing";

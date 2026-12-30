@@ -150,7 +150,8 @@ const target = getRuleTarget(ctx);
   project and the creatures; the rules are in `docs/specs/live-brain-editor.md`, "Live edits". It is a `LiveBrainEdits`
   of `@wendoo/ui` (`ui.instructions.md`, "Live edits"), which `services/live-brain-edits.ts` ties to the host's project. It keeps a
   `BrainEditingState` for each creature from the first opening of its brain until the project closes, and follows the
-  assistant's turns through `followTurns`. Get the state to edit from `open(archetype)`, never from the engine's def.
+  assistant's turns through `followTurns`. Get the state to edit from `store.showBrain(archetype)`, as the editor opens
+  and as it turns to another creature, never from the engine's def. It also notes the creature Edit Brains opens on next.
   The Playground scene gives it the creatures (`setRunner`) once their brains have loaded, and
   `Engine.updateBrainDef` passes over a creature that already runs the same program (`brain/same-program.ts`). Before
   reading the stored project, as an export does, await `store.brainEdits.flush()`; it answers whether every edit is stored
@@ -179,8 +180,11 @@ const target = getRuleTarget(ctx);
   collapses, Home and Settings are items of the menu, switched by CSS alone. It holds the Libraries and Settings
   dialogs; one chosen in the menu opens once the menu has closed, and closing it returns the keyboard to the
   button it was opened from. A project is created, imported, opened and deleted on the home screen alone
+- Creature tabs: `components/CreatureTabs.tsx` is the editor's `topRow`. The brain has no name of its own to the person:
+  pass the creature's (`ARCHETYPE_LABELS`) wherever the editor or the assistant's panel takes one
 - Dashboard: `components/Sidebar.tsx` reads the store and holds what is folded; the sections are in
-  `components/dashboard/` and keep no state, so `dashboard.spec.ts` calls them as functions. The chart draws
+  `components/dashboard/` and keep no state, so `dashboard.spec.ts` calls them as functions. What a press has to
+  remember is a ref the sidebar hands them. The populations' scale is in `population-scale.ts`. The chart draws
   `population-chart.ts`, a history the panel builds from the score snapshots it is given; nothing else polls the
   engine for it. The Dev Panel is always there, since Debug Draw is; its VS Code bridge part follows
   `chrome.showBridgePanel` and the setting. Text is 13px at least, with sizes and widths in rem
@@ -377,8 +381,8 @@ a cancel or a failure, except `assistant.provider.fail`, `assistant.turn.fail` a
 | `account.sign-out` | ecosim | someone has signed out of the app in this tab, from the chip or the providers dialog; an expiry, another person signing in, and a sign-out in another tab send nothing | -- |
 | `sim.play` / `sim.pause` | ecosim | the round button of the dashboard pauses or resumes the simulation; the autoplay at load emits no `sim.play` | -- |
 | `debug.toggle` | ecosim | the Debug Draw switch flips | `enabled` |
-| `brain.edit` | ecosim | Edit Brain opens the brain editor | `archetype` |
-| `brain.submit` | ecosim | the first edit made since the editor opened on a creature's brain is stored in the project, once for each creature and opening | `archetype` |
+| `brain.edit` | ecosim | the brain editor shows a creature's brain, by Edit Brains or a tab, once for each creature and opening | `archetype` |
+| `brain.submit` | ecosim | the first edit made since the editor opened on a creature's brain is stored in the project, once for each creature and opening; going to another tab and back is the same opening | `archetype` |
 | `brain.edits` | ui | a burst of edits in the open brain editor ends: 60 seconds pass with no counted change, the page is hidden, or the editor closes; a burst counting nothing emits nothing | `userEdits` (history entries the user added, a batch once), `toolEdits` (entries the assistant's tool calls added), `undos` (entries either took back); redos, clears, and the editor's own changes count nothing |
 | `assistant.open` | ecosim | the person opens the assistant panel in the brain editor | -- |
 | `assistant.provider.select` | assistant-panel | another provider comes into use by what the person did in this tab: choosing it, setting it up, or signing in; a reload, another tab's choice, and a choice a change of person brings back send nothing | `provider`: its id |

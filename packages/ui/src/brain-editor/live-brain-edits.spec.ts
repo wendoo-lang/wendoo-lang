@@ -53,6 +53,7 @@ function newStand(options: { saving?: Saving; delayMs?: number } = {}) {
   const sources: Partial<Record<string, BrainDef>> = { lamp: brainOf("Lamp"), alarm: brainOf("Alarm") };
   const saved: string[] = [];
   const live: string[] = [];
+  const firstShown: string[] = [];
   const firstStored: string[] = [];
   const store = { isFull: false, attempts: 0 };
   const write = (key: string, brain: BrainDef) => {
@@ -64,12 +65,13 @@ function newStand(options: { saving?: Saving; delayMs?: number } = {}) {
     sourceOf: (key) => sources[key],
     tileCatalogs: () => undefined,
     save: options.saving === "at once" ? write : async (key, brain) => write(key, brain),
+    onFirstShown: (key) => firstShown.push(key),
     onFirstStored: (key) => firstStored.push(key),
     delayMs: options.delayMs,
   });
   const setRunner = (when?: "live" | "close") =>
     edits.setRunner((key, brain) => live.push(`${key} ${brain.name()}`), when);
-  return { brainOf, sources, saved, live, firstStored, store, edits, setRunner };
+  return { brainOf, sources, saved, live, firstShown, firstStored, store, edits, setRunner };
 }
 
 /** A stand whose brains run, with an assistant beside them. */
@@ -205,6 +207,19 @@ describe("a turn of the assistant's", () => {
 
     stand.turns.end(lamp);
     assertHanded(["lamp Mine", "lamp Its second"]);
+  });
+
+  it("is stopped as the editor turns to another brain, and what it did goes live at its end", () => {
+    stand.turns.start(lamp);
+    asTool(lamp, () => rename(lamp, "Its own"));
+    stand.edits.open("lamp");
+    assert.deepEqual(stand.turns.asked, [], "the brain it already shows is no change");
+
+    stand.edits.open("alarm");
+    assert.deepEqual(stand.turns.asked, ["stop all"]);
+    assertHanded([]);
+    stand.turns.end(lamp);
+    assertHanded(["lamp Its own"]);
   });
 
   it("leaves the edits of another brain alone", () => {
@@ -352,6 +367,34 @@ describe("the first edit stored", () => {
     rename(lamp, "Three");
     await stand.edits.flush();
     assert.deepEqual(stand.firstStored, ["lamp", "lamp"]);
+  });
+
+  it("is told of once in an opening that turns to another brain and back", async () => {
+    rename(lamp, "One");
+    rename(stand.edits.open("alarm")!, "Two");
+    stand.edits.open("lamp");
+    rename(lamp, "Three");
+    stand.edits.close();
+    await stand.edits.flush();
+
+    assert.deepEqual(stand.firstStored, ["lamp", "alarm"]);
+  });
+});
+
+describe("a brain first shown", () => {
+  it("is told of once for each brain and opening of the editor", () => {
+    stand.edits.open("alarm");
+    stand.edits.open("lamp");
+    assert.deepEqual(stand.firstShown, ["lamp", "alarm"], "turning back to a brain is not another opening");
+
+    stand.edits.close();
+    stand.edits.open("lamp");
+    assert.deepEqual(stand.firstShown, ["lamp", "alarm", "lamp"]);
+  });
+
+  it("is not told of where there is no brain", () => {
+    stand.edits.open("fan");
+    assert.deepEqual(stand.firstShown, ["lamp"]);
   });
 });
 
@@ -502,8 +545,8 @@ describe("a brain that is forgotten", () => {
   });
 
   it("with all the others stops every turn and leaves nothing to be written later", () => {
-    const alarm = stand.edits.open("alarm")!;
-    rename(alarm, "Two");
+    rename(stand.edits.open("alarm")!, "Two");
+    stand.turns.asked.length = 0;
     stand.turns.start(lamp);
     asTool(lamp, () => rename(lamp, "Its own"));
     stand.edits.forgetAll();

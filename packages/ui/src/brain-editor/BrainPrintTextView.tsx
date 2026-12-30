@@ -16,10 +16,12 @@ function sideText(tiles: IBrainTileDef[], getLabel: (tileDef: IBrainTileDef) => 
 
 interface BrainPrintTextViewProps {
   brainDef: BrainDef;
+  /** What the print is headed with, in place of the brain's own name. */
+  name?: string | undefined;
 }
 
 /** Plain-text print layout for a brain. Renders pages and rules as indented WHEN/DO labels. */
-export function BrainPrintTextView({ brainDef }: BrainPrintTextViewProps) {
+export function BrainPrintTextView({ brainDef, name = brainDef.name() }: BrainPrintTextViewProps) {
   const editorConfig = useBrainEditorConfig();
   const localizer = useLocalizer();
   const pages = brainDef.pages().toArray() as BrainPageDef[];
@@ -27,7 +29,7 @@ export function BrainPrintTextView({ brainDef }: BrainPrintTextViewProps) {
 
   return (
     <div className="brain-print-text-view">
-      <h1 className="brain-print-text-title">{brainDef.name()}</h1>
+      <h1 className="brain-print-text-title">{name}</h1>
       {pages.map((pageDef, idx) => {
         const rules = printedRules(pageDef);
         return (

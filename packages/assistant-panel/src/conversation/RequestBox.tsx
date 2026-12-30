@@ -36,6 +36,8 @@ export function landKeyboardInIntent(box: HTMLTextAreaElement | null, asks: numb
 
 /** What the box a request is typed into stands over. */
 export interface RequestBoxProps {
+  /** The name of the entity whose brain is open, which the box asks for a change to. */
+  name: string;
   text: string;
   onTextChange: (text: string) => void;
   /** Send what the box holds. Called only while it holds something. */
@@ -52,7 +54,7 @@ export interface RequestBoxProps {
 }
 
 /** The box the next request is typed into, with the control that sends it or stops the running turn. */
-export function RequestBox({ text, onTextChange, onSend, onStop, onLeave, asksForKeyboard }: RequestBoxProps) {
+export function RequestBox({ name, text, onTextChange, onSend, onStop, onLeave, asksForKeyboard }: RequestBoxProps) {
   const box = useRef<HTMLTextAreaElement>(null);
   const latest = useRef({ text, onSend, onLeave });
   latest.current = { text, onSend, onLeave };
@@ -81,6 +83,7 @@ export function RequestBox({ text, onTextChange, onSend, onStop, onLeave, asksFo
     landKeyboardInIntent(box.current, asksForKeyboard);
   }, [asksForKeyboard]);
 
+  const label = `Ask for a change to ${name}`;
   return (
     <div className="flex shrink-0 items-end gap-2 border-t border-border p-2">
       <textarea
@@ -91,8 +94,8 @@ export function RequestBox({ text, onTextChange, onSend, onStop, onLeave, asksFo
         rows={2}
         value={text}
         onChange={(event) => onTextChange(event.target.value)}
-        aria-label="What we should build"
-        placeholder="Tell me your idea..."
+        aria-label={label}
+        placeholder={`${label}...`}
       />
       {onStop ? (
         <button

@@ -131,16 +131,18 @@ function PrintPage({ pageDef, pageNumber }: PrintPageProps) {
 
 interface BrainPrintViewProps {
   brainDef: BrainDef;
+  /** What the print is headed with, in place of the brain's own name. */
+  name?: string | undefined;
 }
 
 /** Visual print layout for a brain. Renders each page as a series of WHEN/DO rule rows of tiles. */
-export function BrainPrintView({ brainDef }: BrainPrintViewProps) {
+export function BrainPrintView({ brainDef, name = brainDef.name() }: BrainPrintViewProps) {
   const pages = brainDef.pages().toArray() as BrainPageDef[];
 
   return (
     <div className="brain-print-view">
       <div className="brain-print-header">
-        <h1 className="brain-print-title">{brainDef.name()}</h1>
+        <h1 className="brain-print-title">{name}</h1>
       </div>
       {pages.map((pageDef, idx) => (
         <PrintPage key={pageDef.pageId()} pageDef={pageDef} pageNumber={idx + 1} />

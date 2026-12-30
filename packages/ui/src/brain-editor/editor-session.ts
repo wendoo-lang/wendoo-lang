@@ -6,6 +6,7 @@ import {
   BrainEditOrigin,
   ReplaceBrainCommand,
 } from "@wendoo/core/brain/model";
+import type { ReactNode } from "react";
 
 /**
  * A separate brain holding what `brainDef` holds right now, carrying its id,
@@ -78,19 +79,49 @@ export type BrainEditorFooterControl = "cancel" | "submit" | "close";
 
 /** The chrome a brain editing session stands. */
 export interface BrainEditorChrome {
-  /** The footer's controls, in the order they stand. */
+  /** The footer's controls, in the order they stand. An editor without a footer has none. */
   readonly footerControls: readonly BrainEditorFooterControl[];
+  /** The row that ends with the close button, or undefined where the footer closes the editor. */
+  readonly closeButtonPlace?: "top-row" | "header" | undefined;
+  /** Where the zoom stands. */
+  readonly zoomPlace: "footer" | "menu";
   /** True when closing with edits standing first asks to discard them. */
   readonly closeConfirmsDiscard: boolean;
 }
 
-const kModalChrome: BrainEditorChrome = { footerControls: ["cancel", "submit"], closeConfirmsDiscard: true };
-const kContinuousChrome: BrainEditorChrome = { footerControls: ["close"], closeConfirmsDiscard: false };
+const kModalChrome: BrainEditorChrome = {
+  footerControls: ["cancel", "submit"],
+  zoomPlace: "footer",
+  closeConfirmsDiscard: true,
+};
+const kContinuousChrome: BrainEditorChrome = {
+  footerControls: ["close"],
+  zoomPlace: "footer",
+  closeConfirmsDiscard: false,
+};
+
+/** Whether a host's `topRow` gives the editor a row to stand: anything but nothing at all. */
+export function standsTopRow(topRow: ReactNode): boolean {
+  return topRow !== undefined && topRow !== null && typeof topRow !== "boolean";
+}
 
 /**
  * The chrome the session `props` ask for: a continuous one when `continuous`
- * is true, and a modal one otherwise.
+ * is true, and a modal one otherwise. A continuous one may be without a footer,
+ * and is then closed from the end of the top row, or of the header where there is
+ * no such row.
  */
-export function brainEditorChrome(props: { readonly continuous?: boolean }): BrainEditorChrome {
-  return props.continuous === true ? kContinuousChrome : kModalChrome;
+export function brainEditorChrome(props: {
+  readonly continuous?: boolean;
+  readonly hideFooter?: boolean | undefined;
+  readonly topRow?: ReactNode;
+}): BrainEditorChrome {
+  if (props.continuous !== true) return kModalChrome;
+  if (props.hideFooter !== true) return kContinuousChrome;
+  return {
+    footerControls: [],
+    closeButtonPlace: standsTopRow(props.topRow) ? "top-row" : "header",
+    zoomPlace: "menu",
+    closeConfirmsDiscard: false,
+  };
 }

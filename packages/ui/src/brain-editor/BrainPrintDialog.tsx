@@ -15,10 +15,12 @@ interface BrainPrintDialogProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   brainDef: BrainDef;
+  /** What the print is named, in place of the brain's own name. */
+  name?: string | undefined;
 }
 
 /** Print preview dialog for a brain. Lets the user pick visual or text mode and triggers the browser print dialog. */
-export function BrainPrintDialog({ isOpen, onOpenChange, brainDef }: BrainPrintDialogProps) {
+export function BrainPrintDialog({ isOpen, onOpenChange, brainDef, name = brainDef.name() }: BrainPrintDialogProps) {
   const [mode, setMode] = useState<PrintMode>("visual");
   const printRootRef = useRef<HTMLDivElement | null>(null);
   const { printTransport } = useBrainEditorConfig();
@@ -51,7 +53,7 @@ export function BrainPrintDialog({ isOpen, onOpenChange, brainDef }: BrainPrintD
       if (printTransport) {
         // The host cannot open the browser print dialog: serialize the print
         // view into a self-contained document and route it to the transport.
-        void printPortalViaTransport(printRoot as HTMLDivElement, "brain-print-root", brainDef.name(), printTransport)
+        void printPortalViaTransport(printRoot as HTMLDivElement, "brain-print-root", name, printTransport)
           .catch(() => undefined)
           .finally(hide);
         return;
@@ -59,7 +61,7 @@ export function BrainPrintDialog({ isOpen, onOpenChange, brainDef }: BrainPrintD
       window.print();
       hide();
     });
-  }, [printTransport, brainDef]);
+  }, [printTransport, name]);
 
   // Ensure the print root element exists in the DOM for the portal
   const getPrintRoot = useCallback((): HTMLDivElement => {
@@ -78,7 +80,7 @@ export function BrainPrintDialog({ isOpen, onOpenChange, brainDef }: BrainPrintD
       <Dialog open={isOpen} onOpenChange={onOpenChange}>
         <DialogContent className="max-w-md bg-popover border-2 border-border rounded-2xl">
           <DialogHeader>
-            <DialogTitle className="text-foreground">Print: {brainDef.name()}</DialogTitle>
+            <DialogTitle className="text-foreground">Print: {name}</DialogTitle>
             <DialogDescription className="text-muted-foreground">
               Choose a print format and click Print.
             </DialogDescription>
@@ -139,7 +141,11 @@ export function BrainPrintDialog({ isOpen, onOpenChange, brainDef }: BrainPrintD
       {/* Portal for print content -- always rendered so it is ready when print fires */}
       {isOpen &&
         createPortal(
-          mode === "visual" ? <BrainPrintView brainDef={brainDef} /> : <BrainPrintTextView brainDef={brainDef} />,
+          mode === "visual" ? (
+            <BrainPrintView brainDef={brainDef} name={name} />
+          ) : (
+            <BrainPrintTextView brainDef={brainDef} name={name} />
+          ),
           getPrintRoot()
         )}
     </>

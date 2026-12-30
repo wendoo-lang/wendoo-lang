@@ -97,7 +97,8 @@ src/
 
   components/           React UI
     home/                   The band at the top of the home screen
-    Sidebar.tsx             Dashboard (playback, Liveliness, kinds, Dev Panel)
+    Sidebar.tsx             Dashboard (playback, Edit Brains, Liveliness, Populations, Dev Panel)
+    CreatureTabs.tsx        The brain editor's tabs, one for each creature
     dashboard/              The sections of the Dashboard, and the chart's history
 
   services/             Platform services

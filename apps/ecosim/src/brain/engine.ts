@@ -302,12 +302,10 @@ export class Engine {
     // Update score tracker with live population data
     this._elapsedMs += dt;
     const aliveCounts = { carnivore: 0, herbivore: 0, plant: 0 };
-    const energySums = { carnivore: 0, herbivore: 0, plant: 0 };
     for (const actor of this.world.entities) {
       aliveCounts[actor.archetype]++;
-      energySums[actor.archetype] += actor.energy;
     }
-    this.scoreTracker.update(aliveCounts, energySums, this._elapsedMs, dt);
+    this.scoreTracker.update(aliveCounts, this._elapsedMs, dt);
 
     // Tick blips -- expire old ones and handle out-of-bounds
     this.tickBlips();

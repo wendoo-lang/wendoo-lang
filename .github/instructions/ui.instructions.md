@@ -53,6 +53,9 @@ src/
     BrainEditorContext.tsx   BrainEditorConfig interface, BrainEditorProvider, useBrainEditorConfig
     BrainEditorDialog.tsx    Full editor: the dialog, its session, its history and its footer
     BrainEditorHeader.tsx    The editor's header in both its shapes: pages, names, undo/redo, the host's panels, the menu
+    BrainEditorTopRow.tsx    The host's row above the header, the keyboard in it, and the close button of an editor without a footer
+    ZoomMenuRow.tsx          The zoom as a row of the editor's menu, for an editor without a footer
+    editor-zoom.ts           The range of the zoom and the stops the menu steps through
     put-away.ts              The attribute on what the editor puts away in a low space, for the tile picker or for typing in the side panel
     brain-editing-state.ts   BrainEditingState: the working copy, history, page and scroll place of one brain, Undo All Changes, and content from outside
     live-brain-edits.ts      LiveBrainEdits: keeps the editing state of each brain and decides when its edits reach the project and what runs it
@@ -292,7 +295,7 @@ the create dialog is submitted. A new-rule entry is defined once, in
 `kNewRuleEntries` (`brain-editor/page-grid-model.ts`), for this menu and the
 rule's.
 
-In a low editor the header and the footer are not laid out while the picker is open,
+In a low editor the header, the row above it and the footer are not laid out while the picker is open,
 nor the picker's bar while it searches (`put-away.ts`). Measure what is there rather
 than assume a height for them.
 
@@ -516,8 +519,10 @@ width.
   the padding.
 - SLIM OR FULL. The header and the footer are slim in every narrow or low window, and
   in a dialog too narrow for the full toolbar on one row: 916 px, or 1024 px under a
-  coarse pointer, whose buttons are wider. The header is one row in both shapes, and
-  the full toolbar cuts long names with an ellipsis.
+  coarse pointer, whose buttons are wider. Without the brain's name the full toolbar
+  needs 200 px less, and with a close button at its end 52 px more, or 56
+  (`fullToolbarWidth`). The header is one row in both shapes, and the full toolbar
+  cuts long names with an ellipsis.
 
 - THE SIDE PANEL. An open one stands `beside` the rules from a window 1024 px wide
   on; `below` them in a window at least 640 px wide and 880 px high; and
@@ -541,8 +546,8 @@ While the side panel stands in the rules' place:
 - The panel's button in the header is the way back, in glyph and in name. So are a
   page chosen, added or removed in the header's menus, and a place revealed for the
   person. A reveal of an assistant's edit leaves the panel where it is.
-- In a low editor the header and the footer are put away while a text field of the
-  panel holds the keyboard. The panel may put away parts of its own then, marked with
+- In a low editor the header, the row above it and the footer are put away while a
+  text field of the panel holds the keyboard. The panel may put away parts of its own then, marked with
   the same attribute. While anything is away, a press elsewhere in the panel takes the
   keyboard from the field only as it ends, so that the header coming back does not move what is
   being pressed.
@@ -555,7 +560,8 @@ button with the page's name and number, which opens the list of pages; Undo and 
 the side panel's button where the host has one; and the menu. The menu then also
 holds the brain's name with Rename, Documentation where the host has it, and Rename
 Page. The slim footer is a row of the same height with the zoom and the session's
-closing controls.
+closing controls. A host can leave out the brain's name and the footer, and add a row
+above the header; see "What a host changes around the rules".
 
 `BrainEditorHeader` builds each control once and lays it out for the shape, so only
 one shape stands at a time. Add an entry of the menu to `brainActions` in
@@ -570,8 +576,8 @@ back. In the slim row the menu gives the keyboard straight to the field, in the 
 press, since a phone shows its keyboard for nothing later; afterwards the keyboard
 goes to the menu's button unless something else took it.
 
-While the tile picker is open in a low editor the header and the footer are put away.
-See `docs/specs/dial-picker.md`, "Low spaces".
+While the tile picker is open in a low editor the header, the row above it and the
+footer are put away. See `docs/specs/dial-picker.md`, "Low spaces".
 
 ## The Editor's Host Contract
 
@@ -587,8 +593,8 @@ See `docs/specs/dial-picker.md`, "Low spaces".
   the editing state.
 
 `brainEditorChrome` (`brain-editor/editor-session.ts`) is the one reading of
-that choice: the footer's controls in order, and whether a close confirms a
-discard. The dialog renders its footer from it.
+that choice: the footer's controls in order, where the close button and the zoom
+stand, and whether a close confirms a discard. The dialog renders its rows from it.
 
 `onChange` is optional in a modal session and required in a continuous one,
 unless the host gives an `editingState` and listens on that.
@@ -624,6 +630,37 @@ session the undo floor is the opening state: the history begins as the editor
 opens and standing the working copy up is not a command, so undoing back to it
 reads clean again -- `hasDiscardableEdits` compares the undo depth with the depth
 the editor opened at, and nothing else.
+
+### What a host changes around the rules
+
+Three optional props, each on its own. Without them the editor stands as described above.
+
+| Prop | Session | What it does |
+| --- | --- | --- |
+| `topRow: ReactNode` | any | Stands the host's content in a row above the header, across the whole dialog |
+| `hideFooter: boolean` | continuous | Leaves the footer out. The zoom goes to the top of the menu, and the close button to the end of the top row, or of the header, the slim one too, where there is no top row |
+| `givenBrainName: string` | any | The brain's own name is neither shown nor renamed. A saved file, a print and the dialog's accessible name take this one. The brain keeps its name, in the saved file's content too |
+
+There is always exactly one close control: with a footer it is the footer's, and the
+top row then has none.
+
+The editor gives the top row its ground (`bg-background`), its height (48 px, or 40 px
+where the header is slim) and its close button. The host draws what is in it. Tabs that
+are to look like one piece with the header:
+
+- a list `flex h-full items-end`, so that each tab reaches the bottom of the row;
+- each tab a button as high as the row, the whole of it a target, with the drawn tab
+  inside it a little lower (`h-[calc(100%-0.375rem)] rounded-t-xl`), clear of the accent
+  line at the dialog's top edge;
+- the chosen tab on `bg-card` in `text-card-foreground`, the header's own ground, and the
+  others without a ground in `text-muted-foreground`;
+- `aria-controls` naming the rules' region (`kBrainRulesRegionId`);
+- `min-w-0` on the tabs and `truncate` on their names, since a phone leaves about 340 px.
+
+The row stands before the header in the order of Tab and inside the dialog's focus
+trap. While the keyboard is in it (`keyboardIsInTopRow`), showing another editing state
+leaves it there, so that arrow keys can go on along the tabs. From anywhere else the
+page shown takes the keyboard. In a low space the row is put away with the header.
 
 ### The editing state
 
@@ -680,8 +717,11 @@ const edits = new LiveBrainEdits<string>({
 });
 ```
 
-- Pair each `open(key)`, which answers the state to show, with a `close()`. Opening another brain
-  hands over what waits on the one before.
+- Call `open(key)`, which answers the state to show, as the editor opens and as it turns to another
+  brain, and `close()` once as it closes. Turning to another brain stops the assistant and hands over
+  what waits on the one before.
+- `onFirstShown` and `onFirstStored` tell of each brain once for each opening of the editor, however
+  often it turns to it.
 - `save` may be synchronous or answer a promise. A throw or a rejection is logged, and the save is
   made again with the next edit or hand-over.
 - `setRunner(update, when)` is for a host where something runs the brains. `when` is `live`, or

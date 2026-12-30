@@ -5,6 +5,7 @@ import {
   isPanelOpen,
   isPanelOpenByDefault,
   panelAtBrainChange,
+  panelAtBrainTurn,
   panelAtEditorOpening,
   panelSetByPerson,
 } from "@wendoo/assistant-panel";
@@ -13,12 +14,14 @@ import { type BrainEditingState, BrainEditorDialog, BrainEditorProvider } from "
 import { PanelRight, X } from "lucide-react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { ArchetypeScore, ScoreSnapshot } from "@/brain/score";
+import type { ScoreSnapshot } from "@/brain/score";
 import type { Archetype } from "./brain/actor";
-import { ARCHETYPES } from "./brain/archetypes";
+import { ARCHETYPE_NAMES } from "./brain/archetypes";
 import type { BrainLoadFailure } from "./brain/brain-load-failure";
 import { buildBrainEditorConfig } from "./brain/editor/config";
 import { AssistantSidePanel } from "./components/AssistantSidePanel";
+import { ARCHETYPE_LABELS } from "./components/archetype-labels";
+import { CreatureTabs } from "./components/CreatureTabs";
 import { ProjectHeader } from "./components/ProjectHeader";
 import { Sidebar } from "./components/Sidebar";
 import { WendooLogotype } from "./components/WendooLogo";
@@ -27,36 +30,21 @@ import type { Playground, SceneBrainState } from "./game/scenes/Playground";
 import type { ProjectActions } from "./hooks/use-project-actions";
 import { PhaserGame } from "./PhaserGame";
 
-/** Compare two snapshots by display-relevant fields to skip no-op re-renders. */
-function statsEqual(
-  a: ScoreSnapshot[keyof ScoreSnapshot & string],
-  b: ScoreSnapshot[keyof ScoreSnapshot & string]
-): boolean {
-  if (typeof a === "number") return a === b;
-  const sa = a as ArchetypeScore;
-  const sb = b as ArchetypeScore;
-  return (
-    sa.aliveCount === sb.aliveCount &&
-    sa.deaths === sb.deaths &&
-    Math.round(sa.avgLifespan * 10) === Math.round(sb.avgLifespan * 10) &&
-    Math.round(sa.totalEnergy) === Math.round(sb.totalEnergy) &&
-    Math.round(sa.longestLife) === Math.round(sb.longestLife)
-  );
-}
-
+/** Whether the dashboard shows the same for both snapshots. */
 function snapshotEqual(a: ScoreSnapshot, b: ScoreSnapshot): boolean {
   return (
     a.ecosystemScore === b.ecosystemScore &&
     Math.round(a.elapsed) === Math.round(b.elapsed) &&
-    statsEqual(a.carnivore, b.carnivore) &&
-    statsEqual(a.herbivore, b.herbivore) &&
-    statsEqual(a.plant, b.plant)
+    ARCHETYPE_NAMES.every(
+      (archetype) => a[archetype].aliveCount === b[archetype].aliveCount && a[archetype].deaths === b[archetype].deaths
+    )
   );
 }
 
-/** Name to present the entity by while the editor stands no working copy of it. */
-function archetypeBrainName(archetype: Archetype | null): string {
-  return archetype ? ARCHETYPES[archetype].brainName : "Brain";
+/** A creature's brain in the editor. */
+interface EditedCreature {
+  readonly archetype: Archetype;
+  readonly state: BrainEditingState;
 }
 
 /**
@@ -72,8 +60,9 @@ function DocsBrainEditorProvider({
   assistant,
   children,
 }: {
-  archetype: Archetype | null;
-  /** Names the brain the editor is opening on, absent while it opens on none. */
+  /** The creature whose brain the editor shows, or showed last. Absent until it is first opened. */
+  archetype: Archetype | undefined;
+  /** Names the brain the open editor shows, absent while it is closed. */
   brainKey: string | undefined;
   /** Where the assistant's panel stands. */
   panelStanding: AssistantPanelStanding;
@@ -114,7 +103,7 @@ function DocsBrainEditorProvider({
     store.subscribeToCompileDiagnostics,
     store.getCompileDiagnosticsSnapshot
   );
-  const entityName = archetypeBrainName(archetype);
+  const creatureName = archetype ? ARCHETYPE_LABELS[archetype] : "Creature";
   const config = useMemo(() => {
     // A VFS revision bump re-creates the config so tiles re-resolve their
     // asset URLs against the new generation.
@@ -122,18 +111,18 @@ function DocsBrainEditorProvider({
     void compileDiagnostics;
     return buildBrainEditorConfig({
       store,
-      archetype: archetype ?? undefined,
+      archetype,
       onTileDocs: openDocsForTile,
       docsIntegration: { isOpen: isDocsOpen, toggle: toggleDocs, close: closeDocs, reportMode: reportEditorMode },
       sidePanel: {
         isOpen: isAssistantOpen,
         isOpenByDefault: isAssistantOpenByDefault,
         setOpen: setAssistantOpen,
-        label: entityName,
+        label: creatureName,
         icon: <AssistantGlyph />,
         content: (
           <AssistantSidePanel
-            fallbackName={entityName}
+            creatureName={creatureName}
             workspaces={workspaces}
             assistant={assistant}
             opensByPerson={assistantOpensByPerson}
@@ -146,7 +135,7 @@ function DocsBrainEditorProvider({
   }, [
     store,
     archetype,
-    entityName,
+    creatureName,
     workspaces,
     assistant,
     vfsRevision,
@@ -169,17 +158,20 @@ interface LiveBrainEditorProps {
   assistant: Assistant;
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
-  /** The brain to edit. Absent until the editor is first opened. */
-  editingState: BrainEditingState | undefined;
+  /** What to edit. Absent until the editor is first opened. */
+  edited: EditedCreature | undefined;
+  /** Asked for the brain of another creature, from the tabs. */
+  onShowCreature: (archetype: Archetype) => void;
 }
 
 /**
- * The brain editor as this app stands it, its edits going live as they are made.
- * Closing it, by the person or by the app, ends whatever the assistant is still
- * doing and sends what waits live.
+ * The brain editor as this app stands it: a tab for each creature, and the edits
+ * going live as they are made. Closing it, by the person or by the app, ends
+ * whatever the assistant is still doing and sends what waits live.
  */
-function LiveBrainEditor({ assistant, isOpen, onOpenChange, editingState }: LiveBrainEditorProps) {
+function LiveBrainEditor({ assistant, isOpen, onOpenChange, edited, onShowCreature }: LiveBrainEditorProps) {
   const store = useEcosimEnvironment();
+  useSyncExternalStore(store.subscribeToBrainDiagnostics, store.getBrainDiagnosticsRevision);
   useEffect(() => {
     if (!isOpen) return;
     return () => {
@@ -187,8 +179,30 @@ function LiveBrainEditor({ assistant, isOpen, onOpenChange, editingState }: Live
       store.brainEdits.close();
     };
   }, [isOpen, assistant, store]);
-  const session = editingState ? { editingState } : { onChange: () => {} };
-  return <BrainEditorDialog continuous isOpen={isOpen} onOpenChange={onOpenChange} {...session} />;
+  const session = edited ? { editingState: edited.state } : { onChange: () => {} };
+  return (
+    <BrainEditorDialog
+      continuous
+      isOpen={isOpen}
+      onOpenChange={onOpenChange}
+      hideFooter
+      givenBrainName={edited && ARCHETYPE_LABELS[edited.archetype]}
+      topRow={
+        edited && (
+          <CreatureTabs
+            shown={edited.archetype}
+            onShow={onShowCreature}
+            problems={{
+              carnivore: store.getBrainDiagnostics("carnivore"),
+              herbivore: store.getBrainDiagnostics("herbivore"),
+              plant: store.getBrainDiagnostics("plant"),
+            }}
+          />
+        )
+      }
+      {...session}
+    />
+  );
 }
 
 interface ProjectViewProps {
@@ -217,10 +231,10 @@ export function ProjectView({
 }: ProjectViewProps) {
   const store = useEcosimEnvironment();
   const [isBrainEditorOpen, setIsBrainEditorOpen] = useState(false);
-  const [editingArchetype, setEditingArchetype] = useState<Archetype | null>(null);
   // Stays as the editor closes, which it does with its content standing.
-  const [editingState, setEditingState] = useState<BrainEditingState | undefined>();
+  const [edited, setEdited] = useState<EditedCreature | undefined>();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const sidebarToggleRef = useRef<HTMLButtonElement>(null);
   const [timeSpeed, setTimeSpeed] = useState(() => store.getUiPreferences().timeScale);
   const [debugEnabled, setDebugEnabled] = useState(() => store.getUiPreferences().debugEnabled);
   const [isPlaying, setIsPlaying] = useState(true);
@@ -238,7 +252,6 @@ export function ProjectView({
   /** Closes the brain editor of a project that goes, and ends the count of the person's opens of the panel. */
   const leaveProject = useCallback(() => {
     setIsBrainEditorOpen(false);
-    setEditingArchetype(null);
     onPanelStandingChange(panelAtBrainChange);
   }, [onPanelStandingChange]);
 
@@ -321,19 +334,33 @@ export function ProjectView({
     [store]
   );
 
-  const handleEditBrain = useCallback(
-    (archetype: Archetype) => {
-      const state = store.brainEdits.open(archetype);
-      if (!state) return;
-      store.track("brain.edit", { archetype });
-      setEditingArchetype(archetype);
-      setEditingState(state);
-      const isProviderInUse = assistant.providers.getState().inUse !== undefined;
-      onPanelStandingChange((standing) => panelAtEditorOpening(standing, isProviderInUse));
-      setIsBrainEditorOpen(true);
+  /** Have the editor show the brain of `archetype`. Answers its state, or undefined where there is no such brain. */
+  const showCreature = useCallback(
+    (archetype: Archetype): BrainEditingState | undefined => {
+      const state = store.showBrain(archetype);
+      if (state) setEdited({ archetype, state });
+      return state;
     },
-    [assistant, onPanelStandingChange, store]
+    [store]
   );
+
+  const handleEditBrains = useCallback(() => {
+    if (!showCreature(store.getLastShownBrain())) return;
+    const isProviderInUse = assistant.providers.getState().inUse !== undefined;
+    onPanelStandingChange((standing) => panelAtEditorOpening(standing, isProviderInUse));
+    setIsBrainEditorOpen(true);
+  }, [assistant, onPanelStandingChange, showCreature, store]);
+
+  /** Names the brain the open editor shows, absent while it is closed. */
+  const shownBrainKey =
+    project && edited && isBrainEditorOpen ? brainKeyOf(project.id, edited.state.brainDef.id()) : undefined;
+
+  const handleTurnToCreature = (archetype: Archetype) => {
+    const state = showCreature(archetype);
+    if (!state || !project || shownBrainKey === undefined) return;
+    const nextBrainKey = brainKeyOf(project.id, state.brainDef.id());
+    onPanelStandingChange((standing) => panelAtBrainTurn(standing, shownBrainKey, nextBrainKey));
+  };
 
   const handleDesiredCountChange = useCallback(
     (archetype: Archetype, count: number) => {
@@ -370,6 +397,7 @@ export function ProjectView({
         <PhaserGame store={store} onSceneBrainState={handleSceneBrainState} />
         <ProjectHeader projectName={project?.name ?? ""} actions={projectActions} assistant={assistant} />
         <button
+          ref={sidebarToggleRef}
           type="button"
           className="absolute top-3 right-3 z-40 md:hidden flex items-center justify-center w-10 h-10 pointer-coarse:w-12 pointer-coarse:h-12 rounded-lg bg-background/80 backdrop-blur border border-border shadow-md"
           onClick={() => setIsSidebarOpen((o) => !o)}
@@ -397,7 +425,7 @@ export function ProjectView({
         onTimeSpeedChange={handleTimeSpeedChange}
         isPlaying={isPlaying}
         onTogglePlay={handleTogglePlay}
-        onEditBrain={handleEditBrain}
+        onEditBrains={handleEditBrains}
         isBrainEditorOpen={isBrainEditorOpen}
         brainsReady={scene !== null && brainsLoaded}
         brainLoadFailure={brainLoadFailure}
@@ -405,17 +433,17 @@ export function ProjectView({
         onToggleDebug={handleToggleDebug}
         debugEnabled={debugEnabled}
         isOpen={isSidebarOpen}
-        onClose={() => setIsSidebarOpen(false)}
+        onClose={() => {
+          // The keyboard would go out of sight with the panel. The editor hands it back here as it closes.
+          if (isSidebarOpen) sidebarToggleRef.current?.focus();
+          setIsSidebarOpen(false);
+        }}
       />
 
       {/* Brain Editor Dialog (rendered at root for proper overlay) */}
       <DocsBrainEditorProvider
-        archetype={editingArchetype}
-        brainKey={
-          project && editingState && editingArchetype !== null
-            ? brainKeyOf(project.id, editingState.brainDef.id())
-            : undefined
-        }
+        archetype={edited?.archetype}
+        brainKey={shownBrainKey}
         panelStanding={panelStanding}
         onPanelStandingChange={onPanelStandingChange}
         workspaces={assistantWorkspaces}
@@ -424,11 +452,9 @@ export function ProjectView({
         <LiveBrainEditor
           assistant={assistant}
           isOpen={isBrainEditorOpen}
-          onOpenChange={(open) => {
-            setIsBrainEditorOpen(open);
-            if (!open) setEditingArchetype(null);
-          }}
-          editingState={editingState}
+          onOpenChange={setIsBrainEditorOpen}
+          edited={edited}
+          onShowCreature={handleTurnToCreature}
         />
       </DocsBrainEditorProvider>
     </div>

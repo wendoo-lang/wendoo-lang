@@ -37,8 +37,8 @@ position in it (`showCell`), by the least scrolling that takes.
 `dialLayout` sizes the dial from the rules' frame. It makes tiles smaller to keep two
 rules clear, down to 50 px, and then the arc flatter to keep one clear.
 
-`kPutAwayAttribute` (`put-away.ts`) marks the header and the footer, with `picker`,
-and the picker's bar, with `search`. The editor's dialog is a size container named
+`kPutAwayAttribute` (`put-away.ts`) marks the header, the host's row above it and the
+footer, with `picker`, and the picker's bar, with `search`. The editor's dialog is a size container named
 `brain-editor`, and one container query in `ui.css` leaves the marked elements out of
 the layout while the container is less than 520 px high and the picker, or its search
 box, stands in it, or while a text field of a side panel in the rules' place holds the

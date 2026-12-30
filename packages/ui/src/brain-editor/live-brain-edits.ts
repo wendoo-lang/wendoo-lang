@@ -21,6 +21,8 @@ export interface LiveBrainEditsOptions<K extends string> {
   readonly tileCatalogs: () => readonly ITileCatalog[] | undefined;
   /** Store the brain. A throw or a rejection says that it is not stored. */
   readonly save: (key: K, brain: BrainDef) => void | Promise<void>;
+  /** Called once for each brain and opening of the editor, as the brain is first shown. */
+  readonly onFirstShown?: (key: K) => void;
   /** Called once for each brain and opening of the editor, when the first edit is stored. */
   readonly onFirstStored?: (key: K) => void;
   /** How long an edit of the person's waits for a next one before it goes live, in milliseconds; 700 when omitted. */
@@ -44,8 +46,8 @@ interface KeptBrain<K extends string> {
   isTurnRunning: boolean;
   /** Content from outside that waits for the open batch to close. */
   outside: BrainDef | undefined;
-  /** How often the editor was opened on the brain. */
-  openings: number;
+  /** The opening of the editor the brain was last shown in; 0 before it has been. */
+  shownIn: number;
   /** The opening the last told-of first edit was stored in. */
   toldOpening: number;
 }
@@ -64,6 +66,9 @@ export class LiveBrainEdits<K extends string> {
   private readonly kept = new Map<K, KeptBrain<K>>();
   /** The brain the open editor shows. */
   private shown: KeptBrain<K> | undefined;
+  private isEditorOpen = false;
+  /** How often the editor has been opened. Turning to another brain is not another opening. */
+  private openings = 0;
   private updateRunner: ((key: K, brain: BrainDef) => void) | undefined;
   private updatesAtClose = false;
   private turns: BrainTurns | undefined;
@@ -74,21 +79,31 @@ export class LiveBrainEdits<K extends string> {
 
   /**
    * The editing state of a brain, for an editor that opens on it or turns to it.
-   * What waits on another brain goes live. Undefined where there is no brain.
+   * Turning from another brain stops the assistant, whose edits stay, and what
+   * waits on that brain goes live. The editor counts as open until {@link close}.
+   * Undefined where there is no brain.
    */
   open(key: K): BrainEditingState | undefined {
     const next = this.kept.get(key) ?? this.keep(key);
+    if (this.shown && this.shown !== next) this.turns?.stopAll();
     this.shown = next;
     for (const other of this.kept.values()) {
       if (other !== next) this.deliver(other);
     }
-    if (next) next.openings++;
-    return next?.state;
+    if (!next) return undefined;
+    if (!this.isEditorOpen) this.openings++;
+    this.isEditorOpen = true;
+    if (next.shownIn !== this.openings) {
+      next.shownIn = this.openings;
+      this.options.onFirstShown?.(key);
+    }
+    return next.state;
   }
 
   /** Call as the editor closes, for what waits to go live. The editing states are kept. */
   close(): void {
     this.shown = undefined;
+    this.isEditorOpen = false;
     for (const kept of this.kept.values()) this.deliver(kept);
   }
 
@@ -197,7 +212,7 @@ export class LiveBrainEdits<K extends string> {
       timer: undefined,
       isTurnRunning: this.turns?.isTurnRunning(state.brainDef.id()) ?? false,
       outside: undefined,
-      openings: 0,
+      shownIn: 0,
       toldOpening: 0,
     };
     this.kept.set(key, kept);
@@ -269,11 +284,11 @@ export class LiveBrainEdits<K extends string> {
   }
 
   private save(kept: KeptBrain<K>, brain: BrainDef): void {
-    const { key, edits, openings, state } = kept;
+    const { key, edits, shownIn, state } = kept;
     kept.saved = edits;
     const noteStored = () => {
-      if (kept.toldOpening >= openings) return;
-      kept.toldOpening = openings;
+      if (kept.toldOpening >= shownIn) return;
+      kept.toldOpening = shownIn;
       this.options.onFirstStored?.(key);
     };
     const noteFailed = (error: unknown) => {

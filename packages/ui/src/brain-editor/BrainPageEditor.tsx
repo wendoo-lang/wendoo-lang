@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import { scrollCellIntoScroller } from "../scroll-into-scroller";
 import { useArmedTargetActions } from "./ArmedTargetContext";
 import { useBrainEditorConfig, useLocalizer } from "./BrainEditorContext";
+import { keyboardIsInTopRow } from "./BrainEditorTopRow";
 import { BrainRuleEditor, kAddButtonClasses } from "./BrainRuleEditor";
 import type { ScrollPlace } from "./brain-editing-state";
 import { endEditMark, showEditMarks } from "./edit-mark-display";
@@ -358,11 +359,13 @@ export function BrainPageEditor({
   // rule's handle -- as soon as that selection has a cell to rest on, and one
   // time only. The page is rendered afresh for every page the editor moves to,
   // so the landing takes the keyboard from the control that moved here. A page
-  // shown or rebuilt while the keyboard rests in the side region leaves it there.
+  // shown or rebuilt while the keyboard rests in the side region or in the row
+  // above the header leaves it there.
   const hasLandedRef = useRef(false);
   useEffect(() => {
     if (hasLandedRef.current || cursor === undefined) return;
-    hasLandedRef.current = keyboardIsInSidePanel() || focusCellRef.current(cursor.cell, "keep-scroll");
+    hasLandedRef.current =
+      keyboardIsInSidePanel() || keyboardIsInTopRow() || focusCellRef.current(cursor.cell, "keep-scroll");
   }, [cursor]);
 
   // A press landing anywhere in the rules is the rules taking the keyboard,

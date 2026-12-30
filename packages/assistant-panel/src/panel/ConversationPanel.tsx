@@ -147,6 +147,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
         </div>
       </div>
       <RequestBox
+        name={name}
         text={draft}
         onTextChange={props.onDraftChange}
         onSend={() => {

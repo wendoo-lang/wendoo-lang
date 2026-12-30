@@ -837,7 +837,8 @@ The panel is a request box with results above it.
 With a provider in use, the brain editor opens with the panel open, where the window has
 room for it and the rules; where it has not, the editor opens on the rules. With no
 provider in use it opens with the panel closed. Once the person has opened or closed the panel for a brain, it
-stands as they left it whenever that brain is opened again while the app runs. This is
+stands as they left it whenever that brain is opened again while the app runs. An app that
+turns the open editor from one brain to another leaves the panel as it is. This is
 decided as the editor opens: choosing or removing a provider later neither opens nor
 closes the panel. A panel that opens by itself leaves the keyboard with the editor.
 

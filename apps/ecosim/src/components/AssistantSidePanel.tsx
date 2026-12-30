@@ -6,8 +6,8 @@ import { useEffect, useMemo } from "react";
 
 /** What the side region's tenant is given by the app that put it there. */
 export interface AssistantSidePanelProps {
-  /** The entity's name to show while the editor stands no working copy of it yet. */
-  fallbackName: string;
+  /** The creature whose brain is open, which the panel names in place of the brain. */
+  creatureName: string;
   /** The workspaces a turn's tool calls run against. */
   workspaces: EditedBrainWorkspaces;
   /** The assistant the region holds, and the person's way to its providers. */
@@ -28,7 +28,7 @@ export interface AssistantSidePanelProps {
  * conversation.
  */
 export function AssistantSidePanel({
-  fallbackName,
+  creatureName,
   workspaces,
   assistant,
   opensByPerson,
@@ -49,7 +49,7 @@ export function AssistantSidePanel({
       assistant={assistant}
       brainId={edited?.brainDef.id()}
       renderGuide={(markdown) => <DocMarkdown>{markdown}</DocMarkdown>}
-      name={edited?.brainDef.name() ?? fallbackName}
+      name={creatureName}
       onLeaveIntent={edited?.takeKeyboard}
       opensByPerson={opensByPerson}
       opensByTouch={opensByTouch}
