@@ -83,6 +83,7 @@ export class Playground extends Scene {
   private ground: Ground;
   private gameplayPaused: boolean = false;
   private brainEditorPlace: BrainEditorPlace = "closed";
+  private isCovered = false;
   /** What the person drags creatures and obstacles by. */
   private dragConstraint?: Phaser.Physics.Matter.PointerConstraint;
   /** Makes the sounds of the creatures audible; undefined in a game with no sound output. */
@@ -177,8 +178,8 @@ export class Playground extends Scene {
         group: 0,
       },
     } as Phaser.Types.Physics.Matter.MatterConstraintConfig) as unknown as Phaser.Physics.Matter.PointerConstraint;
-    dragConstraint.active = this.brainEditorPlace === "closed";
     this.dragConstraint = dragConstraint;
+    this.updateDragging();
 
     this.matter.world.on("dragstart", (body: MatterJS.BodyType) => {
       if ("_obstacleSize" in body) {
@@ -586,10 +587,20 @@ export class Playground extends Scene {
    */
   setBrainEditorPlace(place: BrainEditorPlace): void {
     this.brainEditorPlace = place;
+    this.updateDragging();
+  }
+
+  /** Tell the scene whether something else of the page takes the presses over the world. Nothing is dragged meanwhile. */
+  setCovered(isCovered: boolean): void {
+    this.isCovered = isCovered;
+    this.updateDragging();
+  }
+
+  private updateDragging(): void {
     if (!this.dragConstraint) return;
-    this.dragConstraint.active = place === "closed";
+    this.dragConstraint.active = this.brainEditorPlace === "closed" && !this.isCovered;
     // A press anywhere in the page counts as one to a pointer the constraint still holds.
-    if (place !== "closed") this.dragConstraint.stopDrag();
+    if (!this.dragConstraint.active) this.dragConstraint.stopDrag();
   }
 
   /** Set how much simulation time each physics step, and the gameplay tick ahead of it, covers: 1 is real time. */

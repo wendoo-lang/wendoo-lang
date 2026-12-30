@@ -40,7 +40,8 @@ export interface CreatureTabsProps {
  * The brain editor's tabs, one for each creature, for its `topRow`. Beside the
  * tab of a brain with problems stands a button that opens their list. The buttons
  * follow the tab list in the document, since such a list holds tabs alone; `order`
- * puts each at the end of its tab.
+ * puts each at the end of its tab. A row with too little width for the names shows
+ * the faces alone.
  */
 export function CreatureTabs({ shown, onShow, problems }: CreatureTabsProps) {
   const show = (archetype: Archetype) => {
@@ -78,7 +79,7 @@ export function CreatureTabs({ shown, onShow, problems }: CreatureTabsProps) {
             >
               <span
                 className={cn(
-                  "flex h-[calc(100%-0.375rem)] min-w-0 items-center gap-2.5 rounded-t-xl px-5 text-base font-semibold transition-colors group-focus-visible:outline-2 group-focus-visible:-outline-offset-2 group-focus-visible:outline-ring @max-[34rem]:gap-1 @max-[34rem]:px-2 @max-[34rem]:text-sm @max-[24rem]:px-1.5 @max-[24rem]:text-[0.8125rem]",
+                  "flex h-[calc(100%-0.375rem)] min-w-0 items-center gap-2.5 rounded-t-xl px-5 text-base font-semibold transition-colors group-focus-visible:outline-2 group-focus-visible:-outline-offset-2 group-focus-visible:outline-ring @max-[34rem]:gap-1 @max-[34rem]:px-2 @max-[34rem]:text-sm @max-[24rem]:px-1.5 @max-[24rem]:text-[0.8125rem] @max-[13rem]:px-2",
                   ground(archetype),
                   problems[archetype].length > 0 && "rounded-tr-none pr-1 @max-[34rem]:pr-0.5 @max-[24rem]:pr-0.5"
                 )}
@@ -86,9 +87,9 @@ export function CreatureTabs({ shown, onShow, problems }: CreatureTabsProps) {
                 <img
                   src={`${ICON_BASE}/${archetype}.svg`}
                   alt=""
-                  className="size-6 shrink-0 @max-[34rem]:size-5 @max-[24rem]:size-4.5 @max-[20rem]:hidden"
+                  className="size-6 shrink-0 @max-[34rem]:size-5 @max-[24rem]:size-4.5 @min-[13rem]:@max-[20rem]:hidden"
                 />
-                <span className="truncate">{ARCHETYPE_LABELS[archetype]}</span>
+                <span className="truncate @max-[13rem]:sr-only">{ARCHETYPE_LABELS[archetype]}</span>
               </span>
             </button>
           ))}

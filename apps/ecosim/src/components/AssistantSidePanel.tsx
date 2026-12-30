@@ -20,6 +20,8 @@ export interface AssistantSidePanelProps {
   opensByPerson?: number | undefined;
   /** How many of those opens were made by touch, which land the keyboard on the panel instead. */
   opensByTouch?: number | undefined;
+  /** Called as the person leaves the intent box with Escape, in place of handing the keyboard to the rules. */
+  onLeaveIntent?: (() => boolean) | undefined;
 }
 
 /**
@@ -33,6 +35,7 @@ export function AssistantSidePanel({
   assistant,
   opensByPerson,
   opensByTouch,
+  onLeaveIntent,
 }: AssistantSidePanelProps) {
   const edited = useEditedBrain();
   const editorConfig = useOptionalBrainEditorConfig();
@@ -45,7 +48,7 @@ export function AssistantSidePanel({
       brainId={edited?.brainDef.id()}
       renderGuide={(markdown) => <DocMarkdown>{markdown}</DocMarkdown>}
       name={creatureName}
-      onLeaveIntent={edited?.takeKeyboard}
+      onLeaveIntent={onLeaveIntent ?? edited?.takeKeyboard}
       opensByPerson={opensByPerson}
       opensByTouch={opensByTouch}
       brainSurface={brainSurface}

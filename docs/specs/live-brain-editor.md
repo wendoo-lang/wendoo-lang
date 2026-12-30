@@ -86,8 +86,11 @@ how it stands where the side panel is folded away.
 ### Its parts
 
 - TOP ROW: the creature tabs, each with a face and a name, and the editor's close button at the end.
+  Where the side panel is folded away, the button for World stands before the close button.
 - SECOND ROW: the page's name, which can be renamed, Undo, Redo, the page controls and the menu. The
-  slim header row takes its place where the editor is too narrow for it.
+  slim header row takes its place where the editor is too narrow for it. Where the side panel is
+  folded away, the button for Assistant stands in either, since the assistant works on the brain
+  that is open.
 - THE MENU also holds the zoom and Undo All Changes, and Documentation where the side panel is
   folded away.
 - There is no OK, no Cancel and no footer. The brain's name is not shown and cannot be renamed. A
@@ -246,19 +249,26 @@ less than 640 px wide or 560 px high. The world then has the whole window.
 - A button over the world opens the panel as an OVERLAY over the right edge, at most 20rem and 88%
   of the window wide. A second button beside it opens the editor directly, on the creature Edit
   Brains would.
-- While the editor is open it covers the whole window, with the world centered behind it. Its top
-  row has a button for each panel tab, World and Assistant, before the close button. Each opens the
-  overlay on its tab. The Assistant button carries the dot while its tab is not in sight.
+- While the editor is open it covers the whole window but for the Assistant overlay, with the world
+  centered behind it. It ends where that overlay begins, or where the documentation does if that
+  reaches further, so that Undo, the dial and the ends of the rules stay in reach. The world keeps
+  its place and size. Turned to World, the overlay leaves the editor as wide as it was, and nothing
+  behind it moves.
+- It has a button for each panel tab: World in the top row, before the close button, and Assistant
+  in the header, beside Undo and Redo. Each opens the overlay on its tab, and closes it where that
+  tab is in sight. The Assistant button carries the dot while its tab is not in sight. Where the top
+  row has no room for the creatures' names, their tabs show the faces alone.
 - The editor opens without the overlay, also from Edit Brains in the overlay. Opening an overlay
   that dims closes the dial and lets a marked rule go. Closing the overlay gives the keyboard to the
-  button that opened it.
+  button that opened it. Closing documentation that was opened from inside the overlay gives it
+  back to the overlay.
 - Where a window grows and the panel has room again, it stands in its place on the same tab. Where
   it loses the room, the panel folds away, but stays as an overlay while it holds the keyboard.
 
 | The overlay shows | In other windows | In a `narrow` or `low` window |
 | --- | --- | --- |
 | World | dims what is behind it; a press there closes it | the same |
-| Assistant | dims nothing and is not modal, so the rules are seen changing and can be edited | dims what is behind it; a press there closes it |
+| Assistant | dims nothing and is not modal. The editor stands beside it, so the rules are seen changing and can be edited | dims what is behind it; a press there closes it |
 
 - In a `narrow` or `low` window the overlay covers most of the rules. Pressing a rule or a page the
   assistant names closes it and brings that place into view.
@@ -284,7 +294,7 @@ the brain's name, its footer and solid grounds.
 A host must be able to give, each on its own:
 
 - the area the editor stands in, in place of the window;
-- a row above the header, here with the creature tabs and the panel's buttons;
+- a row above the header, here with the creature tabs and the button for World;
 - that there is no footer;
 - that the brain's name is not shown, and what a file and a print are named instead;
 - see-through grounds for the rules area and the rules, and that the editor is not modal;
@@ -331,11 +341,15 @@ Each step leaves a working app.
 1. LIVE EDITS in the dialog: the continuous session, the delay, the comparison, staying on the page,
    histories that last, Undo All Changes, one update for each turn.
 2. THE SIDE PANEL: the playback row, Edit Brains, Liveliness, Populations, the Dev Panel at the
-   bottom, and no creature cards. The creature tabs come to the editor in the same step. Below 768
-   px the panel slides in from its button as it does now.
-3. THE EDITOR OVER THE WORLD: see-through, not modal, with the panel tabs. Below 768 px and in low
-   windows the editor stays the dialog, with the assistant in the rules' place.
-4. THE FOLDING PANEL, tight windows and phones. The layout has not been tried on a phone.
+   bottom, and no creature cards. The creature tabs come to the editor in the same step.
+3. THE EDITOR OVER THE WORLD: see-through, not modal, with the panel tabs.
+4. WINDOWS WITHOUT ROOM, in three parts:
+   1. THE FOLDING PANEL, built: the panel as an overlay, the buttons over the world and in the
+      editor, and the editor over the whole window. In a `narrow` or `low` window the editor is still
+      the dialog, with the assistant in the rules' place.
+   2. NARROW AND LOW WINDOWS: the editor over the world there too, the assistant's overlay that
+      dims, what is put away, and the on-screen keyboard. The layout has not been tried on a phone.
+   3. PINCH ZOOM.
 
 ## Testing
 

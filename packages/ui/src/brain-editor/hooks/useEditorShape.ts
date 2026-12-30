@@ -110,12 +110,14 @@ export function areaSidePanelPlace({ width, height }: AreaSize): SidePanelPlace 
  * that is null, and for the width of `dialog`, the editor's dialog
  * content, or null while none stands. None depends on the shape: `dialog` takes its
  * width from the area or the window, and the documentation panel, alone. `toolbar` says
- * what the full toolbar would hold.
+ * what the full toolbar would hold. Give `rightInset`, what is taken off the
+ * dialog's width on the right, for a change of it to show in the same paint.
  */
 export function useEditorShape(
   dialog: HTMLElement | null,
   area: HTMLElement | null,
-  toolbar: ToolbarContent
+  toolbar: ToolbarContent,
+  rightInset?: string | undefined
 ): EditorShape {
   const browserWindow = useSyncExternalStore<EditorWindow>(subscribe, readWindow, () => "roomy");
   const pointer = useSyncExternalStore(subscribe, readPointer, () => "fine" as const);
@@ -135,6 +137,7 @@ export function useEditorShape(
     return () => observer.disconnect();
   }, [area]);
   const [width, setWidth] = useState(Number.POSITIVE_INFINITY);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the inset is an intentional trigger signal
   useLayoutEffect(() => {
     if (dialog === null) return;
     const measure = () => setWidth(dialog.offsetWidth);
@@ -142,7 +145,7 @@ export function useEditorShape(
     const observer = new ResizeObserver(measure);
     observer.observe(dialog);
     return () => observer.disconnect();
-  }, [dialog]);
+  }, [dialog, rightInset]);
   const window = area === null ? browserWindow : areaAsWindow;
   const sidePanelPlace = area === null ? windowPanelPlace : areaPanelPlace;
   return { window, isSlim: window !== "roomy" || width < fullToolbarWidth(pointer, toolbar), sidePanelPlace };

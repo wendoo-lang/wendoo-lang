@@ -18,7 +18,16 @@ import {
   Save,
   Undo,
 } from "lucide-react";
-import { Fragment, type KeyboardEvent, type ReactNode, type Ref, useLayoutEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 import { staticAssetUrl } from "../asset-url";
 import { cn } from "../lib/utils";
@@ -72,6 +81,12 @@ export interface HeaderPanel {
   toggle(): void;
 }
 
+/** What the header shows of the documentation panel. */
+export interface HeaderDocs extends HeaderPanel {
+  /** Whether the full toolbar has it in the menu too, as the slim row does, in place of a button. */
+  readonly isInMenu?: boolean | undefined;
+}
+
 /** What the header shows of the side panel. */
 export interface HeaderSidePanel {
   readonly isOpen: boolean;
@@ -80,6 +95,12 @@ export interface HeaderSidePanel {
   /** The host's own name and glyph for it. */
   readonly label?: string | undefined;
   readonly icon?: ReactNode;
+  /** Id of the element that holds it, where that is not the editor's own region. */
+  readonly regionId?: string | undefined;
+  /** What the button tells of besides: a mark in its corner, and words at the end of its name. */
+  readonly news?: { readonly mark: ReactNode; readonly words: string } | undefined;
+  /** Called with the button as it comes, and with null as it goes. */
+  readonly buttonRef?: ((button: HTMLButtonElement | null) => void) | undefined;
   /** Opens or closes it. `isByTouch` is true for a press made with a finger or a pen. */
   toggle(isByTouch: boolean): void;
 }
@@ -106,7 +127,7 @@ export interface BrainEditorHeaderProps {
   canUndo: boolean;
   canRedo: boolean;
   /** The documentation panel, where the host has one. */
-  docs?: HeaderPanel | undefined;
+  docs?: HeaderDocs | undefined;
   /** The side panel, where the host has one. */
   sidePanel?: HeaderSidePanel | undefined;
   /** What the menu holds, in the groups it stands in. */
@@ -297,10 +318,29 @@ export function BrainEditorHeader({
     );
   });
 
+  // The header turning to its other shape draws the button anew, which has the keyboard still.
+  const panelButtonHeldKeyboardRef = useRef(false);
+  const panelButtonRef = sidePanel?.buttonRef;
+  const setPanelButton = useCallback(
+    (button: HTMLButtonElement) => {
+      panelButtonRef?.(button);
+      if (panelButtonHeldKeyboardRef.current) button.focus({ preventScroll: true });
+      return () => {
+        panelButtonHeldKeyboardRef.current = document.activeElement === button;
+        panelButtonRef?.(null);
+      };
+    },
+    [panelButtonRef]
+  );
+  useLayoutEffect(() => {
+    panelButtonHeldKeyboardRef.current = false;
+  });
+
   const isWayToRules = sidePanel?.isOpen === true && sidePanel.isInRulesPlace;
   const sidePanelButton = sidePanel && (
     <Button
-      className={isSlim ? kSlimButtonClasses : kToolButtonClasses}
+      ref={setPanelButton}
+      className={cn("relative", isSlim ? kSlimButtonClasses : kToolButtonClasses)}
       onPointerDown={(event) => {
         pressedWithRef.current = event.pointerType;
       }}
@@ -310,15 +350,20 @@ export function BrainEditorHeader({
         ? { title: "Rules", "aria-label": "Show the rules" }
         : {
             title: sidePanel.label ?? "Side panel",
-            "aria-label": sidePanelToggleLabel(sidePanel.label),
+            "aria-label": [sidePanelToggleLabel(sidePanel.label), sidePanel.news?.words].filter(Boolean).join(", "),
             "aria-expanded": sidePanel.isOpen,
-            "aria-controls": kSidePanelRegionId,
+            "aria-controls": sidePanel.regionId ?? kSidePanelRegionId,
           })}
     >
       {isWayToRules ? (
         <Rows3 className="h-4 w-4" aria-hidden="true" />
       ) : (
         (sidePanel.icon ?? <PanelLeft className="h-4 w-4" aria-hidden="true" />)
+      )}
+      {!isWayToRules && sidePanel.news && (
+        <span aria-hidden="true" className={cn("absolute", isSlim ? "top-1.5 right-1.5" : "top-0.5 right-0.5")}>
+          {sidePanel.news.mark}
+        </span>
       )}
     </Button>
   );
@@ -329,6 +374,8 @@ export function BrainEditorHeader({
     "aria-expanded": docs.isOpen,
     "aria-controls": "docs-sidebar",
   };
+
+  const docsAreInMenu = isSlim || docs?.isInMenu === true;
 
   const pageOf = `Page ${pageNumber} of ${pageCount}`;
   const pageList = (
@@ -415,33 +462,33 @@ export function BrainEditorHeader({
             <DropdownMenuSeparator className="bg-border" />
           </>
         )}
+        {isSlim && showsBrainName && (
+          <>
+            <DropdownMenuItem
+              onClick={() => editNameFromMenu("brain")}
+              disabled={brainDef === undefined}
+              className={kMenuItemClasses}
+            >
+              <NameIcon kind="brain" className="h-8 w-8 shrink-0" />
+              <span className="line-clamp-2 min-w-0 flex-1 font-semibold wrap-anywhere">{names.brain}</span>
+              <span className="shrink-0 pl-2 text-muted-foreground">Rename</span>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator className="bg-border" />
+          </>
+        )}
+        {docsToggle && docsAreInMenu && (
+          <>
+            <DropdownMenuItem {...docsToggle} className={kMenuItemClasses}>
+              <MenuIcon>
+                <BookOpen />
+              </MenuIcon>
+              Documentation
+            </DropdownMenuItem>
+            <DropdownMenuSeparator className="bg-border" />
+          </>
+        )}
         {isSlim && (
           <>
-            {showsBrainName && (
-              <>
-                <DropdownMenuItem
-                  onClick={() => editNameFromMenu("brain")}
-                  disabled={brainDef === undefined}
-                  className={kMenuItemClasses}
-                >
-                  <NameIcon kind="brain" className="h-8 w-8 shrink-0" />
-                  <span className="line-clamp-2 min-w-0 flex-1 font-semibold wrap-anywhere">{names.brain}</span>
-                  <span className="shrink-0 pl-2 text-muted-foreground">Rename</span>
-                </DropdownMenuItem>
-                <DropdownMenuSeparator className="bg-border" />
-              </>
-            )}
-            {docsToggle && (
-              <>
-                <DropdownMenuItem {...docsToggle} className={kMenuItemClasses}>
-                  <MenuIcon>
-                    <BookOpen />
-                  </MenuIcon>
-                  Documentation
-                </DropdownMenuItem>
-                <DropdownMenuSeparator className="bg-border" />
-              </>
-            )}
             <DropdownMenuItem
               onClick={() => editNameFromMenu("page")}
               disabled={pageDef === undefined}
@@ -552,7 +599,7 @@ export function BrainEditorHeader({
           </>
         )}
         {undoAndRedo}
-        {docsToggle && (
+        {docsToggle && !docsAreInMenu && (
           <>
             <span className="w-px h-5 bg-border" aria-hidden="true" />
             <Button

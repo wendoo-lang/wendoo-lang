@@ -136,8 +136,8 @@ Host apps supply a `BrainEditorConfig` object with:
 | `customLiteralTypes`         | `CustomLiteralType[]`         | Optional app-defined literal tile types (e.g., Vector2) |
 | `getDefaultBrain`            | `() => IBrainDef`             | Optional factory for creating new empty brains          |
 | `onTileDocs` | `(tileDef: IBrainTileDef) => void` | Optional callback opening a tile's documentation (docs integration) |
-| `docsIntegration` | `{ isOpen, toggle, close }` | Optional docs sidebar controls for the editor toolbar |
-| `sidePanel` | `{ isOpen, isOpenByDefault?, setOpen, content, label?, icon? }` | Optional side region laid out beside or below the rules, or in their place, holding host-supplied content; `label` is what the host calls the region, which its toggle takes its accessible name from; `setOpen` is told whether the press was made by touch |
+| `docsIntegration` | `{ isOpen, toggle, close, isInMenu? }` | Optional docs sidebar controls for the editor toolbar, or with `isInMenu` for its menu alone |
+| `sidePanel` | `EditorSidePanel`: `{ isOpen, isOpenByDefault?, setOpen, content \| outsideId, label?, icon?, news?, buttonRef? }` | Optional panel that belongs to the brain, with one button in the header. With `content` it is a side region laid out beside or below the rules, or in their place. With `outsideId`, the id of the element the host stands it in, the editor has the button alone; `label` is what the host calls the region, which its toggle takes its accessible name from; `setOpen` is told whether the press was made by touch |
 | `telemetry` | `TelemetryProvider` | Optional sink for the editor's usage events (see Usage Events below); absent, the editor reports none |
 
 ### CustomLiteralType
@@ -649,6 +649,7 @@ Optional props, each on its own. Without them the editor stands as described abo
 | `givenBrainName: string` | any | The brain's own name is neither shown nor renamed. A saved file, a print and the dialog's accessible name take this one. The brain keeps its name, in the saved file's content too |
 | `area: HTMLElement \| null` | any | Stands the editor over that element in place of a dialog; see "In an area of the page" |
 | `isSeeThrough: boolean` | any | In an `area`, lets what it holds show between the rules and faintly through them |
+| `surfaceOver: SurfaceOverEditor` (`{ isModal, rightInset?, onClose }`) | any | In an `area`, says that something of the host's stands over the editor. Escape calls `onClose` ahead of closing the editor. With `isModal` the editor is inert, its tile picker closes and a marked rule is let go. With `rightInset`, a CSS length, the editor ends that far from the right edge of the window, or at the documentation where that reaches further |
 | `zoom: KeptZoom` (`{ value, onChange }`) | any | Has the host keep the zoom: `value` is the one the editor opens at and shows, whichever brain it shows |
 | `onEditedBrain: (editedBrain \| undefined) => void` | any | Hands out what `EditedBrainProvider` takes, for a panel of the host's outside the editor |
 | `returnFocusTo: () => HTMLElement \| null \| undefined` | any | Asked once the editor has closed for the element that takes the keyboard |
@@ -696,11 +697,12 @@ const [editedBrain, setEditedBrain] = useState<EditedBrain>();
 - **The host makes what the editor covers `inert`.** The editor takes every press over
   its area, but does nothing about Tab or a screen reader in what lies under it.
 - It is drawn at `z-40` in the document (`kAreaLayer`), below every dialog, menu and
-  popover (`z-50`) and the documentation (`z-60`). What the host stands over it goes between.
+  popover (`z-50`) and the documentation (`z-60`). What the host stands over it goes between, and
+  is told by `surfaceOver`. The host moves the keyboard into it and back.
 - It is a named dialog that is not modal. The page around it stays in use, Tab goes on
   into it, and neither a press nor the keyboard there closes the editor.
 - With the keyboard in that page Escape is the page's, but for an open documentation
-  panel, which it closes (`decideEditorEscape`). Undo and redo are the brain's from
+  panel, which it closes (`decideEditorEscape`), and while a `surfaceOver` stands. Undo and redo are the brain's from
   there too, except in a text field.
 - A page shown anew leaves the keyboard where it is in the page. A tap there lets a
   marked rule go, and leaves the tile picker open.
@@ -712,11 +714,12 @@ const [editedBrain, setEditedBrain] = useState<EditedBrain>();
 - `onEditedBrain` is told in the layout pass, and once more with undefined as the editor
   closes. A host whose panel lies over the rules wraps `reveal`, whose second argument
   says that the person asked for the place.
-- Leave `sidePanel` out of the config where the panel stands outside; its button is then
-  not in the header. Put `kOutsidePanelAttribute` on the element that holds it there. As
-  the editor turns into a dialog and `sidePanel` comes into the config, the keyboard in
-  that element keeps the panel in sight where it takes the rules' place. A panel that
-  comes or goes leaves the rules mounted.
+- Where the panel stands outside, give `sidePanel` an `outsideId` for a button in the
+  header, or leave `sidePanel` out for none. The button carries the host's `news`. Put
+  `kOutsidePanelAttribute` on the element that holds it there. As the editor turns into a
+  dialog and `sidePanel` comes with a `content`, the keyboard in that element keeps the
+  panel in sight where it takes the rules' place. A panel that comes or goes leaves the
+  rules mounted.
 
 How solid the grounds are is set by `--brain-rules-area-solid` and `--brain-rule-solid`
 (`src/ui.css`, "See-through grounds"). They are the same whatever

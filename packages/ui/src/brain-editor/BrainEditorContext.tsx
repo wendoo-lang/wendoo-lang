@@ -82,6 +82,49 @@ export function dialogLiteralType(
   return customType !== undefined && isDialogLiteralType(customType) ? customType : undefined;
 }
 
+/** The panel that belongs to the brain being edited, as the host gives it to the editor. */
+export type EditorSidePanel = {
+  /** Whether it stands open. One outside the editor is open while it is in sight. */
+  isOpen: boolean;
+  /**
+   * Whether it stands open without the person having asked for it. An editor
+   * with no room for both then shows its rules until the person asks.
+   */
+  isOpenByDefault?: boolean;
+  /**
+   * Opens or closes it for the person. It may ask for what stands already: a
+   * region open by default is asked open where the rules were shown in its place.
+   * `isByTouch` is true for a press made with a finger or a pen, after which a
+   * text field that takes the keyboard raises the on-screen one.
+   */
+  setOpen: (isOpen: boolean, isByTouch: boolean) => void;
+  /**
+   * What the host calls the panel. Its button reads its accessible name from
+   * this; a host that leaves it out gets a generic one.
+   */
+  label?: string;
+  /**
+   * The mark on its button, drawn at 16px and hidden from assistive technology. A
+   * host that leaves it out gets a generic one.
+   */
+  icon?: ReactNode;
+  /** News of a panel out of sight: a small mark for the corner of its button, and the words that end the button's name. */
+  news?: { readonly mark: ReactNode; readonly words: string } | undefined;
+  /** Called with its button as it comes, and with null as it goes. */
+  buttonRef?: (button: HTMLButtonElement | null) => void;
+} & (
+  | {
+      /** What the editor lays out beside its rules, put in on the first open. */
+      content: ReactNode;
+      outsideId?: undefined;
+    }
+  | {
+      content?: undefined;
+      /** Id of the element the host stands the panel in, outside the editor, which then has the button alone. */
+      outsideId: string;
+    }
+);
+
 /**
  * Configuration injected by the host app into the brain editor.
  *
@@ -130,6 +173,8 @@ export interface BrainEditorConfig {
     isOpen: boolean;
     toggle: () => void;
     close: () => void;
+    /** True to open the panel from the editor's menu alone, with no button for it in the full toolbar. */
+    isInMenu?: boolean;
     /**
      * Receives the context the editor's keyboard stands in each time it
      * changes, and `undefined` once no editor stands. Documentation that tracks
@@ -138,38 +183,11 @@ export interface BrainEditorConfig {
     reportMode?: (mode: EditorMode | undefined) => void;
   };
   /**
-   * Optional region the editor lays out beside its rules, holding content the
-   * host supplies. The host owns whether it stands open; the editor's toolbar
-   * stands the control that opens and closes it.
+   * Optional panel that belongs to the brain being edited, which the host owns and
+   * the editor's toolbar has a button for. The editor lays it out beside its rules,
+   * or the host stands it outside.
    */
-  sidePanel?: {
-    /** Whether the region stands open. */
-    isOpen: boolean;
-    /**
-     * Whether it stands open without the person having asked for it. An editor
-     * with no room for both then shows its rules until the person asks.
-     */
-    isOpenByDefault?: boolean;
-    /**
-     * Opens or closes the region for the person. It may ask for what stands
-     * already: a region open by default is asked open where the rules were shown
-     * in its place. `isByTouch` is true for a press made with a finger or a pen,
-     * after which a text field that takes the keyboard raises the on-screen one.
-     */
-    setOpen: (isOpen: boolean, isByTouch: boolean) => void;
-    /** What the region holds. It is put in on the region's first open. */
-    content: ReactNode;
-    /**
-     * What the host calls the region. The control that toggles it reads its
-     * accessible name from this; a host that leaves it out gets a generic one.
-     */
-    label?: string;
-    /**
-     * The mark on the control that toggles the region, drawn at 16px and hidden
-     * from assistive technology. A host that leaves it out gets a generic one.
-     */
-    icon?: ReactNode;
-  };
+  sidePanel?: EditorSidePanel;
   /**
    * Sink for the printable document when the host cannot open the browser
    * print dialog. When set, the print action serializes the print view into a

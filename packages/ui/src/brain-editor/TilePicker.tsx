@@ -453,7 +453,7 @@ export function TilePicker({
         data-picker-bar=""
         {...{ [kPutAwayAttribute]: "search" }}
         // Above the shadow the dial casts.
-        className="relative z-1 flex items-center justify-center gap-1.5 px-2 sm:gap-2.5"
+        className="relative z-1 flex items-center justify-center gap-1.5 px-2 sm:gap-2.5 @max-[24rem]/brain-editor:gap-1.5"
         style={{ height: kBarHeight }}
       >
         <span className="sr-only">{positionName}</span>
@@ -481,7 +481,7 @@ export function TilePicker({
               data-edit-point-position={offeredPosition}
               disabled={word === undefined}
               onClick={() => onPositionChange?.(offeredPosition)}
-              className={`inline-flex min-h-10 min-w-11 cursor-pointer items-center justify-center rounded-full px-2.5 text-xs font-medium transition-colors -outline-offset-2 disabled:cursor-default disabled:opacity-40 sm:px-4 sm:text-sm ${
+              className={`inline-flex min-h-10 min-w-11 cursor-pointer items-center justify-center rounded-full px-2.5 text-xs font-medium transition-colors -outline-offset-2 disabled:cursor-default disabled:opacity-40 sm:px-4 sm:text-sm @max-[24rem]/brain-editor:px-2.5 @max-[24rem]/brain-editor:text-xs ${
                 offeredPosition === position
                   ? "bg-brain-accent text-brain-on-accent"
                   : "text-brain-ink/80 enabled:hover:bg-brain-ink/10 enabled:hover:text-brain-ink"

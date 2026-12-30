@@ -87,6 +87,33 @@ for (const isSlim of [false, true]) {
   });
 }
 
+describe("the button of a side panel that the host stands outside the editor", () => {
+  const button = (isSlim: boolean, isOpen: boolean, news?: { mark: string; words: string }) => {
+    const markup = render({
+      isSlim,
+      sidePanel: { isOpen, isInRulesPlace: false, toggle: () => {}, regionId: "panel-of-the-host", news },
+    });
+    assert.equal(tags(markup, `aria-controls="${kSidePanelRegionId}"`).length, 0);
+    const found = tags(markup, 'aria-controls="panel-of-the-host"');
+    assert.equal(found.length, 1);
+    return { markup, tag: found[0] };
+  };
+
+  for (const isSlim of [false, true]) {
+    const shape = isSlim ? "slim row" : "full toolbar";
+    test(`stands once in the ${shape}, and tells whether the panel is in sight`, () => {
+      assert.ok(button(isSlim, false).tag.includes('aria-expanded="false"'));
+      assert.ok(button(isSlim, true).tag.includes('aria-expanded="true"'));
+    });
+
+    test(`carries the host's news in the ${shape}, its words in the button's name`, () => {
+      const { markup, tag } = button(isSlim, false, { mark: "(mark)", words: "words of the host" });
+      assert.ok(markup.includes("(mark)"));
+      assert.match(tag, /aria-label="[^"]+, words of the host"/);
+    });
+  }
+});
+
 // Named as the way back to the rules, the button would contradict itself by
 // reporting an expanded panel.
 test("the side panel's button reports a panel only while it is not the way back to the rules", () => {
@@ -105,6 +132,11 @@ test("the brain's name and the documentation's button stand in the full toolbar,
   };
   assert.deepEqual(holds(false), [true, 1]);
   assert.deepEqual(holds(true), [false, 0]);
+});
+
+test("the documentation's button leaves the full toolbar where the host has it in the menu", () => {
+  const markup = render({ isSlim: false, ...kPanels, docs: { isOpen: false, toggle: () => {}, isInMenu: true } });
+  assert.equal(tags(markup, 'aria-controls="docs-sidebar"').length, 0);
 });
 
 test("ui.css puts away what the editor marks for it", () => {

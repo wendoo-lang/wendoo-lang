@@ -1,5 +1,6 @@
 import type { Assistant } from "@wendoo/assistant-panel";
 import {
+  cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -20,13 +21,15 @@ interface ProjectHeaderProps {
   actions: ProjectActions;
   /** The app's assistant, whose providers are managed from Settings. */
   assistant: Assistant;
+  /** Whether the side panel is folded away, whose buttons then share the world's top edge with this. */
+  isPanelFolded: boolean;
 }
 
 /**
  * The toolbar with Home, Settings and the project menu, and beside it the open project's name with its rename.
- * Below the `md` breakpoint Home and Settings are items of the menu.
+ * Where the side panel is folded away Home and Settings are items of the menu.
  */
-export function ProjectHeader({ projectName, actions, assistant }: ProjectHeaderProps) {
+export function ProjectHeader({ projectName, actions, assistant, isPanelFolded }: ProjectHeaderProps) {
   const store = useEcosimEnvironment();
   const { chrome } = store;
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -36,9 +39,8 @@ export function ProjectHeader({ projectName, actions, assistant }: ProjectHeader
   /** Opens the dialog chosen in the menu, until the menu has closed. */
   const openChosenDialogRef = useRef<() => void>(undefined);
   const returnKeyboardFromSettings = () => {
-    settingsButtonRef.current?.focus();
-    // A hidden button does not take the keyboard. Settings was opened from the menu then.
-    if (document.activeElement !== settingsButtonRef.current) menuButtonRef.current?.focus();
+    // Without the button, Settings is in the menu.
+    (settingsButtonRef.current ?? menuButtonRef.current)?.focus();
   };
   const [isEditingProject, setIsEditingProject] = useState(false);
   const [projectNameValue, setProjectNameValue] = useState("");
@@ -80,16 +82,20 @@ export function ProjectHeader({ projectName, actions, assistant }: ProjectHeader
   );
 
   return (
-    <div className="absolute top-3 left-3 right-16 z-40 flex min-w-0 items-center gap-1 md:right-auto md:max-w-[calc(100%-24rem)]">
+    <div
+      className={cn(
+        "absolute top-3 left-3 z-40 flex min-w-0 items-center gap-1",
+        isPanelFolded ? "right-28 pointer-coarse:right-32" : "max-w-[calc(100%-24rem)]"
+      )}
+    >
       {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields, and these are buttons. */}
       <div
         role="group"
         aria-label="App and project"
         className="flex shrink-0 items-center gap-0.5 rounded-lg border border-border bg-background/80 p-px shadow-md backdrop-blur"
       >
-        {chrome.showProjectManagement && (
+        {!isPanelFolded && chrome.showProjectManagement && (
           <ToolbarButton
-            className="max-md:hidden"
             icon={House}
             title="Home"
             aria-label="Home"
@@ -98,10 +104,9 @@ export function ProjectHeader({ projectName, actions, assistant }: ProjectHeader
             onClick={actions.goHome}
           />
         )}
-        {chrome.showSettings && (
+        {!isPanelFolded && chrome.showSettings && (
           <ToolbarButton
             ref={settingsButtonRef}
-            className="max-md:hidden"
             icon={Settings}
             title="Settings"
             aria-label="Open settings"
@@ -124,8 +129,8 @@ export function ProjectHeader({ projectName, actions, assistant }: ProjectHeader
               openChosenDialogRef.current = undefined;
             }}
           >
-            {(chrome.showProjectManagement || chrome.showSettings) && (
-              <div className="md:hidden">
+            {isPanelFolded && (chrome.showProjectManagement || chrome.showSettings) && (
+              <>
                 {chrome.showProjectManagement && (
                   <DropdownMenuItem disabled={actions.isChanging} onSelect={actions.goHome}>
                     <House className="w-4 h-4 mr-2" />
@@ -144,7 +149,7 @@ export function ProjectHeader({ projectName, actions, assistant }: ProjectHeader
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuSeparator />
-              </div>
+              </>
             )}
             <DropdownMenuItem
               disabled={actions.isChanging}

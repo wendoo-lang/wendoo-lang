@@ -1,15 +1,17 @@
+import { cn } from "@wendoo/ui";
+import { X } from "lucide-react";
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Archetype } from "@/brain/actor";
-import { ARCHETYPE_NAMES } from "@/brain/archetypes";
 import type { BrainLoadFailure } from "@/brain/brain-load-failure";
 import type { ScoreSnapshot } from "@/brain/score";
-import { AppControls } from "@/components/AppControls";
+import { AppControls, ToolbarButton } from "@/components/AppControls";
 import { DevPanel } from "@/components/dashboard/DevPanel";
 import { EditBrainsSection } from "@/components/dashboard/EditBrainsSection";
 import { LivelinessSection } from "@/components/dashboard/LivelinessSection";
-import { PanelCards, type PanelTab, PanelTabs } from "@/components/dashboard/PanelTabs";
+import { PanelCards, type PanelTab, PanelTabs, SIDE_PANEL_ID } from "@/components/dashboard/PanelTabs";
 import { PlaybackSection } from "@/components/dashboard/PlaybackSection";
 import { type FlagHold, PopulationsSection } from "@/components/dashboard/PopulationsSection";
+import { PANEL_OVERLAY_WIDTH } from "@/components/dashboard/panel-overlay";
 import { EMPTY_HISTORY, withSnapshot } from "@/components/dashboard/population-chart";
 import { VsCodeBridgeControls } from "@/components/dashboard/VsCodeBridgeControls";
 import { useEcosimEnvironment } from "@/contexts/ecosim-environment";
@@ -35,6 +37,8 @@ export interface SidebarProps {
   onEditBrains: () => void;
   /** Set to Edit Brains while it stands. */
   editBrainsRef: RefObject<HTMLButtonElement | null>;
+  /** How many problems all brains have together. */
+  problemCount: number;
   /** The tabs that take the place of Edit Brains. Absent while the brain editor does not stand over the world. */
   tabs: PanelTabsState | undefined;
   /** Whether a brain editor is open, over which nobody signs in or out from here. */
@@ -53,19 +57,19 @@ export interface SidebarProps {
   onDesiredCountChange: (archetype: Archetype, count: number) => void;
   onToggleDebug: () => void;
   debugEnabled: boolean;
-  /** Whether the sidebar is open on mobile. Ignored on md+ screens. */
-  isOpen?: boolean;
-  /** Callback to close the sidebar on mobile. */
-  onClose?: () => void;
+  /** Set to the panel, which can hold the keyboard itself. */
+  panelRef: RefObject<HTMLElement | null>;
+  /** How the panel stands over the world where it is folded away. Absent where it has its place beside the world. */
+  folded: { isOpen: boolean; onClose: () => void } | undefined;
 }
 
 /**
  * The dashboard beside the simulation: playback, Edit Brains, the Liveliness
  * score, the populations and the Dev Panel. While the brain editor stands over the
  * world, tabs in the place of Edit Brains choose between the cards and the
- * assistant. The cards between Edit Brains and the
- * Dev Panel scroll where they do not fit, and in a low window playback and Edit
- * Brains with them. Below the `md` breakpoint it slides in over the simulation.
+ * assistant. The cards between Edit Brains and the Dev Panel scroll where they do
+ * not fit, and in a low window playback and Edit Brains with them. Folded away, it
+ * slides in over the right edge of the window, with a button that closes it.
  */
 export function Sidebar({
   snapshot,
@@ -75,6 +79,7 @@ export function Sidebar({
   onTogglePlay,
   onEditBrains,
   editBrainsRef,
+  problemCount,
   tabs,
   isBrainEditorOpen,
   brainsReady,
@@ -82,8 +87,8 @@ export function Sidebar({
   onDesiredCountChange,
   onToggleDebug,
   debugEnabled,
-  isOpen,
-  onClose,
+  panelRef,
+  folded,
 }: SidebarProps) {
   const store = useEcosimEnvironment();
   const { chrome } = store;
@@ -107,7 +112,6 @@ export function Sidebar({
   const wasSoundOnRef = useRef<boolean | undefined>(undefined);
   const tabPressedWithRef = useRef<string | undefined>(undefined);
   const populationHoldRef = useRef<FlagHold | undefined>(undefined);
-  useSyncExternalStore(store.subscribeToBrainDiagnostics, store.getBrainDiagnosticsRevision);
   const bridgeEnabled = useSyncExternalStore(
     store.subscribeToUiPreferences,
     () => store.getUiPreferences().bridgeEnabled
@@ -139,17 +143,25 @@ export function Sidebar({
     onDesiredCountChange(archetype, count);
   };
 
-  const problemCount = ARCHETYPE_NAMES.reduce((sum, archetype) => sum + store.getBrainDiagnostics(archetype).length, 0);
-
   return (
     <aside
+      ref={panelRef}
+      id={SIDE_PANEL_ID}
+      tabIndex={-1}
       aria-label="Dashboard"
-      className={`fixed inset-y-0 right-0 z-50 flex w-80 max-w-[88vw] flex-col bg-background transition-[translate,visibility] duration-200 ease-in-out md:visible md:static md:z-auto md:transition-none md:w-72 md:max-w-none md:translate-x-0 md:shrink-0 lg:w-80 ${
-        isOpen ? "visible translate-x-0" : "invisible translate-x-full"
-      }`}
+      style={folded && { width: PANEL_OVERLAY_WIDTH }}
+      className={cn(
+        "flex w-80 shrink-0 flex-col bg-background outline-none",
+        // Over the brain editor, and under the menus, dialogs and documentation.
+        folded && "fixed inset-y-0 right-0 z-45 duration-200 ease-in-out",
+        // It is in sight from the first moment, since the keyboard comes into it then.
+        folded?.isOpen && "shadow-2xl transition-[translate]",
+        folded?.isOpen === false && "invisible translate-x-full transition-[translate,visibility]"
+      )}
     >
       <div className="flex shrink-0 items-center justify-end gap-1 px-2 py-1 [&_[data-profile-chip]]:text-[0.8125rem] pointer-fine:[&_button]:min-h-9 pointer-fine:[&_button]:min-w-9">
         <AppControls isProfileDisabled={isBrainEditorOpen} />
+        {folded && <ToolbarButton icon={X} title="Close" aria-label="Close the side panel" onClick={folded.onClose} />}
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-2 px-2 low:overflow-y-auto">
@@ -178,10 +190,7 @@ export function Sidebar({
               />
             )
           }
-          onEdit={() => {
-            onEditBrains();
-            onClose?.();
-          }}
+          onEdit={onEditBrains}
         />
         <PanelCards
           shown={tabs?.shown}

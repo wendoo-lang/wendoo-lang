@@ -45,7 +45,7 @@ export {
 } from "./accelerators";
 export type { ActionArgEntry, ActionArgTileEntry, ActionArgTypeEntry, TypeDisplaySources } from "./action-arg-tiles";
 export { getActionArgEntries, resolveTypeDisplayName } from "./action-arg-tiles";
-export type { BrainEditorConfig, CustomLiteralType, DialogLiteralType } from "./BrainEditorContext";
+export type { BrainEditorConfig, CustomLiteralType, DialogLiteralType, EditorSidePanel } from "./BrainEditorContext";
 export {
   BrainEditorProvider,
   dialogLiteralType,
@@ -55,7 +55,12 @@ export {
   useOptionalBrainEditorConfig,
   useTr,
 } from "./BrainEditorContext";
-export type { BrainEditorDialogProps, ContinuousBrainEditorDialogProps, KeptZoom } from "./BrainEditorDialog";
+export type {
+  BrainEditorDialogProps,
+  ContinuousBrainEditorDialogProps,
+  KeptZoom,
+  SurfaceOverEditor,
+} from "./BrainEditorDialog";
 // Components
 export { BrainEditorDialog } from "./BrainEditorDialog";
 export { BrainPageEditor } from "./BrainPageEditor";
@@ -101,7 +106,7 @@ export {
 export type { RuleReveal } from "./rule-reveal";
 // What marks the region the rules lay out in
 export { kBrainRulesAttribute, kBrainRulesRegionId } from "./rules-region";
-export { kOutsidePanelAttribute } from "./side-panel";
+export { keyboardIsInSidePanel, kOutsidePanelAttribute } from "./side-panel";
 export { TileValue } from "./TileValue";
 export type { TileBadge } from "./tile-badges";
 // Tile badges

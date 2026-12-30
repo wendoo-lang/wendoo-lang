@@ -7,17 +7,40 @@ import type { AssistantNews } from "@/hooks/use-assistant-news";
 /** The two tabs of the side panel while the brain editor stands over the world. */
 export type PanelTab = "world" | "assistant";
 
+/** The id of the side panel, for the buttons that open it. */
+export const SIDE_PANEL_ID = "side-panel";
+
 /** The tab shown for the brain `brainKey` names: Assistant where the assistant's panel stands open for it. */
 export function panelTabFor(standing: AssistantPanelStanding, brainKey: string | undefined): PanelTab {
   return isPanelOpen(standing, brainKey) ? "assistant" : "world";
 }
 
+/** What each tab is called. */
+export const PANEL_TAB_LABELS: Readonly<Record<PanelTab, string>> = { world: "World", assistant: "Assistant" };
+
 const TABS = [
-  { tab: "world", label: "World", icon: <Globe className="size-4.5" aria-hidden="true" /> },
-  { tab: "assistant", label: "Assistant", icon: <AssistantGlyph /> },
+  { tab: "world", label: PANEL_TAB_LABELS.world, icon: <Globe className="size-4.5" aria-hidden="true" /> },
+  { tab: "assistant", label: PANEL_TAB_LABELS.assistant, icon: <AssistantGlyph /> },
 ] as const;
 
 const NEWS_IN_WORDS: Readonly<Record<AssistantNews, string>> = { working: "working", answered: "has answered" };
+
+/** The dot that tells of `news`. Say {@link newsInWords} beside it. */
+export const newsDot = (news: AssistantNews) => (
+  <span
+    data-testid="assistant-news"
+    data-news={news}
+    className={cn("block size-2 rounded-full bg-brain-accent", news === "working" && "animate-pulse")}
+  />
+);
+
+/** `news` in words that go on from the name of the assistant. */
+export const newsInWords = (news: AssistantNews): string => NEWS_IN_WORDS[news];
+
+/** Announces an answer to a screen reader, while it stands. */
+export const answerAnnouncement = (news: AssistantNews | undefined) => (
+  <output className="sr-only">{news === "answered" && "The assistant has answered."}</output>
+);
 
 const tabId = (tab: PanelTab) => `panel-tab-${tab}`;
 const cardsId = (tab: PanelTab) => `panel-${tab}`;
@@ -79,20 +102,43 @@ export function PanelTabs({ shown, onChoose, news, pressedWithRef }: PanelTabsPr
               {label}
               {tab === "assistant" && news && (
                 <>
-                  <span
-                    data-testid="assistant-news"
-                    data-news={news}
-                    className={cn("size-2 rounded-full bg-brain-accent", news === "working" && "animate-pulse")}
-                  />
-                  <span className="sr-only">, {NEWS_IN_WORDS[news]}</span>
+                  {newsDot(news)}
+                  <span className="sr-only">, {newsInWords(news)}</span>
                 </>
               )}
             </span>
           </button>
         ))}
       </div>
-      <output className="sr-only">{news === "answered" && "The assistant has answered."}</output>
+      {answerAnnouncement(news)}
     </>
+  );
+}
+
+interface WorldButtonProps {
+  /** Whether the panel is in sight, on World. */
+  isInSight: boolean;
+  onPress: () => void;
+  /** Called with the button as it comes, and with null as it goes. */
+  buttonRef: (button: HTMLButtonElement | null) => void;
+}
+
+/** The button in the brain editor's top row that opens the folded side panel on World. */
+export function WorldButton({ isInSight, onPress, buttonRef }: WorldButtonProps) {
+  const { label, icon } = TABS[0];
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-expanded={isInSight}
+      aria-controls={SIDE_PANEL_ID}
+      onClick={onPress}
+      className="flex size-10 shrink-0 cursor-pointer items-center justify-center self-center rounded-lg text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring pointer-coarse:min-h-10 pointer-coarse:w-12"
+    >
+      {icon}
+    </button>
   );
 }
 

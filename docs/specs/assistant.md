@@ -1054,7 +1054,7 @@ the name stays the same.
 | `SettingsDialog` | an Assistant row in place of "Assistant Service URL": the provider in use, and a button that opens the providers dialog |
 | `HomeBand` | the home screen's text names the AI assistant, and those words are a button that opens the providers dialog |
 | `AppSettings` | drops `assistantServiceUrl`. The provider in use is kept in a storage entry of its own, since these settings are written as a whole and a Save would undo a choice made elsewhere |
-| `Sidebar` toolbar | the profile chip, at the left; about and documentation at the right. The home screen's header carries the same, with Settings. In a project, Settings is on the toolbar over the simulation, and at phone width in its menu |
+| `Sidebar` toolbar | the profile chip, at the left; about and documentation at the right. The home screen's header carries the same, with Settings. In a project, Settings is on the toolbar over the simulation, and in its menu while the sidebar is folded away |
 
 The **profile chip** is the app's sign-in control, a component of `packages/ui`.
 It takes the name, picture, sign-in choices and actions as props, so `ui` depends
@@ -1062,7 +1062,7 @@ on no identity code. Signed out, it opens a menu of the sign-in choices the app
 offers, which is Hugging Face alone at first. Signed in, it shows the person's name or picture, and its menu offers
 sign out. While a sign-in waits, the chip shows that, with a way to cancel. The menu says
 that projects stay on this computer, once a profile has projects of its own, and is unavailable
-while a brain editor is open. On a narrow screen the chip moves with the sidebar. The chip does not stand in folder mode.
+while a brain editor is open. Where the sidebar is folded away, the chip is in it. The chip does not stand in folder mode.
 
 **The Assistant tab** is described in `docs/specs/live-brain-editor.md`, "The panel tabs".
 Choosing it hands the keyboard to the panel as opening the panel does, and moving to it with

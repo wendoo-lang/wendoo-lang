@@ -176,18 +176,25 @@ const target = getRuleTarget(ctx);
   Playground scene, so draw creatures there and nowhere else. Its loop sleeps while it is paused or scrolled out of
   view; end any game with `destroyGame` (`game/destroy-game.ts`), which a sleeping loop needs to go at all
 - `ProjectHeader.tsx` stands over the simulation: one toolbar with Home, Settings and the project
-  menu, which has Libraries and Export, and beside it the project's name. Below `md`, where the dashboard
-  collapses, Home and Settings are items of the menu, switched by CSS alone. It holds the Libraries and Settings
+  menu, which has Libraries and Export, and beside it the project's name. Where the dashboard is folded
+  away, Home and Settings are items of the menu. It holds the Libraries and Settings
   dialogs; one chosen in the menu opens once the menu has closed, and closing it returns the keyboard to the
   button it was opened from. A project is created, imported, opened and deleted on the home screen alone
 - Creature tabs: `components/CreatureTabs.tsx` is the editor's `topRow`. The brain has no name of its own to the person:
   pass the creature's (`ARCHETYPE_LABELS`) wherever the editor or the assistant's panel takes one
-- Where the brain editor stands: `hooks/use-editor-place.ts` decides by the window whether it stands over the world
-  or is a dialog, and `ProjectView.tsx` hands `BrainEditorDialog` the `<main>` as its `area` for the first
+- What the window has room for: `useWindowRoom` (`hooks/use-editor-place.ts`) is the one source: `beside`, `folded` or
+  `tight`. The side panel is folded away in all but `beside`; read `isPanelFolded` from it, never a breakpoint of CSS
+- The folded side panel: one `Sidebar` stands in its place or as an overlay, and is never mounted anew.
+  `components/dashboard/panel-overlay.ts` decides whether an overlay dims and what a resize makes of it, and
+  `hooks/use-panel-overlay.ts` moves the keyboard. The editor is told by `surfaceOver`, and the scene by `setCovered`
+- Where the brain editor stands: over the world, or in a `tight` window as a dialog. `ProjectView.tsx` hands
+  `BrainEditorDialog` the `<main>` as its `area` for the first
   (`ui.instructions.md`, "In an area of the page"). Tell the scene by `setBrainEditorPlace`: it muffles the
   sounds behind a dialog alone, and lets nothing be dragged while an editor is open, since Phaser hears presses anywhere in
   the page. The editor's zoom and the turns the person has seen are held in `App.tsx`, above both views
 - Panel tabs: `components/dashboard/PanelTabs.tsx` holds World and Assistant, which take the box of Edit Brains.
+  While the panel is folded away, `WorldButton` stands in the editor's `topRow`, and the button for Assistant is the
+  editor's own, given by `sidePanel` with an `outsideId`.
   `useAssistantNews` gives the dot. One `AssistantSidePanel` stands at a time, in the tab or in the dialog
 - Dashboard: `components/Sidebar.tsx` reads the store and holds what is folded; the sections are in
   `components/dashboard/` and keep no state, so `dashboard.spec.ts` calls them as functions. What a press has to

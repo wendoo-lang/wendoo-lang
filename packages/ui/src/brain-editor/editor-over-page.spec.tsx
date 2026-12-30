@@ -43,6 +43,7 @@ describe("Escape", () => {
     ruleIsMarked: false,
     docsAreOpen: false,
     isBesidePage: false,
+    isUnderSurface: false,
     closeAsks: false,
   };
   const kCases: readonly { name: string; facts: Partial<EscapeFacts>; dialog: EscapeEffect; area: EscapeEffect }[] = [
@@ -94,6 +95,40 @@ describe("Escape", () => {
     test(`with ${name}: ${dialog} in a dialog, ${area} in an area`, () => {
       assert.equal(decideEditorEscape({ ...kNothingOpen, ...facts }), dialog);
       assert.equal(decideEditorEscape({ ...kNothingOpen, ...facts, isBesidePage: true }), area);
+    });
+  }
+});
+
+describe("Escape under something the host stands over the editor in an area", () => {
+  const kUnderSurface: EscapeFacts = {
+    keyboard: "outside",
+    isInNameField: false,
+    isInPicker: false,
+    pickerIsOpen: false,
+    ruleIsMarked: false,
+    docsAreOpen: false,
+    isBesidePage: true,
+    isUnderSurface: true,
+    closeAsks: false,
+  };
+  const kCases: readonly { name: string; facts: Partial<EscapeFacts>; effect: EscapeEffect }[] = [
+    { name: "nothing else open", facts: {}, effect: "close-surface" },
+    { name: "nothing else open and the keyboard in the rules", facts: { keyboard: "editor" }, effect: "close-surface" },
+    { name: "the keyboard lost", facts: { keyboard: "nothing" }, effect: "close-surface" },
+    { name: "the documentation open", facts: { docsAreOpen: true }, effect: "close-docs" },
+    { name: "the picker open", facts: { pickerIsOpen: true, docsAreOpen: true }, effect: "close-picker" },
+    // The rule's own keys and the page's hear nothing from out there.
+    { name: "a rule marked", facts: { ruleIsMarked: true, docsAreOpen: true }, effect: "put-rule-back" },
+    {
+      name: "a rule marked and the keyboard on it",
+      facts: { ruleIsMarked: true, keyboard: "editor" },
+      effect: "served",
+    },
+    { name: "a name being edited", facts: { isInNameField: true, keyboard: "editor" }, effect: "served" },
+  ];
+  for (const { name, facts, effect } of kCases) {
+    test(`with ${name}: ${effect}`, () => {
+      assert.equal(decideEditorEscape({ ...kUnderSurface, ...facts }), effect);
     });
   }
 });

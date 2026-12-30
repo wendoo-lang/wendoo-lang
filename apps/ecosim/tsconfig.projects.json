@@ -27,6 +27,7 @@
         "src/components/dashboard/DevPanel.tsx",
         "src/components/dashboard/EditBrainsSection.tsx",
         "src/components/dashboard/FoldButton.tsx",
+        "src/components/dashboard/FoldedPanelButtons.tsx",
         "src/components/dashboard/LivelinessSection.tsx",
         "src/components/dashboard/PanelSlider.tsx",
         "src/components/dashboard/PanelTabs.tsx",

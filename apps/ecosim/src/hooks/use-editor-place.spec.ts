@@ -1,29 +1,33 @@
 /**
- * Pins the windows the brain editor stands over the world in. The query is read
- * with the two limits it holds, a rem being 16 px as in a browser left as it comes.
+ * Pins which windows fold the side panel away, and in which the brain editor stands
+ * over the world. The queries are read with the two limits each holds, a rem being
+ * 16 px as in a browser left as it comes.
  */
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ROOM_OVER_WORLD_QUERY } from "./use-editor-place";
+import { ROOM_QUERIES } from "./use-editor-place";
 
-function matches(width: number, height: number): boolean {
-  const limits = /^\(width >= (\d+)rem\) and \(height >= (\d+)px\)$/.exec(ROOM_OVER_WORLD_QUERY);
+function matches(query: string, width: number, height: number): boolean {
+  const limits = /^\(width >= (\d+)rem\) and \(height >= (\d+)px\)$/.exec(query);
   assert.ok(limits, "the query is a least width and a least height");
   return width >= Number(limits[1]) * 16 && height >= Number(limits[2]);
 }
 
-for (const [width, height, place] of [
-  [1440, 900, "over the world"],
-  [1024, 768, "over the world"],
-  [768, 1024, "over the world"],
-  [768, 560, "over the world"],
-  [767, 1024, "a dialog"],
-  [1440, 559, "a dialog"],
-  [390, 844, "a dialog"],
-  [844, 390, "a dialog"],
+for (const [width, height, room] of [
+  [1440, 900, "beside"],
+  [1120, 560, "beside"],
+  [1119, 800, "folded"],
+  [1024, 768, "folded"],
+  [768, 1024, "folded"],
+  [640, 560, "folded"],
+  [639, 1024, "tight"],
+  [1440, 559, "tight"],
+  [390, 844, "tight"],
+  [844, 390, "tight"],
 ] as const) {
-  test(`in a window of ${width} x ${height} the editor is ${place}`, () => {
-    assert.equal(matches(width, height), place === "over the world");
+  test(`a window of ${width} x ${height} is ${room}`, () => {
+    assert.equal(matches(ROOM_QUERIES.beside, width, height), room === "beside");
+    assert.equal(matches(ROOM_QUERIES.folded, width, height), room !== "tight");
   });
 }

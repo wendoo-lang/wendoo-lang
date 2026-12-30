@@ -977,9 +977,15 @@ Full-height flex container with dark background:
 [Toaster -- notification popups]
 ```
 
-The brain editor covers the canvas and leaves the sidebar in use, in a window at least 48rem (768px) wide and 560px high. In any other it is a modal dialog. A window that is resized from one to the other turns the open editor, which keeps its page, its picker, the conversation and what is being typed. The canvas neither moves nor changes size as the editor opens or closes. What the editor covers is `inert`.
+The sidebar has its place beside the canvas in a window at least 70rem (1120px) wide and 560px high. In any other it is folded away, and the canvas has the whole window. The brain editor covers the canvas, in a window at least 40rem (640px) wide and 560px high. In any other it is a modal dialog. A window that is resized from one to the other turns the open editor, which keeps its page, its picker, the conversation and what is being typed. The canvas neither moves nor changes size as the editor opens or closes. What the editor covers is `inert`.
 
-On mobile (below md breakpoint): Sidebar is a fixed right-side panel (z-50) with slide animation. Toggle button overlays the game canvas. Backdrop overlay (z-40) closes sidebar on tap.
+While the sidebar is folded away:
+
+- Two buttons stand over the canvas at the top right, 40px, or 48px under a coarse pointer. One opens the brain editor as Edit Brains does, carries the mark with the number of problems, and is unavailable when Edit Brains is. The other opens the sidebar as an overlay, which slides in over the right edge and has a close button in its toolbar. Home and Settings are items of the project menu
+- An editor over the canvas has a button for each tab: World in its top row, and Assistant in its header, beside Undo and Redo. Each opens the overlay on its tab, or closes it where that tab is in sight. The one for Assistant carries the dot while its tab is not in sight. Documentation is in the editor's menu
+- The overlay dims what is behind it, takes it out of reach, and closes at a press there. On the Assistant tab it does none of this: the editor ends where the overlay begins and stays in use, and keeps that width if the overlay is turned to World. The canvas neither moves nor changes size. Escape closes it after the tile picker, a marked rule and the documentation, and before the editor. The keyboard goes back to the button that opened it, unless something in the rules holds it. Opening the overlay closes the documentation, which would cover it. Documentation opened from inside the overlay gives the keyboard back to it
+- Opening or closing the editor closes the overlay. Nothing is dragged in the world while it is open
+- A window that shrinks leaves the sidebar open as an overlay while the keyboard is in it, and one that grows puts it in its place on the same tab. It is never mounted anew
 
 ### Sidebar Content
 
@@ -999,11 +1005,11 @@ What is folded and whether the sounds are muted are kept in the browser, for all
 
 The chart shows how many of each archetype were alive over the last 60 seconds of simulation time, one line each in the archetype's color, named at its end by a letter. Its scale runs from 0 to the largest number in the history. The lines are set apart by a line's width, so equal counts do not hide each other. The history is built from the score snapshots the panel is given: it stands still while no simulation time passes and starts over when the time goes back, as it does with another project or a rebuilt world. The chart has a text alternative with the current numbers.
 
-The panel is 20rem wide from `lg` up and 18rem between `md` and `lg`; as a slide-in panel it is at most 20rem and 88% of the screen. Text is 13px at least and has a contrast of 4.5 to 1 or more. Controls are 44px high under a coarse pointer and 36px or more otherwise.
+The panel is 20rem wide, and as an overlay at most 88% of the window. Text is 13px at least and has a contrast of 4.5 to 1 or more. Controls are 44px high under a coarse pointer and 36px or more otherwise.
 
 ### Brain Editor Dialog
 
-Opens from Edit Brains, over the world or as a dialog (see App Layout), and gives the keyboard back to it as it closes. Over the world the ground between the rules is see-through. The zoom starts at 70%, or at 100% under a coarse pointer, is one for all archetypes, and is kept while the app runs. Uses `BrainEditorDialog` from `@wendoo/ui`, configured via `BrainEditorConfig`. The editor displays the full brain program as pages of rules, each rule having When-side (sensors/conditions) and Do-side (actuators/actions) tiles. Users choose tiles from the picker docked at the bottom of the rules (`docs/specs/dial-picker.md`), set parameters, and see each edit at work in the simulation as they make it. The editor closes with a single Close control and asks nothing.
+Opens from Edit Brains, over the world or as a dialog (see App Layout), and gives the keyboard back to it as it closes, or to the button over the canvas while the sidebar is folded away. Over the world the ground between the rules is see-through. The zoom starts at 70%, or at 100% under a coarse pointer, is one for all archetypes, and is kept while the app runs. Uses `BrainEditorDialog` from `@wendoo/ui`, configured via `BrainEditorConfig`. The editor displays the full brain program as pages of rules, each rule having When-side (sensors/conditions) and Do-side (actuators/actions) tiles. Users choose tiles from the picker docked at the bottom of the rules (`docs/specs/dial-picker.md`), set parameters, and see each edit at work in the simulation as they make it. The editor closes with a single Close control and asks nothing.
 
 Its top row has a tab for each archetype, with tile art and name. Changing tab sends a waiting edit live and stops the assistant, whose edits stay; the assistant's panel stays open or closed and shows the conversation about the other brain. A brain with problems has a mark with their number beside its tab, which opens the list of them. The archetype's name stands for its brain's: in the assistant's panel, a saved file and a print. The brain's own name is not shown. The rules are in `docs/specs/live-brain-editor.md`, "Creature tabs".
 
@@ -1249,9 +1255,9 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 
 **Deliverables**:
 
-- `components/Sidebar.tsx`: complete dashboard with all sections (playback, Edit Brains, Liveliness with its chart, Populations, Dev Panel, GitHub link). Mobile responsive (slide-in panel, backdrop).
+- `components/Sidebar.tsx`: complete dashboard with all sections (playback, Edit Brains, Liveliness with its chart, Populations, Dev Panel, GitHub link). Folded away in a window without room for it, and then an overlay with a backdrop.
 - `brain-editor-config.tsx`: BrainEditorConfig builder with data type icons, names, variable factory predicate, Vector2 custom literal type (dual number inputs with validation), getDefaultBrain() loader
-- App.tsx: full layout wiring -- scene ready callback, score polling (250ms + dedup), time speed sync, population count sync (load from the project), brain editor open/close state, mobile sidebar toggle
+- App.tsx: full layout wiring -- scene ready callback, score polling (250ms + dedup), time speed sync, population count sync (load from the project), brain editor open/close state, the folded sidebar
 - `services/starter-project.ts`: the starter project, its brains for `getDefaultBrain()`, and seeding a folder project from it
 - `PhaserGame.tsx`: useLayoutEffect for game creation, SCENE_READY_KEY callback, cleanup on unmount
 
@@ -1267,7 +1273,7 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 - Brain changes persist to the project
 - Closing and reopening the editor shows the brain and its undo history as they were left
 - "Load Default Brain" loads the starter project's brain for the archetype
-- Mobile sidebar slides in/out with backdrop
+- The folded sidebar slides in and out, with a backdrop but on the Assistant tab
 - Score polling dedup prevents unnecessary React re-renders
 
 ### Phase 9: Docs Integration

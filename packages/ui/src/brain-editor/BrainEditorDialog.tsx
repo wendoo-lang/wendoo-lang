@@ -24,6 +24,7 @@ import {
   Upload,
 } from "lucide-react";
 import {
+  type CSSProperties,
   type ReactNode,
   useCallback,
   useEffect,
@@ -65,7 +66,7 @@ import { hasDiscardableEdits } from "./discard-guard";
 import { type EditedBrain, type EditedBrainPlace, EditedBrainProvider } from "./EditedBrainContext";
 import { addEditMarks, type EditMarks, watchEditMarks } from "./edit-marks";
 import { createEditTelemetryBatcher } from "./edit-telemetry";
-import { useAreaPlace } from "./editor-area";
+import { kSurfaceInsetVar, useAreaPlace } from "./editor-area";
 import { decideEditorEscape } from "./editor-escape";
 import { keyboardPlace, useKeyboardKept } from "./editor-keyboard";
 import { kAreaLayer, kDialogChromeLayer } from "./editor-layers";
@@ -121,6 +122,26 @@ export interface KeptZoom {
   readonly onChange: (zoom: number) => void;
 }
 
+/** Something of the host's own that stands over an editor in an area of the page. */
+export interface SurfaceOverEditor {
+  /**
+   * Whether it takes the page from the editor, which is then out of reach of the
+   * pointer, Tab and a screen reader, with its tile picker closed and a marked rule
+   * let go. Move the keyboard into the surface yourself.
+   */
+  readonly isModal: boolean;
+  /**
+   * The width it takes from the editor at the right edge of the window, as a CSS
+   * length. The editor ends where it begins. Absent for one that covers the editor.
+   */
+  readonly rightInset?: string | undefined;
+  /**
+   * Called on Escape, once neither the tile picker, a marked rule nor the
+   * documentation takes the key. Settle where the keyboard goes yourself.
+   */
+  readonly onClose: () => void;
+}
+
 /** What every host of {@link BrainEditorDialog} passes, whichever kind of session it stands. */
 interface BrainEditorDialogCommonProps {
   /**
@@ -167,6 +188,8 @@ interface BrainEditorDialogCommonProps {
    * through them. A dialog keeps solid grounds.
    */
   isSeeThrough?: boolean | undefined;
+  /** What the host stands over the editor in its `area`, while it does. A dialog has nothing over it. */
+  surfaceOver?: SurfaceOverEditor | undefined;
   /**
    * The zoom, where the host keeps it: it is the one the editor opens at, and one
    * for every brain. Without it the editor keeps one of its own for as long as it is mounted.
@@ -256,14 +279,22 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
   const area = props.area ?? null;
   const isInArea = area !== null;
   const isSeeThrough = isInArea && props.isSeeThrough === true;
+  const surfaceOver = isInArea ? props.surfaceOver : undefined;
+  const isOutOfReach = surfaceOver?.isModal === true;
   const onSubmit = props.continuous === true ? undefined : props.onSubmit;
   const keptState = props.continuous === true ? props.editingState : undefined;
   const chrome = brainEditorChrome(props);
   const [content, setContent] = useState<HTMLElement | null>(null);
-  const shape = useEditorShape(content, area, {
-    withoutBrainName: givenBrainName !== undefined,
-    withCloseButton: chrome.closeButtonPlace === "header",
-  });
+  const rightInset = surfaceOver?.rightInset;
+  const shape = useEditorShape(
+    content,
+    area,
+    {
+      withoutBrainName: givenBrainName !== undefined,
+      withCloseButton: chrome.closeButtonPlace === "header",
+    },
+    rightInset
+  );
   const { isSlim } = shape;
   useAreaPlace(content, area);
   const { getDefaultBrain, docsIntegration, sidePanel, brainServices, tileCatalogs, projectNamespace, telemetry } =
@@ -275,10 +306,12 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
   const isModal = !isInArea && !isDocsOpen;
   const hold = useMemo(() => ({ isModal, hasBackdrop: !isInArea, keepsTab: !isInArea }), [isModal, isInArea]);
   useKeyboardKept(isModal ? null : content);
+  /** The side panel, unless the host stands it outside. */
+  const panelInside = sidePanel?.outsideId === undefined ? sidePanel : undefined;
   const { isShown: isSidePanelShown, noteShown: noteSidePanelShown } = useShownSidePanel(
     isOpen,
-    { isOpen: sidePanel?.isOpen ?? false, isOpenByDefault: sidePanel?.isOpenByDefault ?? false },
-    sidePanel && shape.sidePanelPlace
+    { isOpen: panelInside?.isOpen ?? false, isOpenByDefault: panelInside?.isOpenByDefault ?? false },
+    panelInside && shape.sidePanelPlace
   );
   /** Shows or hides the side panel for the person. */
   const showSidePanel = (isShown: boolean, isByTouch: boolean) => {
@@ -675,13 +708,14 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
     letMarkedRuleGo();
   }, [shownPage, disarmTileTarget, letMarkedRuleGo]);
 
-  // Rules that go out of sight close the picker and let a marked rule go, keeping
-  // its steps.
+  // Rules that go out of sight or out of reach close the picker and let a marked
+  // rule go, keeping its steps.
+  const rulesAreOutOfUse = rulesAreAway || isOutOfReach;
   useEffect(() => {
-    if (!rulesAreAway) return;
+    if (!rulesAreOutOfUse) return;
     disarmTileTarget();
     letMarkedRuleGo();
-  }, [rulesAreAway, disarmTileTarget, letMarkedRuleGo]);
+  }, [rulesAreOutOfUse, disarmTileTarget, letMarkedRuleGo]);
 
   // The keyboard never stays on what has gone out of sight. As the rules come back
   // it goes to the cell their selection rests on, unless something in sight holds it.
@@ -900,6 +934,8 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
           isOpen={isOpen}
           hold={hold}
           isBare={isInArea}
+          inert={isOutOfReach}
+          style={{ [kSurfaceInsetVar]: rightInset } as CSSProperties}
           aria-labelledby={kEditorTitleId}
           aria-describedby={kEditorDescriptionId}
           className={cn(
@@ -940,12 +976,17 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
               ruleIsMarked,
               docsAreOpen: isDocsOpen,
               isBesidePage: isInArea,
+              isUnderSurface: surfaceOver !== undefined,
               closeAsks: holdsDiscardableEdits,
             });
             if (effect === "leave") return;
             e.preventDefault();
             if (effect === "close-picker") disarmTileTarget();
-            else if (effect === "close-docs") closeDocs?.();
+            else if (effect === "put-rule-back") {
+              markedRule.steps.takeBack();
+              letMarkedRuleGo();
+            } else if (effect === "close-docs") closeDocs?.();
+            else if (effect === "close-surface") surfaceOver?.onClose();
             else if (effect === "ask-to-discard") requestDiscardingClose();
             else if (effect === "close-editor") onOpenChange(false);
           }}
@@ -978,14 +1019,20 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
             commandHistory={commandHistory}
             canUndo={canUndo}
             canRedo={canRedo}
-            docs={toggleDocs && { isOpen: isDocsOpen, toggle: toggleDocs }}
+            docs={toggleDocs && { isOpen: isDocsOpen, toggle: toggleDocs, isInMenu: docsIntegration?.isInMenu }}
             sidePanel={
               sidePanel && {
-                isOpen: isSidePanelShown,
-                isInRulesPlace: shape.sidePanelPlace === "in-rules-place",
-                toggle: (isByTouch) => showSidePanel(!isSidePanelShown, isByTouch),
+                isOpen: panelInside ? isSidePanelShown : sidePanel.isOpen,
+                isInRulesPlace: panelInside !== undefined && shape.sidePanelPlace === "in-rules-place",
+                toggle: (isByTouch) =>
+                  panelInside
+                    ? showSidePanel(!isSidePanelShown, isByTouch)
+                    : sidePanel.setOpen(!sidePanel.isOpen, isByTouch),
+                regionId: sidePanel.outsideId,
                 label: sidePanel.label,
                 icon: sidePanel.icon,
+                news: sidePanel.news,
+                buttonRef: sidePanel.buttonRef,
               }
             }
             actions={brainActions}
@@ -998,12 +1045,12 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
           {/* The box stands without a side panel too, so that one that comes or goes leaves the rules as they are. */}
           <div className={sidePanelLayoutClasses(shape.sidePanelPlace)}>
             {rulesRegion}
-            {sidePanel && (
+            {panelInside && (
               <EditedBrainProvider value={editedBrain}>
                 <BrainEditorSidePanel
                   isOpen={isSidePanelShown}
                   place={shape.sidePanelPlace}
-                  content={sidePanel.content}
+                  content={panelInside.content}
                 />
               </EditedBrainProvider>
             )}

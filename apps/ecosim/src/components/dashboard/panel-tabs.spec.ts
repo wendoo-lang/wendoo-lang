@@ -17,7 +17,7 @@ import {
 import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
 import type { AssistantNews } from "@/hooks/use-assistant-news";
 import { EditBrainsSection } from "./EditBrainsSection";
-import { PanelCards, type PanelTab, PanelTabs, panelTabFor } from "./PanelTabs";
+import { PanelCards, type PanelTab, PanelTabs, panelTabFor, WorldButton } from "./PanelTabs";
 
 interface PartProps {
   id?: string;
@@ -30,6 +30,7 @@ interface PartProps {
   "aria-controls"?: string;
   "aria-labelledby"?: string;
   "aria-selected"?: boolean;
+  "aria-expanded"?: boolean;
   "data-news"?: string;
   "data-testid"?: string;
   children?: ReactNode;
@@ -163,6 +164,16 @@ describe("the tabs", () => {
       assert.equal(byTestId(assistant.children, "assistant-news")?.["data-news"], news);
     }
   });
+});
+
+test("the button for World in the editor's top row takes a press, and tells whether World is in sight", () => {
+  let presses = 0;
+  const [closed, open] = [false, true].map(
+    (isInSight) => parts(WorldButton({ isInSight, onPress: () => presses++, buttonRef: () => {} }))[0]
+  );
+  closed.onClick?.({ detail: 1 });
+  assert.equal(presses, 1);
+  assert.deepEqual([closed["aria-expanded"], open["aria-expanded"]], [false, true]);
 });
 
 describe("what the tabs show", () => {

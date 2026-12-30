@@ -1,4 +1,4 @@
-/** Creatures and obstacles are dragged with the pointer, but not while a brain editor stands in front of them. */
+/** Creatures and obstacles are dragged with the pointer, but not while a brain editor or the side panel stands in front of them. */
 
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "node:test";
@@ -45,4 +45,19 @@ describe("dragging a creature", () => {
       assert.equal(creature().isBeingDragged, true);
     });
   }
+
+  test("ends as the world is covered, and begins again once both that and the editor are gone", () => {
+    pressOnCreature();
+    game.scene.setCovered(true);
+    assert.equal(creature().isBeingDragged, false);
+
+    game.scene.setBrainEditorPlace("closed");
+    pressOnCreature();
+    assert.equal(creature().isBeingDragged, false);
+
+    game.scene.input.emit("pointerup", undefined);
+    game.scene.setCovered(false);
+    pressOnCreature();
+    assert.equal(creature().isBeingDragged, true);
+  });
 });
