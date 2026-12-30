@@ -33,6 +33,7 @@ import {
   type ExecutionContext,
   extractNumberValue,
   getCallSiteState,
+  isCallInstruction,
   mkCallDef,
   Op,
   setCallSiteState,
@@ -471,7 +472,7 @@ describe("a host call inside a compiled tile keeps call-site state per placement
   });
 });
 
-/** A tile with a helper, a hook and a System, whose functions each make host calls. */
+/** A tile with a helper, a hook and a System, whose functions each make host calls; the hook and the body start a `waitHere` they do not wait for. */
 const MANY_FUNCTIONS = `
 import { Actuator, System, type Context } from "wendoo";
 
@@ -489,8 +490,10 @@ export default Actuator({
   name: "many-functions",
   onPageEntered(ctx: Context): void {
     ctx.tally(3);
+    ctx.waitHere();
   },
   async onExecute(ctx: Context): Promise<void> {
+    ctx.waitHere();
     helper(ctx, 4);
     await ctx.waitHere();
     ctx.tally(5);
@@ -502,27 +505,22 @@ describe("a compiled program's call-site operands", () => {
   test("no two call instructions share an operand, and the debug metadata carries the instructions' ids", () => {
     const rig = mkRig();
     const { program } = compileTile(rig, MANY_FUNCTIONS);
-    const callOps = new Set<number>([
-      Op.HOST_CALL,
-      Op.HOST_CALL_ASYNC,
-      Op.ACTION_CALL,
-      Op.ACTION_CALL_ASYNC,
-      Op.HOST_ACTION_CALL,
-      Op.HOST_ACTION_CALL_ASYNC,
-    ]);
     const operands: number[] = [];
     const byFunctionAndPc = new Map<string, number>();
+    let detached = 0;
     for (let f = 0; f < program.functions.size(); f++) {
       const code = program.functions.get(f)!.code;
       for (let pc = 0; pc < code.size(); pc++) {
         const ins = code.get(pc)!;
-        if (callOps.has(ins.op)) {
+        if (ins.op === Op.HOST_CALL_DETACHED) detached += 1;
+        if (isCallInstruction(ins.op)) {
           operands.push(ins.c ?? 0);
           byFunctionAndPc.set(`${f}:${pc}`, ins.c ?? 0);
         }
       }
     }
     assert.ok(program.functions.size() >= 4, "the program holds the entry, the hook, the helper and the think");
+    assert.equal(detached, 2, "the program holds two detached calls");
     assert.equal(new Set(operands).size, operands.length, `operands: ${JSON.stringify(operands)}`);
 
     const metadata = program.debugMetadata;

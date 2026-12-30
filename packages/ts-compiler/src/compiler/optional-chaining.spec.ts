@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
-import { List, runtime } from "@wendoo/core";
+import { List, type ReadonlyList, runtime } from "@wendoo/core";
 import type { BrainServices } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import type { ExecutionContext } from "@wendoo/core/runtime";
 import {
+  CoreTypeIds,
+  extractNumberValue,
   HandleTable,
   isStructValue,
   mkNativeStructValue,
@@ -26,6 +28,9 @@ import { buildAmbientDeclarations } from "./ambient.js";
 import { compileUserTile } from "./compile.js";
 
 let services: BrainServices;
+
+/** The tags `Bell.ring` was called with, in order. */
+const rung: (number | undefined)[] = [];
 
 function toVmServices(b: BrainServices) {
   return __test__createPlatformServices({ runtime: { functions: b.runtime.functions, types: b.runtime.types } })
@@ -106,6 +111,49 @@ describe("optional chaining", () => {
         fields: List.from([{ name: "inner", typeId: innerTypeId, fieldIndex: 0 }]),
       });
     }
+
+    types.addStructType("Bell", {
+      atomId: 1026,
+      fields: List.from([{ name: "id", typeId: numTypeId, fieldIndex: 0 }]),
+      methods: List.from([
+        {
+          name: "ring",
+          params: List.from([{ name: "tag", typeId: numTypeId }]),
+          returnTypeId: CoreTypeIds.Void,
+          isAsync: false,
+        },
+      ]),
+    });
+    const ring = (_ctx: ExecutionContext, args: ReadonlyList<Value>): Value => {
+      rung.push(extractNumberValue(args.get(1)));
+      return NIL_VALUE;
+    };
+    const callDef = { callSpec: { type: "bag" as const, items: [] }, argSlots: List.empty<never>() };
+    services.runtime.functions.register(6261, "Bell.ring", false, { exec: ring }, callDef);
+  });
+
+  test("a?.b!.f() skips a call of a host method, and its argument, when a is nothing", () => {
+    const source = `
+import { Sensor, type Bell, type Context } from "wendoo";
+
+interface Tower { bell?: Bell }
+function tower(is: boolean): Tower | undefined { return is ? { bell: { id: 1 } as Bell } : undefined; }
+
+export default Sensor({
+  name: "opt-call-past-non-null",
+  onExecute(ctx: Context): number {
+    const tags: number[] = [];
+    const next = (): number => tags.push(0);
+    tower(false)?.bell!.ring(next());
+    tower(true)?.bell!.ring(next());
+    return tags.length;
+  },
+});
+`;
+    rung.length = 0;
+    const { result } = runSensor(source);
+    assert.equal(extractNumberValue(result), 1);
+    assert.deepEqual(rung, [1]);
   });
 
   test("obj?.field returns field value when obj is non-null", () => {

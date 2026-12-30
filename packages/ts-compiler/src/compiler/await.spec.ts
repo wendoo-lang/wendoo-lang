@@ -457,7 +457,7 @@ export default Sensor({
         ['(args.w!.fetchData("x"));', true],
         ['(args.w!.fetchData("x") as unknown);', true],
         ['args.w!.fetchData("x")!;', true],
-        ['args.w!?.fetchData("x");', false],
+        ['args.w!?.fetchData("x");', true],
         ['const z = args.w!.fetchData("x");', false],
       ] as const) {
         assert.deepEqual([warns(statement, false), warns(statement, true)], [isWarned, isWarned], statement);

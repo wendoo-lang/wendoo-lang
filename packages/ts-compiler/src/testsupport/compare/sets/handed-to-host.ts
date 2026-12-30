@@ -32,6 +32,8 @@ const WAYS: Record<string, { body: string; async?: true; returns?: string }> = {
   argumentTested: { body: "return args.r!.read(v);" },
   twoArgumentsTested: { body: "return args.r!.readTwo(v, v);" },
   asyncArgumentTested: { body: "return await args.r!.readAsync(v);", async: true },
+  asyncDiscardedTested: { body: "args.r!.readAsync(v); return args.r!.read(v);" },
+  asyncDiscardedInChainTested: { body: "args.r?.readAsync(v); return args.r!.read(v);" },
   listElementTested: { body: "const l: HostVec[] = [v]; return args.r!.read(l[0]);" },
   receiver: { body: "return (v as HostSpot).readSelfSlots();" },
   receiverTested: { body: "return (v as HostSpot).readSelf();" },

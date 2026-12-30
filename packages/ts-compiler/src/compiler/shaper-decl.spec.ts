@@ -15,13 +15,17 @@ import { List } from "@wendoo/core";
 import { type BrainServices, CoreCapabilityBits, TilePlacement } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import { BrainTileShaperDef } from "@wendoo/core/brain/tiles";
-import { ContextTypeIds, CoreTypeIds, mkActionTileId } from "@wendoo/core/runtime";
+import { ContextTypeIds, CoreTypeIds, mkActionTileId, TRUE_VALUE } from "@wendoo/core/runtime";
 import { buildUserTileMetadata } from "../runtime/user-tile-metadata.js";
 import { TEST_PROJECT_NAMESPACE } from "../testing/index.js";
 import { expectDiagnostic } from "../testsupport/diag-coverage.js";
+import { runProgram } from "../testsupport/run-user-source.js";
 import { buildAmbientDeclarations } from "./ambient.js";
 import { compileUserTile, UserTileProject } from "./compile.js";
 import { CompileDiagCode, DescriptorDiagCode, LoweringDiagCode } from "./diag-codes.js";
+
+/** How often `waitHere` was called. */
+let waits = 0;
 
 /** Fresh services whose `Context` has the asynchronous host method `waitHere`. */
 function mkServices(): BrainServices {
@@ -31,7 +35,7 @@ function mkServices(): BrainServices {
     List.from([{ name: "waitHere", params: List.empty(), returnTypeId: CoreTypeIds.Void, isAsync: true }])
   );
   const noSlots = { callSpec: { type: "bag" as const, items: [] }, argSlots: List.empty<never>() };
-  services.runtime.functions.register(6401, "Context.waitHere", true, { exec: () => {} }, noSlots);
+  services.runtime.functions.register(6401, "Context.waitHere", true, { exec: () => void waits++ }, noSlots);
   return services;
 }
 
@@ -141,6 +145,23 @@ export default Shaper({
 `);
     assert.deepStrictEqual(compiled.diagnostics, []);
     assert.equal(compiled.program?.isAsync, true);
+  });
+
+  test("a synchronous onSignal calling an asynchronous API starts it and reports nothing", () => {
+    const { diagnostics, program } = compile(`${HEADER}
+export default Shaper({
+  name: "sync-wait",
+  onSignal(ctx: Context, signal: boolean): boolean {
+    ctx.waitHere();
+    return signal;
+  },
+});
+`);
+    assert.deepStrictEqual(diagnostics, []);
+    assert.ok(program, "expected a program");
+    waits = 0;
+    const outcome = runProgram(program, { host: { services, ambient: "" }, args: [TRUE_VALUE] });
+    assert.deepEqual([outcome, waits], [{ kind: "value", value: TRUE_VALUE }, 1]);
   });
 
   test("an expression-bodied arrow onSignal compiles", () => {
@@ -384,19 +405,6 @@ export default Shaper({ name: "never", output: NumberType, onSignal(ctx, signal)
 `),
       []
     );
-  });
-
-  test("a synchronous onSignal calling an asynchronous API", () => {
-    const diagnostics = compile(`${HEADER}
-export default Shaper({
-  name: "sync-wait",
-  onSignal(ctx: Context, signal: boolean): boolean {
-    ctx.waitHere();
-    return signal;
-  },
-});
-`).diagnostics;
-    expectDiagnostic(diagnostics, LoweringDiagCode.AsyncHostCallInNonSuspendableContext);
   });
 
   test("an onSignal returning a Promise without async", () => {

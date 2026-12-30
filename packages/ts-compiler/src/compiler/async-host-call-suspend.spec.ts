@@ -2,17 +2,23 @@ import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 import { List, type ReadonlyList } from "@wendoo/core";
 import type { BrainServices } from "@wendoo/core/brain";
-import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
+import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
+import { BrainDef, type BrainPageDef, type BrainRuleDef } from "@wendoo/core/brain/model";
 import type { ExecutionContext } from "@wendoo/core/runtime";
-import { type AsyncHandle, ContextTypeIds, CoreTypeIds, type Value } from "@wendoo/core/runtime";
+import { type AsyncHandle, ContextTypeIds, CoreTypeIds, extractStringValue, type Value } from "@wendoo/core/runtime";
+import { registerUserTile } from "../runtime/registration-bridge.js";
+import { buildUserTileMetadata } from "../runtime/user-tile-metadata.js";
 import { TEST_PROJECT_NAMESPACE } from "../testing/index.js";
 import { expectDiagnostic } from "../testsupport/diag-coverage.js";
 import { buildAmbientDeclarations } from "./ambient.js";
 import { compileUserTile } from "./compile.js";
 import { LoweringDiagCode } from "./diag-codes.js";
-import type { CompileDiagnostic } from "./types.js";
+import type { CompileDiagnostic, UserAuthoredProgram } from "./types.js";
 
 let services: BrainServices;
+
+/** The texts `scrollText` was called with, in order. */
+const scrolled: string[] = [];
 
 function compile(source: string) {
   const ambientSource = buildAmbientDeclarations(services.runtime.types);
@@ -29,7 +35,33 @@ function spannedText(source: string, diag: CompileDiagnostic): string {
   return line.slice(diag.column! - 1, diag.endColumn! - 1);
 }
 
-describe("async host call in a non-suspendable context", () => {
+/**
+ * What `scrollText` is called with in each step of a brain whose page 0 is the one rule
+ * `DO [the actuator of program]`: the start of the brain with a first think, and the
+ * change to an empty page 1 with a second.
+ */
+function runSteps(program: UserAuthoredProgram | undefined): string[][] {
+  assert.ok(program, "expected a program");
+  registerUserTile(program, services);
+  const metadata = buildUserTileMetadata(program, (name) => services.runtime.types.resolveByName(name));
+  assert.ok(metadata, "expected tile metadata");
+  const brainDef = new BrainDef(services);
+  const page = brainDef.appendNewPage();
+  assert.ok(page.success && brainDef.appendNewPage().success, "expected two pages");
+  const rule = (page.value.page as BrainPageDef).children().get(0) as BrainRuleDef;
+  __test__appendTile(rule.do(), metadata.actionTile as never);
+  const brain = brainDef.compile();
+  brain.initialize();
+  scrolled.length = 0;
+  brain.startup();
+  brain.think(1000);
+  const first = scrolled.splice(0);
+  brain.requestPageChange(1);
+  brain.think(2000);
+  return [first, scrolled.splice(0)];
+}
+
+describe("a call of an async host function, by the body it is in", () => {
   before(() => {
     services = __test__createBrainServices();
 
@@ -59,13 +91,17 @@ describe("async host call in a non-suspendable context", () => {
         6201,
         "Context.scrollText",
         true,
-        { exec: (_ctx: ExecutionContext, _args: ReadonlyList<Value>, _handle: AsyncHandle) => {} },
+        {
+          exec: (_ctx: ExecutionContext, args: ReadonlyList<Value>, _handle: AsyncHandle) => {
+            scrolled.push(extractStringValue(args.get(1))!);
+          },
+        },
         { callSpec: { type: "bag", items: [] }, argSlots: List.empty<never>() }
       );
     }
   });
 
-  test("synchronous onExecute calling an async host fn is rejected at the call range", () => {
+  test("synchronous onExecute calling an async host fn compiles clean and starts it", () => {
     const source = `
 import { Actuator, type Context } from "wendoo";
 
@@ -77,11 +113,8 @@ export default Actuator({
 });
 `;
     const result = compile(source);
-    const diag = expectDiagnostic(result.diagnostics, LoweringDiagCode.AsyncHostCallInNonSuspendableContext);
-    assert.equal(spannedText(source, diag), `ctx.scrollText("hi")`);
-    assert.match(diag.message, /`Context\.scrollText` is an async action/);
-    assert.match(diag.message, /synchronous `onExecute`/);
-    assert.match(diag.message, /Declare `onExecute` as `async`/);
+    assert.deepStrictEqual(result.diagnostics, []);
+    assert.deepEqual(runSteps(result.program), [["hi"], []]);
   });
 
   test("async onExecute awaiting an async host fn is diagnostic-free", () => {
@@ -99,7 +132,7 @@ export default Actuator({
     assert.deepStrictEqual(result.diagnostics, [], `Unexpected diagnostics: ${JSON.stringify(result.diagnostics)}`);
   });
 
-  test("onPageEntered calling an async host fn is rejected", () => {
+  test("onPageEntered calling an async host fn compiles clean and starts it", () => {
     const source = `
 import { Actuator, type Context } from "wendoo";
 
@@ -112,12 +145,11 @@ export default Actuator({
 });
 `;
     const result = compile(source);
-    const diag = expectDiagnostic(result.diagnostics, LoweringDiagCode.AsyncHostCallInNonSuspendableContext);
-    assert.equal(spannedText(source, diag), `ctx.scrollText("hi")`);
-    assert.match(diag.message, /cannot be called from `onPageEntered`/);
+    assert.deepStrictEqual(result.diagnostics, []);
+    assert.deepEqual(runSteps(result.program), [["hi"], []]);
   });
 
-  test("onPageExited calling an async host fn is rejected", () => {
+  test("onPageExited calling an async host fn compiles clean and starts it", () => {
     const source = `
 import { Actuator, type Context } from "wendoo";
 
@@ -130,8 +162,20 @@ export default Actuator({
 });
 `;
     const result = compile(source);
-    const diag = expectDiagnostic(result.diagnostics, LoweringDiagCode.AsyncHostCallInNonSuspendableContext);
-    assert.match(diag.message, /cannot be called from `onPageExited`/);
+    assert.deepStrictEqual(result.diagnostics, []);
+    assert.deepEqual(runSteps(result.program), [[], ["hi"]]);
+  });
+
+  // An `onExecute` can return a promise, so the arrow returns the value of its body and does not drop it.
+  test("onExecute written as an arrow without braces, whose body is the call, is refused", () => {
+    const source = `
+import { Actuator, type Context } from "wendoo";
+
+export default Actuator({ name: "arrow-scroll", onExecute: (ctx: Context) => ctx.scrollText("hi") });
+`;
+    const { diagnostics } = compile(source);
+    const diag = expectDiagnostic(diagnostics, LoweringDiagCode.AsyncResultUsedWithoutAwait);
+    assert.equal(spannedText(source, diag), `ctx.scrollText("hi")`);
   });
 
   test("`.then` on an async result is rejected even in an async body", () => {
@@ -148,11 +192,8 @@ export default Actuator({
     const result = compile(source);
     const diag = expectDiagnostic(result.diagnostics, LoweringDiagCode.UnsupportedAsyncResultMethod);
     assert.equal(spannedText(source, diag), `ctx.scrollText("hi").then(() => {})`);
-    assert.match(diag.message, /`\.then\(\)` is not supported on an async result\. Use `await`/);
-    assert.equal(
-      result.diagnostics.some((d) => d.code === LoweringDiagCode.AsyncHostCallInNonSuspendableContext),
-      false
-    );
+    assert.equal(diag.severity, "error");
+    assert.equal(result.diagnostics.length, 1);
   });
 
   test("`.catch` on an async result is rejected", () => {
@@ -168,7 +209,8 @@ export default Actuator({
 `;
     const result = compile(source);
     const diag = expectDiagnostic(result.diagnostics, LoweringDiagCode.UnsupportedAsyncResultMethod);
-    assert.match(diag.message, /`\.catch\(\)` is not supported on an async result/);
+    assert.equal(diag.severity, "error");
+    assert.equal(spannedText(source, diag), `ctx.scrollText("hi").catch(() => {})`);
   });
 
   test("a discarded async call in an async body warns but still compiles", () => {
@@ -186,7 +228,6 @@ export default Actuator({
     const diag = expectDiagnostic(result.diagnostics, LoweringDiagCode.UnawaitedAsyncCall);
     assert.equal(diag.severity, "warning");
     assert.equal(spannedText(source, diag), `ctx.scrollText("hi")`);
-    assert.match(diag.message, /result of async action `Context\.scrollText` is discarded/);
     assert.ok(result.program, "warning must not suppress the program");
   });
 
@@ -204,25 +245,5 @@ export default Actuator({
     const result = compile(source);
     assert.deepStrictEqual(result.diagnostics, [], `Unexpected diagnostics: ${JSON.stringify(result.diagnostics)}`);
     assert.ok(result.program);
-  });
-
-  test("a discarded async call in a synchronous body reports only the hard error", () => {
-    const source = `
-import { Actuator, type Context } from "wendoo";
-
-export default Actuator({
-  name: "sync-floating-scroll",
-  onExecute(ctx: Context): void {
-    ctx.scrollText("hi");
-  },
-});
-`;
-    const result = compile(source);
-    expectDiagnostic(result.diagnostics, LoweringDiagCode.AsyncHostCallInNonSuspendableContext);
-    assert.equal(
-      result.diagnostics.some((d) => d.code === LoweringDiagCode.UnawaitedAsyncCall),
-      false,
-      "the floating-result warning is redundant when the call is already a hard error"
-    );
   });
 });

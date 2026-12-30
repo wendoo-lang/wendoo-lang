@@ -360,12 +360,14 @@ interface LowerContext {
    */
   inliningConsts?: Set<ts.Symbol>;
   /**
-   * When the body being lowered cannot suspend, the clause naming it for an
-   * async-host-call diagnostic (e.g. "a synchronous `onExecute`"). Absent for a
-   * suspendable body (an `async onExecute`) and for plain helper and closure
-   * bodies.
+   * The words that name the body being lowered in a diagnostic (e.g.
+   * "`onPageEntered`"), set where the runtime never lets that body wait, also when it
+   * is declared `async`. Undefined in any other body, which can still fault at an
+   * `await` when a body that cannot wait calls it.
    */
   nonSuspendableContext?: string;
+  /** The `await` whose suspension was emitted last, with the async host call it waits for. */
+  servedAwait?: ts.AwaitExpression;
 }
 
 function allocLabel(ctx: LowerContext): number {
@@ -400,6 +402,11 @@ function emitNilGuard(ctx: LowerContext, beneath = 0): { endLabel: number } {
   return { endLabel };
 }
 
+/**
+ * The nearest link of the `?.` chain ending in `expr` that is written with `?.`;
+ * undefined when `expr` ends no chain. A `!` between two links (`a?.b!.c`) is part
+ * of the chain, as in TypeScript.
+ */
 function findOptionalChainRoot(
   expr: ts.Expression
 ): ts.PropertyAccessExpression | ts.ElementAccessExpression | ts.CallExpression | undefined {
@@ -412,6 +419,8 @@ function findOptionalChainRoot(
       ts.isOptionalChain(current)
     ) {
       if (current.questionDotToken) return current;
+      current = current.expression;
+    } else if (ts.isNonNullChain(current)) {
       current = current.expression;
     } else {
       return undefined;
@@ -2167,7 +2176,7 @@ function lowerOnPageEnteredBody(
     currentReturnTypeId: resolveSignatureReturnTypeId(funcNode, checker, services, projectNamespace),
     classInfos,
     systemBindings,
-    nonSuspendableContext: "`onPageEntered` (page handlers cannot suspend)",
+    nonSuspendableContext: "`onPageEntered`",
   };
 
   const body = funcNode.body;
@@ -2261,7 +2270,7 @@ function lowerOnPageExitedBody(
     currentReturnTypeId: resolveSignatureReturnTypeId(funcNode, checker, services, projectNamespace),
     classInfos,
     systemBindings,
-    nonSuspendableContext: "`onPageExited` (page handlers cannot suspend)",
+    nonSuspendableContext: "`onPageExited`",
   };
 
   const body = funcNode.body;
@@ -3414,7 +3423,7 @@ function lowerSystemFnEntry(
     systemBindings,
     inlineConsts,
     inliningConsts: new Set<ts.Symbol>(),
-    nonSuspendableContext: "a System method (System `init`, `think`, and methods cannot suspend)",
+    nonSuspendableContext: "a System's `init`, `think` or method",
   };
 
   lowerParameterPrologue(params, 1, ctx);
@@ -3492,7 +3501,7 @@ function generateSystemInitWrapper(
     systemBindings,
     inlineConsts,
     inliningConsts: new Set<ts.Symbol>(),
-    nonSuspendableContext: "a System `init` (cannot suspend)",
+    nonSuspendableContext: "a System's `state`",
   };
 
   // Build the initial state struct from the `state` literal against the
@@ -3668,7 +3677,7 @@ function lowerConvertBody(
     tileOutputTypeId: tileOutputTypeId(descriptor, sourceFile, checker, services, projectNamespace),
     classInfos,
     systemBindings,
-    nonSuspendableContext: "a conversion `convert` (conversions are synchronous)",
+    nonSuspendableContext: "a conversion's `convert`",
   };
 
   const body = funcNode.body;
@@ -3868,9 +3877,6 @@ function lowerOnExecuteBody(
     systemBindings,
     sensorOutputs,
     sensorOutputNames,
-    nonSuspendableContext: descriptor.execIsAsync
-      ? undefined
-      : `a synchronous \`${bodyName}\`. Declare \`${bodyName}\` as \`async\` and \`await\` the call`,
   };
 
   const body = funcNode.body;
@@ -4604,8 +4610,6 @@ function lowerStatement(stmt: ts.Statement, ctx: LowerContext): void {
     ctx.ir.push({ kind: "Return" });
   } else if (ts.isExpressionStatement(stmt)) {
     lowerExpression(stmt.expression, ctx);
-    const lastNode = ctx.ir[ctx.ir.length - 1];
-    if (lastNode?.kind === "HostCallAsync") warnUnawaited(lastNode.fnName, stmt.expression, ctx);
     ctx.ir.push({ kind: "Pop" });
   } else if (ts.isVariableStatement(stmt)) {
     lowerVariableDeclarationList(stmt.declarationList, ctx);
@@ -6084,14 +6088,13 @@ function lowerIdentifier(expr: ts.Identifier, ctx: LowerContext): void {
   ctx.diagnostics.push(makeDiag(LoweringDiagCode.UndefinedVariable, `Undefined variable: ${expr.text}`, expr));
 }
 
-/** Emits the suspension on the async host call just emitted, for `expr`. */
-function emitAwait(expr: ts.AwaitExpression, ctx: LowerContext): void {
-  ctx.ir.push({ kind: "Await", span: spanFromNode(expr), isStatementBoundary: true });
-}
-
-/** Warns that the statement `node` discards an async host call of `fnName`, where the enclosing body can suspend. */
-function warnUnawaited(fnName: string, node: ts.Expression, ctx: LowerContext): void {
-  if (ctx.nonSuspendableContext !== undefined) return;
+/**
+ * Warns at `node` that the value of `call`, an async host call of `fnName`, is dropped,
+ * where an `await` in front of `call` would compile.
+ */
+function warnUnawaited(fnName: string, call: ts.CallExpression, node: ts.Expression, ctx: LowerContext): void {
+  const isInAsyncFunction = (call.flags & ts.NodeFlags.AwaitContext) !== 0;
+  if (!isInAsyncFunction || ctx.nonSuspendableContext !== undefined) return;
   ctx.diagnostics.push(
     makeDiag(
       LoweringDiagCode.UnawaitedAsyncCall,
@@ -6102,19 +6105,16 @@ function warnUnawaited(fnName: string, node: ts.Expression, ctx: LowerContext): 
   );
 }
 
+/**
+ * Lowers `expr`, whose suspension {@link emitAsyncHostCall} emits with the call. Refuses it
+ * with `AwaitOnNonAsyncHostCall` where its operand is no async host call.
+ */
 function lowerAwaitExpression(expr: ts.AwaitExpression, ctx: LowerContext): void {
-  const call = unwrapTransparentExpression(expr.expression);
-  if (ts.isCallExpression(call) && !ts.isOptionalChain(call) && lowerMethodCallOnValue(call, ctx, expr)) return;
-  const irLenBefore = ctx.ir.length;
   lowerExpression(expr.expression, ctx);
-  const lastNode = ctx.ir.length > irLenBefore ? ctx.ir[ctx.ir.length - 1] : undefined;
-  if (!lastNode || lastNode.kind !== "HostCallAsync") {
-    ctx.diagnostics.push(
-      makeDiag(LoweringDiagCode.AwaitOnNonAsyncHostCall, "`await` is only supported on async host function calls", expr)
-    );
-    return;
-  }
-  emitAwait(expr, ctx);
+  if (ctx.servedAwait === expr) return;
+  ctx.diagnostics.push(
+    makeDiag(LoweringDiagCode.AwaitOnNonAsyncHostCall, "`await` is only supported on async host function calls", expr)
+  );
 }
 
 function lowerNewMapExpression(expr: ts.NewExpression, ctx: LowerContext): void {
@@ -6850,10 +6850,10 @@ function emitAdaptArguments(
  * of its static type. With none of these it faults, and `callee?.()` gives nothing.
  * A receiver that is nothing gives nothing before any key or argument runs, but is
  * passed to a host method. Returns false, with nothing emitted, for any other
- * member, an accessor that cannot be read, a host method that is unregistered or
- * not written `o.k(...)`, and, with `awaiting`, all but an async host method.
+ * member, an accessor that cannot be read, and a host method that is unregistered or
+ * not written `o.k(...)`.
  */
-function lowerMethodCallOnValue(expr: ts.CallExpression, ctx: LowerContext, awaiting?: ts.AwaitExpression): boolean {
+function lowerMethodCallOnValue(expr: ts.CallExpression, ctx: LowerContext): boolean {
   const callee = unwrapTransparentExpression(expr.expression);
   if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) return false;
   const name = memberName(callee, ctx);
@@ -6873,7 +6873,6 @@ function lowerMethodCallOnValue(expr: ts.CallExpression, ctx: LowerContext, awai
     }
     isAsyncHost = hostFn.isAsync;
   }
-  if (awaiting && !isAsyncHost) return false;
 
   const endLabel = allocLabel(ctx);
   const object = ctx.scopeStack.allocLocal();
@@ -6970,9 +6969,7 @@ function lowerMethodCallOnValue(expr: ts.CallExpression, ctx: LowerContext, awai
     if (member.kind === "noSuchField")
       emitHandOverToMethod(member.structDef, name, callee.expression, expr, pushed, ctx);
     if (isAsyncHost) {
-      emitHostCallAsync(ctx, expr, hostFnName, pushed + 1);
-      if (awaiting) emitAwait(awaiting, ctx);
-      else if (isDiscarded(expr)) warnUnawaited(hostFnName, expr, ctx);
+      emitAsyncHostCall(ctx, expr, hostFnName, pushed + 1);
     } else {
       ctx.ir.push({ kind: "HostCall", fnName: hostFnName, argc: pushed + 1 });
     }
@@ -7009,15 +7006,6 @@ function spillLocal(position: number, ctx: LowerContext): number {
   return locals[position];
 }
 
-/** True when `call`, also behind `( )`, `!` or `as`, is a whole statement and no part of a `?.` chain. */
-function isDiscarded(call: ts.CallExpression): boolean {
-  let outer: ts.Node = call.parent;
-  while (ts.isParenthesizedExpression(outer) || ts.isAsExpression(outer) || ts.isNonNullExpression(outer)) {
-    outer = outer.parent;
-  }
-  return ts.isExpressionStatement(outer) && !ts.isOptionalChain(call);
-}
-
 /** Name of the host function of method `name` that struct type `structDef` declares; undefined when it declares none. */
 function hostMethodFnName(structDef: StructTypeDef, name: string): string | undefined {
   return structDef.methods?.find((method) => method.name === name) ? `${structDef.name}.${name}` : undefined;
@@ -7047,24 +7035,92 @@ function lowerHostMethodCall(
   const argc = lowerCallArgumentsWithTargetTypes(expr, ctx, "leave") + 1;
   emitHandOverToMethod(structDef!, propAccess.name.text, propAccess.expression, expr, argc - 1, ctx);
   if (fnEntry.isAsync) {
-    emitHostCallAsync(ctx, expr, fnName, argc);
+    emitAsyncHostCall(ctx, expr, fnName, argc);
   } else {
     ctx.ir.push({ kind: "HostCall", fnName, argc });
   }
   return true;
 }
 
+/** `expr` with every `( )`, `!` and `as` around it. The parent of the result takes the value of `expr`. */
+function withTransparentWrappers(expr: ts.Expression): ts.Expression {
+  let outer = expr;
+  for (;;) {
+    const { parent } = outer;
+    if (!ts.isParenthesizedExpression(parent) && !ts.isAsExpression(parent) && !ts.isNonNullExpression(parent)) {
+      return outer;
+    }
+    outer = parent;
+  }
+}
+
 /**
- * Emits a `HostCallAsync` for an async host function. When the enclosing body
- * cannot suspend, also reports an error at `node`.
+ * True when the program drops the value of `expr`, by the place `expr` stands in, past
+ * any `( )`, `!` or `as`: a whole statement; the initializer or the incrementor of a
+ * `for`; the body of an arrow without braces whose contextual type returns `void`, but for
+ * an arrow assigned by an assignment whose own value is used; and the right operand of
+ * `&&`, `||` or `??`, or a branch of `?:`, whose own value is dropped.
  */
-function emitHostCallAsync(ctx: LowerContext, node: ts.Node, fnName: string, argc: number): void {
-  const context = ctx.nonSuspendableContext;
-  if (context !== undefined) {
-    const message = `\`${fnName}\` is an async action and cannot be called from ${context}.`;
-    ctx.diagnostics.push(makeDiag(LoweringDiagCode.AsyncHostCallInNonSuspendableContext, message, node));
+function isValueDropped(expr: ts.Expression, ctx: LowerContext): boolean {
+  const outer = withTransparentWrappers(expr);
+  const place = outer.parent;
+  if (ts.isExpressionStatement(place)) return true;
+  if (ts.isForStatement(place)) return place.initializer === outer || place.incrementor === outer;
+  if (ts.isConditionalExpression(place)) return place.condition !== outer && isValueDropped(place, ctx);
+  if (ts.isBinaryExpression(place)) {
+    const operator = place.operatorToken.kind;
+    const isShortCircuit =
+      operator === ts.SyntaxKind.AmpersandAmpersandToken ||
+      operator === ts.SyntaxKind.BarBarToken ||
+      operator === ts.SyntaxKind.QuestionQuestionToken;
+    return isShortCircuit && place.right === outer && isValueDropped(place, ctx);
+  }
+  if (ts.isArrowFunction(place)) {
+    const holder = withTransparentWrappers(place).parent;
+    if (ts.isBinaryExpression(holder) && isAssignmentOperator(holder.operatorToken.kind)) {
+      // The value of the assignment is the arrow under its own type, which returns the promise.
+      if (!isValueDropped(holder, ctx)) return false;
+    }
+    const expected = ctx.checker.getContextualType(place);
+    const signatures = expected ? ctx.checker.getNonNullableType(expected).getCallSignatures() : [];
+    return signatures.length > 0 && signatures.every((s) => (s.getReturnType().flags & ts.TypeFlags.Void) !== 0);
+  }
+  return false;
+}
+
+/**
+ * Emits `call`, a call of the async host function `fnName` whose arguments are on the
+ * stack, by the place that takes its value. It leaves one value. Where the value is
+ * dropped ({@link isValueDropped}) it starts the function and gives nothing. The operand
+ * of an `await` emits the call and the suspension of that `await`, and gives the result;
+ * in a body that never waits it is refused with `AwaitInBodyThatCannotWait`. Any other
+ * place is refused with `AsyncResultUsedWithoutAwait`.
+ */
+function emitAsyncHostCall(ctx: LowerContext, call: ts.CallExpression, fnName: string, argc: number): void {
+  const outer = withTransparentWrappers(call);
+  if (isValueDropped(call, ctx)) {
+    warnUnawaited(fnName, call, outer, ctx);
+    ctx.ir.push({ kind: "HostCallDetached", fnName, argc });
+    ctx.ir.push({ kind: "PushConst", value: NIL_VALUE });
+    return;
   }
   ctx.ir.push({ kind: "HostCallAsync", fnName, argc });
+  const body = ctx.nonSuspendableContext;
+  const place = outer.parent;
+  if (ts.isAwaitExpression(place)) {
+    if (body !== undefined) {
+      const message = `\`await\` cannot be used in ${body}, which cannot wait. To start \`${fnName}\` without waiting, write the call as a statement of its own, without \`await\`.`;
+      ctx.diagnostics.push(makeDiag(LoweringDiagCode.AwaitInBodyThatCannotWait, message, place));
+    }
+    ctx.ir.push({ kind: "Await", span: spanFromNode(place), isStatementBoundary: true });
+    ctx.servedAwait = place;
+    return;
+  }
+  const message =
+    body === undefined
+      ? `\`${fnName}\` takes time to finish, so its result cannot be used right away. To wait for the result, write \`await\` in front of the call, in an \`async\` function. To start it and go on without waiting, write the call as a statement of its own.`
+      : `\`${fnName}\` takes time to finish, and ${body} cannot wait for its result. To start it and go on without waiting, write the call as a statement of its own.`;
+  ctx.diagnostics.push(makeDiag(LoweringDiagCode.AsyncResultUsedWithoutAwait, message, call));
 }
 
 interface CaptureInfo {
