@@ -13,6 +13,7 @@ import type { Archetype } from "@/brain/actor";
 import type { Engine } from "@/brain/engine";
 import { createEcosimModule } from "@/brain/index";
 import type { ObstaclePlacement } from "@/brain/world-definition";
+import type { DrawingSteps } from "@/game/drawing-steps";
 import type { Playground } from "@/game/scenes/Playground";
 import type { SoundOutput } from "@/game/sound-output";
 import type { EcosimEnvironmentStore } from "@/services/ecosim-environment-store";
@@ -148,6 +149,7 @@ phaser.Loader.FileTypesManager.register(
   }
 );
 const { gameConfig, SCENE_BRAIN_STATE_KEY, SOUND_OUTPUT_REGISTRY_KEY, STORE_REGISTRY_KEY } = await import("./main");
+const { DRAWING_STEPS_REGISTRY_KEY } = await import("./drawing-pace");
 
 /** What the headless game opens as its project. */
 export interface HeadlessGameOptions {
@@ -159,6 +161,8 @@ export interface HeadlessGameOptions {
   readonly timeScale?: number;
   /** Settles before the project's brains can be read; at once when absent. */
   readonly brainsReadable?: Promise<void>;
+  /** What decides how the world is drawn. The game has its own when absent. */
+  readonly drawingSteps?: DrawingSteps;
   /** What the sounds are played on, and whether the person has muted them. The game has no sound output when absent. */
   readonly sound?: { readonly output: SoundOutput; isMuted(): boolean };
 }
@@ -201,13 +205,14 @@ export async function startHeadlessGame(options: HeadlessGameOptions): Promise<H
     brainEdits: { setRunner: () => () => {} },
     setPictureSource: () => () => {},
   } as unknown as EcosimEnvironmentStore;
-  return startHeadlessGameOver(store, options.sound?.output);
+  return startHeadlessGameOver(store, options.sound?.output, options.drawingSteps);
 }
 
-/** Boot the app's game over the project open in `store`, with `soundOutput` if any, and refresh the screen twice. */
+/** Boot the app's game over the project open in `store`, with `soundOutput` and `drawingSteps` if any, and refresh the screen twice. */
 export async function startHeadlessGameOver(
   store: EcosimEnvironmentStore,
-  soundOutput?: SoundOutput
+  soundOutput?: SoundOutput,
+  drawingSteps?: DrawingSteps
 ): Promise<HeadlessGame> {
   const game = new phaser.Game({
     ...gameConfig,
@@ -215,14 +220,17 @@ export async function startHeadlessGameOver(
     parent: undefined,
     banner: false,
   });
+  // The step the game's loop would take, which the game may put its own in front of as it boots.
+  game.step = game.headlessStep;
   game.registry.set(STORE_REGISTRY_KEY, store);
   game.registry.set(SCENE_BRAIN_STATE_KEY, () => {});
   game.registry.set(SOUND_OUTPUT_REGISTRY_KEY, soundOutput);
+  game.registry.set(DRAWING_STEPS_REGISTRY_KEY, drawingSteps);
   const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
   const refresh = (hz: number, count: number): void => {
     for (let i = 0; i < count; i++) {
       pageTime += 1000 / hz;
-      game.headlessStep(pageTime, 1000 / hz);
+      game.step(pageTime, 1000 / hz);
     }
   };
   while (!game.isRunning) await settle();
@@ -240,7 +248,8 @@ export async function startHeadlessGameOver(
     },
     destroy: () => {
       game.destroy(true);
-      refresh(60, 1);
+      // It goes at its next step, which half the drawing rate takes on every second refresh of a 60 Hz screen.
+      refresh(30, 1);
     },
   };
 }

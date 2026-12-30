@@ -1,7 +1,7 @@
 import type { BrainDef, Vector2 } from "@wendoo/core/app";
 import { Scene } from "phaser";
 import type { Actor, Archetype } from "@/brain/actor";
-import { ARCHETYPES } from "@/brain/archetypes";
+import { ARCHETYPE_NAMES, ARCHETYPES } from "@/brain/archetypes";
 import type { Blip } from "@/brain/blip";
 import { BLIP_RADIUS } from "@/brain/blip";
 import { type BrainLoadFailure, toBrainLoadFailure } from "@/brain/brain-load-failure";
@@ -426,6 +426,19 @@ export class Playground extends Scene {
       isAudible: !store.getSoundsMuted(),
       isMuffled: this.brainEditorPlace === "dialog",
     });
+  }
+
+  /**
+   * Names what there is to draw and to work out: another name is another load.
+   * Undefined while the world is loading.
+   */
+  drawingLoad(): string | undefined {
+    if (!this.steppedWorld || !this.scene.isActive()) return undefined;
+    const store = this.registry.get(STORE_REGISTRY_KEY) as EcosimEnvironmentStore;
+    const population = ARCHETYPE_NAMES.reduce((sum, archetype) => sum + this.getDesiredCount(archetype), 0);
+    // Whole powers of two apart, so that a small change of the population is the same load.
+    const size = Math.round(Math.log2(population + 1));
+    return `${store.activeProjectManifest?.id} ${size} ${this.brainEditorPlace}`;
   }
 
   private lookupActorByBody(body: MatterJS.BodyType): Actor | undefined {

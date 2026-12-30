@@ -46,6 +46,8 @@ export function startHomeWorld(place: HomeWorldPlace, isPaused: boolean, onShown
     type: WEBGL,
     parent: place.parent,
     ...worldLook,
+    // All of this world is drawn with textures, whose own edges are smooth.
+    render: { ...worldLook.render, antialiasGL: false },
     scale: { mode: Scale.NONE },
     input: { keyboard: false, mouse: false, touch: false, gamepad: false },
     audio: { noAudio: true },

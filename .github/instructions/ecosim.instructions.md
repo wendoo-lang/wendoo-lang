@@ -266,6 +266,15 @@ const target = getRuleTarget(ctx);
 - Drawing cost: a Phaser `Graphics` works out its triangles again on every frame. Draw a shape that stays
   the same from a texture, as `game/creature-drawing.ts` and `game/bubble-textures.ts` do, or as a `Polygon`,
   which keeps its triangles until its points change
+- Slow machines: `game/drawing-steps.ts` decides from the frame times how fine the canvas is and whether the world is
+  drawn 30 times a second; the rules are in `docs/specs/apps/ecosystem-sim.md` ("Drawing on Slow Machines"). Work done
+  once a drawing goes by the time passed, never by the number of drawings, and may see two physics steps at a time. Tell
+  the steps of a new kind of load through `Playground.drawingLoad`. To try them out, start Chrome with
+  `--use-angle=swiftshader --enable-unsafe-swiftshader` and watch the console for `[drawing]`
+- Ground: `game/ground-field.ts` states where the blobs are, and `game/ground-blobs.ts` draws them. The bounds by which
+  `groundSquaresIn` sorts the squares have to hold for any change of the blobs' motion or fields; `ground-field.spec.ts`
+  compares the two
+- The home screen's WebGL context has no antialiasing: draw nothing there whose edge is a polygon's
 - Physics: Matter.js, zero gravity, top-down 2D; actors use `Mover` from `brain/movement.ts`
   for steering. An actor steers only as its rules say; `move wander` alone keeps clear of obstacles
   and walls by itself

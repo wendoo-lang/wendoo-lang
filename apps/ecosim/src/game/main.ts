@@ -1,7 +1,8 @@
 import { AUTO, Game, Scale } from "phaser";
 import { WORLD_FPS, WORLD_GRAVITY, WORLD_HEIGHT, WORLD_WIDTH } from "@/brain/world-definition";
 import type { EcosimEnvironmentStore } from "@/services/ecosim-environment-store";
-import { keepCanvasFitted } from "./canvas-fit";
+import { DRAWING_STEPS_REGISTRY_KEY, paceDrawing } from "./drawing-pace";
+import { DrawingSteps } from "./drawing-steps";
 import { Boot } from "./scenes/Boot";
 import { Playground, SCENE_BRAIN_STATE_KEY, type SceneBrainState } from "./scenes/Playground";
 import { openSpeakers } from "./sound-output";
@@ -13,6 +14,9 @@ export const STORE_REGISTRY_KEY = "__simStore";
 
 /** Registry key of the `SoundOutput` the sounds of the creatures are heard from. A game without one is silent. */
 export const SOUND_OUTPUT_REGISTRY_KEY = "__soundOutput";
+
+/** One for the page, so that a world opened later starts with the effort that suited the one before. */
+const drawingSteps = new DrawingSteps();
 
 /** Configuration of the game: its size, its physics and its scenes. */
 export const gameConfig: Phaser.Types.Core.GameConfig = {
@@ -30,7 +34,7 @@ export const gameConfig: Phaser.Types.Core.GameConfig = {
     // Look at the size of the parent element on every step.
     resizeInterval: 0,
   },
-  callbacks: { postBoot: keepCanvasFitted },
+  callbacks: { postBoot: paceDrawing },
   physics: {
     default: "matter",
     matter: {
@@ -48,6 +52,7 @@ const StartGame = (
 ) => {
   const game = new Game({ ...gameConfig, parent });
   game.registry.set(STORE_REGISTRY_KEY, store);
+  game.registry.set(DRAWING_STEPS_REGISTRY_KEY, drawingSteps);
   const speakers = openSpeakers();
   game.registry.set(SOUND_OUTPUT_REGISTRY_KEY, speakers);
   const withdrawSpeakers = store.setSpeakers(speakers);

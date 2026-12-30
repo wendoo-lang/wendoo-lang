@@ -15,34 +15,45 @@ const CANVAS_STEP = { width: 4, height: 3 } as const;
  * Keep the game's canvas as large as fits its parent element, with one canvas
  * pixel for each pixel of the screen up to {@link MAX_CANVAS_WIDTH}. The size
  * is looked at before each step of the game, so a canvas that changes is drawn
- * again before it is seen. For the `postBoot` callback of a game in the scale
- * mode `NONE`.
+ * again before it is seen. Call it once a game in the scale mode `NONE` has booted.
  *
  * The scale manager's size, the size of the cameras and the place of a pointer
  * are in canvas pixels. A scene zooms its camera by the scale manager's width
  * over {@link WORLD_WIDTH} to draw in world pixels.
+ *
+ * @param mostDensity - Most canvas pixels to a world pixel, asked for on each
+ * step. A canvas held to it keeps its place and size on the page.
  */
-export function keepCanvasFitted(game: Game): void {
-  const fit = () => fitCanvas(game);
+export function keepCanvasFitted(game: Game, mostDensity: () => number): void {
+  const fit = () => fitCanvas(game, mostDensity());
   fit();
   game.events.on("prestep", fit);
 }
 
-function fitCanvas({ renderer, scale, input }: Game): void {
+/** Canvas pixels to a world pixel that {@link keepCanvasFitted} gives the canvas of `game` where nothing holds them down. */
+export function canvasDensityWanted(game: Game): number {
+  return Math.min(screenWidthOf(game), MAX_CANVAS_WIDTH) / WORLD_WIDTH;
+}
+
+/** Pixels of the screen across the place of the canvas, a whole number of {@link CANVAS_STEP}s. 0 while the parent is not laid out. */
+function screenWidthOf({ scale }: Game): number {
+  const { width, height } = scale.parentSize;
+  const steps = Math.floor(
+    Math.min(width / CANVAS_STEP.width, height / CANVAS_STEP.height) * window.devicePixelRatio + 1e-6
+  );
+  return steps * CANVAS_STEP.width;
+}
+
+function fitCanvas(game: Game, mostDensity: number): void {
+  const { renderer, scale, input } = game;
   // Buffers cannot be made anew without a WebGL context. The first step with it back fits the canvas.
   if (renderer && "contextLost" in renderer && renderer.contextLost) return;
 
-  const { width: parentWidth, height: parentHeight } = scale.parentSize;
-  const pixelRatio = window.devicePixelRatio;
-  const steps = Math.floor(
-    Math.min(parentWidth / CANVAS_STEP.width, parentHeight / CANVAS_STEP.height) * pixelRatio + 1e-6
-  );
-  // The parent has no size while it is not laid out.
-  if (steps < 1) return;
+  const screenWidth = screenWidthOf(game);
+  if (screenWidth === 0) return;
 
-  const screenWidth = steps * CANVAS_STEP.width;
-  const width = Math.min(screenWidth, MAX_CANVAS_WIDTH);
-  const zoom = screenWidth / pixelRatio / width;
+  const width = Math.min(screenWidth, MAX_CANVAS_WIDTH, mostDensity * WORLD_WIDTH);
+  const zoom = screenWidth / window.devicePixelRatio / width;
   const previousWidth = scale.width;
   if (width === previousWidth && zoom === scale.zoom) return;
 

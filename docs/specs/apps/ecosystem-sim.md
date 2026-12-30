@@ -156,6 +156,8 @@ apps/ecosim/
     game/                        # Phaser game layer
       main.ts                    # Phaser Game config factory (Matter, scenes, scaling)
       canvas-fit.ts              # Keeps the canvas at the size and pixel density of its place on the screen
+      drawing-steps.ts           # Decides from the frame times with how much effort the world is drawn
+      drawing-pace.ts            # Draws the game with that effort
       world-look.ts              # The background and rendering settings every game of the app shares
       bubble-textures.ts         # The textures the bubbles beside creatures share
       chat-bubble.ts             # The words a creature says, in a balloon above it
@@ -169,6 +171,8 @@ apps/ecosim/
         Playground.ts            # Main scene: spawning, rendering, collisions, input
       game-picture.ts            # Takes a picture of the game canvas
       ground.ts                  # The ground of the world: drifting blobs and dots
+      ground-field.ts            # Where the blobs are, and the squares of the world their outlines pass through
+      ground-blobs.ts            # Draws the blobs with WebGL
       obstacle-block.ts          # Draws an obstacle as a solid block
       energy-gauge.ts            # The gauge that shows a hungry creature's energy
       sound-bubble.ts            # The picture beside a creature that makes a sound
@@ -286,7 +290,8 @@ near, plants sway where they stand, and no two bodies touch.
   begins alike
 - The camera covers the band at 1.5 to 2 CSS pixels to a world pixel, by the room the creatures have. A band
   wider than the whole world comes to at that scale is shown larger. The canvas has one pixel for each pixel
-  of the screen, up to the limit of the simulation's canvas (`MAX_CANVAS_WIDTH`)
+  of the screen, up to the limit of the simulation's canvas (`MAX_CANVAS_WIDTH`). It is drawn with textures and
+  the ground alone, whose edges are smooth of themselves, so its WebGL context has no antialiasing
 - On a wide screen the world fills the band, the creatures keep to the right of the text, and a shade lies
   under the text. On a narrow one the world stands above the text
 - In a low window with room for two columns, such as a phone held sideways, the band has the arrangement of the
@@ -365,11 +370,11 @@ The brain editor UI (`@wendoo/ui`) is decoupled from app-specific data via a con
 ### World
 
 - World: 1024x768 world pixels. Physics, brains, stored obstacles and every size in this spec are in them, whatever the size of the canvas
-- Canvas: as large as fits its place at 4 to 3, centered, dark blue background (#2d3561). It has one pixel for each pixel of the screen, up to 3072x2304, three to a world pixel; shown larger, it is stretched
+- Canvas: as large as fits its place at 4 to 3, centered, dark blue background (#2d3561). It has one pixel for each pixel of the screen, up to 3072x2304, three to a world pixel; shown larger, it is stretched. A machine that cannot keep up has fewer (see Drawing on Slow Machines)
 - `game/canvas-fit.ts` looks at the size of the place and at `devicePixelRatio` before each step of the game, and sizes the canvas anew when they change. The scale manager's size and the place of a pointer are in canvas pixels. The Playground camera zooms by the canvas width over the world width, and turns a pointer's place into one in the world
 - Ground (`game/ground.ts`): under everything else in the scene, over the background color, lie five lighter and three darker blobs at 13% and 15% opacity and 40 faint dots, 1 to 2.1px in radius. The blobs wander a few pixels a second about fixed places and slowly change shape. Those of one tint flow into each other where they meet and part again, as oil does on water, and none reaches the edge of the world. Each dot rides with the blobs around it. The ground takes no part in physics, dragging or vision
 - Every place in the ground is a sum of slow sines of the time it has moved for, with fixed numbers, so it is the same in every project and draws nothing from a random source. That time starts at zero with the scene, stops while the simulation is paused, and grows on each frame by the real time of the frame, at most 0.1 seconds, times the time scale
-- One fragment shader on an object the size of the world draws the blobs, sharp at every size of the canvas. It adds up a field for each blob and fills where the sum passes a threshold. Without WebGL the ground has the dots alone
+- The blobs are drawn anew in every frame, sharp at every size of the canvas (`game/ground-blobs.ts`). A fragment shader adds up a field for each blob and fills where the sum passes a threshold. It runs only in the squares of 8 world pixels that an outline may pass through, a quarter of the world. Larger squares all in a tint are filled with its color, and the rest is not drawn, so the picture is the one the shader would give everywhere. `game/ground-field.ts` finds the squares by bounds on the fields. They hold for half a second of the ground's time to come, and are found again a little earlier, one row of 64 world pixels in a frame. Without WebGL the ground has the dots alone
 - Physics: Matter.js with zero gravity (top-down 2D)
 - World bounds: 32px wall margin on all 4 sides (static boundary bodies)
 - Rectangular obstacles as the project stores them; a project may have none. The starter project has four
@@ -529,6 +534,22 @@ Once per screen refresh, after the refresh's physics steps, the Playground scene
 - `engine.placeSoundBubbles()` -- puts a bubble beside each actor that makes a sound
 - `engine.updateEnergyGauges(delta)` -- puts each energy gauge under its actor and draws the actor's energy
 - `engine.drawDebugVisionCones()` -- renders debug overlays if enabled
+
+### Drawing on Slow Machines
+
+Where frames come late, the world is drawn with less effort: by steps, each taken only while frames are measured to come late, and kept only if it is measured to help. There is no setting and no notice, and nothing is kept past the page. `DrawingSteps` (`game/drawing-steps.ts`) decides, from the time of each frame. `paceDrawing` (`game/drawing-pace.ts`) carries it out. The home screen, a game of its own, has no steps.
+
+1. The canvas has at most 1.5 pixels to a world pixel
+2. The canvas has at most 1 pixel to a world pixel
+3. The world is drawn 30 times a second
+
+- **What stays**: the canvas keeps its place and size on the page and is stretched to them. The physics steps, and with them brains and sounds, keep their rate: a drawing at 30 a second comes after two physics steps. A screen whose refreshes do not divide so has some more, 37 a second at 75 Hz. A project's picture is 480 pixels wide, less than half of the canvas at step 2, so it is as good
+- **Late**: under 47 frames a second in each of 3 seconds on end. A screen of 50 Hz or more that gets all its frames is not late. Left out of account are the first 3 seconds of a world, 2 seconds after the conditions change or the page was hidden, half a second after a step, and any frame longer than half a second
+- **Conditions**: the canvas its place would take, the project, the number of creatures asked for (by powers of two), and whether a brain editor is open
+- **Down**: a step to fewer pixels is passed over where the canvas has less than 1.15 times as many across, and step 3 where fewer than 32 frames a second come, or where they come evenly, as on a screen of 40 Hz
+- **Verdict**: a step is judged by the 3 seconds after it, by the middle one of the three. Fewer pixels must bring 1.15 times as many frames, and step 3 an even 28 or more. Otherwise the step is taken back. It is not tried again before the conditions have changed and 1 minute has passed, a time that doubles with each try in vain, up to 16 minutes. Where 1.5 pixels do not help, 1 is not tried. A trial in which the conditions change is dropped, and its step taken back
+- **Up**: while the machine keeps up, the last step is let go of after 1 minute, or after a quarter of that time where the conditions have changed. If frames then come late the step is taken again, and the time doubles, up to 16 minutes. So a machine that needs a step sees it change ever more rarely
+- **Seeing it**: each decision is logged at debug level as `[drawing]`, with its reason and the frame rate
 
 ### Thinking
 
@@ -1333,3 +1354,4 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 | WORLD_WIDTH                  | 1024            | world-definition.ts |
 | WORLD_HEIGHT                 | 768             | world-definition.ts |
 | MAX_CANVAS_WIDTH             | 3072            | canvas-fit.ts   |
+| LATE_RATE                    | 47 frames/s     | drawing-steps.ts |

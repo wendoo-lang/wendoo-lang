@@ -3,7 +3,8 @@
  * It moves by itself, by the time of the simulation, and stops with it.
  * Its places come from fixed numbers: a draw from the scene's random source
  * would shift every place drawn after it. The game has no renderer here, so the
- * dots of the ground stand for all of it.
+ * dots of the ground stand for all of it, but for the last case, which hands the
+ * blobs a WebGL context that takes every call and draws nothing.
  */
 
 import assert from "node:assert/strict";
@@ -12,6 +13,7 @@ import { type HeadlessGame, startHeadlessGame } from "../test-only-headless-game
 
 // The ground imports `phaser`, which Node finds only once the headless game has loaded.
 const { Ground, GROUND_NAME } = await import("../ground");
+const { GroundBlobs } = await import("../ground-blobs");
 const { BLOCK_PART_NAMES } = await import("../obstacle-block");
 
 describe("the ground of the world", () => {
@@ -121,5 +123,53 @@ describe("the ground of the world", () => {
     new Ground(game.scene).advance(16, 1);
     assert.equal(random.mock.callCount(), 0);
     assert.equal(Phaser.Math.RND.state(), phaserState);
+  });
+
+  test("draws the blobs anew in every frame, and finds the squares they lie in again only now and then", () => {
+    const calls: string[] = [];
+    const gl = new Proxy({} as Record<string, unknown>, {
+      get: (_target, name: string) =>
+        name === name.toUpperCase()
+          ? 0
+          : () => {
+              calls.push(name);
+            },
+    });
+    const events = new Phaser.Events.EventEmitter();
+    const renderer = Object.assign(events, {
+      gl,
+      width: 1024,
+      height: 768,
+      createProgram: () => ({}),
+      createVertexBuffer: () => ({}),
+      deleteProgram: () => {},
+      deleteBuffer: () => {},
+    });
+    Object.assign(game.scene, { renderer });
+    const blobs = new GroundBlobs(game.scene);
+    Object.assign(game.scene, { renderer: null });
+
+    /** Draw the frame of a time, at a size of the canvas. Returns how often the squares were stored. */
+    const draw = (seconds: number, zoom = 1): number => {
+      calls.length = 0;
+      blobs.moveTo(seconds);
+      const matrix = new Phaser.GameObjects.Components.TransformMatrix(zoom, 0, 0, zoom, 0, 0);
+      blobs.render(renderer as unknown as Phaser.Renderer.WebGL.WebGLRenderer, game.scene.cameras.main, matrix);
+      assert.ok(calls.includes("drawArrays"));
+      return calls.filter((name) => name === "bufferData").length;
+    };
+
+    assert.equal(draw(0), 1);
+    let stored = 0;
+    for (let frame = 1; frame <= 120; frame++) stored += draw(frame / 60);
+    // Two seconds, in which each of the 12 rows is found again before half of one is over, a row in a frame.
+    assert.ok(stored >= 36 && stored < 72, `${stored} times`);
+    assert.equal(draw(2), 0);
+    assert.equal(draw(2, 2), 1, "for another size of the canvas");
+    renderer.emit("restorewebgl");
+    assert.equal(draw(2, 2), 1, "for a context that came back");
+
+    blobs.destroy();
+    assert.equal(renderer.listenerCount("restorewebgl"), 0);
   });
 });
