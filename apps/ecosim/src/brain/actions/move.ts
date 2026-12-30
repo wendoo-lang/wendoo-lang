@@ -97,7 +97,7 @@ const kPrioritySlotId = getSlotId(callDef, Priority);
 const kAnonActorRefSlotId = getSlotId(callDef, AnonActorRef);
 
 // ---------------------------------------------------------------------------
-// Wander state (persisted across ticks via call-site state)
+// Wander state (persisted across thinks via call-site state)
 // ---------------------------------------------------------------------------
 
 type MoveState = {

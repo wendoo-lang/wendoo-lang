@@ -13,6 +13,7 @@ import type { ObstaclePlacement } from "../world-definition";
 
 // Loading the stage first makes `phaser`, which the engine's modules import, load in Node.
 const { findSound } = await import("../sounds");
+const { THINK_INTERVAL_MS } = await import("../think-turn");
 const { extractSoundName, mkSoundValue } = await import("../type-system");
 
 const {
@@ -59,7 +60,7 @@ const actorIn = (creature: Actor, name: string) =>
 /** The index among `makers` of the one `WHEN hear ...filters DO $actor = it` finds; undefined when it hears none. */
 async function heardBy(filters: readonly string[], makers: readonly Maker[], obstacles?: ObstaclePlacement[]) {
   const { self, others } = await listen([{ when: [hear, ...filters], do: ["$actor", assign, it] }], makers, obstacles);
-  stage.tick();
+  stage.think();
   const heard = actorIn(self, "actor");
   endStages();
   return heard && others.indexOf(heard);
@@ -126,22 +127,21 @@ describe("hear", () => {
 
   test("hears nothing for a variable that holds no sound", async () => {
     const { self } = await listen([{ when: [hear, "$sound"], do: ["$actor", assign, it] }], [["plant", 100, "sad"]]);
-    stage.tick(2);
+    stage.think(2);
     assert.equal(actorIn(self, "actor"), undefined);
     self.brain.setVariable("sound", mkSoundValue("sad"));
-    stage.tick();
+    stage.think();
     assert.equal(actorIn(self, "actor"), stage.creatures[1]);
   });
 
   test("is true for as long as the sound lasts", async () => {
     const { self } = await listen([{ when: [hear], do: [] }], [["plant", 100, "ouch"]]);
-    let ticks = 0;
-    self.brain.events().on("rule_when_evaluated", ({ fired }) => {
-      if (fired) ticks++;
-    });
+    const heard: boolean[] = [];
+    self.brain.events().on("rule_when_evaluated", ({ fired }) => heard.push(fired));
     stage.tick(60);
-    const lasted = (ticks * 1000) / 60;
-    assert.ok(Math.abs(lasted - findSound("ouch")!.ms) <= 1000 / 60 + 1e-6, `${lasted} ms`);
+    const lasted = heard.filter((isHeard) => isHeard).length * THINK_INTERVAL_MS;
+    assert.ok(Math.abs(lasted - findSound("ouch")!.ms) <= THINK_INTERVAL_MS, `${lasted} ms`);
+    assert.ok(heard.lastIndexOf(true) < heard.indexOf(false), "without a gap");
   });
 
   // The creatures of a world think one after another, the ones spawned first ahead of the others.
@@ -163,10 +163,10 @@ describe("hear", () => {
       const [first, second] = stage.creatures;
       const [maker, listener] = makerIsFirst ? [first!, second!] : [second!, first!];
       maker.brain.setVariable("sound", mkSoundValue("sad"));
-      stage.tick();
+      stage.think();
       assert.equal(stage.played.length, 1);
       let ticks = 0;
-      for (; !actorIn(listener, "actor") && ticks < 5; ticks++) stage.tick();
+      for (; !actorIn(listener, "actor") && ticks < 5; ticks++) stage.think();
       heardAfter.push(ticks);
     }
     assert.deepEqual(heardAfter, [1, 1]);
@@ -192,10 +192,10 @@ describe("hear", () => {
       /** Whether the listener hears sad, ouch and any sound in the next tick. */
       const listenOnce = () => {
         fired = [];
-        stage.tick();
+        stage.think();
         return fired;
       };
-      stage.tick();
+      stage.think();
       assert.deepEqual(listenOnce(), [true, false, true], kind);
       maker!.brain.setVariable("sound", mkSoundValue("ouch"));
       assert.deepEqual(listenOnce(), [true, false, true], kind);
@@ -208,9 +208,9 @@ describe("hear", () => {
     const { self, others } = await listen([{ when: [hear], do: [] }], [["plant", 100, "sad"]]);
     const fired: boolean[] = [];
     self.brain.events().on("rule_when_evaluated", (rule) => fired.push(rule.fired));
-    stage.tick();
+    stage.think();
     others[0]!.energy = 0;
-    stage.tick(2);
+    stage.think(2);
     assert.deepEqual(fired, [true, true, false]);
   });
 });
@@ -243,7 +243,7 @@ describe("heard sound", () => {
         ],
         makers
       );
-      stage.tick();
+      stage.think();
       assert.equal(actorIn(self, "actor"), others[maker], filters.join(" "));
       assert.equal(soundIn(self), makers[maker]![2], filters.join(" "));
       endStages();
@@ -252,7 +252,7 @@ describe("heard sound", () => {
 
   test("can be played", async () => {
     const { self } = await listen([{ when: [hear], do: [playSound, heardSound] }], [["plant", 100, "sad"]]);
-    stage.tick();
+    stage.think();
     assert.deepEqual(playedBy(self), ["sad"]);
   });
 
@@ -266,7 +266,7 @@ describe("heard sound", () => {
       ],
       [["plant", 100, "ouch"]]
     );
-    stage.tick();
+    stage.think();
     assert.equal(soundIn(self), "ouch");
     stage.tick(60);
     assert.equal(soundIn(self), undefined);
@@ -289,7 +289,7 @@ describe("heard sound", () => {
       );
       const fired: boolean[] = [];
       self.brain.events().on("rule_when_evaluated", (rule) => fired.push(rule.fired));
-      stage.tick();
+      stage.think();
       assert.deepEqual(fired, [same, !same, true, same, !same], made);
       endStages();
     }
@@ -298,7 +298,7 @@ describe("heard sound", () => {
   test("stays in a variable after the sound has ended", async () => {
     const { self } = await listen([{ when: [hear], do: ["$sound", assign, heardSound] }], [["plant", 100, "ouch"]]);
     stage.tick(60);
-    assert.equal(stage.engine.audibleVoices().length, 0);
+    assert.equal([...stage.engine.soundsPlaying()].length, 0);
     assert.equal(soundIn(self), "ouch");
   });
 
@@ -317,12 +317,12 @@ describe("heard sound", () => {
         },
       });
       const [listener, maker] = stage.creatures;
-      stage.tick(2);
+      stage.think(2);
       maker!.brain.setVariable("sound", mkSoundValue("ouch"));
-      stage.tick();
+      stage.think();
       assert.equal(stage.played.length, 2);
       assert.equal(soundIn(listener!), "sad", kind);
-      stage.tick();
+      stage.think();
       assert.equal(soundIn(listener!), "ouch", kind);
     }
   });

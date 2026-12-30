@@ -61,7 +61,7 @@ export function execEat(ctx: ExecutionContext, args: ReadonlyList<Value>): Value
     const animalComp = self.animalComp;
     if (!animalComp) return VOID_VALUE; // only animals eat
 
-    const now = self.engine.simTime;
+    const now = ctx.time;
     const state = getCallSiteState<EatState>(ctx)!;
 
     // Check cooldown

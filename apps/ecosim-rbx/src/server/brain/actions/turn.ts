@@ -138,7 +138,7 @@ const ANGLE_WEST = math.pi; // left
 type TurnState = {
   /** Heading in radians the half turn aims at; undefined before the first one. */
   aroundGoal: number | undefined;
-  /** Engine tick on which this call site last ran a half turn. */
+  /** The brain's think on which this call site last ran a half turn. */
   aroundTick: number;
 };
 
@@ -147,14 +147,14 @@ function initTurn(ctx: ExecutionContext): void {
 }
 
 /**
- * Steering for `turn around`. The first tick of an unbroken run of ticks on
+ * Steering for `turn around`. The first think of an unbroken run of thinks on
  * which this call site runs stores the heading opposite the actor's own; every
- * tick of the run turns toward that heading and holds it once reached. A
+ * think of the run turns toward that heading and holds it once reached. A
  * heading exactly opposite turns clockwise.
  */
 function turnAround(ctx: ExecutionContext, selfActor: Actor, weight: number, speedMultiplier: number): Steering {
   const state = getCallSiteState<TurnState>(ctx)!;
-  const tick = selfActor.engine.tickCount;
+  const tick = ctx.currentTick;
   if (state.aroundGoal === undefined || tick - state.aroundTick > 1) {
     state.aroundGoal = selfActor.sprite.rotation + math.pi;
   }

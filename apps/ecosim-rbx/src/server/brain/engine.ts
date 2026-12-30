@@ -97,10 +97,7 @@ export class Engine {
    */
   private readonly desiredCounts: Record<Archetype, number>;
 
-  /**
-   * Monotonically increasing tick counter.
-   * Used by actors for phase-based round-robin vision staggering.
-   */
+  /** Number of ticks run so far. */
   tickCount = 0;
 
   private readonly blipPool = new BlipPool();
@@ -193,7 +190,6 @@ export class Engine {
 
     this.physicsTick(time, dt);
 
-    // Advance tick counter (used for vision phase staggering)
     this.tickCount++;
 
     for (const actor of this.actorList) {
@@ -237,6 +233,10 @@ export class Engine {
         }
       }
     }
+
+    let leastThinkTick = this.tickCount;
+    for (const actor of this.actorList) leastThinkTick = math.min(leastThinkTick, actor.lastThinkTick);
+    this.voices.forgetHeard(leastThinkTick);
 
     this.simTime += dt;
     this.updateEnergyVisuals();
@@ -357,7 +357,7 @@ export class Engine {
   /**
    * Replace the archetype's brain def and push it onto every live actor of
    * that archetype, which keeps its page and its variables
-   * ({@link Actor.replaceBrain}). Does nothing until {@link loadBrains} has
+   * ({@link Actor.replaceBrain}) and runs it from its next turn to think. Does nothing until {@link loadBrains} has
    * run.
    *
    * @param archetype - The archetype whose brain changes.
@@ -475,38 +475,29 @@ export class Engine {
   }
 
   /**
-   * The sounds an actor can hear in this tick: those playing that started in an
-   * earlier one, and in place of one that cut another off in this tick, the one
-   * it cut off. All actors get the same, in whatever order they think.
+   * The sounds `listener` can hear in this tick ({@link Voices.audible}), those
+   * that came and went since its last think included. All that last thought in
+   * the same tick get the same, in whatever order they think.
+   *
+   * @param listener - The creature that listens.
    */
-  audibleVoices(): readonly Voice[] {
-    const audible: Voice[] = [];
-    for (const voice of this.voices.playing()) {
-      const heard = this.audiblePartOf(voice);
-      if (heard) audible.push(heard);
-    }
-    return audible;
+  audibleVoices(listener: Actor): readonly Voice[] {
+    return this.voices.audible(this.tickCount, listener.lastThinkTick);
   }
 
   /**
-   * The sound of `actor` that {@link audibleVoices} holds in this tick.
+   * The first sound of `actor` among the {@link audibleVoices} of `listener`.
    *
+   * @param listener - The creature that listens.
    * @param actor - The creature to ask about.
-   * @returns The playing, or undefined when it holds none.
+   * @returns The playing, or undefined when there is none.
    */
-  audibleVoice(actor: Actor): Voice | undefined {
-    const voice = this.voices.of(actor);
-    return voice && this.audiblePartOf(voice);
-  }
-
-  /** What can be heard of `voice` in this tick: itself, or the one it cut off, or nothing. */
-  private audiblePartOf(voice: Voice): Voice | undefined {
-    const heard = voice.startTick < this.tickCount ? voice : voice.cutOff;
-    return heard && heard.startTick < this.tickCount ? heard : undefined;
+  audibleVoice(listener: Actor, actor: Actor): Voice | undefined {
+    return this.audibleVoices(listener).find((voice) => voice.actor === actor);
   }
 
   private endDueSounds(): void {
-    for (const { actor, onEnd } of this.voices.takeDue(this.simTime)) {
+    for (const { actor, onEnd } of this.voices.takeDue(this.simTime, this.tickCount)) {
       this.soundEnded(actor);
       onEnd?.();
     }

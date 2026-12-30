@@ -46,7 +46,7 @@ describe("a sound", () => {
     for (let i = 0; i < 5; i++) frame();
     assert.equal(output.played.length, 1);
     assert.equal(output.heard.length, 1);
-    voices.endDue(100);
+    voices.endDue(100, 6);
     frame();
     assert.equal(output.heard.length, 0);
     assert.equal(output.played.length, 1);

@@ -127,8 +127,8 @@ async function runRehearsal(seed: number, ticks: number, inputs: readonly Scenar
   const trace: string[] = [];
   for (let tick = 0; tick < ticks; tick++) {
     obs.tickDispatch.clear();
-    obs.thinks += world.actors().length;
     world.step();
+    obs.thinks += world.actors().filter((actor) => actor.lastThinkTick === actor.engine.tickCount).length;
     trace.push(traceTick(tick, world.actors(), obs));
   }
 
@@ -233,9 +233,9 @@ describe("headless whole-world rehearsal", () => {
   test("stages a scripted cause without drawing from the run's own stream", async () => {
     const staged: ScenarioInput[] = [
       { kind: "carnivore-ahead", at: 0, value: 0 },
-      { kind: "carnivore-ahead", at: 150, value: 120 },
+      { kind: "carnivore-ahead", at: 25, value: 120 },
     ];
-    const restated: ScenarioInput[] = [...staged, { kind: "carnivore-ahead", at: 300, value: 120 }];
+    const restated: ScenarioInput[] = [...staged, { kind: "carnivore-ahead", at: 50, value: 120 }];
 
     const unscripted = await runRehearsal(20260805, RUN_TICKS);
     const scripted = await runRehearsal(20260805, RUN_TICKS, staged);

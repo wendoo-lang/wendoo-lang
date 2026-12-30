@@ -162,7 +162,7 @@ describe("what shoot reports about the shot it just took", () => {
 type BlipPool = "open" | "exhausted";
 
 /** The herbivore a {@link Shooter} drives: at the origin facing +x, with 20 energy. */
-function shooterActor(clock: { now: number }, pool: BlipPool, launches: { count: number }) {
+function shooterActor(pool: BlipPool, launches: { count: number }) {
   const actor = {
     actorId: 1,
     archetype: "herbivore",
@@ -178,9 +178,6 @@ function shooterActor(clock: { now: number }, pool: BlipPool, launches: { count:
       },
     },
     engine: {
-      get simTime() {
-        return clock.now;
-      },
       spawnBlip: () => {
         if (pool === "exhausted") return undefined;
         launches.count++;
@@ -197,7 +194,7 @@ function shooterActor(clock: { now: number }, pool: BlipPool, launches: { count:
 
 /** One placed `shoot` tile on {@link shooterActor}'s herbivore, called as the host calls it. */
 class Shooter {
-  /** Sim time in ms of the next call. */
+  /** Time in ms on the brain's clock at the next call. */
   readonly clock = { now: 1000 };
   /** Blips the engine put into flight. */
   readonly launches = { count: 0 };
@@ -206,9 +203,13 @@ class Shooter {
   private readonly ctx: ExecutionContext;
 
   constructor(pool: BlipPool) {
-    this.actor = shooterActor(this.clock, pool, this.launches);
+    this.actor = shooterActor(pool, this.launches);
+    const { clock } = this;
     this.ctx = {
       data: this.actor,
+      get time() {
+        return clock.now;
+      },
       currentCallSiteId: 0,
       services: {
         brain: {

@@ -1,7 +1,7 @@
 --[[
 	Runs brains that play and hear sounds through the emitted engine. The
 	creatures are placed by hand and stay where they are put. What one hears is
-	read from the target its `hear` left in the tick.
+	read from the target its `hear` left at the think.
 ]]
 
 local Host = require("../stubs/host")
@@ -9,6 +9,8 @@ local Host = require("../stubs/host")
 local Suite = {}
 
 local FRAME_MS = 1000 / 60
+--- Simulation time from one think of a brain to the next.
+local THINK_MS = 100
 --- One frame of a whole second, for checks that need no finer time.
 local SECOND_MS = 1000
 
@@ -101,7 +103,11 @@ function Suite.run(world, expect)
 				engine:tick(engine.simTime, dtMs or FRAME_MS)
 			end
 		end
-		return { engine = engine, actors = actors, log = log, starts = starts, tick = tick }
+		--- Runs frames as long as the time between two thinks, so every creature thinks once in each, in order.
+		local function think(count)
+			tick(count, THINK_MS)
+		end
+		return { engine = engine, actors = actors, log = log, starts = starts, tick = tick, think = think }
 	end
 
 	local function logged(staged)
@@ -116,33 +122,33 @@ function Suite.run(world, expect)
 	-- Playing ----------------------------------------------------------
 
 	local s = stage({ { "herbivore", 500, { rule({}, { PLAY, soundTile("happy") }) } } })
-	s.tick()
+	s.think()
 	expect:equal("sounds: a rule plays the sound placed", logged(s), "+happy")
 	expect:equal("sounds: its name shows beside the creature", s.actors[1].visuals.sound, "happy")
-	s.tick(59)
+	s.tick(69)
 	expect:equal("sounds: it plays over and over, each to its end", logged(s), "+happy - +happy - +happy")
 	if s.starts[2] ~= nil then
-		local late = s.starts[2] - sounds.findSound("happy").ms
-		expect:ok("sounds: the next starts in the first tick after the end", late > -1e-6 and late < FRAME_MS + 1e-6)
+		local late = s.starts[2] - s.starts[1] - sounds.findSound("happy").ms
+		expect:ok("sounds: the next starts at the first think after the end", late > -1e-6 and late < THINK_MS + FRAME_MS + 1e-6)
 	end
 
 	s = stage({ { "herbivore", 500, { rule({}, { PLAY }) } } })
-	s.tick()
+	s.think()
 	expect:equal("sounds: with none placed it is hello", logged(s), "+hello")
 
 	s = stage({
 		{ "herbivore", 500, { rule({}, { PLAY, soundTile("sad") }), rule({}, { PLAY, soundTile("scared") }) } },
 	})
-	s.tick(3)
+	s.think(3)
 	expect:equal("sounds: a creature makes one at a time, and drops the rest", logged(s), "+sad")
 
 	s = stage({ { "herbivore", 500, { rule({}, { PLAY, SOUND }) } } })
 	s.actors[1].brain:setVariable("sound", types.mkSoundValue("yum"))
-	s.tick()
+	s.think()
 	expect:equal("sounds: it plays what a variable holds", logged(s), "+yum")
 
 	s = stage({ { "herbivore", 500, { rule({}, { PLAY, SOUND }) } } })
-	s.tick(3)
+	s.think(3)
 	expect:equal("sounds: it plays nothing for a variable that holds none", logged(s), "")
 
 	-- Waiting ----------------------------------------------------------
@@ -156,12 +162,12 @@ function Suite.run(world, expect)
 	expect:equal("sounds: the rule goes on at once, and its THEN is dropped", logged(s), "+happy")
 
 	s = stage({ { "herbivore", 500, thenSad(soundTile("happy"), UNTIL_DONE) } })
-	s.tick(40)
+	s.tick(60)
 	expect:equal("sounds: with until done its THEN comes after the end", logged(s), "+happy - +sad")
 
 	s = stage({ { "herbivore", 500, thenSad(SOUND, UNTIL_DONE) } })
 	s.actors[1].brain:setVariable("sound", types.mkSoundValue("kazoo"))
-	s.tick(3)
+	s.think(3)
 	expect:equal("sounds: a name of no sound plays nothing and holds nothing up", logged(s), "+sad")
 
 	s = stage({
@@ -172,7 +178,7 @@ function Suite.run(world, expect)
 		},
 	})
 	s.engine:playSound(s.actors[1], sounds.findSound("bored"))
-	s.tick(3)
+	s.think(3)
 	expect:equal("sounds: until done does not wait for a call that is dropped", app.extractStringValue(s.actors[1].brain:getVariable("text")), "happy")
 	expect:equal("sounds: nor does the dropped one play", logged(s), "+bored")
 
@@ -180,7 +186,7 @@ function Suite.run(world, expect)
 
 	s = stage({ { "herbivore", 500, { rule({}, { PLAY, soundTile("scared"), IMMEDIATELY }) } } })
 	s.engine:playSound(s.actors[1], sounds.findSound("sad"))
-	s.tick(2)
+	s.think(2)
 	expect:equal("sounds: immediately cuts off one started without it", logged(s), "+sad - +scared")
 	expect:equal("sounds: the name of the new one shows", s.actors[1].visuals.sound, "scared")
 
@@ -195,7 +201,7 @@ function Suite.run(world, expect)
 			},
 		},
 	})
-	s.tick(60)
+	s.tick(75)
 	expect:equal("sounds: one started immediately is not cut off", logged(s), "+happy - +happy - +happy")
 
 	s = stage({
@@ -209,18 +215,18 @@ function Suite.run(world, expect)
 			},
 		},
 	})
-	s.tick(3)
+	s.think(3)
 	expect:equal("sounds: a rule waits for its sound", app.extractStringValue(s.actors[1].brain:getVariable("text")), "")
 	s.actors[1].brain:setVariable("sound", types.mkSoundValue("scared"))
-	s.tick(3)
+	s.think(3)
 	expect:equal("sounds: until it is cut off", logged(s), "+sad - +scared")
 	expect:equal("sounds: and goes on then", app.extractStringValue(s.actors[1].brain:getVariable("text")), "happy")
 
 	s = stage({ { "herbivore", 500, { rule({}, { PLAY, SOUND, IMMEDIATELY }) } } })
 	s.engine:playSound(s.actors[1], sounds.findSound("sad"))
-	s.tick(2)
+	s.think(2)
 	s.actors[1].brain:setVariable("sound", types.mkSoundValue("kazoo"))
-	s.tick(2)
+	s.think(2)
 	expect:equal("sounds: neither nothing nor a name of no sound cuts one off", logged(s), "+sad")
 
 	-- The THEN is immediate itself, since the rule above fires again right after it and would cut it off.
@@ -235,7 +241,7 @@ function Suite.run(world, expect)
 		},
 	})
 	s.engine:playSound(s.actors[1], sounds.findSound("bored"))
-	s.tick(40)
+	s.tick(60)
 	expect:equal("sounds: immediately until done cuts off, then waits", logged(s), "+bored - +happy - +sad")
 
 	-- Ending -----------------------------------------------------------
@@ -245,9 +251,9 @@ function Suite.run(world, expect)
 	s.engine:playSound(s.actors[1], sounds.findSound("sad"), function()
 		endings += 1
 	end)
-	s.tick()
+	s.think()
 	s.actors[1]:replaceBrain()
-	s.tick(1, SECOND_MS - FRAME_MS - 1)
+	s.tick(1, SECOND_MS - THINK_MS - 1)
 	s.tick()
 	expect:equal("sounds: one goes on through a new brain, to its last millisecond", logged(s), "+sad")
 	s.tick()
@@ -262,7 +268,7 @@ function Suite.run(world, expect)
 	end)
 	s.actors[2].energy = 0
 	-- A plant regrows energy only while it has some.
-	s.tick()
+	s.think()
 	expect:equal("sounds: the death of the creature breaks one off", logged(s), "+sad -")
 	s.tick(2, SECOND_MS)
 	expect:equal("sounds: that is told once, and to the output alone", logged(s) .. endings, "+sad -0")
@@ -282,7 +288,7 @@ function Suite.run(world, expect)
 		for index, maker in makers do
 			staged.engine:playSound(staged.actors[index + 1], sounds.findSound(maker[3]))
 		end
-		staged.tick()
+		staged.think()
 		local heard = targetOf(staged.actors[1])
 		return if heard == nil then nil else heard - 1
 	end
@@ -330,9 +336,9 @@ function Suite.run(world, expect)
 		s = stage({ { "herbivore", 200, rules }, { "herbivore", 300, rules } })
 		local listener = s.actors[3 - maker]
 		s.actors[maker].brain:setVariable("sound", types.mkSoundValue("sad"))
-		s.tick()
+		s.think()
 		expect:equal(`hear: not in the tick it starts in, maker {maker}`, targetOf(listener), nil)
-		s.tick()
+		s.think()
 		expect:equal(`hear: in the next, maker {maker}`, targetOf(listener), maker)
 		expect:equal(`hear: never oneself, maker {maker}`, targetOf(s.actors[maker]), nil)
 	end
@@ -351,7 +357,7 @@ function Suite.run(world, expect)
 				if tick == 3 then
 					staged.actors[maker].brain:setVariable("sound", types.mkSoundValue("ouch"))
 				end
-				staged.tick()
+				staged.think()
 				heard[tick] = targetOf(listener) ~= nil
 			end
 			return heard
@@ -380,14 +386,14 @@ function Suite.run(world, expect)
 		{ { "the nearest maker", {}, "sad" }, { "the kind placed", { PLANT }, "ouch" }, { "the distance placed", { FAR_AWAY }, "ouch" } }
 	do
 		s = besideMakers({ rule({ HEAR, table.unpack(case[2]) }, { SOUND, ASSIGN, HEARD_SOUND }) })
-		s.tick()
+		s.think()
 		expect:equal("heard sound: of " .. case[1], soundIn(s.actors[1]), case[3])
 	end
 
 	s = besideMakers({
 		rule({ HEAR }, {}, nil, { rule({ HEARD_SOUND, EQUAL_TO, soundTile("sad") }, { PLAY, HEARD_SOUND }) }),
 	})
-	s.tick()
+	s.think()
 	expect:equal("heard sound: compared and played in a child rule", s.actors[1].visuals.sound, "sad")
 
 	-- `or true` has the rules fire whether or not `hear` is true.
@@ -395,7 +401,7 @@ function Suite.run(world, expect)
 		rule({ HEAR, OR, TRUE }, { SOUND, ASSIGN, HEARD_SOUND }),
 		rule({ HEAR, OR, TRUE }, { PLAY, HEARD_SOUND }),
 	})
-	s.tick()
+	s.think()
 	expect:equal("heard sound: while one is heard", soundIn(s.actors[1]), "sad")
 	s.tick(4, SECOND_MS)
 	expect:equal("heard sound: nothing when none is heard any more", soundIn(s.actors[1]), nil)
@@ -407,7 +413,7 @@ function Suite.run(world, expect)
 	local actorRef = runtime.types:get(types.EcosimTypeIds.ActorRef)
 	--- The name of the sound user TypeScript reads of `referent`; nil when it reads none.
 	local function soundOf(referent)
-		local value = actorRef.fieldGetter(types.mkActorRefDirect(referent), actorRef.fieldIndexByName:get("sound"), {})
+		local value = actorRef.fieldGetter(types.mkActorRefDirect(referent), actorRef.fieldIndexByName:get("sound"), { data = s.actors[1] })
 		return types.extractSoundName(value)
 	end
 	--[[
@@ -433,12 +439,12 @@ function Suite.run(world, expect)
 
 	s = stage({ { "herbivore", 500 }, { "plant", 600 } })
 	local singer, plant = s.actors[1], s.actors[2]
-	s.tick()
+	s.think()
 	local first = play(singer, "sad")
 	expect:equal("playSound: starts the sound", logged(s), "+sad")
 	expect:equal("playSound: gives nothing while it plays", #first, 0)
 	expect:equal("sound: not in the tick it starts in", soundOf(singer), nil)
-	s.tick()
+	s.think()
 	expect:equal("sound: in the next", soundOf(singer), "sad")
 	expect:equal("sound: none of a silent creature", soundOf(plant), nil)
 	expect:equal("playSound: false when it is dropped", play(singer, "happy")[1], false)
@@ -447,7 +453,7 @@ function Suite.run(world, expect)
 	expect:equal("playSound: immediately cuts off", logged(s), "+sad - +scared")
 	expect:ok("playSound: true, once, for one cut off", #first == 1 and first[1] == true)
 	expect:equal("sound: the one cut off, to the end of the tick", soundOf(singer), "sad")
-	s.tick()
+	s.think()
 	expect:equal("sound: then the one in its place", soundOf(singer), "scared")
 	s.tick(2, SECOND_MS)
 	expect:ok("playSound: true, once, at the end", #second == 1 and second[1] == true)
@@ -460,7 +466,7 @@ function Suite.run(world, expect)
 
 	local last = play(plant, "bored")
 	plant.energy = 0
-	s.tick()
+	s.think()
 	expect:ok("playSound: true, once, when the creature dies", #last == 1 and last[1] == true)
 	expect:equal("playSound: false for a dead creature", play(plant, "happy")[1], false)
 	expect:equal("sound: none of a dead creature", soundOf(plant), nil)

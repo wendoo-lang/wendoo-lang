@@ -38,7 +38,7 @@ const kBarrierKindObstacleSlotId = getSlotId(callDef, Obstacle);
 const kBarrierKindWallSlotId = getSlotId(callDef, Wall);
 
 /**
- * The actor `bump` senses among those `selfActor` touched this frame: the first
+ * The actor `bump` senses among those `selfActor` touched since its last think: the first
  * the engine still holds that passes the call's kind filter; undefined when
  * none does.
  */

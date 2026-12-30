@@ -115,6 +115,7 @@ apps/ecosim/
       spatial-grid.ts            # Uniform grid for O(K) proximity queries
       score.ts                   # ScoreTracker class + ScoreSnapshot type
       blip.ts                    # Pooled projectile system
+      think-turn.ts              # When a creature's turn to think comes
       sounds.ts                  # The sounds a creature can make, with their notes and lengths
       library-sounds.ts          # Source of the library's `sounds`, written to lib/sounds.ts
       voices.ts                  # Which creature is making which sound, and until when
@@ -334,7 +335,7 @@ Each actor owns a compiled `IBrain` instance:
 1. **Compile**: `BrainDef.compile()` produces an `IBrain` from the tile-based program definition.
 2. **Initialize**: `brain.initialize(actor)` attaches the actor as `ctx.data` so host functions can access the entity.
 3. **Startup**: `brain.startup()` activates the first page.
-4. **Think**: `brain.think(simTime)` is called each tick. The brain VM evaluates rules on the active page. When a sensor condition (When-side) is true, the corresponding actuators (Do-side) execute, queuing steering commands or triggering effects.
+4. **Think**: `brain.think(time)` is called 10 times in a second of simulation time (see Thinking). The brain VM evaluates rules on the active page. When a sensor condition (When-side) is true, the corresponding actuators (Do-side) execute, queuing steering commands or triggering effects.
 5. **Shutdown**: `brain.shutdown()` on actor death.
 
 ### Host Function Contract
@@ -395,8 +396,8 @@ The simulation uses miniplex as a lightweight ECS. The `Actor` class itself is t
 - `sprite`: Phaser.Physics.Matter.Sprite (circular physics body)
 - `energy` / `maxEnergy` / `bornAt`
 - `hasVision` / `visionRange` / `visionFOV`
-- `bumpQueue`: Set of actor IDs collided with this tick
-- `sightQueue`: array of SightResult (visible actors from last vision check)
+- `bumpQueue`: Set of actor IDs collided with since the last think
+- `sightQueue`: array of SightResult (visible actors at the last think)
 - `animalComp` (carnivore/herbivore) or `plantComp` (plant)
 
 The engine creates typed queries for each archetype: `world.where(a => a.archetype === "carnivore")` etc.
@@ -494,23 +495,25 @@ Additional per-actor visuals:
 
 ### Tick Loop
 
-The world advances in physics steps of 1/60 second. Phaser's Matter runner takes them, zero, one or more on each screen refresh, so that they keep pace with the clock. One engine tick runs immediately before each step, on the Matter world's `beforeupdate` event, so each force an actor applies acts for one step and a contact is reported to every tick it lasts. The UI's time-speed slider sets the Matter engine's `timeScale`: a step, and the tick before it, then cover 1/60 second times that scale of simulation time. The headless world ticks the engine and steps Matter in the same order.
+The world advances in physics steps of 1/60 second. Phaser's Matter runner takes them, zero, one or more on each screen refresh, so that they keep pace with the clock. One engine tick runs immediately before each step, on the Matter world's `beforeupdate` event, so each force an actor applies acts for one step and a contact is reported in every step it lasts. The UI's time-speed slider sets the Matter engine's `timeScale`: a step, and the tick before it, then cover 1/60 second times that scale of simulation time. The headless world ticks the engine and steps Matter in the same order.
 
 ```
 Engine.tick(time, dt):   // dt: the simulation time of the step, in ms
   1. End the sounds that are over, and settle the calls that wait for them
   2. Rebuild spatial grid (clear + re-insert all actors, O(N))
-  3. Increment tickCount (monotonic, for vision phase staggering)
+  3. Increment tickCount
   4. For each actor, call actor.tick(time, dt):
      a. Update energy: apply passive regen/decay based on archetype rates
-     b. Vision check (IF tickCount % VISION_PHASES === actorId % VISION_PHASES):
-        Run queryVisibleActors() -> populate sightQueue
-     c. brain.think(simTime): execute brain VM -> sensors read queues,
-        actuators queue steering/effects
-     d. Component tick:
-        - AnimalComp: Mover.step(steeringQueue) -> apply forces
+     b. IF the actor's turn to think has come (see Thinking):
+        - queryVisibleActors() -> sightQueue, if the page looks
+        - Clear steeringQueue
+        - brain.think(time): execute brain VM -> sensors read queues,
+          actuators queue steering/effects
+        - Clear bumpQueue
+     c. Component tick:
+        - AnimalComp: Mover.step(steeringQueue) -> apply forces, take their energy
         - PlantComp: spring oscillator tick
-     e. Clear bumpQueue
+     d. Close the chat bubble whose time is up
   5. Death detection: snapshot entities, remove those with energy <= 0,
      break off their sounds, record death stats, schedule respawns
   6. Process respawn queue: fire delayed respawns after archetype's respawnDelay
@@ -527,6 +530,20 @@ Once per screen refresh, after the refresh's physics steps, the Playground scene
 - `engine.updateEnergyGauges(delta)` -- puts each energy gauge under its actor and draws the actor's energy
 - `engine.drawDebugVisionCones()` -- renders debug overlays if enabled
 
+### Thinking
+
+A brain thinks 10 times in a second of simulation time, on every machine and at every time scale (`THINK_INTERVAL_MS`, 100 ms, in `think-turn.ts`). Everything else of the tick loop runs on every tick.
+
+- **Turns**: each actor has turns to think exactly 100 ms apart (`thinkTurnAt`), offset by its id so that the turns of all are spread evenly over the ticks. It thinks in the first tick at or after a turn, once however many turns the tick passes. An actor thinks for the first time in the first tick after it is spawned.
+- **No think**: while the simulation is paused, at time scale 0, and for an actor that is being dragged. A dragged actor goes on with its next turn.
+- **The brain's clock**: `ctx.time` is the time at which the turn began, so it goes on by exactly 100 ms from one think to the next, and a timer of 1 second takes 10 thinks. `ctx.time` of the first think is the simulation time. The waits of `eat` and `shoot` go by this clock.
+- **Course**: an actor follows the steering of its last think on every tick until its next one, which starts from none. What a rule does not renew there ends, and so does the course of a brain that has stopped or does not build. A course that aims somewhere (`Steering.turnFrom`) is turned to from the actor's heading in each tick, so the body does not swing past its aim. Its energy cost is taken in each tick.
+- **What happened in between**: a think finds every actor bumped since the last one that still lives, and every sound that came and went (see Sounds). Sight, sides of sight and the touch of a barrier are read of the world as it stands at the think. A page change is carried out at the next think, whose sight is that of the new page.
+- **Edits**: a changed brain runs from the actor's next turn, within 100 ms and the length of a tick.
+- **Debug drawing**: the arrow and the target lines of the last think stand until the next.
+
+A rehearsal counts in thinks of the creature under study: each `step` of its adapter runs the world until that creature has thought once more, and scripted inputs name those thinks.
+
 ### Vision System
 
 Cone-based sight with line-of-sight occlusion:
@@ -536,7 +553,7 @@ Cone-based sight with line-of-sight occlusion:
    - Distance: squared distance <= range squared
    - Cone: `dot(facing, directionToTarget) >= cos(halfAngle)`
    - Line-of-sight: parametric ray-AABB slab intersection against precomputed obstacle bounds. If any obstacle blocks the ray, the target is not visible.
-3. **Phase staggering**: `VISION_PHASES = 3`. Actor i runs vision on ticks where `tickCount % 3 === i % 3`. At 60fps, each actor refreshes vision every ~50ms.
+3. **When**: right before each think of an actor whose page has a tile that looks, for that actor alone.
 4. **Output**: Unsorted array of `SightResult { actor, distanceSq }`.
 
 ### Barriers
@@ -546,8 +563,8 @@ A `Barrier` (`barrier.ts`) is an obstacle or one of the four walls, as a brain s
 - **Shape**: a rectangle in its own frame, placed by a pose the barrier reads on every call. An obstacle's pose is its Matter body, so a dragged or turned obstacle is current. A wall is a rectangle with no thickness.
 - **Nearest point**: `nearestPoint(x, y)` is the point of the shape nearest to a creature's center. Sight and bump measure to it, and actions aim at it.
 - **Id**: a negative number, wall n as -n and obstacle n as -(4 + n). Actor ids are never negative, so one number names an actor or a barrier.
-- **Sight**: `queryVisibleBarriers()` runs when a `see obstacle` or `see wall` rule is evaluated, not on the vision phase. A barrier is visible when its nearest point is within range, inside the cone, and no other obstacle's own turned shape crosses the line to it. Sight between actors tests the obstacles' upright bounds instead.
-- **Touch**: a creature touches a barrier when the gap between its body's circle and the nearest point is at most 1px. It is computed from positions, so it holds on every frame of contact in every host.
+- **Sight**: `queryVisibleBarriers()` runs when a `see obstacle` or `see wall` rule is evaluated. A barrier is visible when its nearest point is within range, inside the cone, and no other obstacle's own turned shape crosses the line to it. Sight between actors tests the obstacles' upright bounds instead.
+- **Touch**: a creature touches a barrier when the gap between its body's circle and the nearest point is at most 1px. It is computed from positions, so it holds at every think that finds them in contact, in every host.
 
 ### Sides of Sight
 
@@ -564,7 +581,7 @@ The `Mover` class implements a blended steering system on top of Matter.js:
 
 **Step, once per tick:**
 
-1. Collect all steering contributions queued by the brain this tick.
+1. Take the steering contributions the brain queued at its last think, each turn worked out from the heading now.
 2. **Arbitrate**: If any contribution is `exclusive`, pick the highest-weight exclusive. Otherwise, blend all contributions using exponentiated weights (`weight^weightExponent`, default exponent=2, so priority 10 vs 0.5 gives ~400:1 influence).
 3. **Smooth**: Apply EMA filter (cutoff frequency = smoothingHz) to reduce jitter.
 4. **Throttle reduction**: `throttle *= lerp(1.0, forwardWhenTurning, |turn|)` -- turning hard reduces forward thrust.
@@ -612,11 +629,11 @@ Blips are fast, pooled projectiles fired by the Shoot actuator.
 
 A creature can make one of 17 sounds: happy, sad, angry, scared, surprise, bored, hello, goodbye, laugh, win, lose, yum, ouch, zoom, soar, sparkle and pew. `sounds.ts` holds the notes of each: shape of the wave, pitch at the start and at the end, length, loudness and wobble. A sound is as long as its notes together, 0.2 to 1.2 seconds. The set is only ever added to, since a sound's tile id is made from its name.
 
-- **One at a time**: `Engine.playSound` starts a sound for a creature that is silent and refuses one for a creature that is making a sound. In a tick, the highest rule that fires so has the choice.
-- **Cutting off**: a sound started with `immediately` cuts off the one its creature is making, and starts in the same tick. It cuts off only a sound started without `immediately`; one started with it plays to its end, and a further call is refused, with `immediately` too. Two rules that fire on every tick so never cut each other off.
-- **Time**: a sound lasts its length in simulation time. It ends at the top of the first tick at or after that, before any brain thinks, for a creature that is being dragged too. A paused world holds it.
+- **One at a time**: `Engine.playSound` starts a sound for a creature that is silent and refuses one for a creature that is making a sound. At a think, the highest rule that fires so has the choice.
+- **Cutting off**: a sound started with `immediately` cuts off the one its creature is making, and starts in the same tick. It cuts off only a sound started without `immediately`; one started with it plays to its end, and a further call is refused, with `immediately` too. Two rules that fire at every think so never cut each other off.
+- **Time**: a sound lasts its length in simulation time. It ends at the top of the first tick at or after that, before any brain thinks, for a creature that is being dragged too. A paused world holds it. A rule that waits for the end goes on at its creature's next think.
 - **Breaking off**: a sound breaks off when its creature dies, when another cuts it off, and when the engine shuts down. A change of page or a new brain lets it go on.
-- **Being heard**: a sound can be heard from the tick after the one it started in, so every creature hears the same, whatever order they think in. One that is cut off can be heard to the end of the tick it is cut off in, so there is no gap between it and the one in its place. One whose creature dies is gone at once.
+- **Being heard**: a sound can be heard from the tick after the one it started in, whatever order the creatures think in. One that is cut off can be heard to the end of the tick it is cut off in, so there is no gap between it and the one in its place. A creature hears at each think the sounds of that tick, and those that came and went since its last think, so it hears each at least once, however short. `Voices` keeps a sound that is over until every creature has listened. Of two sounds one creature made in that time, the earlier is heard first. One whose creature dies is gone at once.
 - **To the person**: the app shows each sound as a picture (see Actor Rendering) and plays it on the computer (see Audible Sounds). Neither changes anything a brain does.
 
 #### Audible Sounds
@@ -731,11 +748,11 @@ It is asynchronous. The call settles at once, so the rule goes on while the soun
 
 #### Bump
 
-Fires when the actor's bumpQueue is non-empty (collision occurred this tick). Optional archetype filter modifier (Carnivore/Herbivore/Plant). In the same choice, Obstacle and Wall make it fire while the actor touches a barrier of that kind (see Barriers) and find no actors. The target is the first matching bumped actor, or the nearest touched barrier. Sets the same rule variables as See. Returns Boolean. Provides TargetActor capability to downstream tiles.
+Fires when the actor's bumpQueue is non-empty (a collision occurred since the last think). Optional archetype filter modifier (Carnivore/Herbivore/Plant). In the same choice, Obstacle and Wall make it fire while the actor touches a barrier of that kind (see Barriers) and find no actors. The target is the first matching bumped actor, or the nearest touched barrier. Sets the same rule variables as See. Returns Boolean. Provides TargetActor capability to downstream tiles.
 
 #### See
 
-Fires when the actor's sightQueue contains matching entries (visible actors from last vision check). Optional archetype filter modifier, or Obstacle or Wall in the same choice, which look for barriers instead of actors; and optional distance filter (Nearby: 0-3x repetition narrows threshold from 100px down; FarAway: 0-3x repetition expands threshold from 300px up); and optional side filter (InFront, Left, Right; see Sides of Sight), applied before the nearest is chosen.
+Fires when the actor's sightQueue contains matching entries (the actors visible at this think). Optional archetype filter modifier, or Obstacle or Wall in the same choice, which look for barriers instead of actors; and optional distance filter (Nearby: 0-3x repetition narrows threshold from 100px down; FarAway: 0-3x repetition expands threshold from 300px up); and optional side filter (InFront, Left, Right; see Sides of Sight), applied before the nearest is chosen.
 
 Finds the nearest match. Sets rule variables:
 
@@ -750,7 +767,7 @@ Returns Boolean. Provides TargetActor capability.
 
 #### Hear
 
-Fires on every tick in which another actor's sound can be heard (see Sounds), up to 600px away between the centers of the two, all round and through obstacles. An actor does not hear itself. Optional Sound, to hear that sound alone; optional archetype filter (Carnivore/Herbivore/Plant); and the optional distance filter of See, with the same limits. A Sound placed that is nothing hears nothing.
+Fires at every think at which another actor's sound can be heard (see Sounds), up to 600px away between the centers of the two, all round and through obstacles. An actor does not hear itself. Optional Sound, to hear that sound alone; optional archetype filter (Carnivore/Herbivore/Plant); and the optional distance filter of See, with the same limits. A Sound placed that is nothing hears nothing.
 
 Finds the nearest actor whose sound passes, and sets the same rule variables as See, with every actor whose sound passes as a match. Returns Boolean. Provides TargetActor capability.
 
@@ -884,7 +901,7 @@ What user TypeScript reaches of this app, declared in `lib/wendoo.ecosim.d.ts`, 
 - **`nearestPointOn`**: an actor's point is its center; a barrier's is the nearest point of its surface, as `see` measures it. `side` is `front`, `left` or `right`, and gives the nearest point of the part of the target on that side, all the way round (see Sides of Sight). It is null when no part is there, for any other `side`, when either value stands for nothing, and when `actorRef` is a barrier.
 - **`setTargetActor`**: writes the four rule variables `see` writes. Null, or an actor that has died, clears them. `found` is everything the sensor found, and is only the target when absent; actors that have died are left out, the target is always counted, and actors and barriers may be mixed. A sensor calls it with null when it finds nothing: rule variables keep their value between frames, and a rule without its own reads its parent's.
 - **`playSound`**: an asynchronous host method that starts a sound under the rules of `Engine.playSound` (see Sounds): it is dropped while the actor makes a sound, and `{ immediately: true }` cuts off one that was started without it. Any living actor can be made to play. No sound starts, and the result is false, when it is dropped, for a barrier, for an actor that has died, and for a `Sound` whose name is of no sound; such a name is logged as a warning the first time it is asked for. The result is true once the sound is over: at its end, when another cuts it off, or when its actor dies. Without `await` the call starts the sound and the code goes on. A change of page or a new brain ends the wait and lets the sound go on.
-- **`sound`**: what `hear` can find of the actor in this tick, by the same rule (`Engine.audibleVoice`): from the tick after a sound starts, and a sound that is cut off to the end of that tick. It holds no distance: it is read of an actor however far away, and of the reading actor itself. It has no accessor tile.
+- **`sound`**: what `hear` can find of the actor at this think, by the same rule (`Engine.audibleVoice`). It holds no distance: it is read of an actor however far away, and of the reading actor itself. It has no accessor tile.
 
 ### The Names of the Sounds
 
@@ -1091,7 +1108,7 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 - `type-system.ts`: Vector2 and ActorRef struct types with field getters, assignment overloads, conversions (ActorRef->Number, ActorRef->Vector2, Vector2->String)
 - `execution-context-types.ts`: type guards `hasActorData()`, `getSelf()`, `getReferent()`, `getRuleTarget()`
 - `tileids.ts`: all tile ID string constants
-- Actor class: compile BrainDef, initialize brain with actor as ctx.data, call brain.think() each tick, brain.shutdown() on death
+- Actor class: compile BrainDef, initialize brain with actor as ctx.data, call brain.think() at each of its turns to think, brain.shutdown() on death
 - `brain/index.ts` barrel: `registerBrainComponents()` calling registerFns() then registerTiles()
 - Brain compiles and runs core tiles (OnPageEntered, Timeout, SwitchPage) on actors
 
@@ -1115,7 +1132,7 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 - `brain/fns/utils.ts`: resolveTargetPosition(), resolveTarget()
 - `brain/fns/action-def.ts`: ActionDef type
 - Sensor tile registrations in `tiles/sensors.ts`
-- Actor vision phase staggering in engine tick (VISION_PHASES=3)
+- Sight looked at right before each think, for the actor that thinks
 
 **Verification**:
 
@@ -1124,7 +1141,7 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 - See sensor respects LOS -- actors behind obstacles are not visible
 - Nearby/FarAway modifiers correctly narrow/expand detection distance
 - Archetype filter on See correctly filters results
-- Vision phase staggering distributes work across 3 ticks
+- Thinks, and the sight each needs, are spread over the ticks
 - Rule variables (targetActor, targetPos) are set correctly for downstream use
 
 ### Phase 5: Actuators -- Move, Turn, Eat
@@ -1289,7 +1306,7 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 
 | Constant                     | Value           | Location        |
 | ---------------------------- | --------------- | --------------- |
-| VISION_PHASES                | 3               | engine.ts       |
+| THINK_INTERVAL_MS            | 100ms           | think-turn.ts   |
 | MAX_SPAWNS_PER_TICK          | 3               | engine.ts       |
 | BITE_ENERGY                  | 30              | eat.ts          |
 | EAT_COOLDOWN                 | 1000ms          | eat.ts          |

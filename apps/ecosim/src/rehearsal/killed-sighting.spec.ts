@@ -1,9 +1,9 @@
 /**
  * A rehearsal of a carnivore whose nearest sighted herbivore the engine kills
- * between two of the carnivore's vision refreshes, while a living herbivore
- * stands farther ahead. The carnivore's sight queue still holds the killed
- * herbivore on the think after the kill, and its `see herbivore` rule fires on
- * the living one.
+ * between two of the carnivore's thinks, while a living herbivore stands
+ * farther ahead. The carnivore saw the killed one at the think before, and
+ * looks anew ahead of the next, so its `see herbivore` rule fires on the
+ * living one.
  */
 
 import assert from "node:assert/strict";
@@ -26,7 +26,6 @@ import { BrainDef } from "@wendoo/core/brain/model";
 import { BrainTileVariableDef } from "@wendoo/core/brain/tiles";
 import { EcosimHostActions } from "@/brain/abi-ids";
 import type { Actor } from "@/brain/actor";
-import { Engine } from "@/brain/engine";
 import { createEcosimModule } from "@/brain/index";
 import { TileIds } from "@/brain/tileids";
 import { EcosimTypeIds } from "@/brain/type-system";
@@ -79,7 +78,7 @@ interface SightRun {
   readonly far: Actor;
   /** Whether the near herbivore was in the world when the observed think ran. */
   readonly nearPresent: boolean;
-  /** Whether the carnivore's sight queue held the near herbivore when the observed think ran. */
+  /** Whether the carnivore saw the near herbivore at the think before the observed one. */
   readonly nearSighted: boolean;
   /** Whether the `see herbivore` gate fired, for each time the observed think reached it. */
   readonly gates: readonly boolean[];
@@ -93,10 +92,8 @@ interface SightRun {
  * Stage the shipped world with every carnivore running {@link seeingBrain},
  * hold two herbivores directly ahead of the first carnivore -- {@link NEAR}
  * and {@link FAR} pixels away -- with every other herbivore killed, and
- * observe the carnivore's think on the step after one of its vision refreshes.
- * When `killNear` is set, the near herbivore is drained before that refresh,
- * so the refresh still sights it and the engine kills it at the end of the
- * same step.
+ * observe a think of the carnivore. When `killNear` is set, the near herbivore
+ * is killed between that think and the one before.
  */
 async function rehearseSighting(killNear: boolean): Promise<SightRun> {
   const next = createSeededRng(SEED);
@@ -137,10 +134,15 @@ async function rehearseSighting(killNear: boolean): Promise<SightRun> {
       hold();
       world.step();
     };
-    const refreshesNext = () =>
-      (engine.tickCount + 1) % Engine.VISION_PHASES === watcher.actorId % Engine.VISION_PHASES;
+    const thinkOnce = () => {
+      do step();
+      while (watcher.lastThinkTick !== engine.tickCount);
+    };
 
-    for (let i = 0; i < Engine.VISION_PHASES || !refreshesNext(); i++) step();
+    // Two, so that both herbivores have stood in front of it by the later one.
+    thinkOnce();
+    thinkOnce();
+    const nearSighted = watcher.sightQueue.some((sight) => sight.actor === near);
     errors.mock.resetCalls();
     if (killNear) near.drainEnergy(near.energy);
     step();
@@ -151,8 +153,7 @@ async function rehearseSighting(killNear: boolean): Promise<SightRun> {
       gates.push(fired);
     });
     const nearPresent = engine.getActorById(near.actorId) === near;
-    const nearSighted = watcher.sightQueue.some((sight) => sight.actor === near);
-    step();
+    thinkOnce();
 
     return {
       near,
@@ -174,7 +175,7 @@ describe("a rehearsal of a carnivore whose nearest sighted herbivore was killed"
     const run = await rehearseSighting(true);
 
     assert.equal(run.nearPresent, false, "the engine took the killed herbivore out of the world");
-    assert.equal(run.nearSighted, true, "the carnivore's sight queue still held the killed herbivore");
+    assert.equal(run.nearSighted, true, "the carnivore had seen the herbivore before it was killed");
     assert.deepEqual(run.gates, [true], "the see rule fires");
     assert.equal(run.found, run.far, "the see rule sensed the living herbivore");
     assert.equal(run.errorsLogged, 0, "nothing faulted or logged an error");

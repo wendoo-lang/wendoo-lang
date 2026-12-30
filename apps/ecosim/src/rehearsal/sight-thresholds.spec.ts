@@ -31,8 +31,8 @@ const SEED = 20260805;
 /** Population role the brain under study drives. */
 const SUBJECT = "herbivore";
 
-/** Fixed steps each run covers. */
-const RUN_THINKS = 180;
+/** Thinks each run covers: 3 seconds. */
+const RUN_THINKS = 30;
 
 /** Percept kind every run scripts, and the kind of creature it stages. */
 const STAGED_KIND = "plant-ahead";

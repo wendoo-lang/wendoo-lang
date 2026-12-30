@@ -21,16 +21,16 @@ const SEED = 20260805;
 const SUBJECT = "herbivore";
 
 /** Think a scripted creature is put in the world. */
-const PLACED = 60;
+const PLACED = 10;
 
 /** Think the scripted creature is taken out of it again. */
-const CLEARED = 120;
+const CLEARED = 20;
 
-/** Fixed steps each run covers. */
-const RUN_THINKS = 180;
+/** Thinks each run covers: 3 seconds. */
+const RUN_THINKS = 30;
 
 /** Thinks the world may take to carry a staged creature through to the sensor. */
-const SENSING_LAG = 3;
+const SENSING_LAG = 1;
 
 /** Distance in world pixels a creature is staged at to be seen but not touched. */
 const IN_VIEW = 120;
@@ -194,7 +194,7 @@ describe("scripted world causes in an ecosim rehearsal", () => {
       assert.equal(world.actors().includes(underStudy), false, "the engine took the drained creature out of the world");
 
       assert.doesNotThrow(() => {
-        for (let think = 0; think < SENSING_LAG; think++) world.step();
+        for (let step = 0; step < 12; step++) world.step();
       });
     } finally {
       world.shutdown();

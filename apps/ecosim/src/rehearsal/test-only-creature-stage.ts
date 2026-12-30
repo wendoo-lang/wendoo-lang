@@ -99,18 +99,26 @@ export interface StagedCreature {
   /** The creatures of {@link CreatureStage.others}, in its order. */
   readonly others: readonly Actor[];
   readonly engine: Engine;
+  /** How often the creature has thought since it was staged. */
+  readonly thinks: number;
   /** Every fault a brain of the world has raised. */
   readonly faults: readonly ErrorValue[];
-  /** Whether each rule fired on the latest step, in rule order. */
+  /** Whether each rule fired at the creature's latest think, in rule order. */
   readonly fired: readonly boolean[];
   /** The obstacle or wall numbered `ordinal`, from 1. */
   barrier(kind: Barrier["kind"], ordinal: number): Barrier;
   /** The value the brain's variable `name` holds, named without its `$`. */
   variable(name: string): Value | undefined;
-  /** Put the creature at rest at (`x`, `y`) heading `facing` radians. */
+  /**
+   * Put the creature at rest at (`x`, `y`) heading `facing` radians, with no
+   * course to follow. Its next turn to think comes on the next step, so it
+   * thinks there.
+   */
   place(x: number, y: number, facing: number): void;
   /** Advance the world `steps` steps, one when absent, the creature's energy held full. */
   step(steps?: number): void;
+  /** Step until the creature has thought `count` more times, once when absent. */
+  think(count?: number): void;
 }
 
 /** The brain holding `rules`, built against `environment`. */
@@ -187,6 +195,13 @@ export async function stageCreature(stage: CreatureStage): Promise<StagedCreatur
   self.replaceBrain();
   self.mover = new Mover(ARCHETYPES[archetype].mover);
   let fired: boolean[] = [];
+  let thinks = 0;
+  const think = self.brain.think.bind(self.brain);
+  self.brain.think = (time) => {
+    fired = [];
+    thinks++;
+    think(time);
+  };
   self.brain.events().on("rule_when_evaluated", ({ fired: gate }) => {
     fired.push(gate);
   });
@@ -197,7 +212,18 @@ export async function stageCreature(stage: CreatureStage): Promise<StagedCreatur
     actor.sprite.setRotation(facing);
     if (actor.plantComp) actor.plantComp.springAnchor = { x, y };
   };
-  const place = (x: number, y: number, facing: number): void => placeActor(self, x, y, facing);
+  const place = (x: number, y: number, facing: number): void => {
+    placeActor(self, x, y, facing);
+    if (self.animalComp) self.animalComp.steeringQueue.length = 0;
+    // As before its first think, which comes on the first step whatever its turns are.
+    (self as unknown as { lastTurn?: number }).lastTurn = undefined;
+  };
+  const step = (steps = 1): void => {
+    for (let i = 0; i < steps; i++) {
+      self.energy = self.maxEnergy;
+      world.step();
+    }
+  };
   place(stage.x, stage.y, stage.facing);
   const others = (stage.others ?? []).map((other) => {
     const actor = engine.spawn(other.archetype)!;
@@ -213,16 +239,16 @@ export async function stageCreature(stage: CreatureStage): Promise<StagedCreatur
     get fired() {
       return fired;
     },
+    get thinks() {
+      return thinks;
+    },
     barrier: (kind, ordinal) =>
       engine.barriers.find((barrier) => barrier.kind === kind && barrier.ordinal === ordinal)!,
     variable: (name) => self.brain.getVariable(name),
     place,
-    step: (steps = 1) => {
-      for (let i = 0; i < steps; i++) {
-        self.energy = self.maxEnergy;
-        fired = [];
-        world.step();
-      }
+    step,
+    think: (count = 1) => {
+      for (const until = thinks + count; thinks < until; ) step();
     },
   };
 }

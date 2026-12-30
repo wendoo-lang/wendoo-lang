@@ -67,7 +67,11 @@ interface HeardActor extends Finding<Actor> {
   readonly sound: SoundDef;
 }
 
-/** The other creatures `selfActor` hears making a sound that passes the call's filters on the sound and on the kind. */
+/**
+ * The other creatures `selfActor` hears making a sound that passes the call's
+ * filters on the sound and on the kind, each once, with the earliest such
+ * sound of it.
+ */
 function heardActors(selfActor: Actor, args: ReadonlyList<Value>): HeardActor[] {
   let archetype: Archetype | undefined;
 
@@ -83,10 +87,11 @@ function heardActors(selfActor: Actor, args: ReadonlyList<Value>): HeardActor[] 
   const soundName = extractSoundName(args.at(kSoundSlotId));
 
   const heard: HeardActor[] = [];
-  for (const { actor, sound } of selfActor.engine.audibleVoices()) {
+  for (const { actor, sound } of selfActor.engine.audibleVoices(selfActor)) {
     if (actor === selfActor) continue;
     if (!anySound && sound.name !== soundName) continue;
     if (archetype !== undefined && actor.archetype !== archetype) continue;
+    if (heard.some(({ target }) => target === actor)) continue;
     const dx = actor.sprite.x - selfActor.sprite.x;
     const dy = actor.sprite.y - selfActor.sprite.y;
     const distanceSq = dx * dx + dy * dy;

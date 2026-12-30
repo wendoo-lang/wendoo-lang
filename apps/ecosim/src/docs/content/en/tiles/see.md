@@ -74,7 +74,3 @@ All of them are optional. Without any, see looks for actors of every kind, on ev
 `tile:tile.sensor->sensor.bump`
 `tile:tile.sensor->sensor.hear`
 `tile:tile.literal->struct:<ActorRef>->it`
-
-```assistant
-- Sight of creatures is refreshed every third think, each creature on its own phase, so a creature right on a distance line can read true on some thinks and false on others. Obstacles and walls are looked for on every think.
-```

@@ -46,10 +46,11 @@ async function stage(shippedBrains: ShippedBrainDefs, staging: WorldStaging): Pr
   });
 
   return {
-    // A step runs the creatures standing when it opens.
     step: () => {
-      for (const actor of world.actors()) executed.add(actor.brainDef);
-      world.step();
+      do {
+        // A step of the world runs the creatures standing when it opens.
+        for (const actor of world.actors()) executed.add(actor.brainDef);
+      } while (!world.step());
     },
     subjectPresent: () => world.actors().some((actor) => actor === underStudy),
     participants: () => world.actors().length,

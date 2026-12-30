@@ -26,6 +26,7 @@ import { EcosimHostActions } from "@/brain/abi-ids";
 import { aimPoint } from "@/brain/barrier";
 import { getSelf } from "@/brain/execution-context-types";
 import { ICON_BASE } from "@/brain/icon-base";
+import { THINK_INTERVAL_MS } from "@/brain/think-turn";
 import { TileIds } from "@/brain/tileids";
 import { EcosimTypeIds } from "@/brain/type-system";
 import { resolveTarget } from "./utils";
@@ -91,11 +92,12 @@ const outputs = [
 export const outputTiles: readonly BrainTileOutputDef[] = buildDescriptorOutputTiles(outputs);
 
 type ShootState = {
+  /** Time on the brain's clock, in ms, from which the call fires again. */
   nextShootTime: number;
 };
 
 function initShoot(ctx: ExecutionContext): void {
-  setCallSiteState(ctx, { nextShootTime: 0 } satisfies ShootState);
+  setCallSiteState(ctx, { nextShootTime: Number.NEGATIVE_INFINITY } satisfies ShootState);
 }
 
 /**
@@ -118,7 +120,7 @@ function launchBlip(ctx: ExecutionContext, args: ReadonlyList<Value>): boolean {
     }
     if (rate <= 0) return false;
 
-    const now = self.engine.simTime;
+    const now = ctx.time;
     const state = getCallSiteState<ShootState>(ctx)!;
 
     if (now < state.nextShootTime) return false;
@@ -165,7 +167,9 @@ function launchBlip(ctx: ExecutionContext, args: ReadonlyList<Value>): boolean {
       }
     }
 
-    state.nextShootTime = now + 1000 / rate;
+    // A shot at the first think after the wait counts from the end of the wait, which keeps the rate over several shots.
+    const late = now - state.nextShootTime;
+    state.nextShootTime = (late < THINK_INTERVAL_MS ? state.nextShootTime : now) + 1000 / rate;
 
     return true;
   } catch (error) {

@@ -51,8 +51,7 @@ const kSightSideRightSlotId = getSlotId(callDef, Right);
 /**
  * The living actors in `selfActor`'s sight queue that pass the call's kind filter
  * and stand on the side it looks on, whole sight when `side` is undefined.
- * The queue persists between vision refreshes, so it can hold actors the
- * engine has killed since; those are left out.
+ * An actor in the queue that has died is left out.
  */
 function sightedActors(selfActor: Actor, args: ReadonlyList<Value>, side: SightSide | undefined): Finding<Actor>[] {
   let archetype: Archetype | undefined;

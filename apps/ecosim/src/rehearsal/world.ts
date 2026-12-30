@@ -9,6 +9,7 @@ import type { Actor, Archetype } from "@/brain/actor";
 import { ARCHETYPE_NAMES, ARCHETYPES } from "@/brain/archetypes";
 import { BLIP_RADIUS, type Blip } from "@/brain/blip";
 import { Engine } from "@/brain/engine";
+import { THINK_INTERVAL_MS } from "@/brain/think-turn";
 import {
   actorBodyOptions,
   actorBodyRadiusBeforeScale,
@@ -40,6 +41,9 @@ const MatterComposite = MatterCompositeModule as typeof MatterJS.Composite;
 
 /** Fixed simulation step in milliseconds: one frame at the world's frame rate. */
 export const STEP_MS = 1000 / WORLD_FPS;
+
+/** Steps from one think of a creature to its next. */
+const STEPS_PER_THINK = Math.round(THINK_INTERVAL_MS / STEP_MS);
 
 /** Project namespace the starter project's brains deserialize under. */
 const PROJECT_NAMESPACE = "ecosim-rehearsal";
@@ -264,8 +268,8 @@ class HeadlessScene {
   }
 
   /**
-   * Advance the world one fixed step: gameplay first (brains think, steering is
-   * applied), then physics, as the scene does.
+   * Advance the world one fixed step: gameplay first (the brains whose turn it
+   * is think, steering is applied), then physics, as the scene does.
    */
   step(time: number): void {
     this.engine.tick(time, STEP_MS);
@@ -593,8 +597,14 @@ export interface RehearsalWorldOptions {
 export interface RehearsalWorld {
   /** How many obstacles stand in the world. */
   readonly obstacleCount: number;
-  /** Advance the world one fixed step of {@link STEP_MS} milliseconds. */
-  step(): void;
+  /**
+   * Advance the world one fixed step of {@link STEP_MS} milliseconds, and return
+   * whether it ends a think of the run, by which the scripted inputs are
+   * counted. The step that spawns the creature under study ends the first, and
+   * each step it thinks in ends one more. Without such a creature in the world
+   * a think is as many steps as brains have from one to the next.
+   */
+  step(): boolean;
   /** Every live actor, ordered by actor id. */
   actors(): Actor[];
   /** Tear the world down; no step may follow. */
@@ -619,14 +629,20 @@ export async function createRehearsalWorld(options: RehearsalWorldOptions): Prom
   const staged = options.scripted ? new StagedCreatures(engine, scene, options.scripted) : undefined;
   let time = 0;
   let think = 0;
+  let stepsOfThink = 0;
   return {
     obstacleCount: scene.obstacleBodies.length,
     step: () => {
-      staged?.applyScheduled(think);
+      if (stepsOfThink === 0) staged?.applyScheduled(think);
       staged?.place();
       scene.step(time);
       time += STEP_MS;
+      stepsOfThink++;
+      const hasThought = options.scripted?.subject()?.lastThinkTick === engine.tickCount;
+      if (!hasThought && stepsOfThink < STEPS_PER_THINK) return false;
       think++;
+      stepsOfThink = 0;
+      return true;
     },
     actors: () => liveActors(engine),
     shutdown: () => engine.shutdown(),

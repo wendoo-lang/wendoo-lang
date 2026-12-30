@@ -10,9 +10,12 @@ import type { CreatureSprite } from "../world/sprite";
 import type { Actor } from "./actor";
 import type { Barrier } from "./barrier";
 
-/** One movement request contributed by an actuator during a brain tick. */
+/** One movement request contributed by an actuator during a think. */
 export type Steering = {
   turn: number; // -1..+1
+  // The turn from another heading in radians, for a course that aims somewhere: the body
+  // turns on while the course is held. A course without it keeps its `turn`.
+  turnFrom?: (heading: number) => number;
   forward: number; // 0..1
   weight: number; // > 0, blending influence (higher = more pull)
   exclusive?: boolean; // if true, this intent is the sole consideration
@@ -64,6 +67,11 @@ function clamp(x: number, lo: number, hi: number): number {
   return math.max(lo, math.min(hi, x));
 }
 
+/** The turn `steering` asks for, from `heading` in radians when it is given. */
+function turnOf(steering: Steering, heading: number | undefined): number {
+  return heading === undefined ? steering.turn : (steering.turnFrom?.(heading) ?? steering.turn);
+}
+
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
@@ -112,7 +120,7 @@ export class Mover {
     const dt = math.max(dtSec, 1e-6);
 
     // 1) Arbitration -> intent
-    const intent = this.buildIntent(contributions);
+    const intent = this.buildIntent(contributions, sprite.rotation);
 
     // 2) Optional smoothing (EMA)
     if (this.cfg.smoothingHz > 0) {
@@ -204,10 +212,14 @@ export class Mover {
   /**
    * Build the final movement intent from a set of steering contributions.
    *
-   * @param contribs - Steering requests gathered this tick.
+   * @param contribs - Steering requests of the last think.
+   * @param heading - Where the body faces now, in radians; when absent, each turn is as it was computed.
    * @returns The blended turn (-1..1), throttle (0..1), and speed multiplier.
    */
-  buildIntent(contribs: Steering[]): {
+  buildIntent(
+    contribs: Steering[],
+    heading?: number
+  ): {
     turn: number;
     throttle: number;
     speedMultiplier: number;
@@ -226,7 +238,7 @@ export class Mover {
         if (exclusives[i].weight > best.weight) best = exclusives[i];
       }
       return {
-        turn: clamp(best.turn, -1, 1),
+        turn: clamp(turnOf(best, heading), -1, 1),
         throttle: clamp(best.forward, 0, 1),
         speedMultiplier: best.speedMultiplier ?? 1,
       };
@@ -245,7 +257,7 @@ export class Mover {
     for (const s of valid) {
       const w = s.weight ** exp;
       sumW += w;
-      turnAcc += clamp(s.turn, -1, 1) * w;
+      turnAcc += clamp(turnOf(s, heading), -1, 1) * w;
       fwdAcc += clamp(s.forward, 0, 1) * w;
       speedAcc += (s.speedMultiplier ?? 1) * w;
     }
@@ -274,6 +286,11 @@ function angleDiff(from: number, to: number): number {
   return math.pi - math.abs(diff) < HALF_TURN_TOLERANCE ? math.pi : diff;
 }
 
+/** The turn toward `angle` from a heading, both in radians: in proportion to the difference, full from a quarter turn on. */
+function turningTo(angle: number): (heading: number) => number {
+  return (heading) => clamp(angleDiff(heading, angle) / (math.pi / 2), -1, 1);
+}
+
 /**
  * Generates a Steering contribution to move toward a target position.
  * Non-exclusive, so it blends with other intents (e.g. steerAvoid -> orbiting).
@@ -299,14 +316,13 @@ export function steerToward(
 
   const angleToTarget = math.atan2(dy, dx);
   const diff = angleDiff(selfActor.sprite.rotation, angleToTarget);
-
-  // Turn proportional to angular difference (full turn at PI/2+)
-  const turn = clamp(diff / (math.pi / 2), -1, 1);
+  const turnFrom = turningTo(angleToTarget);
+  const turn = turnFrom(selfActor.sprite.rotation);
 
   // More forward thrust when roughly facing the target
   const forward = clamp(1 - math.abs(diff) / math.pi, 0, 1);
 
-  return { turn, forward, weight, speedMultiplier, label: "steerToward" };
+  return { turn, turnFrom, forward, weight, speedMultiplier, label: "steerToward" };
 }
 
 /**
@@ -341,11 +357,11 @@ export function steerAwayFrom(
   // Desired direction is directly away from target
   const awayAngle = math.atan2(-dy, -dx);
   const diff = angleDiff(selfActor.sprite.rotation, awayAngle);
-
-  const turn = clamp(diff / (math.pi / 2), -1, 1);
+  const turnFrom = turningTo(awayAngle);
+  const turn = turnFrom(selfActor.sprite.rotation);
   const forward = clamp(1 - math.abs(diff) / math.pi, 0, 1);
 
-  return { turn, forward, weight, speedMultiplier, label: "steerAwayFrom" };
+  return { turn, turnFrom, forward, weight, speedMultiplier, label: "steerAwayFrom" };
 }
 
 /**
@@ -386,8 +402,8 @@ export function steerAvoid(
   // Turn toward the direction directly away from the target, at full proximity strength
   const awayAngle = math.atan2(-dy, -dx);
   const awayDiff = angleDiff(selfActor.sprite.rotation, awayAngle);
-  const turnAway = awayDiff >= 0 ? 1 : -1;
-  const turn = turnAway * linearT; // keep turn on the steeper linear curve so it reacts early
+  // Keep turn on the steeper linear curve so it reacts early
+  const turnFrom = (heading: number) => (angleDiff(heading, awayAngle) >= 0 ? linearT : -linearT);
 
   // Inside innerRadius, add a "back away" forward component so the actor
   // doesn't just spin in place but actually retreats.
@@ -395,7 +411,8 @@ export function steerAvoid(
   const forwardEscape = dist < innerRadius ? clamp(1 - math.abs(awayDiff) / math.pi, 0, 1) * linearT : 0;
 
   return {
-    turn,
+    turn: turnFrom(selfActor.sprite.rotation),
+    turnFrom,
     forward: forwardEscape,
     weight: linearT * weight, // linear weight so blending kicks in early
     speedMultiplier,
@@ -440,9 +457,11 @@ function steerFromBarriers(selfActor: Actor, barriers: ReadonlyArray<Barrier>): 
     return { turn: 0, forward: 0, weight: 0, label: "steerFromBarriers" };
   }
 
-  const diff = angleDiff(selfActor.sprite.rotation, math.atan2(repY, repX));
+  const awayAngle = math.atan2(repY, repX);
+  const turnFrom = (heading: number) => clamp(angleDiff(heading, awayAngle) / math.pi, -1, 1);
   return {
-    turn: clamp(diff / math.pi, -1, 1),
+    turn: turnFrom(selfActor.sprite.rotation),
+    turnFrom,
     // Small forward nudge so the actor slides along walls instead of stopping
     forward: clamp(0.3 * repMag, 0, 0.5),
     weight: clamp(repMag, 0, 1) * WANDER_AVOID_WEIGHT,
@@ -462,11 +481,10 @@ export function steerWander(
   weight: number,
   speedMultiplier: number = 1
 ): Steering {
-  const intent = selfActor.mover.buildIntent([
-    steerToward(selfActor, targetPos, 1),
-    steerFromBarriers(selfActor, barriers),
-  ]);
-  return { turn: intent.turn, forward: intent.throttle, weight, speedMultiplier, label: "steerWander" };
+  const parts = [steerToward(selfActor, targetPos, 1), steerFromBarriers(selfActor, barriers)];
+  const { turn, throttle } = selfActor.mover.buildIntent(parts);
+  const turnFrom = (heading: number) => selfActor.mover.buildIntent(parts, heading).turn;
+  return { turn, turnFrom, forward: throttle, weight, speedMultiplier, label: "steerWander" };
 }
 
 /**
@@ -512,11 +530,16 @@ export function turnToward(
   }
 
   const angleToTarget = math.atan2(dy, dx);
-  const diff = angleDiff(selfActor.sprite.rotation, angleToTarget);
+  const turnFrom = turningTo(angleToTarget);
 
-  const turn = clamp(diff / (math.pi / 2), -1, 1);
-
-  return { turn, forward: 0, weight, speedMultiplier, label: "turnToward" };
+  return {
+    turn: turnFrom(selfActor.sprite.rotation),
+    turnFrom,
+    forward: 0,
+    weight,
+    speedMultiplier,
+    label: "turnToward",
+  };
 }
 
 /**
@@ -544,11 +567,16 @@ export function turnAwayFrom(
   }
 
   const awayAngle = math.atan2(-dy, -dx);
-  const diff = angleDiff(selfActor.sprite.rotation, awayAngle);
+  const turnFrom = turningTo(awayAngle);
 
-  const turn = clamp(diff / (math.pi / 2), -1, 1);
-
-  return { turn, forward: 0, weight, speedMultiplier, label: "turnAwayFrom" };
+  return {
+    turn: turnFrom(selfActor.sprite.rotation),
+    turnFrom,
+    forward: 0,
+    weight,
+    speedMultiplier,
+    label: "turnAwayFrom",
+  };
 }
 
 /**
@@ -567,9 +595,14 @@ export function turnToAngle(
   weight: number,
   speedMultiplier: number = 1
 ): Steering {
-  const diff = angleDiff(selfActor.sprite.rotation, targetAngle);
+  const turnFrom = turningTo(targetAngle);
 
-  const turn = clamp(diff / (math.pi / 2), -1, 1);
-
-  return { turn, forward: 0, weight, speedMultiplier, label: "turnToAngle" };
+  return {
+    turn: turnFrom(selfActor.sprite.rotation),
+    turnFrom,
+    forward: 0,
+    weight,
+    speedMultiplier,
+    label: "turnToAngle",
+  };
 }

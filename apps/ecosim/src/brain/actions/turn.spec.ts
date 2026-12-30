@@ -6,14 +6,14 @@
  * as exactly half a turn.
  *
  * `turn around` turns half a turn and holds. Each placed tile keeps its own
- * goal: on the first frame of a run of frames on which the tile is evaluated
+ * goal: on the first think of a run of thinks on which the tile is evaluated
  * one after the other, it stores the heading opposite the actor's heading on
- * that frame; on the following frames of the run it turns toward that stored
- * heading and, once the actor faces it, holds it. A frame on which the tile is
+ * that think; on the following thinks of the run it turns toward that stored
+ * heading and, once the actor faces it, holds it. A think on which the tile is
  * not evaluated ends the run. The stored goal is exactly behind the actor on
- * the first frame, so that frame turns clockwise.
+ * the first think, so that think turns clockwise.
  *
- * These tests call turn as the host does, one call per engine tick, and read
+ * These tests call turn as the host does, one call per think, and read
  * the steering it queues; a steering's turn is the angle left to the aim over
  * a quarter turn, clamped to -1..1, so an aim a quarter turn or more away
  * reads as exactly 1 (clockwise) or -1 (counterclockwise).
@@ -37,13 +37,12 @@ import type { Steering } from "@/brain/movement";
 import { TileIds } from "@/brain/tileids";
 import { mkActorRefDirect } from "@/brain/type-system";
 
-/** One placed `turn` tile with one modifier on one carnivore at (0, 0), driven a tick at a time. */
+/** One placed `turn` tile with one modifier on one carnivore at (0, 0), driven a think at a time. */
 class TurnSite {
   private readonly steeringQueue: Steering[] = [];
   private readonly actor = {
     actorId: 1,
     archetype: "carnivore",
-    engine: { tickCount: 0 },
     sprite: { x: 0, y: 0, rotation: 0 },
     animalComp: { steeringQueue: this.steeringQueue },
   };
@@ -76,9 +75,9 @@ class TurnSite {
     turnAction.fn.onInitialized?.(this.ctx);
   }
 
-  /** Evaluate the tile on engine tick `tick` with the actor heading `rotation` radians; returns the turn it queued. */
-  evaluate(tick: number, rotation: number): number {
-    this.actor.engine.tickCount = tick;
+  /** Evaluate the tile on the brain's think `think` with the actor heading `rotation` radians; returns the turn it queued. */
+  evaluate(think: number, rotation: number): number {
+    this.ctx.currentTick = think;
     this.actor.sprite.rotation = rotation;
     this.steeringQueue.length = 0;
     turnAction.fn.exec(this.ctx, this.args);
@@ -161,12 +160,12 @@ describe("turn with its aim exactly behind the actor turns clockwise", () => {
 
 describe("turn around turns half a turn and holds", () => {
   for (const heading of [0, 0.1, 1, 2.5, -3, 4.2, 100]) {
-    test(`from heading ${heading}, the first frame turns clockwise`, () => {
+    test(`from heading ${heading}, the first think turns clockwise`, () => {
       assert.equal(new TurnSite(TileIds.Modifier.TurnAround).evaluate(1, heading), 1);
     });
   }
 
-  test("the following frames of the run turn toward the stored heading, then hold it", () => {
+  test("the following thinks of the run turn toward the stored heading, then hold it", () => {
     const site = new TurnSite(TileIds.Modifier.TurnAround);
 
     assert.equal(site.evaluate(1, 0), 1, "the goal is pi, half a turn away");
@@ -175,12 +174,12 @@ describe("turn around turns half a turn and holds", () => {
     assert.ok(Math.abs(site.evaluate(4, Math.PI)) < 1e-9, "and keeps holding while the run lasts");
   });
 
-  test("a frame on which the tile is not evaluated ends the run, and the next evaluation starts a new half turn", () => {
+  test("a think on which the tile is not evaluated ends the run, and the next evaluation starts a new half turn", () => {
     const site = new TurnSite(TileIds.Modifier.TurnAround);
 
     site.evaluate(1, 0);
     assert.ok(Math.abs(site.evaluate(2, Math.PI)) < 1e-9, "facing the goal, it holds");
-    assert.equal(site.evaluate(4, Math.PI), 1, "after tick 3 passes unevaluated, it turns from pi toward 2 pi");
+    assert.equal(site.evaluate(4, Math.PI), 1, "after think 3 passes unevaluated, it turns from pi toward 2 pi");
     assert.ok(Math.abs(site.evaluate(5, 2 * Math.PI)) < 1e-9, "and holds there");
   });
 });

@@ -84,5 +84,5 @@ Makes the actor play a sound, which other actors can hear. The rule does not wai
 ```assistant
 - Without until done the action finishes on the think it starts, so a move in the same rule tree keeps steering on every think while the sound lasts.
 - One sound per creature at a time. A call made while one lasts is dropped, not queued, and finishes at once, with until done too. With immediately it cuts off the sound that is playing instead, unless that one was started with immediately itself. When none is playing, the first call carried out in rule order gets the turn, so rule order is priority.
-- A rule that fires on every think repeats its sound without a pause and starves the sounds of the rules below it that have no immediately. Use once for a sound that marks an event, with immediately where another sound may be playing.
+- A rule that fires on every think repeats its sound and starves the sounds of the rules below it that have no immediately. Use once for a sound that marks an event, with immediately where another sound may be playing.
 ```

@@ -24,6 +24,7 @@ import type { Actor, Archetype } from "./actor";
 import type { Engine } from "./engine";
 import type { SoundDef } from "./sounds";
 import { installLibraries } from "./test-only-library-stage";
+import { THINK_INTERVAL_MS } from "./think-turn";
 import { TileIds } from "./tileids";
 import { EcosimTypeIds } from "./type-system";
 import type { ObstaclePlacement } from "./world-definition";
@@ -142,6 +143,12 @@ export interface SoundStage {
    * takes no step, so every creature stays where it stands.
    */
   tick(count?: number): void;
+  /**
+   * Run `count` gameplay ticks, one when absent, each as long as the time from
+   * one think of a brain to the next. So every creature thinks once in each of
+   * them, in the order they were spawned.
+   */
+  think(count?: number): void;
 }
 
 /** The games of the stages still running. */
@@ -152,7 +159,7 @@ export function endStages(): void {
   for (const game of games.splice(0)) game.destroy();
 }
 
-/** Stage `options`. Every brain starts there, and thinks first in the first {@link SoundStage.tick}. */
+/** Stage `options`. Every brain starts there, and thinks first in its creature's next turn to think. */
 export async function stageSounds({
   creatures: placed,
   rules = {},
@@ -199,5 +206,8 @@ export async function stageSounds({
   const tick = (count = 1): void => {
     for (let i = 0; i < count; i++) engine.tick(0, 1000 / 60);
   };
-  return { engine, creatures, played, tick };
+  const think = (count = 1): void => {
+    for (let i = 0; i < count; i++) engine.tick(0, THINK_INTERVAL_MS);
+  };
+  return { engine, creatures, played, tick, think };
 }

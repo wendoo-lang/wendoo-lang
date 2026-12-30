@@ -33,7 +33,7 @@ names:
 abi-ids.ts  tileids.ts  type-system.ts  engine-context.ts  brain-context.ts
 execution-context-types.ts  migrations.ts  index.ts  archetypes.ts
 movement.ts  vision.ts  sight-side.ts  barrier.ts  actor.ts  engine.ts  blip.ts
-sounds.ts  voices.ts
+sounds.ts  voices.ts  think-turn.ts
 actions/{see,hear,bump,eat,move,turn,shoot,say,play-sound,distance,timing,utils}.ts
 tiles/{index,literals}.ts
 ```
@@ -44,7 +44,7 @@ Rules:
   id strings, `callDef` structures, `getSlotId` lookups, and every gameplay
   threshold (nearby 100 px, far away 300 px, vision range and FOV, eat cooldown,
   bite and reach, shoot rates / cost / kickback, quickly and slowly multipliers,
-  priority default 0.5, wander expiry, `VISION_PHASES`,
+  priority default 0.5, wander expiry, `THINK_INTERVAL_MS`,
   `MAX_SPAWNS_PER_TICK`, respawn delays, energy configs) are copied exactly.
 - `abi-ids.ts` and `tileids.ts` are **byte-identical** to ecosim's. Verify with
   `diff` after touching either side.
@@ -137,6 +137,8 @@ compiled `engine.ts`, and checks where the label of a sound stands.
 `suites/brain-variables.luau` gives living creatures an edited brain through the same
 `engine.ts`, and checks that they keep their variables, and neither page nor timers, and that `hasVision` follows the page
 through an edit and a rebuild.
+`suites/brain-think-turns.luau` checks through the same `engine.ts` when creatures think at several
+frame rates, that a course is held between two thinks, and that what happens there is not lost.
 `suites/blips.luau` flies blips through the compiled `engine.ts`, past
 creatures and crates, turned ones and long frames included.
 
@@ -246,9 +248,8 @@ of `core.instructions.md`.
 - Set, Map, spread, `satisfies`, enums, template literals, `**`, `??`, and `?.`
   all work.
 - Luau reserved words cannot be identifiers, and value-level circular imports
-  are unsafe. `actor.ts` and `engine.ts` would form one, so the two constants
-  they share (`VISION_PHASES`, `MAX_SPAWNS_PER_TICK`) live in
-  `engine-constants.ts` and `actor.ts` imports `Engine` as a type only.
+  are unsafe. `actor.ts` and `engine.ts` would form one, so `actor.ts` imports
+  `Engine` as a type only.
 - Tile metadata keeps `label` verbatim and **drops `iconUrl`**: there is no UI
   package on Roblox and the field is optional.
 
@@ -306,8 +307,8 @@ throttle).
 ## Deliberately Not Ported
 
 - `spatial-grid.ts` -- `queryVisibleActors` iterates the engine's actor list
-  directly. Demo populations are around a dozen actors, so the O(N^2) per phase
-  cost is irrelevant; reintroduce a grid only if populations grow.
+  directly. Demo populations are around a dozen actors, so the O(N^2) cost of
+  all looking once is irrelevant; reintroduce a grid only if populations grow.
 - `score.ts` -- no score HUD on Roblox.
 - All debug drawing: `drawMovementIntent`, `drawVisionCone`, `lerpColor`, the
   grid overlay, `Actor.debugGraphics` / `energyGauge` / `lastIntent`.

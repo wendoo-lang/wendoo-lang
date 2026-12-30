@@ -18,7 +18,7 @@ const { assign, equalTo, notEqualTo } = word;
 afterEach(endStages);
 
 test("sounds are the same by name, and nothing is neither the same nor another", async () => {
-  const { creatures, tick } = await stageSounds({
+  const { creatures, think } = await stageSounds({
     creatures: [["plant", 100, 100]],
     rules: {
       plant: [equalTo, notEqualTo].flatMap((op) => [
@@ -32,7 +32,7 @@ test("sounds are the same by name, and nothing is neither the same nor another",
   brain.events().on("rule_when_evaluated", ({ fired }) => verdicts.push(fired));
   const compare = () => {
     verdicts = [];
-    tick();
+    think();
     return verdicts;
   };
 
@@ -44,11 +44,11 @@ test("sounds are the same by name, and nothing is neither the same nor another",
 });
 
 test("a variable takes a sound, which reads as its name in text", async () => {
-  const { creatures, engine, tick } = await stageSounds({
+  const { creatures, engine, think } = await stageSounds({
     creatures: [["plant", 100, 100]],
     rules: { plant: [{ do: ["$s1", assign, soundTile("yum")] }, { do: ["$text", assign, "$s1"] }] },
   });
-  tick();
+  think();
   assert.equal(extractSoundName(creatures[0]!.brain.getVariable("s1")), "yum");
   assert.deepEqual(creatures[0]!.brain.getVariable("text"), mkStringValue("yum"));
   assert.ok(engine.env.brainServices.edit.tiles.has(mkVariableFactoryTileId(EcosimTypeIds.Sound)));

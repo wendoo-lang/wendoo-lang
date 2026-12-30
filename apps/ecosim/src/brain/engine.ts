@@ -96,10 +96,7 @@ export class Engine {
   /** Max actors to spawn per archetype per tick to avoid frame spikes. */
   private static readonly MAX_SPAWNS_PER_TICK = 3;
 
-  /**
-   * Monotonically increasing tick counter.
-   * Used by actors for phase-based round-robin vision staggering.
-   */
+  /** Number of ticks run so far. */
   tickCount = 0;
 
   /** Active blip projectiles. */
@@ -117,14 +114,6 @@ export class Engine {
 
   private _isShutdown = false;
   private prevPhysicsTimestamp = 0;
-
-  /**
-   * Number of vision phases. Actors are assigned phase = actorId % VISION_PHASES.
-   * Only actors whose phase matches the current tick run a vision query.
-   * Higher = more amortization but staler sight data.
-   * 3 phases at 60fps = each actor refreshes vision every ~50ms.
-   */
-  static readonly VISION_PHASES = 3;
 
   constructor(
     private scene: Playground,
@@ -230,9 +219,10 @@ export class Engine {
   }
 
   /**
-   * Advance the gameplay by one tick: sounds that are over end, actors sense,
-   * think and steer, the dead are removed and replaced, and blips expire. Call exactly once ahead of
-   * each physics step, so each force an actor applies acts for one step.
+   * Advance the gameplay by one tick: sounds that are over end, the actors whose
+   * turn it is think, all steer, the dead are removed and replaced, and blips
+   * expire. Call exactly once ahead of each physics step, so each force an actor
+   * applies acts for one step.
    *
    * @param time - Clock time in ms, handed to the actors.
    * @param dt - Simulation time in ms that the physics step covers.
@@ -243,7 +233,7 @@ export class Engine {
     this.store.flushPendingBrainRebuilds();
 
     // Ahead of every brain, so that all of them find the same sounds playing.
-    this.voices.endDue(this.simTime);
+    this.voices.endDue(this.simTime, this.tickCount);
 
     // Refresh obstacle AABBs from live Matter bodies. Obstacles are
     // dynamic (draggable) so their position/rotation can change every
@@ -254,7 +244,6 @@ export class Engine {
     // Rebuild spatial grid once per tick -- O(N) and avoids incremental bookkeeping
     this.grid.rebuild(this.world.entities);
 
-    // Advance tick counter (used for vision phase staggering)
     this.tickCount++;
 
     for (const actor of this.world.entities) {
@@ -298,6 +287,10 @@ export class Engine {
         }
       }
     }
+
+    let leastThinkTick = this.tickCount;
+    for (const actor of this.world.entities) leastThinkTick = Math.min(leastThinkTick, actor.lastThinkTick);
+    this.voices.forgetHeard(leastThinkTick);
 
     // Update score tracker with live population data
     this._elapsedMs += dt;
@@ -420,10 +413,11 @@ export class Engine {
   /**
    * Replace the archetype's brain def. Each live actor of that archetype whose
    * program differs from the one the new def links to takes it up, keeping its
-   * page and its variables ({@link Actor.replaceBrain}); the others run on
-   * undisturbed. Where the new def does not build, every one takes it up and
-   * stands still until a def that builds takes its place, or its missing action
-   * comes back. Does nothing until {@link loadBrains} has resolved.
+   * page and its variables ({@link Actor.replaceBrain}), and runs it from its
+   * next turn to think; the others run on undisturbed. Where the new def does
+   * not build, every one takes it up and stands still from that turn until a
+   * def that builds takes its place, or its missing action comes back. Does
+   * nothing until {@link loadBrains} has resolved.
    */
   updateBrainDef(archetype: Archetype, newBrainDef: BrainDef) {
     if (!this.brains) return;
@@ -527,7 +521,7 @@ export class Engine {
           //drawVisionCone(actor.debugGraphics, actor, actor.visionRange, actor.visionFOV / 2);
         }
 
-        // Draw movement intent if actor has a saved intent from last tick
+        // Draw movement intent if actor has a saved intent from its last think
         if (actor.lastIntent) {
           drawMovementIntent(actor.debugGraphics, actor, actor.lastIntent);
         }
@@ -648,29 +642,17 @@ export class Engine {
   }
 
   /**
-   * The sounds an actor can hear in this tick: those playing that started in an
-   * earlier one, and in place of one that cut another off in this tick, the one
-   * it cut off. All actors get the same, in whatever order they think.
+   * The sounds `listener` can hear in this tick ({@link Voices.audible}), those
+   * that came and went since its last think included. All that last thought in
+   * the same tick get the same, in whatever order they think.
    */
-  audibleVoices(): Voice[] {
-    const audible: Voice[] = [];
-    for (const voice of this.voices.playing()) {
-      const heard = this.audiblePartOf(voice);
-      if (heard) audible.push(heard);
-    }
-    return audible;
+  audibleVoices(listener: Actor): Voice[] {
+    return this.voices.audible(this.tickCount, listener.lastThinkTick);
   }
 
-  /** The sound of `actor` that {@link audibleVoices} holds in this tick; undefined when it holds none. */
-  audibleVoice(actor: Actor): Voice | undefined {
-    const voice = this.voices.of(actor);
-    return voice && this.audiblePartOf(voice);
-  }
-
-  /** What can be heard of `voice` in this tick: itself, or the one it cut off, or nothing. */
-  private audiblePartOf(voice: Voice): Voice | undefined {
-    const heard = voice.startTick < this.tickCount ? voice : voice.cutOff;
-    return heard && heard.startTick < this.tickCount ? heard : undefined;
+  /** The first sound of `actor` among the {@link audibleVoices} of `listener`; undefined when there is none. */
+  audibleVoice(listener: Actor, actor: Actor): Voice | undefined {
+    return this.audibleVoices(listener).find((voice) => voice.actor === actor);
   }
 
   /** The sounds being made, in the order they started. Each is one object from its start to its end. */

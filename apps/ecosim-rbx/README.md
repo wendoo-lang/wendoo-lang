@@ -134,6 +134,8 @@ bubble raised by a child rule -- plus zero fiber faults and zero logged errors.
 `test-luau/suites/brain-sounds.luau` runs brains that play and hear sounds through
 the compiled `engine.ts`: when a sound starts, ends, is cut off and is dropped, what
 `until done` waits for, and whom a creature hears.
+`test-luau/suites/brain-think-turns.luau` checks when creatures think, and what they do
+between two thinks.
 `test-luau/suites/brain-variables.luau` gives living creatures an edited brain, and
 checks that they keep their variables.
 `test-luau/suites/core-sentinels.luau` adds direct checks for each Luau-only

@@ -14,6 +14,7 @@ import { endStages, type SoundRule, type SoundStage, stageSounds, word } from ".
 // Loading the stage first makes `phaser`, which the engine's modules import, load in Node.
 const { logger } = await import("@wendoo/core/app");
 const { findSound } = await import("./sounds");
+const { THINK_INTERVAL_MS } = await import("./think-turn");
 
 /** An actuator with the stable id `id` whose `onExecute`, plain or `async`, has `body`. */
 function actuator(id: string, body: string, waits = false): string {
@@ -123,19 +124,19 @@ const outcome = () => [extractNumberValue(variable("ended")) ?? 0, extractBoolea
 describe("playSound without await", () => {
   test("starts the sound, and is dropped while the creature makes one", async () => {
     await herbivoreWith({ do: [startHappy] });
-    stage.tick(60);
+    stage.tick(75);
     assert.deepEqual(names(), ["happy", "happy", "happy"]);
   });
 
   // A rule starts again only when its children have finished.
-  test("in a child rule does not keep the rule above it from firing on every tick", async () => {
+  test("in a child rule does not keep the rule above it from firing at every think", async () => {
     const { herbivore } = await herbivoreWith({ do: [word.move], children: [{ do: [startHappy] }] });
     let moved = 0;
-    for (let i = 0; i < 30; i++) {
-      stage.tick();
+    for (let i = 0; i < 8; i++) {
+      stage.think();
       if (herbivore.lastIntent) moved++;
     }
-    assert.equal(moved, 30);
+    assert.equal(moved, 8);
     assert.deepEqual(names(), ["happy", "happy"]);
   });
 });
@@ -145,23 +146,23 @@ describe("playSound with await", () => {
     await herbivoreWith({ do: [playInTurn] });
     stage.tick(60);
     assert.deepEqual(names(), ["happy", "sad"]);
-    const late = stage.played[1]!.at - sound("happy").ms;
-    assert.ok(late > -1e-6 && late < 2 * TICK + 1e-6, `${late} ms after the end`);
+    const late = stage.played[1]!.at - stage.played[0]!.at - sound("happy").ms;
+    assert.ok(late > -1e-6 && late < 2 * THINK_INTERVAL_MS + TICK + 1e-6, `${late} ms after the end`);
   });
 
-  test("gives true when the sound is cut off, in the tick after", async () => {
+  test("gives true when the sound is cut off, at the think after", async () => {
     const { herbivore } = await herbivoreWith({ do: [waitForSad] });
-    stage.tick(5);
+    stage.think(5);
     assert.deepEqual(outcome(), [0, undefined]);
     stage.engine.playSound(herbivore, sound("scared"), undefined, true);
-    stage.tick();
+    stage.think();
     assert.deepEqual(outcome(), [1, true]);
   });
 
   test("gives false at once when the creature is making a sound", async () => {
     const { herbivore } = await herbivoreWith({ do: [waitForSad] });
     stage.engine.playSound(herbivore, sound("bored"));
-    stage.tick(3);
+    stage.think(3);
     assert.equal(outcome()[1], false);
     assert.deepEqual(names(), ["bored"]);
   });
@@ -170,16 +171,16 @@ describe("playSound with await", () => {
 describe("a creature that waits for its own sound", () => {
   test("dies, and its world ends, without a fault", async () => {
     const { herbivore } = await herbivoreWith({ do: [waitForSad] });
-    stage.tick(5);
+    stage.think(5);
     herbivore.energy = 0;
-    stage.tick(2);
+    stage.think(2);
     assert.equal(stage.engine.getActorById(herbivore.actorId), undefined);
-    assert.equal(stage.engine.audibleVoices().length, 0);
+    assert.equal([...stage.engine.soundsPlaying()].length, 0);
 
     await herbivoreWith({ do: [waitForSad] });
-    stage.tick(5);
+    stage.think(5);
     stage.engine.shutdown();
-    assert.equal(stage.engine.audibleVoices().length, 0);
+    assert.equal([...stage.engine.soundsPlaying()].length, 0);
   });
 });
 
@@ -191,7 +192,7 @@ describe("playSound immediately", () => {
     test(`cuts off a sound started without it, ${title}`, async () => {
       const { herbivore } = await herbivoreWith({ do: [tile] });
       stage.engine.playSound(herbivore, sound("sad"));
-      stage.tick(3);
+      stage.think(3);
       assert.deepEqual(names(), ["sad", "scared"]);
     });
   }
@@ -199,7 +200,7 @@ describe("playSound immediately", () => {
   test("set to false cuts nothing off", async () => {
     const { herbivore } = await herbivoreWith({ do: [notImmediately] });
     stage.engine.playSound(herbivore, sound("sad"));
-    stage.tick(3);
+    stage.think(3);
     assert.deepEqual(names(), ["sad"]);
   });
 });
@@ -220,7 +221,7 @@ describe("playSound where no sound can start", () => {
   test("gives false for an obstacle and for a wall", async () => {
     for (const tile of [obstacleSound, wallSound]) {
       await herbivoreWith({ do: [tile] });
-      stage.tick(3);
+      stage.think(3);
       assert.equal(outcome()[1], false);
       assert.deepEqual(names(), []);
     }
@@ -230,7 +231,7 @@ describe("playSound where no sound can start", () => {
 describe("playSound on another creature", () => {
   test("has that one make the sound, and gives false once it has died", async () => {
     const { plant } = await herbivoreWith({ do: [keepPlant] }, { do: [plantSound] });
-    stage.tick(2);
+    stage.think(2);
     assert.deepEqual(
       stage.played.map(({ actor, name }) => [actor, name]),
       [[plant, "sad"]]
@@ -239,10 +240,10 @@ describe("playSound on another creature", () => {
 
     // The sound breaks off with the plant, and the call that waits for it goes on.
     plant.energy = 0;
-    stage.tick(2);
+    stage.think(2);
     assert.equal(stage.engine.getActorById(plant.actorId), undefined);
     assert.deepEqual(outcome(), [1, true]);
-    stage.tick(3);
+    stage.think(3);
     assert.equal(outcome()[1], false);
     assert.deepEqual(names(), ["sad"]);
   });
@@ -254,19 +255,19 @@ describe("sound", () => {
 
   test("is what can be heard: from the tick after the start to the end of the tick it is cut off in", async () => {
     const { herbivore, plant } = await herbivoreWith({ do: [keepPlant] }, { do: [readSounds] });
-    stage.tick();
+    stage.think();
     assert.deepEqual(read(), ["none", "none", "none"]);
 
     // Both sounds start after the tick's brains have run, so they count as started in that tick.
     stage.engine.playSound(plant, sound("sad"));
     stage.engine.playSound(herbivore, sound("bored"));
-    assert.equal(stage.engine.audibleVoice(plant), undefined);
-    stage.tick();
+    assert.equal(stage.engine.audibleVoice(herbivore, plant), undefined);
+    stage.think();
     assert.deepEqual(read(), ["bored", "sad", "none"]);
 
     stage.engine.playSound(plant, sound("ouch"), undefined, true);
-    assert.equal(stage.engine.audibleVoice(plant)?.sound.name, "sad");
-    stage.tick();
+    assert.equal(stage.engine.audibleVoice(herbivore, plant)?.sound.name, "sad");
+    stage.think();
     assert.deepEqual(read(), ["bored", "ouch", "none"]);
 
     stage.tick(Math.ceil(sound("bored").ms / TICK) + 1);
@@ -275,19 +276,19 @@ describe("sound", () => {
 
   test("is undefined for a creature that has died", async () => {
     const { plant } = await herbivoreWith({ do: [keepPlant] }, { do: [readSounds] });
-    stage.tick();
+    stage.think();
     stage.engine.playSound(plant, sound("sad"));
-    stage.tick();
+    stage.think();
     assert.equal(read()[1], "sad");
     plant.energy = 0;
-    stage.tick(2);
+    stage.think(2);
     assert.equal(read()[1], "none");
   });
 
   test("of what was heard can be played again", async () => {
     const { herbivore, plant } = await herbivoreWith({ when: [word.hear], do: [repeatHeard] });
     stage.engine.playSound(plant, sound("yum"));
-    stage.tick(3);
+    stage.think(3);
     assert.deepEqual(
       stage.played.map(({ actor, name }) => [actor, name]),
       [

@@ -132,7 +132,7 @@ interface HeldRun {
  * Stage the shipped world with every carnivore running {@link heldBrain}, hand
  * the first carnivore an `ActorRef` to the first herbivore -- killed by the
  * engine first when `kill` is set, and otherwise put beside the carnivore,
- * within eat's reach -- and run one more step.
+ * within eat's reach -- and run until the carnivore has thought once more.
  */
 async function rehearseHolding(kill: boolean): Promise<HeldRun> {
   const next = createSeededRng(SEED);
@@ -173,7 +173,8 @@ async function rehearseHolding(kill: boolean): Promise<HeldRun> {
       gates.push(fired);
     });
     const targetPresent = world.actors().includes(target);
-    world.step();
+    do world.step();
+    while (holder.lastThinkTick !== holder.engine.tickCount);
 
     const vector2 = environment.brainServices.runtime.types.get(EcosimTypeIds.Vector2) as StructTypeDef;
     const pos = holder.brain.getVariable("pos") as StructValue | undefined;

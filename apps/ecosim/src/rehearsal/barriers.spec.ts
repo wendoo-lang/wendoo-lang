@@ -174,7 +174,7 @@ describe("see obstacle", () => {
     const [body] = creature.engine.obstacleBodies;
     MatterBody.setPosition(body, { x: 505, y: 384 });
     MatterBody.setAngle(body, Math.PI / 2);
-    creature.step();
+    creature.think();
     assert.deepEqual(creature.fired, [true, true, false], "crosswise, its surface is 95 pixels away");
   });
 });
@@ -224,7 +224,7 @@ describe("bump obstacle and bump wall", () => {
   ];
 
   for (const archetype of ["herbivore", "carnivore"] as const) {
-    test(`a ${archetype} that walks into an obstacle bumps it on every frame the bodies touch`, async () => {
+    test(`a ${archetype} that walks into an obstacle bumps it at every think the bodies touch at`, async () => {
       const creature = await stageCreature({
         archetype,
         rules: bumping,
@@ -234,38 +234,42 @@ describe("bump obstacle and bump wall", () => {
         obstacles: [block(500, 384, 60, 200, 0.2)],
       });
       const [rock] = creature.engine.obstacleBodies;
-      let touchingFrames = 0;
+      let touchingThinks = 0;
       for (let frame = 0; frame < 300; frame++) {
         const touching = MatterCollision.collides(creature.self.sprite.body as MatterJS.BodyType, rock)?.collided;
+        const thoughtBefore = creature.thinks;
         creature.step();
+        if (creature.thinks === thoughtBefore) continue;
         const [bumpsObstacle, bumpsWall, bumpsCreature, seesCreature] = creature.fired;
         if (touching) {
-          touchingFrames++;
+          touchingThinks++;
           assert.equal(bumpsObstacle, true, `touching on frame ${frame}`);
         }
         if (frame < 10) assert.equal(bumpsObstacle, false, "still on its way");
         assert.deepEqual([bumpsWall, bumpsCreature, seesCreature], [false, false, false]);
       }
-      assert.ok(touchingFrames > 0, "the creature reached the obstacle");
+      assert.ok(touchingThinks > 0, "the creature reached the obstacle");
       assert.equal(referentOf(creature.variable("aFound")), creature.barrier("obstacle", 1));
       assert.deepEqual(creature.faults, []);
     });
 
-    test(`a ${archetype} that walks into a wall bumps it on every frame it is up against it`, async () => {
+    test(`a ${archetype} that walks into a wall bumps it at every think it is up against it at`, async () => {
       const creature = await stageCreature({ archetype, rules: bumping, x: 100, y: 384, facing: Math.PI });
-      let touchingFrames = 0;
+      let touchingThinks = 0;
       for (let frame = 0; frame < 300; frame++) {
         const touching = (creature.self.sprite.body as MatterJS.BodyType).vertices!.some((corner) => corner.x <= 0);
+        const thoughtBefore = creature.thinks;
         creature.step();
+        if (creature.thinks === thoughtBefore) continue;
         const [bumpsObstacle, bumpsWall, bumpsCreature, seesCreature] = creature.fired;
         if (touching) {
-          touchingFrames++;
+          touchingThinks++;
           assert.equal(bumpsWall, true, `touching on frame ${frame}`);
         }
         if (frame < 10) assert.equal(bumpsWall, false, "still on its way");
         assert.deepEqual([bumpsObstacle, bumpsCreature, seesCreature], [false, false, false]);
       }
-      assert.ok(touchingFrames > 0, "the creature reached the wall");
+      assert.ok(touchingThinks > 0, "the creature reached the wall");
       assert.equal(referentOf(creature.variable("aFound")), creature.barrier("wall", 1));
     });
   }

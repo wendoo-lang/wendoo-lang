@@ -274,6 +274,11 @@ const target = getRuleTarget(ctx);
   zero, one or more steps on a screen refresh, so nothing that moves the simulation goes in the scene's
   `update`, which only draws. `game/scenes/playground-stepping.spec.ts` runs the real game in Node over
   `game/test-only-headless-game.ts`, at several refresh rates
+- Thinking: a brain thinks 10 times in a second of simulation time, each creature at its own turns
+  (`brain/think-turn.ts`), while energy, steering, bubbles and spawning run on every tick. The rules are in
+  `docs/specs/apps/ecosystem-sim.md` ("Thinking"). An action must not count on being called on every tick: time a wait by
+  `ctx.time`, tell an unbroken run of calls by `ctx.currentTick`, and give steering that aims somewhere a
+  `turnFrom`. What a sensor reads of an event has to be kept until the creature's next think
 - Obstacles and walls: `brain/barrier.ts` holds them as `Barrier`s, which `see` and `bump` sense and an
   `ActorRef` value or a rule's target can stand for. Code that reads a target handles both an `Actor`
   and a `Barrier` (`Referent`), and takes the point to act on from `aimPoint`

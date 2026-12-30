@@ -13,9 +13,10 @@ import type { EnergyGauge } from "@/game/energy-gauge";
 import type { SoundBubble } from "@/game/sound-bubble";
 import { SAY_DEFAULT_DURATION_SECONDS } from "./actions/utils";
 import { ARCHETYPES } from "./archetypes";
-import { Engine } from "./engine";
+import type { Engine } from "./engine";
 import { Mover, type MoverConfig, type Steering } from "./movement";
 import { isSameProgram, type RunnableProgram } from "./same-program";
+import { thinkTurnAt } from "./think-turn";
 import { TileCapabilityBits } from "./tileids";
 import type { SightResult } from "./vision";
 
@@ -53,6 +54,7 @@ function pageHasCapability(page: IBrainPageDef, bit: number): boolean {
 }
 
 export class AnimalComp {
+  /** The course the last think set, followed on every tick until the next one sets another. */
   steeringQueue: Steering[] = [];
   constructor(public actor: Actor) {}
   physicsTick(_time: number, _dt: number): void {}
@@ -155,8 +157,18 @@ export class Actor {
   debugGraphics?: Phaser.GameObjects.Graphics; // For debug visualization
   energyGauge?: EnergyGauge; // Energy drawn under the body while the actor is hungry
   soundBubble?: SoundBubble; // Picture of the sound the actor is making, beside its body
-  readonly bumpQueue = new Set<number>(); // IDs of actors this one has bumped into
-  sightQueue: SightResult[] = []; // Visible actors from the last vision check
+  readonly bumpQueue = new Set<number>(); // IDs of actors this one has bumped into since its last think
+  sightQueue: SightResult[] = []; // Actors that were visible at the last think
+  /** When the turn to think it last took began ({@link thinkTurnAt}); undefined before its first think. */
+  private lastTurn?: number;
+  /**
+   * The engine tick of its last think; before the first one, the tick it was
+   * spawned in, and while it is dragged, the current one. A sound over since
+   * then can still be heard at the next think.
+   */
+  lastThinkTick: number;
+  /** Whether the brain is thinking right now. */
+  private isThinking = false;
   private chatBubble?: ChatBubble;
   /** Simulation time in ms at which the chat bubble closes. */
   private chatBubbleExpiresAt = 0;
@@ -175,14 +187,14 @@ export class Actor {
   /**
    * Set to true while a user is dragging this actor. The body remains
    * physical (so it still collides with other bodies), but the brain does
-   * not tick and steering/component logic is skipped.
+   * not think and steering/component logic is skipped.
    */
   isBeingDragged = false;
   hasVision = false;
   visionRange: number;
   visionFOV: number;
-  lastIntent?: { turn: number; throttle: number; speedMultiplier: number }; // Last computed movement intent for debug visualization
-  readonly debugTargetPositions = new Map<number, Vector2>(); // target actor or barrier id -> position, populated each tick by sensors
+  lastIntent?: { turn: number; throttle: number; speedMultiplier: number }; // Movement intent of the last think for debug visualization
+  readonly debugTargetPositions = new Map<number, Vector2>(); // target actor or barrier id -> position, populated at each think by sensors
 
   /** Current energy as a part of the most the actor can have, from 0 to 1. */
   get energyRatio(): number {
@@ -196,6 +208,7 @@ export class Actor {
   constructor(engine: Engine, archetype: Archetype, brainDef: IBrainDef, moverCfg?: Partial<MoverConfig>) {
     this.engine = engine;
     this.actorId = 0; // to be assigned later
+    this.lastThinkTick = engine.tickCount;
     this.archetype = archetype;
     this.brainDef = brainDef;
     this.brain = this.createBrain();
@@ -279,6 +292,8 @@ export class Actor {
   pageActivated = ({ pageIndex }: { pageIndex: number }) => {
     const page = this.brainDef.pages().at(pageIndex);
     this.hasVision = page !== undefined && pageHasCapability(page, TileCapabilityBits.Vision);
+    // The rules of a page entered at a think run in that same think.
+    if (this.isThinking) this.look();
   };
 
   pageDeactivated = (_: { pageIndex: number }) => {
@@ -291,8 +306,16 @@ export class Actor {
     this.animalComp?.physicsTick(time, dt);
   }
 
+  /**
+   * Run one engine tick: passive energy, a think when it is the actor's turn,
+   * and motion along the course the last think set.
+   *
+   * @param time - Clock time in ms.
+   * @param dt - Simulation time in ms that the tick covers.
+   */
   tick(time: number, dt: number) {
     if (this.isBeingDragged) {
+      this.lastThinkTick = this.engine.tickCount;
       this.expireChatBubble();
       return;
     }
@@ -307,44 +330,50 @@ export class Actor {
       this.energy = Math.max(0, this.energy - energyCfg.decayRate * dtSec);
     }
 
-    // Run vision check on this actor's phase only (round-robin stagger). On
-    // off-phase ticks the sightQueue retains its previous results so the brain
-    // still has (slightly stale) data to work with. A new page with sight
-    // sensors could have a short initial delay before sight works while waiting
-    // for the next on-phase tick. Will revisit if this becomes an issue.
-    if (this.hasVision) {
-      const phase = this.actorId % Engine.VISION_PHASES;
-      if (this.engine.tickCount % Engine.VISION_PHASES === phase) {
-        this.engine.queryVisibleActors(this, this.visionRange, this.visionFOV);
-      }
-    } else {
-      this.sightQueue.length = 0;
-    }
-
-    // Run brain logic (pass sim time so ctx.time / ctx.dt honor time scale)
-    this.debugTargetPositions.clear();
-    this.brain.think(this.engine.simTime);
+    // At time scale 0 the world still ticks, over no time at all.
+    if (dt > 0) this.thinkInTurn();
 
     // Apply component logic
     this.plantComp?.gameplayTick(time, dt);
     this.animalComp?.gameplayTick(time, dt);
 
     this.expireChatBubble();
+  }
 
-    // Clear event queues (sightQueue is cleared at start of next
-    // queryVisibleActors call. Due to phase staggering, we want to keep stale
-    // sight data)
+  /**
+   * Have the brain think if a turn to think ({@link thinkTurnAt}) has begun
+   * since its last think, or it has not thought yet. It finds the sight of this
+   * tick and every bump since the last think, and sets the course anew.
+   */
+  private thinkInTurn(): void {
+    const { engine } = this;
+    const turn = thinkTurnAt(this.actorId, engine.simTime);
+    if (turn === this.lastTurn) return;
+    // The brain's clock goes by turns, so that its timers do not wait a whole turn for the part of a tick.
+    const now = this.lastTurn === undefined ? engine.simTime : turn;
+    this.lastTurn = turn;
+
+    this.look();
+    this.debugTargetPositions.clear();
+    if (this.animalComp) this.animalComp.steeringQueue.length = 0;
+
+    this.isThinking = true;
+    this.brain.think(now);
+    this.isThinking = false;
+
+    this.lastThinkTick = engine.tickCount;
     this.bumpQueue.clear();
+    const course = this.animalComp?.steeringQueue;
+    this.lastIntent = course?.length ? this.mover.buildIntent(course) : undefined;
+  }
 
-    // Save last movement intent for debug visualization before clearing
-    if (this.animalComp && this.animalComp.steeringQueue.length > 0) {
-      this.lastIntent = this.mover.buildIntent(this.animalComp.steeringQueue);
+  /** Fill {@link sightQueue} with what is in sight now, or empty it for a page that does not look. */
+  private look(): void {
+    if (this.hasVision) {
+      this.engine.queryVisibleActors(this, this.visionRange, this.visionFOV);
     } else {
-      this.lastIntent = undefined;
+      this.sightQueue.length = 0;
     }
-
-    // Clear movement
-    this.animalComp?.steeringQueue.splice(0);
   }
 
   /**

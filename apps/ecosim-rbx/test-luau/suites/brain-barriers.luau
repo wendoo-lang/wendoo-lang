@@ -12,7 +12,8 @@ local Host = require("../stubs/host")
 
 local Suite = {}
 
-local FRAME_MS = 1000 / 60
+--- One frame as long as the time between two thinks, so the creature thinks in each.
+local FRAME_MS = 100
 
 local MOVE = "tile.actuator->actuator.move"
 local QUICKLY = "tile.modifier->modifier.quickly"

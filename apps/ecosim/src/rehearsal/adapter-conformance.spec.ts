@@ -6,7 +6,7 @@ import { ruleIdAt } from "@wendoo/assistant-bridge/testing";
 import { createTargetAdapter } from "./adapter";
 import { sourceRehearsalContent } from "./source-content";
 
-/** Fixed steps each conformance run covers. */
+/** Thinks each conformance run covers. */
 const RUN_THINKS = 200;
 
 /** The app's own assets, read from the tree these specs run in. */

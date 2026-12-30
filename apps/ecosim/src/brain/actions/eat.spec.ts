@@ -40,7 +40,6 @@ function actorAt(actorId: number, archetype: Archetype, x: number, energy: numbe
     isDying: false,
     energy,
     maxEnergy: 100,
-    engine: { simTime: 5000 },
     sprite: { x, y: 0 },
     animalComp: archetype === "plant" ? undefined : {},
     drainEnergy(amount: number): number {
@@ -60,7 +59,7 @@ interface Bite {
   readonly result: Value;
   readonly eaterEnergy: number;
   readonly targetEnergy: number;
-  /** The sim time the call left its wait running until; 0 when it started none. */
+  /** The time on the brain's clock the call left its wait running until; 0 when it started none. */
   readonly waitUntil: number;
 }
 
@@ -77,6 +76,7 @@ function eat(eater: Actor, target: Referent): { result: Value; waitUntil: number
   const state = { nextEatTime: 0 };
   const ctx = {
     data: eater,
+    time: 5000,
     currentCallSiteId: 0,
     services: { brain: { callsite: { getHostState: () => state } } },
   } as unknown as ExecutionContext;

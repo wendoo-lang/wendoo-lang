@@ -22,7 +22,7 @@ export default Actuator({
 afterEach(endStages);
 
 test("a creature due a rebuild takes up the newest def of its kind", async () => {
-  const { engine, creatures, tick } = await stageSounds({ creatures: [["herbivore", 200, 200]], sources });
+  const { engine, creatures, think } = await stageSounds({ creatures: [["herbivore", 200, 200]], sources });
   const [creature] = creatures;
   const { env } = engine;
   const hum = env
@@ -40,7 +40,7 @@ test("a creature due a rebuild takes up the newest def of its kind", async () =>
   const bundle = env.appliedActionBundle()!;
   env.replaceActionBundle({ ...bundle, revision: "none", tiles: [], actions: Dict.empty() });
   assert.equal(creature!.brain.status, "invalidated");
-  tick();
+  think();
 
   assert.ok(creature!.brainDef === renamed);
   assert.equal(creature!.brain.status, "invalidated", "its action is gone");

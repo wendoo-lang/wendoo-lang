@@ -385,7 +385,8 @@ function actorRefFieldGetter(source: StructValue, fieldId: number, ctx: Executio
     case ActorRefField.CurrentPage:
       return referent instanceof Barrier ? undefined : currentPageOf(referent);
     case ActorRefField.Sound: {
-      const heard = referent instanceof Barrier ? undefined : referent.engine.audibleVoice(referent);
+      const self = getSelf(ctx);
+      const heard = self && !(referent instanceof Barrier) ? self.engine.audibleVoice(self, referent) : undefined;
       return heard && mkSoundValue(heard.sound.name);
     }
     default:
