@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { keyboardIsInSidePanel } from "../side-panel";
+import { keyboardIsInOutsidePanel, keyboardIsInSidePanel } from "../side-panel";
 import type { SidePanelPlace } from "./useEditorShape";
 
 /** Which of the two an editor without room for both shows. */
@@ -18,7 +18,7 @@ export interface SidePanelStanding {
  */
 export function sidePanelIsShown(
   { isOpen, isOpenByDefault }: SidePanelStanding,
-  place: SidePanelPlace,
+  place: SidePanelPlace | undefined,
   holder: RulesPlaceHolder | undefined
 ): boolean {
   if (!isOpen || place !== "in-rules-place") return isOpen;
@@ -29,12 +29,14 @@ export function sidePanelIsShown(
  * Whether the side panel is in sight, by {@link sidePanelIsShown}, and the way to
  * note that the person showed or hid it. As the window loses the room for both,
  * the one the keyboard is in keeps the place, and the rules where it is in
- * neither. What was settled ends with the editor closing.
+ * neither. `place` is undefined while the host gives the editor no side panel, and
+ * one that comes then had its room outside. What was settled ends with the editor
+ * closing.
  */
 export function useShownSidePanel(
   editorIsOpen: boolean,
   standing: SidePanelStanding,
-  place: SidePanelPlace
+  place: SidePanelPlace | undefined
 ): { readonly isShown: boolean; readonly noteShown: (isShown: boolean) => void } {
   const [holder, setHolder] = useState<RulesPlaceHolder>();
   const [drawn, setDrawn] = useState({ editorIsOpen, place });
@@ -42,7 +44,9 @@ export function useShownSidePanel(
   if (drawn.editorIsOpen !== editorIsOpen || drawn.place !== place) {
     if (drawn.editorIsOpen !== editorIsOpen) current = undefined;
     // Read while the panel still stands where it stood, before the change of place is committed.
-    else if (place === "in-rules-place" && standing.isOpen) current = keyboardIsInSidePanel() ? "panel" : "rules";
+    else if (place === "in-rules-place" && standing.isOpen) {
+      current = keyboardIsInSidePanel() || keyboardIsInOutsidePanel() ? "panel" : "rules";
+    }
     setDrawn({ editorIsOpen, place });
     setHolder(current);
   }

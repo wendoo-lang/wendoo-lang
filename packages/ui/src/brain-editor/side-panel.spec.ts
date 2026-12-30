@@ -10,8 +10,10 @@ import { afterEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { sidePanelIsShown } from "./hooks/useShownSidePanel";
 import {
+  keyboardIsInOutsidePanel,
   keyboardIsInSidePanel,
   kInRulesPlaceAttribute,
+  kOutsidePanelAttribute,
   kSidePanelRegionId,
   sidePanelLayoutClasses,
   sidePanelRegionClasses,
@@ -129,6 +131,19 @@ describe("the side region and the keyboard", () => {
   test("listens for no key of its own", () => {
     assert.doesNotMatch(regionSource, /addEventListener/);
   });
+});
+
+test("the keyboard in a panel the host stands outside the editor is told by the attribute it carries", () => {
+  const holder = globalThis as { document?: unknown };
+  for (const [selector, isIn] of [
+    [`[${kOutsidePanelAttribute}]`, true],
+    ["main", false],
+  ] as const) {
+    holder.document = { activeElement: { closest: (asked: string) => (asked === selector ? {} : null) } };
+    assert.equal(keyboardIsInOutsidePanel(), isIn);
+    assert.equal(keyboardIsInSidePanel(), false);
+  }
+  holder.document = undefined;
 });
 
 describe("the keyboard in the side region", () => {

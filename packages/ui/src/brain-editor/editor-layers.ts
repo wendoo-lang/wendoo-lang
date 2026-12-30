@@ -30,5 +30,11 @@ export const kOfferingLayer = "z-40";
 /** The region a host's side panel stands in, a sibling of the rule list drawn over it. */
 export const kSidePanelLayer = "z-45";
 
-/** The editor dialog's own chrome: its standalone backdrop and its top-edge accent. */
+/**
+ * The editor in an area of the page, in the stacking context of the document. The
+ * dialogs, menus and panels over a page stand above it.
+ */
+export const kAreaLayer = "z-40";
+
+/** The editor dialog's own chrome: its top-edge accent. */
 export const kDialogChromeLayer = "z-50";

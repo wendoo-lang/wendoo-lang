@@ -18,6 +18,8 @@ apps resolve the TypeScript source directly via Vite aliases and tsconfig path m
 - **No app-specific types**. Types like `Archetype`, `Actor`, or other sim-specific concepts
   must not appear here. The brain editor is decoupled from app specifics via
   `BrainEditorProvider` context.
+- **Motion does not follow the system's reduced-motion setting.** Use no `prefers-reduced-motion`
+  query and no `motion-reduce:` or `motion-safe:` variant.
 - **All shadcn/ui primitives live here**. Do not duplicate them in app directories.
 - Follow the same Biome conventions as the rest of the monorepo (double quotes, semicolons,
   2-space indent, 120-char line width).
@@ -35,6 +37,7 @@ src/
     index.ts                Barrel
   ui/                       shadcn/ui primitives
     button.tsx, card.tsx, context-menu.tsx, dialog.tsx, dropdown-menu.tsx, input.tsx, slider.tsx
+    dialog-surface.tsx      The content of a dialog that turns modal and back without being rendered anew
     index.ts                Barrel
   profile-chip/             The app's sign-in control
     ProfileChip.tsx         Button and menu to sign in and out; the host passes the person, choices and actions
@@ -55,6 +58,9 @@ src/
     BrainEditorHeader.tsx    The editor's header in both its shapes: pages, names, undo/redo, the host's panels, the menu
     BrainEditorTopRow.tsx    The host's row above the header, the keyboard in it, and the close button of an editor without a footer
     ZoomMenuRow.tsx          The zoom as a row of the editor's menu, for an editor without a footer
+    editor-area.ts           Lays the editor over an element of the page and follows it
+    editor-keyboard.ts       Where the keyboard is as the editor sees it, and keeping it from getting lost beside a page in use
+    editor-escape.ts         What Escape does to the editor
     editor-zoom.ts           The range of the zoom and the stops the menu steps through
     put-away.ts              The attribute on what the editor puts away in a low space, for the tile picker or for typing in the side panel
     brain-editing-state.ts   BrainEditingState: the working copy, history, page and scroll place of one brain, Undo All Changes, and content from outside
@@ -399,9 +405,10 @@ carries the footprint by calling `attachInsetSurface(element)` and reading the
 property from its own CSS with `var()`. `withdrawInset(property)` stops
 publishing and clears the property from every attached surface.
 
-`DialogContent` (`src/ui/dialog.tsx`) is the only attached surface today: its
-`useInsetSurfaceRef` attaches the portaled content element and passes the node
-on to whatever ref the caller forwarded.
+`DialogContent` (`src/ui/dialog.tsx`) and `DialogSurface`
+(`src/ui/dialog-surface.tsx`), which the brain editor stands on, are the attached
+surfaces: `useInsetSurfaceRef` attaches the portaled content element and passes the
+node on to whatever ref the caller forwarded.
 
 **Never publish an inset on `document.documentElement`, or on any other
 ancestor of a large subtree.** Custom properties are inherited by default, so a
@@ -420,10 +427,7 @@ Two things make the scoped scheme correct:
   element. Removing `inherits: false` silently restores the old cost.
   `surface-insets.spec.ts` pins the registration.
 - **Attaching replays what is published.** A dialog opened while the docs panel
-  is already open, and a dialog content remounted while it stays open, both
-  take the current footprint at mount. The brain editor hits the second case on
-  every panel open: it flips `modal`, Radix swaps content components, and the
-  replacement must land already inset.
+  is already open takes the current footprint at mount.
 
 Registering a property also declares the `initial-value` every consumer falls
 back to while nothing is published, which is the geometry an app with no docs
@@ -438,7 +442,9 @@ its mobile full-screen shape.
 
 `DialogContent`'s `left` and `max-width` subtract it, so a dialog centres
 itself in the width the panel leaves free. `BrainEditorDialog` repeats the same
-subtraction in its own classes, because it replaces both properties.
+subtraction in its own classes, because it replaces both properties. In an area of
+the page it takes off only what the panel covers of the area (`useAreaPlace` in
+`brain-editor/editor-area.ts`).
 
 - Read it with a `0%` fallback (`var(--docs-panel-inset,0%)`), matching the
   registered initial value.
@@ -510,7 +516,8 @@ Rules for this contract:
 decides how the brain editor stands. Nothing it reads depends on its answer, so a
 shape cannot undo the condition it was chosen for: it reads the window, never the
 soft keyboard, and the width of the dialog, which follows from the window and the
-documentation panel. The side panel stands below the header and takes none of its
+documentation panel. Where a host gives the editor an `area`, that element takes the
+window's place in all of this, with the same limits. The side panel stands below the header and takes none of its
 width.
 
 - THE WINDOW. In a `roomy` window the editor is a dialog with a margin. In a
@@ -633,13 +640,18 @@ the editor opened at, and nothing else.
 
 ### What a host changes around the rules
 
-Three optional props, each on its own. Without them the editor stands as described above.
+Optional props, each on its own. Without them the editor stands as described above.
 
 | Prop | Session | What it does |
 | --- | --- | --- |
 | `topRow: ReactNode` | any | Stands the host's content in a row above the header, across the whole dialog |
 | `hideFooter: boolean` | continuous | Leaves the footer out. The zoom goes to the top of the menu, and the close button to the end of the top row, or of the header, the slim one too, where there is no top row |
 | `givenBrainName: string` | any | The brain's own name is neither shown nor renamed. A saved file, a print and the dialog's accessible name take this one. The brain keeps its name, in the saved file's content too |
+| `area: HTMLElement \| null` | any | Stands the editor over that element in place of a dialog; see "In an area of the page" |
+| `isSeeThrough: boolean` | any | In an `area`, lets what it holds show between the rules and faintly through them |
+| `zoom: KeptZoom` (`{ value, onChange }`) | any | Has the host keep the zoom: `value` is the one the editor opens at and shows, whichever brain it shows |
+| `onEditedBrain: (editedBrain \| undefined) => void` | any | Hands out what `EditedBrainProvider` takes, for a panel of the host's outside the editor |
+| `returnFocusTo: () => HTMLElement \| null \| undefined` | any | Asked once the editor has closed for the element that takes the keyboard |
 
 There is always exactly one close control: with a footer it is the footer's, and the
 top row then has none.
@@ -661,6 +673,55 @@ The row stands before the header in the order of Tab and inside the dialog's foc
 trap. While the keyboard is in it (`keyboardIsInTopRow`), showing another editing state
 leaves it there, so that arrow keys can go on along the tabs. From anywhere else the
 page shown takes the keyboard. In a low space the row is put away with the header.
+
+### In an area of the page
+
+```tsx
+const [area, setArea] = useState<HTMLElement | null>(null);
+const [zoom, setZoom] = useState(0.7);
+const [editedBrain, setEditedBrain] = useState<EditedBrain>();
+
+<div ref={setArea}><div inert={isOpen && hasRoom}>{/* what the editor covers */}</div></div>
+<EditedBrainProvider value={editedBrain}>{/* the assistant's panel */}</EditedBrainProvider>
+<BrainEditorDialog
+  area={hasRoom ? area : null}
+  isSeeThrough
+  zoom={{ value: zoom, onChange: setZoom }}
+  onEditedBrain={setEditedBrain}
+  returnFocusTo={() => openButtonRef.current}
+  ...
+/>
+```
+
+- **The host makes what the editor covers `inert`.** The editor takes every press over
+  its area, but does nothing about Tab or a screen reader in what lies under it.
+- It is drawn at `z-40` in the document (`kAreaLayer`), below every dialog, menu and
+  popover (`z-50`) and the documentation (`z-60`). What the host stands over it goes between.
+- It is a named dialog that is not modal. The page around it stays in use, Tab goes on
+  into it, and neither a press nor the keyboard there closes the editor.
+- With the keyboard in that page Escape is the page's, but for an open documentation
+  panel, which it closes (`decideEditorEscape`). Undo and redo are the brain's from
+  there too, except in a text field.
+- A page shown anew leaves the keyboard where it is in the page. A tap there lets a
+  marked rule go, and leaves the tile picker open.
+- It follows the area as its size, the window or a scroller around it changes, not
+  one moved by a transform or an animation alone.
+- Taking `area` away turns the editor into the modal dialog, and giving it back turns it
+  again, with nothing rendered anew: scroll, tile picker, a text being typed and the
+  keyboard stay. The keyboard comes in from the page as it turns modal.
+- `onEditedBrain` is told in the layout pass, and once more with undefined as the editor
+  closes. A host whose panel lies over the rules wraps `reveal`, whose second argument
+  says that the person asked for the place.
+- Leave `sidePanel` out of the config where the panel stands outside; its button is then
+  not in the header. Put `kOutsidePanelAttribute` on the element that holds it there. As
+  the editor turns into a dialog and `sidePanel` comes into the config, the keyboard in
+  that element keeps the panel in sight where it takes the rules' place. A panel that
+  comes or goes leaves the rules mounted.
+
+How solid the grounds are is set by `--brain-rules-area-solid` and `--brain-rule-solid`
+(`src/ui.css`, "See-through grounds"). They are the same whatever
+the system's transparency setting. Nothing there blurs, and no new shadow or filter belongs on the
+see-through ground: the page behind it moves all the time.
 
 ### The editing state
 
@@ -802,8 +863,7 @@ it.
   than a step of an assistant's batch. The next reveal replaces it, so a change of
   trigger followed by a placement further along does not swing the view.
 - Every move is a single jump, never a smooth scroll, so steps in quick
-  succession have no running motion to fight with and reduced motion needs no
-  case of its own.
+  succession have no running motion to fight with.
 - A press or a key in the rules gives up a move still due. A page rendered anew
   does not repeat one already carried out.
 
@@ -850,16 +910,21 @@ This matters more than it looks: **focus moving to the body fires `focusout` but
 `focusin`**, so any mechanism listening for `focusin` to reclaim a stranded keyboard --
 the brain editor's included -- is blind to that landing and cannot recover from it.
 
-Two further facts make `onCloseAutoFocus` harder to write than it looks:
+Further facts make `onCloseAutoFocus` harder to write than it looks:
 
 - **It also fires when the `modal` prop changes.** Radix picks a different content
-  component per mode, so flipping `modal` unmounts one focus scope and mounts another
-  while the dialog stays open, and the unmounted scope runs a full close pass. The brain
-  editor flips `modal` whenever the documentation panel opens. A close pass must tell the
-  two apart before it acts; the editor marks its content with `data-brain-editor-content`
-  and reads whether a replacement is already standing. `isOpen` does NOT answer this: the
-  pass runs from a `setTimeout(0)`, and a host that stops rendering the dialog on close
-  never re-runs the effect that would have recorded the new value.
+  component per mode, so flipping `modal` builds everything in the dialog anew and the
+  unmounted scope runs a full close pass. A dialog that turns modal and back while it
+  stands uses `DialogSurface` (`src/ui/dialog-surface.tsx`), whose modality is a prop; the
+  brain editor does, for the documentation panel and for an `area`. It is made of the
+  parts Radix's own dialog is made of, so keep their versions with it.
+- **A strict-mode development build runs it with the dialog still standing.** The pass
+  runs from a `setTimeout(0)`. The editor marks its content with
+  `data-brain-editor-content` and reads whether one still stands.
+- **A dialog that is not modal does not keep the keyboard.** Radix takes it back for a
+  modal one as what held it is removed. The editor does so for itself where it is not
+  modal (`useKeyboardKept` in `brain-editor/editor-keyboard.ts`), and knows its own menus
+  and dialogs by `kEditorPopupAttribute`: put it on every one.
 - **Restoring to the recorded opener needs a fallback that cannot be unmounted.** Checking
   `isConnected` and returning is what drops the keyboard on the body, because the
   restoration Radix then runs targets a null `triggerRef`. `brain-editor/editor-return-focus.ts`

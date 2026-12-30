@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Archetype } from "@/brain/actor";
 import { ARCHETYPE_NAMES } from "@/brain/archetypes";
 import type { BrainLoadFailure } from "@/brain/brain-load-failure";
@@ -7,11 +7,24 @@ import { AppControls } from "@/components/AppControls";
 import { DevPanel } from "@/components/dashboard/DevPanel";
 import { EditBrainsSection } from "@/components/dashboard/EditBrainsSection";
 import { LivelinessSection } from "@/components/dashboard/LivelinessSection";
+import { PanelCards, type PanelTab, PanelTabs } from "@/components/dashboard/PanelTabs";
 import { PlaybackSection } from "@/components/dashboard/PlaybackSection";
 import { type FlagHold, PopulationsSection } from "@/components/dashboard/PopulationsSection";
 import { EMPTY_HISTORY, withSnapshot } from "@/components/dashboard/population-chart";
 import { VsCodeBridgeControls } from "@/components/dashboard/VsCodeBridgeControls";
 import { useEcosimEnvironment } from "@/contexts/ecosim-environment";
+import type { AssistantNews } from "@/hooks/use-assistant-news";
+
+/** What the panel holds more while the brain editor stands over the world. */
+export interface PanelTabsState {
+  shown: PanelTab;
+  /** Asked for the other tab, by touch where `isByTouch` says so. */
+  onChoose: (tab: PanelTab, isByTouch: boolean) => void;
+  /** What of the assistant the person has not seen. */
+  news: AssistantNews | undefined;
+  /** The assistant's panel, for its tab. */
+  assistant: ReactNode;
+}
 
 export interface SidebarProps {
   snapshot: ScoreSnapshot | null;
@@ -20,6 +33,10 @@ export interface SidebarProps {
   isPlaying: boolean;
   onTogglePlay: (playing: boolean) => void;
   onEditBrains: () => void;
+  /** Set to Edit Brains while it stands. */
+  editBrainsRef: RefObject<HTMLButtonElement | null>;
+  /** The tabs that take the place of Edit Brains. Absent while the brain editor does not stand over the world. */
+  tabs: PanelTabsState | undefined;
   /** Whether a brain editor is open, over which nobody signs in or out from here. */
   isBrainEditorOpen: boolean;
   /**
@@ -44,7 +61,9 @@ export interface SidebarProps {
 
 /**
  * The dashboard beside the simulation: playback, Edit Brains, the Liveliness
- * score, the populations and the Dev Panel. The cards between Edit Brains and the
+ * score, the populations and the Dev Panel. While the brain editor stands over the
+ * world, tabs in the place of Edit Brains choose between the cards and the
+ * assistant. The cards between Edit Brains and the
  * Dev Panel scroll where they do not fit, and in a low window playback and Edit
  * Brains with them. Below the `md` breakpoint it slides in over the simulation.
  */
@@ -55,6 +74,8 @@ export function Sidebar({
   isPlaying,
   onTogglePlay,
   onEditBrains,
+  editBrainsRef,
+  tabs,
   isBrainEditorOpen,
   brainsReady,
   brainLoadFailure,
@@ -84,6 +105,7 @@ export function Sidebar({
   const soundsMuted = useSyncExternalStore(store.subscribeToSoundsMuted, store.getSoundsMuted);
   const soundBlock = useSyncExternalStore(store.subscribeToSoundBlock, store.getSoundBlock);
   const wasSoundOnRef = useRef<boolean | undefined>(undefined);
+  const tabPressedWithRef = useRef<string | undefined>(undefined);
   const populationHoldRef = useRef<FlagHold | undefined>(undefined);
   useSyncExternalStore(store.subscribeToBrainDiagnostics, store.getBrainDiagnosticsRevision);
   const bridgeEnabled = useSyncExternalStore(
@@ -122,7 +144,7 @@ export function Sidebar({
   return (
     <aside
       aria-label="Dashboard"
-      className={`fixed inset-y-0 right-0 z-50 flex w-80 max-w-[88vw] flex-col bg-background transition-[translate,visibility] duration-200 ease-in-out md:visible md:static md:z-auto md:w-72 md:max-w-none md:translate-x-0 md:shrink-0 lg:w-80 ${
+      className={`fixed inset-y-0 right-0 z-50 flex w-80 max-w-[88vw] flex-col bg-background transition-[translate,visibility] duration-200 ease-in-out md:visible md:static md:z-auto md:transition-none md:w-72 md:max-w-none md:translate-x-0 md:shrink-0 lg:w-80 ${
         isOpen ? "visible translate-x-0" : "invisible translate-x-full"
       }`}
     >
@@ -145,25 +167,42 @@ export function Sidebar({
           problemCount={problemCount}
           canEdit={brainsReady}
           loadFailure={brainLoadFailure}
+          buttonRef={editBrainsRef}
+          tabs={
+            tabs && (
+              <PanelTabs
+                shown={tabs.shown}
+                onChoose={tabs.onChoose}
+                news={tabs.news}
+                pressedWithRef={tabPressedWithRef}
+              />
+            )
+          }
           onEdit={() => {
             onEditBrains();
             onClose?.();
           }}
         />
-        <div className="flex min-h-0 flex-col gap-2 overflow-y-auto low:shrink-0 low:overflow-visible [&>*]:shrink-0">
-          <LivelinessSection
-            snapshot={snapshot}
-            history={currentHistory}
-            isFolded={livelinessCollapsed}
-            onToggleFolded={toggleLivelinessCollapsed}
-          />
-          <PopulationsSection
-            snapshot={snapshot}
-            wanted={desiredCounts}
-            onWantedChange={updateDesiredCount}
-            holdRef={populationHoldRef}
-          />
-        </div>
+        <PanelCards
+          shown={tabs?.shown}
+          world={
+            <>
+              <LivelinessSection
+                snapshot={snapshot}
+                history={currentHistory}
+                isFolded={livelinessCollapsed}
+                onToggleFolded={toggleLivelinessCollapsed}
+              />
+              <PopulationsSection
+                snapshot={snapshot}
+                wanted={desiredCounts}
+                onWantedChange={updateDesiredCount}
+                holdRef={populationHoldRef}
+              />
+            </>
+          }
+          assistant={tabs?.assistant}
+        />
       </div>
 
       <div className="flex max-h-1/2 shrink-0 flex-col px-2 pt-2 pb-1">

@@ -13,7 +13,7 @@ import {
 } from "@wendoo/core/brain/model";
 import { detachedBrainSnapshot, replaceBrainContent, watchBrainEdits } from "./editor-session";
 
-/** How far the rules of a page are scrolled, in pixels. */
+/** How far the rules of a page are scrolled, in CSS pixels of the rules at their own size, which no zoom changes. */
 export interface ScrollPlace {
   readonly left: number;
   readonly top: number;

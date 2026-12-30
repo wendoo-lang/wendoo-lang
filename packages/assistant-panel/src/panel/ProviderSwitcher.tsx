@@ -28,7 +28,7 @@ function SwitcherButton({
       data-assistant-switcher={inUse.listed.id}
       aria-label={`Provider: ${displayName}`}
       title={`Provider: ${displayName}`}
-      className="flex max-w-40 shrink-0 items-center gap-1 rounded-md border border-border px-2 py-1.5 text-muted-foreground text-xs hover:text-foreground pointer-coarse:min-h-11"
+      className="flex min-w-11 max-w-40 items-center gap-1 rounded-md border border-border px-2 py-1.5 [@container_assistant_(width<18rem)]:px-1.5 text-muted-foreground text-xs hover:text-foreground pointer-coarse:min-h-11"
     >
       <span className="truncate">{displayName}</span>
       <ChevronGlyph />

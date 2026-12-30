@@ -134,7 +134,8 @@ rows are phones held sideways.
 
 - In a window less than 640 px wide or 560 px high the editor fills the window. In
   any other it is a dialog, 90% of the height in sight and at least 640 px while
-  there is as much.
+  there is as much. An app can give it an area of the page to fill in place of the
+  window, as ecosim does with the world's.
 - The editor counts as LOW while it is less than 520 px high inside its border and
   padding. About that much holds its header and footer, the bar, the dial and one
   whole rule. A phone with its keyboard up is low, and so is one held sideways; a
@@ -233,7 +234,6 @@ each placement, and when a search is closed.
 - ENDS: the dial stops at the first and the last tile.
 - SHORT LISTS: where every tile fits, the tiles are centered, nothing turns, and the
   track has no grip.
-- REDUCED MOTION: turns jump instead of gliding.
 
 ### Group names
 
@@ -327,7 +327,7 @@ are one state, in which the rule can be moved step by step.
   can take.
 - The rules list keeps room for the bar below its last rule, and shows the marked
   rule after every step.
-- Moved rules glide to their places. Under reduced motion they jump.
+- Moved rules glide to their places.
 
 ### Controls
 

@@ -854,6 +854,10 @@ closes the panel. A panel that opens by itself leaves the keyboard with the edit
 one whole rule above it, and the conversation has about 150 px. The window decides, not
 the device and not the on-screen keyboard, so nothing switches as a keyboard slides in.
 
+An app can stand the panel outside the editor instead, as ecosim does where its editor stands
+over the world ("In ecosim"). There the panel is open while it is in sight. The rest of this
+section holds in an editor that is a dialog.
+
 **In the rules' place** the editor shows either the assistant or the rules:
 
 - The panel's button in the editor's header switches, and while the assistant is shown
@@ -926,8 +930,7 @@ is no moment in a turn with nothing moving.
 - The labels are the panel's own words. No text from the model reaches the
   indicator.
 - It is the panel's existing three-dot presence mark, standing at the live edge
-  of the running turn. With reduced motion the dots stand still and dimmed, and
-  the label carries the change.
+  of the running turn.
 - The dots are hidden from assistive technology. The label is mirrored into one
   polite live region that stays mounted and is written only when the label
   differs from the last one it held, so a run of edits is announced once.
@@ -1046,7 +1049,7 @@ the name stays the same.
 | Place | Change |
 | --- | --- |
 | `App.tsx` | builds the identity providers, the `CurrentIdentity` and the model provider list, and passes the manifest and tile docs of `ecosimTargetFacts` |
-| `AssistantSidePanel` | mounts the same region with the new surface |
+| `AssistantSidePanel` | mounts the panel, in the dashboard's Assistant tab while the editor stands over the world, and otherwise in the editor, where it stands as in "Where the panel stands" |
 | `LiveBrainEdits` | hands a turn's edits to the creatures once, when it ends |
 | `SettingsDialog` | an Assistant row in place of "Assistant Service URL": the provider in use, and a button that opens the providers dialog |
 | `HomeBand` | the home screen's text names the AI assistant, and those words are a button that opens the providers dialog |
@@ -1060,6 +1063,13 @@ offers, which is Hugging Face alone at first. Signed in, it shows the person's n
 sign out. While a sign-in waits, the chip shows that, with a way to cancel. The menu says
 that projects stay on this computer, once a profile has projects of its own, and is unavailable
 while a brain editor is open. On a narrow screen the chip moves with the sidebar. The chip does not stand in folder mode.
+
+**The Assistant tab** is described in `docs/specs/live-brain-editor.md`, "The panel tabs".
+Choosing it hands the keyboard to the panel as opening the panel does, and moving to it with
+the arrow keys does not. The panel stays mounted while World is shown, with its conversation
+where it was scrolled to. As a window loses or gains the room for the editor over the world,
+the panel moves between the tab and the editor by the rules of "A window that changes", and
+what the person is typing goes on in it.
 
 **Folder mode.** Inside VS Code, ecosim runs in a webview and hides Settings.
 There the panel is the only way to the providers dialog. Popups are not assumed to work in a webview; folder mode

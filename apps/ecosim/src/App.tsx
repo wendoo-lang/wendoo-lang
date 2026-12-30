@@ -15,6 +15,7 @@ import { createVfsAwareVisualProvider } from "./brain/editor/visual-provider";
 import { useEcosimEnvironment } from "./contexts/ecosim-environment";
 import { appTileDocContent, createDocsRegistry } from "./docs/docs-registry";
 import { HomeView } from "./HomeView";
+import { openingEditorZoom } from "./hooks/use-editor-place";
 import { useProjectActions } from "./hooks/use-project-actions";
 import { useProjectNotices } from "./hooks/use-project-notices";
 import { useSignOutNotice } from "./hooks/use-sign-out-notice";
@@ -78,6 +79,8 @@ function App() {
   );
   useEffect(() => store.brainEdits.followTurns(assistant), [store, assistant]);
   const [panelStanding, setPanelStanding] = useState(initialPanelStanding);
+  const [editorZoom, setEditorZoom] = useState(openingEditorZoom);
+  const [seenTurns] = useState(() => new Set<string>());
   const projectActions = useProjectActions();
   useProjectNotices();
   useSignOutNotice();
@@ -139,6 +142,8 @@ function App() {
           projectActions={projectActions}
           panelStanding={panelStanding}
           onPanelStandingChange={setPanelStanding}
+          seenTurns={seenTurns}
+          editorZoom={{ value: editorZoom, onChange: setEditorZoom }}
           arrivalRef={arrivalRef}
         />
       )}

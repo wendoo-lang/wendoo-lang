@@ -59,23 +59,6 @@
   height: 100%;
 }
 
-/*
- * The game measures the canvas right after it sizes it. A transition, even the
- * instant one that reduced motion gives every element, would have it measure
- * the size before.
- */
-#game-container canvas {
-  transition-property: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  * {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
-}
-
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--color-border) transparent;
@@ -147,6 +130,8 @@
   /* The dashboard's main button. --color-primary-foreground reaches 4.5:1 on both. */
   --color-panel-action: oklch(55% 0.15 258);
   --color-panel-action-hover: oklch(50% 0.15 258);
+  /* The chosen one of the dashboard's tabs, quieter than its main button. */
+  --color-panel-tab: oklch(43% 0.11 262);
   /* The kinds' own hues, bright enough for lines and letters on a panel. */
   --color-kind-carnivore: #ff6b74;
   --color-kind-herbivore: #f4a261;

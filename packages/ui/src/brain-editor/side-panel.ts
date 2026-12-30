@@ -12,6 +12,18 @@ export function keyboardIsInSidePanel(): boolean {
 }
 
 /**
+ * Attribute a host puts on the element that holds the panel's content while it
+ * stands outside the editor, valued empty. An editor whose side region comes while
+ * it is open reads by it that the keyboard was in that content.
+ */
+export const kOutsidePanelAttribute = "data-brain-editor-outside-panel";
+
+/** Whether the keyboard rests in what the host stands outside the editor in place of the side region. */
+export function keyboardIsInOutsidePanel(): boolean {
+  return document.activeElement?.closest(`[${kOutsidePanelAttribute}]`) != null;
+}
+
+/**
  * Whether the side region holds its content, given whether it stands open now
  * and whether it has stood open before. Content is put in on the first open and
  * kept from then on.

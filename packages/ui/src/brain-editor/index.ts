@@ -55,7 +55,7 @@ export {
   useOptionalBrainEditorConfig,
   useTr,
 } from "./BrainEditorContext";
-export type { BrainEditorDialogProps, ContinuousBrainEditorDialogProps } from "./BrainEditorDialog";
+export type { BrainEditorDialogProps, ContinuousBrainEditorDialogProps, KeptZoom } from "./BrainEditorDialog";
 // Components
 export { BrainEditorDialog } from "./BrainEditorDialog";
 export { BrainPageEditor } from "./BrainPageEditor";
@@ -101,6 +101,7 @@ export {
 export type { RuleReveal } from "./rule-reveal";
 // What marks the region the rules lay out in
 export { kBrainRulesAttribute, kBrainRulesRegionId } from "./rules-region";
+export { kOutsidePanelAttribute } from "./side-panel";
 export { TileValue } from "./TileValue";
 export type { TileBadge } from "./tile-badges";
 // Tile badges

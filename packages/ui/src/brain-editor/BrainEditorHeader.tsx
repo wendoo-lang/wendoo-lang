@@ -18,7 +18,7 @@ import {
   Save,
   Undo,
 } from "lucide-react";
-import { Fragment, type KeyboardEvent, type ReactNode, type Ref, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, type ReactNode, type Ref, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { staticAssetUrl } from "../asset-url";
 import { cn } from "../lib/utils";
@@ -36,8 +36,15 @@ import { EditorCloseButton } from "./BrainEditorTopRow";
 import { kHistoryStepAttribute } from "./history-shortcut";
 import { keyboardIsUnheld } from "./page-grid-selection";
 import { kPutAwayAttribute } from "./put-away";
+import { kEditorPopupAttribute } from "./rule-elements";
 import { kSidePanelRegionId, sidePanelToggleLabel } from "./side-panel";
 import { ZoomMenuRow, type ZoomMenuRowProps } from "./ZoomMenuRow";
+
+/** Id of the editor's accessible name. */
+export const kEditorTitleId = "brain-editor-title";
+
+/** Id of the editor's accessible description. */
+export const kEditorDescriptionId = "brain-editor-description";
 
 /** Attribute marking the field a name is edited in, valued empty. */
 const kNameFieldAttribute = "data-name-field";
@@ -80,6 +87,8 @@ export interface HeaderSidePanel {
 export interface BrainEditorHeaderProps {
   /** Whether the header is one slim row, rather than the full toolbar. */
   isSlim: boolean;
+  /** Whether the header reaches the edges of the editor, which gives it no padding there, on a ground of its own. */
+  isFlush?: boolean;
   /** The brain being edited, or undefined while none stands. */
   brainDef: BrainDef | undefined;
   /**
@@ -165,10 +174,12 @@ function MenuIcon({ children }: { children: ReactNode }) {
  * host's panels and the editor's menu. It is one row in both its shapes: a toolbar
  * of groups, which cuts the names where they are too long for it, or with `isSlim`
  * a row 40 px high, where the names are edited and the documentation is opened from
- * the menu. Render it inside a `Dialog`, which it names and describes.
+ * the menu. Render it inside a `Dialog`, whose content takes its name and description
+ * from {@link kEditorTitleId} and {@link kEditorDescriptionId}.
  */
 export function BrainEditorHeader({
   isSlim,
+  isFlush = false,
   brainDef,
   givenBrainName,
   pageDef,
@@ -224,6 +235,17 @@ export function BrainEditorHeader({
       if (keyboardIsUnheld()) menuButtonRef.current?.focus({ preventScroll: true });
     });
   };
+
+  // The header turning to its other shape renders the field anew, which has the keyboard still.
+  const drawnSlimRef = useRef(isSlim);
+  useLayoutEffect(() => {
+    if (drawnSlimRef.current === isSlim) return;
+    drawnSlimRef.current = isSlim;
+    const field = fieldRef.current;
+    if (field === null || !(keyboardIsUnheld() || document.activeElement === field)) return;
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(field.value.length, field.value.length);
+  }, [isSlim]);
 
   const saveName = () => {
     if (edited === undefined) return;
@@ -341,6 +363,7 @@ export function BrainEditorHeader({
         )}
       </DropdownMenuTrigger>
       <DropdownMenuContent
+        {...{ [kEditorPopupAttribute]: "" }}
         align={isSlim ? "start" : "center"}
         onCloseAutoFocus={onPageMenuCloseAutoFocus}
         className="bg-popover border-border text-popover-foreground max-h-[min(16rem,var(--radix-dropdown-menu-content-available-height))] max-w-(--radix-dropdown-menu-content-available-width) overflow-y-auto"
@@ -376,6 +399,7 @@ export function BrainEditorHeader({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
+        {...{ [kEditorPopupAttribute]: "" }}
         align="end"
         onCloseAutoFocus={(event) => {
           // A name being edited from the menu has the keyboard already.
@@ -573,16 +597,21 @@ export function BrainEditorHeader({
   return (
     <DialogHeader
       {...{ [kPutAwayAttribute]: "picker" }}
-      className={isSlim ? "space-y-0" : "border-b border-border pb-3"}
+      className={cn(
+        isSlim ? "space-y-0" : "border-b border-border",
+        isFlush ? cn("bg-card", isSlim ? "border-b border-border px-1 py-0.5" : "px-3 py-1.5") : !isSlim && "pb-3"
+      )}
     >
-      <DialogDescription className="sr-only">
+      <DialogDescription id={kEditorDescriptionId} className="sr-only">
         Edit brain pages, rules, and tiles. Use the toolbar to navigate pages, undo/redo, and manage the brain.
       </DialogDescription>
       {showsBrainName ? (
-        <DialogTitle>{row}</DialogTitle>
+        <DialogTitle id={kEditorTitleId}>{row}</DialogTitle>
       ) : (
         <>
-          <DialogTitle className="sr-only">{givenBrainName}</DialogTitle>
+          <DialogTitle id={kEditorTitleId} className="sr-only">
+            {givenBrainName}
+          </DialogTitle>
           <div className="text-lg font-semibold leading-none tracking-tight">{row}</div>
         </>
       )}

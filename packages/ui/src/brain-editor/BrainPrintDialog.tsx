@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useBrainEditorConfig } from "./BrainEditorContext";
 import { BrainPrintTextView } from "./BrainPrintTextView";
 import { BrainPrintView } from "./BrainPrintView";
+import { kEditorPopupAttribute } from "./rule-elements";
 
 type PrintMode = "visual" | "text";
 
@@ -17,10 +18,18 @@ interface BrainPrintDialogProps {
   brainDef: BrainDef;
   /** What the print is named, in place of the brain's own name. */
   name?: string | undefined;
+  /** Called as the dialog has closed, to give the keyboard a place in the editor. */
+  onReturnKeyboard: () => void;
 }
 
 /** Print preview dialog for a brain. Lets the user pick visual or text mode and triggers the browser print dialog. */
-export function BrainPrintDialog({ isOpen, onOpenChange, brainDef, name = brainDef.name() }: BrainPrintDialogProps) {
+export function BrainPrintDialog({
+  isOpen,
+  onOpenChange,
+  brainDef,
+  name = brainDef.name(),
+  onReturnKeyboard,
+}: BrainPrintDialogProps) {
   const [mode, setMode] = useState<PrintMode>("visual");
   const printRootRef = useRef<HTMLDivElement | null>(null);
   const { printTransport } = useBrainEditorConfig();
@@ -78,7 +87,14 @@ export function BrainPrintDialog({ isOpen, onOpenChange, brainDef, name = brainD
   return (
     <>
       <Dialog open={isOpen} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-md bg-popover border-2 border-border rounded-2xl">
+        <DialogContent
+          {...{ [kEditorPopupAttribute]: "" }}
+          className="max-w-md bg-popover border-2 border-border rounded-2xl"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            onReturnKeyboard();
+          }}
+        >
           <DialogHeader>
             <DialogTitle className="text-foreground">Print: {name}</DialogTitle>
             <DialogDescription className="text-muted-foreground">

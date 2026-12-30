@@ -11,14 +11,15 @@ const kLandmarkSelector = "main";
 /** Marks the brain editor's dialog content, the element {@link editorContentStands} counts. */
 export const kEditorContentAttribute = "data-brain-editor-content";
 
+/** Marks the same element while the editor stands in an area of the page, valued empty. */
+export const kEditorAreaAttribute = "data-brain-editor-area";
+
 /**
  * True when `doc` still stands a brain editor content.
  *
- * Radix swaps its dialog content between a modal and a non-modal
- * implementation, unmounting one focus scope while the editor stays open. The
- * replacement content is already standing when the unmounted scope runs its
- * focus pass, and an editor that really closed leaves none, so a close pass
- * reads this to tell the two apart.
+ * A focus scope runs its close pass on a delay, each time its effects are taken
+ * down, which React's strict mode does once with the content standing. A close
+ * pass reads this to tell that from an editor that closed.
  */
 export function editorContentStands(doc: Document): boolean {
   return doc.querySelector(`[${kEditorContentAttribute}]`) !== null;

@@ -290,7 +290,7 @@ near, plants sway where they stand, and no two bodies touch.
   wide screen with a narrower column of smaller text, and has neither the rule nor the sentence that leads to
   it. New Project and the links stand on one line, which may run past the column. The band and the start of the
   projects then fit in one screen of 667x375. The condition is the Tailwind variant `low` in `globals.css`
-- It drifts whatever `prefers-reduced-motion` says. A button in its corner pauses it, and the browser
+- It drifts slowly. A button in its corner pauses it, and the browser
   remembers that, in `localStorage`
 - It starts once the projects have loaded and been painted. Its loop sleeps while it is paused or scrolled out
   of view, and the browser gives a hidden page no frames. It is destroyed when the home screen goes
@@ -304,6 +304,7 @@ The `PhaserGame` component creates the Phaser game instance in a `useLayoutEffec
 - Call `scene.setTimeSpeed(speed)` when the time slider changes
 - Call `scene.setDesiredCount(archetype, count)` for population sliders
 - Call `scene.toggleDebugMode()` for debug visualization
+- Call `scene.setBrainEditorPlace(place)` as the brain editor opens, closes, or turns between standing over the world and a dialog. While it is open no creature or obstacle can be dragged, and a drag under way ends where it has got to
 - Poll `scene.getScoreSnapshot()` every 250ms with dedup logic
 
 Communication is unidirectional: React calls methods on the Playground scene. The scene never pushes state to React.
@@ -364,7 +365,7 @@ The brain editor UI (`@wendoo/ui`) is decoupled from app-specific data via a con
 - Canvas: as large as fits its place at 4 to 3, centered, dark blue background (#2d3561). It has one pixel for each pixel of the screen, up to 3072x2304, three to a world pixel; shown larger, it is stretched
 - `game/canvas-fit.ts` looks at the size of the place and at `devicePixelRatio` before each step of the game, and sizes the canvas anew when they change. The scale manager's size and the place of a pointer are in canvas pixels. The Playground camera zooms by the canvas width over the world width, and turns a pointer's place into one in the world
 - Ground (`game/ground.ts`): under everything else in the scene, over the background color, lie five lighter and three darker blobs at 13% and 15% opacity and 40 faint dots, 1 to 2.1px in radius. The blobs wander a few pixels a second about fixed places and slowly change shape. Those of one tint flow into each other where they meet and part again, as oil does on water, and none reaches the edge of the world. Each dot rides with the blobs around it. The ground takes no part in physics, dragging or vision
-- Every place in the ground is a sum of slow sines of the time it has moved for, with fixed numbers, so it is the same in every project and draws nothing from a random source. That time starts at zero with the scene, stops while the simulation is paused, and grows on each frame by the real time of the frame, at most 0.1 seconds, times the time scale. The ground drifts whatever `prefers-reduced-motion` says, since pausing the world stops it
+- Every place in the ground is a sum of slow sines of the time it has moved for, with fixed numbers, so it is the same in every project and draws nothing from a random source. That time starts at zero with the scene, stops while the simulation is paused, and grows on each frame by the real time of the frame, at most 0.1 seconds, times the time scale
 - One fragment shader on an object the size of the world draws the blobs, sharp at every size of the canvas. It adds up a field for each blob and fills where the sum passes a threshold. Without WebGL the ground has the dots alone
 - Physics: Matter.js with zero gravity (top-down 2D)
 - World bounds: 32px wall margin on all 4 sides (static boundary bodies)
@@ -623,10 +624,10 @@ A creature can make one of 17 sounds: happy, sad, angry, scared, surprise, bored
 - **Following the simulation**: a sound that ends, is cut off or loses its creature fades out within 8ms. While the simulation is paused, at 0x and while the page is hidden, all sounds are held and then go on from where they were.
 - **Place**: a sound comes from the side its creature is on when it starts, at most 0.4 of the way to one speaker.
 - **Many at once**: at most 8 sounds play. While they do, a further one is not heard. Equal sounds of one kind of creature that start within 50ms play as one, until the last of them ends. A limiter keeps the sum below clipping.
-- **Behind a brain editor**: the world runs on while an editor is open, and its sounds are heard as if from behind a wall. The mix of all sounds, those under way too, goes through a high shelf that takes 9dB off the tones above about 500Hz, and is turned down to 0.8. The change takes 200ms each way. A shelf rather than a low-pass filter, which would make sparkle, all high tones, inaudible. Holding and muting work as with the editor closed.
+- **Behind a brain editor**: the world runs on while an editor is open. Over the world, which stays in sight, its sounds are at their full level. Behind an editor that is a dialog they are heard as if from behind a wall: the mix of all sounds, those under way too, goes through a high shelf that takes 9dB off the tones above about 500Hz, and is turned down to 0.8. The change takes 200ms each way. A shelf rather than a low-pass filter, which would make sparkle, all high tones, inaudible. Holding and muting work as with the editor closed.
 - **Silence**: with the sounds muted, what plays fades out within 80ms and no new sound is played.
 - **Leave to play**: audio tries to start as the game does. A browser may refuse it until the person clicks or presses a key on the page, or stop it later, as for a phone call; each click and key press asks again. Audio that is not running after 1 second counts as blocked. Sounds that start before it runs are missed, not played later. Where a browser has no audio, the app is silent and never counts as blocked.
-- **Being told of a block**: the page's speakers alone know whether they are blocked (`Speakers.block`). `StartGame` hands them to the store, which the dashboard subscribes to. The first sound missed in each blocked spell, unless the sounds are muted, makes the speaker button glow once; with reduced motion it does not.
+- **Being told of a block**: the page's speakers alone know whether they are blocked (`Speakers.block`). `StartGame` hands them to the store, which the dashboard subscribes to. The first sound missed in each blocked spell, unless the sounds are muted, makes the speaker button glow once.
 - **Output**: `game/sound-output.ts` holds the page's audio context, one for each game, and closes it with the game. The context is made with the game. Phaser's own sound manager is off: it resumes a suspended context on every step, which a held world must not do, and has no limiter. The live world of the home screen and the headless runs have no sound output.
 
 ### Scoring
@@ -930,10 +931,12 @@ Full-height flex container with dark background:
 |                                               |            |
 +----------------------------------------------+------------+
 
-[BrainEditorDialog -- modal overlay at root level]
+[BrainEditorDialog -- over the canvas, or a modal dialog in a small window]
 [DocsSidebar -- fixed overlay on right side]
 [Toaster -- notification popups]
 ```
+
+The brain editor covers the canvas and leaves the sidebar in use, in a window at least 48rem (768px) wide and 560px high. In any other it is a modal dialog. A window that is resized from one to the other turns the open editor, which keeps its page, its picker, the conversation and what is being typed. The canvas neither moves nor changes size as the editor opens or closes. What the editor covers is `inert`.
 
 On mobile (below md breakpoint): Sidebar is a fixed right-side panel (z-50) with slide animation. Toggle button overlays the game canvas. Backdrop overlay (z-40) closes sidebar on tap.
 
@@ -943,7 +946,7 @@ Top to bottom:
 
 1. **Toolbar**: the profile chip at the left, About and Documentation at the right. It stays while the rest scrolls
 2. **Playback**, in one row: round play/pause button, labeled with what pressing it does; the Time Scale slider, 0-2x (0.1 steps), with its value; and the speaker button. The speaker is on while the sounds are neither muted nor blocked by the browser, and is drawn and named differently on and off. A press that finds it off turns the sounds on, even when the press itself lifts the block before its click. A block is never kept as a choice
-3. **Edit Brains**: opens the brain editor on the archetype it last showed in this project, kept while the app runs, and on the herbivore where it has shown none. It has a mark with the number of problems in all brains together. An alert stands under it when the brains could not be loaded, since it is unavailable then
+3. **Edit Brains**: opens the brain editor on the archetype it last showed in this project, kept while the app runs, and on the herbivore where it has shown none. It has a mark with the number of problems in all brains together. An alert stands under it when the brains could not be loaded, since it is unavailable then. While the editor stands over the world, the tabs World and Assistant take its place and size, and nothing around them moves. World shows Liveliness and Populations, Assistant the conversation about the open brain, in the height that is left. The arrow keys move between the tabs, and Enter or Space shows one. A dot on Assistant says that it is working or has answered while World is shown. See `docs/specs/live-brain-editor.md`, "The panel tabs"
 4. **Liveliness**: its name, the ecosystem score as a large figure, the chart of the populations, elapsed time (M:SS) and total death count. Its name is the control that folds it down to the name and the score. The history goes on while it is folded
 5. **Populations**: for each archetype its tile art and one bar, on a scale by square root from 0 to 100. The flag marks how many are wanted and carries the number; it is the slider, dragged, or moved by keys one at a time, by ten with Page Up and Page Down, and to the ends with Home and End. The bar is solid up to the number alive, outlined from there to the flag, and dimmer past it. A press elsewhere on the bar brings the flag there. A touch does so as it is lifted or once it has gone 8px along the bar, so that the panel can be scrolled from it. The number wanted is saved after 200ms without a change
 6. **Dev Panel**, folding: the Debug Draw switch, and the VS Code bridge with its build issues where the host and the settings show it. It stands at the bottom of the panel and opens upward, up to half of the panel's height; what it holds then scrolls
@@ -959,7 +962,7 @@ The panel is 20rem wide from `lg` up and 18rem between `md` and `lg`; as a slide
 
 ### Brain Editor Dialog
 
-Opens as a modal overlay from Edit Brains. Uses `BrainEditorDialog` from `@wendoo/ui`, configured via `BrainEditorConfig`. The editor displays the full brain program as pages of rules, each rule having When-side (sensors/conditions) and Do-side (actuators/actions) tiles. Users choose tiles from the picker docked at the bottom of the rules (`docs/specs/dial-picker.md`), set parameters, and see each edit at work in the simulation as they make it. The editor closes with a single Close control and asks nothing.
+Opens from Edit Brains, over the world or as a dialog (see App Layout), and gives the keyboard back to it as it closes. Over the world the ground between the rules is see-through. The zoom starts at 70%, or at 100% under a coarse pointer, is one for all archetypes, and is kept while the app runs. Uses `BrainEditorDialog` from `@wendoo/ui`, configured via `BrainEditorConfig`. The editor displays the full brain program as pages of rules, each rule having When-side (sensors/conditions) and Do-side (actuators/actions) tiles. Users choose tiles from the picker docked at the bottom of the rules (`docs/specs/dial-picker.md`), set parameters, and see each edit at work in the simulation as they make it. The editor closes with a single Close control and asks nothing.
 
 Its top row has a tab for each archetype, with tile art and name. Changing tab sends a waiting edit live and stops the assistant, whose edits stay; the assistant's panel stays open or closed and shows the conversation about the other brain. A brain with problems has a mark with their number beside its tab, which opens the list of them. The archetype's name stands for its brain's: in the assistant's panel, a saved file and a print. The brain's own name is not shown. The rules are in `docs/specs/live-brain-editor.md`, "Creature tabs".
 
@@ -970,6 +973,8 @@ Each archetype's undo history lasts until the project closes, and the menu has U
 App.tsx polls `scene.getScoreSnapshot()` every 250ms. Uses smart dedup: only triggers React re-render if a value the dashboard shows differs from the previous snapshot: the alive counts, the deaths, the elapsed time in whole seconds, and the ecosystem score.
 
 ### Theme
+
+Motion is the same whatever the system's reduced-motion setting, and so is what shows through see-through grounds whatever its transparency setting.
 
 OKLch color space tokens for light/dark modes. Key tokens: background, foreground, primary, secondary, muted, accent, destructive, border, ring. Interface text is set in Lexend, which the app ships in `public/assets/fonts/lexend` with its license, with the system font behind it; `globals.css` sets it as `--font-sans`. Tile labels and other monospaced text are set in Roboto Mono, which `packages/ui` ships in `src/assets/fonts/roboto-mono` with its license, with system monospace fallbacks. Border radius: 0.5rem.
 
@@ -1215,6 +1220,7 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 - Time slider (0-2x) correctly speeds up/slows down simulation
 - Population sliders change desired counts; missing actors spawn at once, and a surplus goes down as actors die
 - Population counts persist across page reloads
+- In a window with room the editor stands over the world, which runs on in sight, and the sidebar stays in use
 - Edit Brains opens the brain editor on the archetype last shown, and the tabs turn it to the others
 - Brain changes in editor are applied to all actors of that archetype immediately
 - Brain changes persist to the project

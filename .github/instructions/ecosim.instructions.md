@@ -182,6 +182,13 @@ const target = getRuleTarget(ctx);
   button it was opened from. A project is created, imported, opened and deleted on the home screen alone
 - Creature tabs: `components/CreatureTabs.tsx` is the editor's `topRow`. The brain has no name of its own to the person:
   pass the creature's (`ARCHETYPE_LABELS`) wherever the editor or the assistant's panel takes one
+- Where the brain editor stands: `hooks/use-editor-place.ts` decides by the window whether it stands over the world
+  or is a dialog, and `ProjectView.tsx` hands `BrainEditorDialog` the `<main>` as its `area` for the first
+  (`ui.instructions.md`, "In an area of the page"). Tell the scene by `setBrainEditorPlace`: it muffles the
+  sounds behind a dialog alone, and lets nothing be dragged while an editor is open, since Phaser hears presses anywhere in
+  the page. The editor's zoom and the turns the person has seen are held in `App.tsx`, above both views
+- Panel tabs: `components/dashboard/PanelTabs.tsx` holds World and Assistant, which take the box of Edit Brains.
+  `useAssistantNews` gives the dot. One `AssistantSidePanel` stands at a time, in the tab or in the dialog
 - Dashboard: `components/Sidebar.tsx` reads the store and holds what is folded; the sections are in
   `components/dashboard/` and keep no state, so `dashboard.spec.ts` calls them as functions. What a press has to
   remember is a ref the sidebar hands them. The populations' scale is in `population-scale.ts`. The chart draws
@@ -206,7 +213,8 @@ const target = getRuleTarget(ctx);
   `createAssistant`, and where the panel stands, by `brainKeyOf`. `AssistantSidePanel` mounts its
   `AssistantPanel`, and `SettingsDialog` its `AssistantSettings`, a row whose button opens the
   providers dialog over Settings; changes made there take effect at once and do not wait for Save.
-  The side panel stands only in an open brain editor, so it gives a `signOutHindrance`.
+  The panel stands only while a brain editor is open, so it gives a `signOutHindrance`. `ProjectView.tsx` hands
+  the workspaces the open brain (`setEditedBrain`), whether or not the panel is mounted.
   Each provider's entry is imported dynamically inside its `load`, so the vendor SDK is a chunk of
   its own; import nothing from `@wendoo/assistant-providers/anthropic`, `/openai`,
   `/hugging-face` or `/local` statically. A
@@ -384,7 +392,7 @@ a cancel or a failure, except `assistant.provider.fail`, `assistant.turn.fail` a
 | `brain.edit` | ecosim | the brain editor shows a creature's brain, by Edit Brains or a tab, once for each creature and opening | `archetype` |
 | `brain.submit` | ecosim | the first edit made since the editor opened on a creature's brain is stored in the project, once for each creature and opening; going to another tab and back is the same opening | `archetype` |
 | `brain.edits` | ui | a burst of edits in the open brain editor ends: 60 seconds pass with no counted change, the page is hidden, or the editor closes; a burst counting nothing emits nothing | `userEdits` (history entries the user added, a batch once), `toolEdits` (entries the assistant's tool calls added), `undos` (entries either took back); redos, clears, and the editor's own changes count nothing |
-| `assistant.open` | ecosim | the person opens the assistant panel in the brain editor | -- |
+| `assistant.open` | ecosim | the person opens the assistant panel, by its tab or in the brain editor | -- |
 | `assistant.provider.select` | assistant-panel | another provider comes into use by what the person did in this tab: choosing it, setting it up, or signing in; a reload, another tab's choice, and a choice a change of person brings back send nothing | `provider`: its id |
 | `assistant.provider.fail` | assistant-panel | access given in the assistant is not taken, looking for the models of a server included, or a sign-in begun there fails; one the person leaves or cancels, and a key or an address without the form of one, send nothing | `provider`; `code`: the `AccessFailure`, the panel's `AccessProblem` or `sign-in-failed` |
 | `assistant.send` | assistant-panel | a request the person sent, or asked again, goes to the provider, once per request; one held for a sign-in counts when it is sent, and one taken back does not | `provider`: the id of the one in use |

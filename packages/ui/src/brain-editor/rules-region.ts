@@ -4,6 +4,9 @@
  */
 export const kBrainRulesAttribute = "data-brain-rules";
 
+/** Attribute the rules' region carries where the page behind the editor shows through it, valued empty. See "See-through grounds" in `ui.css`. */
+export const kSeeThroughAttribute = "data-see-through";
+
 /** Id of the rules' region. A host's tabs that choose the brain to edit name it as what they control. */
 export const kBrainRulesRegionId = "brain-editor-rules";
 

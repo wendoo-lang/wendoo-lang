@@ -11,11 +11,7 @@ export const noteControlClasses =
 /** Animation offsets of the presence mark's dots, in the order they are drawn. */
 const presenceDotDelays = ["0ms", "160ms", "320ms"] as const;
 
-/**
- * The three dots that say the assistant is at work. They move until the person
- * asks for reduced motion, when they stand still and dimmed. Assistive
- * technology is not told of them.
- */
+/** The three moving dots that say the assistant is at work. Assistive technology is not told of them. */
 export function PresenceDots() {
   return (
     <span className="flex items-center gap-1" aria-hidden="true">
@@ -23,7 +19,7 @@ export function PresenceDots() {
         <span
           key={delay}
           style={{ animationDelay: delay }}
-          className="h-1.5 w-1.5 animate-pulse rounded-full bg-muted-foreground motion-reduce:animate-none motion-reduce:opacity-50"
+          className="h-1.5 w-1.5 animate-pulse rounded-full bg-muted-foreground"
         />
       ))}
     </span>

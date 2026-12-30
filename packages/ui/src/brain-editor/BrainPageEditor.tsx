@@ -22,8 +22,8 @@ import { BrainRuleEditor, kAddButtonClasses } from "./BrainRuleEditor";
 import type { ScrollPlace } from "./brain-editing-state";
 import { endEditMark, showEditMarks } from "./edit-mark-display";
 import { type EditMarks, editMarkHolds } from "./edit-marks";
+import { keyboardPlace } from "./editor-keyboard";
 import { kOfferingLayer, kRuleContentLayer } from "./editor-layers";
-import { kEditorContentAttribute } from "./editor-return-focus";
 import { type FlattenedRule, flattenRules } from "./flatten-rules";
 import { kHistoryStepAttribute } from "./history-shortcut";
 import { useKeyboardUse } from "./hooks/useKeyboardUse";
@@ -223,10 +223,26 @@ export function BrainPageEditor({
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const openingScrollRef = useRef(openingScroll);
+  /** The zoom the place scrolled to was last told at. */
+  const zoomRef = useRef(zoom);
   useLayoutEffect(() => {
     const { current: place } = openingScrollRef;
-    if (place !== undefined) containerRef.current?.scrollTo({ ...place, behavior: "instant" });
+    const { current: atZoom } = zoomRef;
+    if (place !== undefined)
+      containerRef.current?.scrollTo({ left: place.left * atZoom, top: place.top * atZoom, behavior: "instant" });
   }, []);
+  const noteScroll = () => {
+    const scroller = containerRef.current;
+    if (scroller !== null) onScroll?.({ left: scroller.scrollLeft / zoom, top: scroller.scrollTop / zoom });
+  };
+  // The same distance on the screen is another of the rules at another zoom.
+  const noteScrollRef = useRef(noteScroll);
+  noteScrollRef.current = noteScroll;
+  useEffect(() => {
+    if (zoomRef.current === zoom) return;
+    zoomRef.current = zoom;
+    noteScrollRef.current();
+  }, [zoom]);
   // The rules, and the picker or the rule bar docked over them.
   const frameRef = useRef<HTMLDivElement | null>(null);
   useKeyboardUse(frameRef);
@@ -359,13 +375,16 @@ export function BrainPageEditor({
   // rule's handle -- as soon as that selection has a cell to rest on, and one
   // time only. The page is rendered afresh for every page the editor moves to,
   // so the landing takes the keyboard from the control that moved here. A page
-  // shown or rebuilt while the keyboard rests in the side region or in the row
-  // above the header leaves it there.
+  // shown or rebuilt while the keyboard rests in the side region, in the row above
+  // the header, or in the page around the editor leaves it there.
   const hasLandedRef = useRef(false);
   useEffect(() => {
     if (hasLandedRef.current || cursor === undefined) return;
     hasLandedRef.current =
-      keyboardIsInSidePanel() || keyboardIsInTopRow() || focusCellRef.current(cursor.cell, "keep-scroll");
+      keyboardIsInSidePanel() ||
+      keyboardIsInTopRow() ||
+      keyboardPlace() === "outside" ||
+      focusCellRef.current(cursor.cell, "keep-scroll");
   }, [cursor]);
 
   // A press landing anywhere in the rules is the rules taking the keyboard,
@@ -722,8 +741,8 @@ export function BrainPageEditor({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || !(event.target instanceof Element)) return;
       if (event.target.closest(`[${kEditorPopupAttribute}]`) !== null) return;
-      const isInEditor = event.target.closest(`[${kEditorContentAttribute}]`) !== null;
-      if (isInEditor || keyboardIsUnheld()) putBackRef.current();
+      const place = keyboardPlace();
+      if (place === "editor" || place === "nothing") putBackRef.current();
     };
     document.addEventListener("click", handleClick, true);
     document.addEventListener("keydown", handleKeyDown);
@@ -826,9 +845,7 @@ export function BrainPageEditor({
             style={{ scrollPaddingBottom: dockHeight }}
             role="list"
             aria-label="Brain rules"
-            onScroll={({ currentTarget: { scrollLeft, scrollTop } }) =>
-              onScroll?.({ left: scrollLeft, top: scrollTop })
-            }
+            onScroll={noteScroll}
             onPointerDownCapture={endReveal}
             onKeyDownCapture={endReveal}
             onPointerDown={handleGridPointerDown}

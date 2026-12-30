@@ -40,15 +40,17 @@ export function EditorCloseButton({ isSlim, onClose }: EditorCloseButtonProps) {
   );
 }
 
-/** Takes the row over the dialog's padding to its edges, which each window gives another. */
-const kBleedClasses: Record<EditorWindow, string> = {
+/** Takes the row over the dialog's padding to its edges, which each window gives another and an area none. */
+const kBleedClasses: Record<EditorWindow | "area", string> = {
+  area: "",
   roomy: "-mx-4 -mt-4",
   narrow: "-mx-2 -mt-2",
   low: "-mx-1 -mt-1",
 };
 
 export interface BrainEditorTopRowProps {
-  window: EditorWindow;
+  /** The window that holds the editor's dialog, or `area` for an editor in an area of the page. */
+  window: EditorWindow | "area";
   /** Whether the row is 40 px high, as the slim header is, rather than 48. */
   isSlim: boolean;
   /** Closes the editor, where the close button stands in this row. */
@@ -58,7 +60,7 @@ export interface BrainEditorTopRowProps {
 }
 
 /**
- * The row above the editor's header, across the whole width of the dialog, on the
+ * The row above the editor's header, across the whole width of the editor, on the
  * app's darkest ground. It gives its content its full height and the width the
  * close button leaves.
  */

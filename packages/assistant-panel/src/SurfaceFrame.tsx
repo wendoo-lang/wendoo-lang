@@ -16,7 +16,8 @@ export interface SurfaceFrameProps {
  * The desk the assistant's region stands on, headed by the entity it is about. It
  * can hold the keyboard itself, and is the size container `assistant`. While it is
  * less than 240 px high and a text field in it holds the keyboard, it stands no
- * header.
+ * header. In a narrow one the name keeps its room, and what stands beside it gives
+ * way.
  */
 export function SurfaceFrame({ name, controls, children, ref }: SurfaceFrameProps) {
   return (
@@ -28,9 +29,12 @@ export function SurfaceFrame({ name, controls, children, ref }: SurfaceFrameProp
     >
       <header
         {...{ [kPutAwayAttribute]: "typing" }}
-        className="flex min-h-12 shrink-0 items-center gap-2 border-b border-border px-3 py-2 [@container_assistant_(height<240px)]:group-has-[textarea:focus]/assistant:hidden"
+        className="flex min-h-12 shrink-0 items-center gap-2 border-b border-border px-3 py-2 [@container_assistant_(width<18rem)]:gap-1 [@container_assistant_(width<18rem)]:px-2 [@container_assistant_(height<240px)]:group-has-[textarea:focus]/assistant:hidden"
       >
-        <span data-assistant-entity className="grow truncate text-sm font-semibold text-card-foreground">
+        <span
+          data-assistant-entity
+          className="max-w-1/2 shrink-0 grow truncate text-sm font-semibold text-card-foreground"
+        >
           {name}
         </span>
         {controls}
@@ -52,7 +56,7 @@ export function HeaderButton({
       type="button"
       aria-label={label}
       title={label}
-      className="flex shrink-0 items-center justify-center rounded-md border border-border p-1.5 text-muted-foreground text-xs hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:text-muted-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+      className="flex shrink-0 items-center justify-center rounded-md border border-border p-1.5 text-muted-foreground text-xs [@container_assistant_(width<18rem)]:p-1 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:text-muted-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11"
     >
       {children}
     </button>

@@ -50,7 +50,7 @@ export function SoundButton({ soundsMuted, soundBlock, wasSoundOnRef, onMuteSoun
       onPointerDown={startPress}
       onKeyDown={startKeyPress}
       onClick={press}
-      className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-foreground transition-colors hover:bg-panel data-[state=off]:text-muted-foreground motion-safe:data-nudged:animate-nudge"
+      className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-foreground transition-colors hover:bg-panel data-[state=off]:text-muted-foreground data-nudged:animate-nudge"
     >
       <Icon className="size-5" aria-hidden="true" />
     </button>

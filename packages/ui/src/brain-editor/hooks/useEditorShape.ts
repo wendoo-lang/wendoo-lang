@@ -1,10 +1,11 @@
 import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 
 /**
- * How the window holds the brain editor. In a `roomy` one the editor is a dialog
- * with a margin around it. In a `narrow` one, below the `sm` breakpoint, and in a
- * `low` one, a phone held sideways above all, it fills the window. A window both
- * narrow and low is `low`. The soft keyboard changes none of this.
+ * How the window holds the brain editor, or the area a host gives it in place of
+ * the window. In a `roomy` window the editor is a dialog with a margin around it.
+ * In a `narrow` one, below the `sm` breakpoint, and in a `low` one, a phone held
+ * sideways above all, it fills the window. One both narrow and low is `low`. The
+ * soft keyboard changes none of this.
  */
 export type EditorWindow = "roomy" | "narrow" | "low";
 
@@ -86,16 +87,53 @@ function readSidePanelPlace(): SidePanelPlace {
   return window.matchMedia(kBelowQuery).matches ? "below" : "in-rules-place";
 }
 
+/** A size in CSS pixels. */
+interface AreaSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** What an area of `size` is to the editor, by the limits a window has. */
+export function areaWindow({ width, height }: AreaSize): EditorWindow {
+  if (height < 560) return "low";
+  return width < 640 ? "narrow" : "roomy";
+}
+
+/** Where an open side panel stands in an area of `size`, by the limits a window has. */
+export function areaSidePanelPlace({ width, height }: AreaSize): SidePanelPlace {
+  if (width >= 1024) return "beside";
+  return width >= 640 && height >= 880 ? "below" : "in-rules-place";
+}
+
 /**
- * The shape for the window and for the width of `dialog`, the editor's dialog
- * content, or null while none stands. Neither depends on the shape: `dialog`
- * takes its width from the window and the documentation panel alone. `toolbar` says
+ * The shape for `area`, the element the editor stands in, or for the window where
+ * that is null, and for the width of `dialog`, the editor's dialog
+ * content, or null while none stands. None depends on the shape: `dialog` takes its
+ * width from the area or the window, and the documentation panel, alone. `toolbar` says
  * what the full toolbar would hold.
  */
-export function useEditorShape(dialog: HTMLElement | null, toolbar: ToolbarContent): EditorShape {
-  const window = useSyncExternalStore<EditorWindow>(subscribe, readWindow, () => "roomy");
+export function useEditorShape(
+  dialog: HTMLElement | null,
+  area: HTMLElement | null,
+  toolbar: ToolbarContent
+): EditorShape {
+  const browserWindow = useSyncExternalStore<EditorWindow>(subscribe, readWindow, () => "roomy");
   const pointer = useSyncExternalStore(subscribe, readPointer, () => "fine" as const);
-  const sidePanelPlace = useSyncExternalStore<SidePanelPlace>(subscribe, readSidePanelPlace, () => "beside");
+  const windowPanelPlace = useSyncExternalStore<SidePanelPlace>(subscribe, readSidePanelPlace, () => "beside");
+  const [areaAsWindow, setAreaAsWindow] = useState<EditorWindow>("roomy");
+  const [areaPanelPlace, setAreaPanelPlace] = useState<SidePanelPlace>("beside");
+  useLayoutEffect(() => {
+    if (area === null) return;
+    const measure = () => {
+      const size = { width: area.offsetWidth, height: area.offsetHeight };
+      setAreaAsWindow(areaWindow(size));
+      setAreaPanelPlace(areaSidePanelPlace(size));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [area]);
   const [width, setWidth] = useState(Number.POSITIVE_INFINITY);
   useLayoutEffect(() => {
     if (dialog === null) return;
@@ -105,5 +143,7 @@ export function useEditorShape(dialog: HTMLElement | null, toolbar: ToolbarConte
     observer.observe(dialog);
     return () => observer.disconnect();
   }, [dialog]);
+  const window = area === null ? browserWindow : areaAsWindow;
+  const sidePanelPlace = area === null ? windowPanelPlace : areaPanelPlace;
   return { window, isSlim: window !== "roomy" || width < fullToolbarWidth(pointer, toolbar), sidePanelPlace };
 }

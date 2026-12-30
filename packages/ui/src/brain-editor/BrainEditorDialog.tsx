@@ -38,10 +38,17 @@ import { downloadTextFile, pickFile } from "../lib/file-transfer";
 import { cn } from "../lib/utils";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
+import { DialogSurface } from "../ui/dialog-surface";
 import { Slider } from "../ui/slider";
 import { ArmedTargetProvider, type ArmedTileTarget, useArmedTargetState } from "./ArmedTargetContext";
 import { useBrainEditorConfig } from "./BrainEditorContext";
-import { BrainEditorHeader, type BrainMenuAction, nameFieldHoldsKeyboard } from "./BrainEditorHeader";
+import {
+  BrainEditorHeader,
+  type BrainMenuAction,
+  kEditorDescriptionId,
+  kEditorTitleId,
+  nameFieldHoldsKeyboard,
+} from "./BrainEditorHeader";
 import { BrainEditorSidePanel } from "./BrainEditorSidePanel";
 import { BrainEditorTopRow } from "./BrainEditorTopRow";
 import { BrainPageEditor } from "./BrainPageEditor";
@@ -55,13 +62,17 @@ import {
 } from "./brain-clipboard";
 import { BrainEditingState } from "./brain-editing-state";
 import { hasDiscardableEdits } from "./discard-guard";
-import { type EditedBrainPlace, EditedBrainProvider } from "./EditedBrainContext";
+import { type EditedBrain, type EditedBrainPlace, EditedBrainProvider } from "./EditedBrainContext";
 import { addEditMarks, type EditMarks, watchEditMarks } from "./edit-marks";
 import { createEditTelemetryBatcher } from "./edit-telemetry";
-import { kDialogChromeLayer } from "./editor-layers";
+import { useAreaPlace } from "./editor-area";
+import { decideEditorEscape } from "./editor-escape";
+import { keyboardPlace, useKeyboardKept } from "./editor-keyboard";
+import { kAreaLayer, kDialogChromeLayer } from "./editor-layers";
 import { deriveEditorMode, type EditorMode } from "./editor-mode";
 import {
   editorContentStands,
+  kEditorAreaAttribute,
   kEditorContentAttribute,
   returnFocusChain,
   returnFocusTarget,
@@ -99,6 +110,17 @@ const kRoomyDialogClasses =
 const kFillingDialogClasses =
   "left-0 top-(--viewport-pan,0px) translate-x-0 translate-y-0 h-[calc(100dvh-var(--keyboard-inset,0px)-var(--viewport-pan,0px))] max-w-[calc(100%-var(--docs-panel-inset,0%))] p-2 gap-2 border-2 border-border rounded-none sm:rounded-none";
 
+/** The editor in an area of the page, which {@link useAreaPlace} gives its place. */
+const kAreaClasses = `fixed ${kAreaLayer} outline-none`;
+
+/** The zoom of the rules as a host keeps it, 1 being their own size. */
+export interface KeptZoom {
+  /** Between 0.5 and 3. */
+  readonly value: number;
+  /** Called with the zoom the person chose, for the host to give back as `value`. */
+  readonly onChange: (zoom: number) => void;
+}
+
 /** What every host of {@link BrainEditorDialog} passes, whichever kind of session it stands. */
 interface BrainEditorDialogCommonProps {
   /**
@@ -132,6 +154,36 @@ interface BrainEditorDialogCommonProps {
    * The brain itself keeps its name.
    */
   givenBrainName?: string | undefined;
+  /**
+   * The element of the page the editor covers, in place of a dialog over the
+   * window. The editor takes its shape from it, is not modal there, and leaves the
+   * rest of the page in use. Make what it covers inert yourself. Giving or taking
+   * the element away while the editor stands open turns it from one into the other,
+   * with everything in it kept. Null and undefined are a dialog.
+   */
+  area?: HTMLElement | null | undefined;
+  /**
+   * True to let what `area` holds show through between the rules, and faintly
+   * through them. A dialog keeps solid grounds.
+   */
+  isSeeThrough?: boolean | undefined;
+  /**
+   * The zoom, where the host keeps it: it is the one the editor opens at, and one
+   * for every brain. Without it the editor keeps one of its own for as long as it is mounted.
+   */
+  zoom?: KeptZoom | undefined;
+  /**
+   * Called with the brain being edited as the editor opens, with another object as
+   * it shows another brain, and with undefined as it closes. Give it to an
+   * `EditedBrainProvider` around a panel of the host's own outside the editor.
+   */
+  onEditedBrain?: ((editedBrain: EditedBrain | undefined) => void) | undefined;
+  /**
+   * Asked as the editor has closed for the element that takes the keyboard. With
+   * none, or nothing of the kind in the document, it goes to what held it as the
+   * editor opened.
+   */
+  returnFocusTo?: (() => HTMLElement | null | undefined) | undefined;
 }
 
 /**
@@ -200,25 +252,33 @@ export type ContinuousBrainEditorDialogProps = BrainEditorDialogCommonProps & {
  * to the host as it is made and closes from a single control without asking.
  */
 export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrainEditorDialogProps) {
-  const { isOpen, onOpenChange, srcBrainDef, onChange, topRow, givenBrainName } = props;
+  const { isOpen, onOpenChange, srcBrainDef, onChange, topRow, givenBrainName, onEditedBrain, returnFocusTo } = props;
+  const area = props.area ?? null;
+  const isInArea = area !== null;
+  const isSeeThrough = isInArea && props.isSeeThrough === true;
   const onSubmit = props.continuous === true ? undefined : props.onSubmit;
   const keptState = props.continuous === true ? props.editingState : undefined;
   const chrome = brainEditorChrome(props);
   const [content, setContent] = useState<HTMLElement | null>(null);
-  const shape = useEditorShape(content, {
+  const shape = useEditorShape(content, area, {
     withoutBrainName: givenBrainName !== undefined,
     withCloseButton: chrome.closeButtonPlace === "header",
   });
   const { isSlim } = shape;
+  useAreaPlace(content, area);
   const { getDefaultBrain, docsIntegration, sidePanel, brainServices, tileCatalogs, projectNamespace, telemetry } =
     useBrainEditorConfig();
   const isDocsOpen = docsIntegration?.isOpen ?? false;
   const toggleDocs = docsIntegration?.toggle;
   const closeDocs = docsIntegration?.close;
+  // An open documentation panel and the page around an area are both in use beside the editor.
+  const isModal = !isInArea && !isDocsOpen;
+  const hold = useMemo(() => ({ isModal, hasBackdrop: !isInArea, keepsTab: !isInArea }), [isModal, isInArea]);
+  useKeyboardKept(isModal ? null : content);
   const { isShown: isSidePanelShown, noteShown: noteSidePanelShown } = useShownSidePanel(
     isOpen,
     { isOpen: sidePanel?.isOpen ?? false, isOpenByDefault: sidePanel?.isOpenByDefault ?? false },
-    shape.sidePanelPlace
+    sidePanel && shape.sidePanelPlace
   );
   /** Shows or hides the side panel for the person. */
   const showSidePanel = (isShown: boolean, isByTouch: boolean) => {
@@ -311,7 +371,9 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
   useEffect(() => reportModeRef.current?.(isOpen ? editorMode : undefined), [isOpen, editorMode]);
   useEffect(() => () => reportModeRef.current?.(undefined), []);
   const [hasBrainClipboard, setHasBrainClipboard] = useState(hasBrainInClipboard);
-  const [zoom, setZoom] = useState(1);
+  const [ownZoom, setOwnZoom] = useState(1);
+  const zoom = props.zoom?.value ?? ownZoom;
+  const setZoom = props.zoom?.onChange ?? setOwnZoom;
   const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
   const [openingDepth, setOpeningDepth] = useState(0);
   const [isConfirmingDiscard, setIsConfirmingDiscard] = useState(false);
@@ -437,8 +499,15 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
     [brainDef, commandHistory, reveal, takeKeyboard]
   );
 
+  // Told in a layout pass, so that a panel of the host's shows the same brain as the rules in the next paint.
+  const toldBrain = isOpen ? editedBrain : undefined;
+  const onEditedBrainRef = useRef(onEditedBrain);
+  onEditedBrainRef.current = onEditedBrain;
+  useLayoutEffect(() => onEditedBrainRef.current?.(toldBrain), [toldBrain]);
+  useLayoutEffect(() => () => onEditedBrainRef.current?.(undefined), []);
+
   const rulesRegion = (
-    <LatchedBrainRulesRegion shownPage={shownPage} isAway={rulesAreAway}>
+    <LatchedBrainRulesRegion shownPage={shownPage} isAway={rulesAreAway} isFlush={isInArea} isSeeThrough={isSeeThrough}>
       {state === undefined || shownPage === undefined || currentPageDef === undefined ? null : (
         <ArmedTargetProvider value={armedTargetController}>
           <MarkedRuleProvider value={markedRule}>
@@ -626,6 +695,27 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
     if (isLost && !takePageGridKeyboard(document)) content?.focus({ preventScroll: true });
   }, [rulesAreAway, isSidePanelShown, content]);
 
+  // The keyboard comes to an editor that turns modal, and to one whose documentation
+  // closes with it.
+  const wasModalRef = useRef(isModal);
+  useEffect(() => {
+    const turnedModal = isModal && !wasModalRef.current;
+    wasModalRef.current = isModal;
+    if (!turnedModal || content === null) return;
+    const place = keyboardPlace();
+    if (place !== "editor" && place !== "popup" && !takePageGridKeyboard(document)) {
+      content.focus({ preventScroll: true });
+    }
+  }, [isModal, content]);
+  const docsWereOpenRef = useRef(isDocsOpen);
+  useEffect(() => {
+    const haveClosed = docsWereOpenRef.current && !isDocsOpen;
+    docsWereOpenRef.current = isDocsOpen;
+    if (haveClosed && content !== null && keyboardIsUnheld() && !takePageGridKeyboard(document)) {
+      content.focus({ preventScroll: true });
+    }
+  }, [isDocsOpen, content]);
+
   // A structural change that deletes the armed rule invalidates the target's
   // closures; disarm when the armed rule leaves the document.
   useEffect(() => {
@@ -803,85 +893,73 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
 
   return (
     <>
-      {/* When the docs sidebar is open the dialog switches to non-modal so
-          focus can reach the sidebar. Radix skips its overlay in non-modal
-          mode, so we render a standalone backdrop to keep the dimming. */}
-      {isOpen && isDocsOpen && <div className={`fixed inset-0 ${kDialogChromeLayer} bg-black/80`} aria-hidden="true" />}
-      <Dialog open={isOpen} onOpenChange={onOpenChange} modal={!isDocsOpen}>
-        <DialogContent
-          {...{ [kEditorContentAttribute]: "" }}
+      <Dialog open={isOpen} onOpenChange={onOpenChange} modal={isModal}>
+        <DialogSurface
+          {...{ [kEditorContentAttribute]: "", ...(isInArea && { [kEditorAreaAttribute]: "" }) }}
           ref={setContent}
+          isOpen={isOpen}
+          hold={hold}
+          isBare={isInArea}
+          aria-labelledby={kEditorTitleId}
+          aria-describedby={kEditorDescriptionId}
           className={cn(
             // What `kPutAwayAttribute` puts away is decided by the editor's own height.
-            "[container:brain-editor/size] flex flex-col bg-card overflow-hidden",
-            shape.window === "roomy" ? kRoomyDialogClasses : kFillingDialogClasses,
-            shape.window === "low" && "gap-1 border-0 p-1"
+            "[container:brain-editor/size] flex flex-col overflow-hidden",
+            !isSeeThrough && "bg-card",
+            isInArea ? kAreaClasses : shape.window === "roomy" ? kRoomyDialogClasses : kFillingDialogClasses,
+            !isInArea && shape.window === "low" && "gap-1 border-0 p-1"
           )}
-          onInteractOutside={(e) => e.preventDefault()}
-          onPointerDownOutside={(e) => e.preventDefault()}
-          onFocusOutside={(e) => e.preventDefault()}
-          // The dialog opens holding the keyboard itself; the page grid takes it
+          // The editor opens holding the keyboard itself; the page grid takes it
           // as soon as its selection has a cell to rest on.
           onOpenAutoFocus={(e) => {
             e.preventDefault();
             if (e.currentTarget instanceof HTMLElement) e.currentTarget.focus();
           }}
-          // The keyboard goes back to whatever held it when the editor opened,
-          // without moving the view; an opener that stopped rendering gives way
-          // to the container it stood in, and then to the page's main landmark.
-          // A content still standing means this pass belongs to the swap the
-          // documentation panel triggers, whose replacement content already
-          // holds the keyboard, not to the editor closing.
+          // The keyboard goes to the element the host names, or back to whatever held
+          // it when the editor opened, without moving the view; an opener that stopped
+          // rendering gives way to the container it stood in, and then to the page's
+          // main landmark. What holds it in the page around an area keeps it.
           onCloseAutoFocus={(e) => {
-            if (editorContentStands(document)) {
-              e.preventDefault();
-              return;
-            }
-            const returnTo = returnFocusTarget(openerReturnFocusRef.current, document);
-            openerReturnFocusRef.current = [];
-            if (returnTo === null) return;
             e.preventDefault();
-            takeReturnFocus(returnTo);
+            if (editorContentStands(document)) return;
+            const opener = openerReturnFocusRef.current;
+            openerReturnFocusRef.current = [];
+            if (isInArea && !keyboardIsUnheld()) return;
+            const returnTo = returnFocusTarget(
+              [...returnFocusChain(returnFocusTo?.() ?? null, document), ...opener],
+              document
+            );
+            if (returnTo !== null) takeReturnFocus(returnTo);
           }}
-          // Escape belongs to the tile picker while the keyboard is in it, and
-          // closes an open picker from anywhere else in the editor. While a rule
-          // is marked it belongs to that rule, and the page puts the rule back.
-          // An open documentation panel takes it next and closes, leaving the
-          // editor open. Once nothing else claims it, it closes the editor,
-          // through the discard confirmation when a modal session holds user
-          // work.
           onEscapeKeyDown={(e) => {
-            // In a name being edited it takes the edit back, and closes nothing.
-            if (nameFieldHoldsKeyboard()) {
-              e.preventDefault();
-              return;
-            }
-            const isInDocs = isDocsOpen && !document.activeElement?.closest(`[${kEditorContentAttribute}]`);
-            if ((ruleIsMarked || armedTarget.target) && !isInDocs) {
-              e.preventDefault();
-              if (armedTarget.target && !keyboardIsInTilePicker()) disarmTileTarget();
-              return;
-            }
-            if (isDocsOpen) {
-              e.preventDefault();
-              closeDocs?.();
-              return;
-            }
-            if (holdsDiscardableEdits) {
-              e.preventDefault();
-              requestDiscardingClose();
-            }
+            const effect = decideEditorEscape({
+              keyboard: keyboardPlace(),
+              isInNameField: nameFieldHoldsKeyboard(),
+              isInPicker: keyboardIsInTilePicker(),
+              pickerIsOpen: armedTarget.target !== null,
+              ruleIsMarked,
+              docsAreOpen: isDocsOpen,
+              isBesidePage: isInArea,
+              closeAsks: holdsDiscardableEdits,
+            });
+            if (effect === "leave") return;
+            e.preventDefault();
+            if (effect === "close-picker") disarmTileTarget();
+            else if (effect === "close-docs") closeDocs?.();
+            else if (effect === "ask-to-discard") requestDiscardingClose();
+            else if (effect === "close-editor") onOpenChange(false);
           }}
-          hideClose
         >
-          <div
-            aria-hidden="true"
-            className={`pointer-events-none absolute inset-x-0 top-0 ${kDialogChromeLayer} h-0.75`}
-            style={{ background: brandStripBackground }}
-          />
+          {!isInArea && (
+            <div
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-x-0 top-0 ${kDialogChromeLayer} h-0.75`}
+              style={{ background: brandStripBackground }}
+            />
+          )}
           {standsTopRow(topRow) && (
             <BrainEditorTopRow
-              window={shape.window}
+              window={isInArea ? "area" : shape.window}
               isSlim={isSlim}
               onClose={chrome.closeButtonPlace === "top-row" ? closeFromButton : undefined}
             >
@@ -891,6 +969,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
           <BrainEditorHeader
             key={brainDef?.id()}
             isSlim={isSlim}
+            isFlush={isInArea}
             brainDef={brainDef}
             givenBrainName={givenBrainName}
             pageDef={currentPageDef}
@@ -916,9 +995,10 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
             onChoosePage={goToPageFromMenu}
             onPageMenuCloseAutoFocus={handlePageMenuCloseAutoFocus}
           />
-          {sidePanel ? (
-            <div className={sidePanelLayoutClasses(shape.sidePanelPlace)}>
-              {rulesRegion}
+          {/* The box stands without a side panel too, so that one that comes or goes leaves the rules as they are. */}
+          <div className={sidePanelLayoutClasses(shape.sidePanelPlace)}>
+            {rulesRegion}
+            {sidePanel && (
               <EditedBrainProvider value={editedBrain}>
                 <BrainEditorSidePanel
                   isOpen={isSidePanelShown}
@@ -926,18 +1006,16 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
                   content={sidePanel.content}
                 />
               </EditedBrainProvider>
-            </div>
-          ) : (
-            rulesRegion
-          )}
+            )}
+          </div>
           {chrome.footerControls.length > 0 && (
             <DialogFooter
               {...{ [kPutAwayAttribute]: "picker" }}
-              className={
-                isSlim
-                  ? "flex-row items-center justify-between gap-2 sm:justify-between"
-                  : "pt-3 border-t border-border flex-row flex-wrap items-center gap-2 sm:justify-between"
-              }
+              className={cn(
+                "flex-row items-center gap-2 sm:justify-between",
+                isSlim ? "justify-between" : "flex-wrap border-t border-border pt-3",
+                isInArea && "border-t border-border bg-card px-3 py-1.5"
+              )}
             >
               <div className="flex items-center gap-2 min-w-0">
                 <span className="text-xs text-muted-foreground whitespace-nowrap">{zoomPercent(zoom)}%</span>
@@ -954,7 +1032,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
               <div className="flex gap-2">{chrome.footerControls.map((control) => footerControls[control])}</div>
             </DialogFooter>
           )}
-        </DialogContent>
+        </DialogSurface>
       </Dialog>
       {brainDef && (
         <BrainPrintDialog
@@ -962,6 +1040,9 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
           onOpenChange={setIsPrintDialogOpen}
           brainDef={brainDef}
           name={givenBrainName}
+          onReturnKeyboard={() => {
+            if (!takePageGridKeyboard(document)) content?.focus({ preventScroll: true });
+          }}
         />
       )}
       <Dialog

@@ -18,19 +18,16 @@ const DialogPortal = DialogPrimitive.Portal;
 /** Element that closes the parent {@link Dialog}. */
 const DialogClose = DialogPrimitive.Close;
 
+/** The look of the overlay behind a dialog, its fade in and out included. It reads `data-state`. */
+export const kDialogOverlayClasses =
+  "fixed inset-0 z-50 bg-black/80  data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0";
+
 /** Full-viewport overlay rendered behind {@link DialogContent}. */
 const DialogOverlay = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Overlay>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
 >(({ className, ...props }, ref) => (
-  <DialogPrimitive.Overlay
-    ref={ref}
-    className={cn(
-      "fixed inset-0 z-50 bg-black/80  data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
-      className
-    )}
-    {...props}
-  />
+  <DialogPrimitive.Overlay ref={ref} className={cn(kDialogOverlayClasses, className)} {...props} />
 ));
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
@@ -39,7 +36,7 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
  * mounted. It sits inside the portaled content, which mounts only while the
  * dialog is on screen, so nothing listens when no dialog is open.
  */
-const KeyboardInsetPublisher = (): null => {
+export const KeyboardInsetPublisher = (): null => {
   React.useEffect(attachKeyboardInsetPublisher, []);
   return null;
 };
@@ -49,7 +46,7 @@ const KeyboardInsetPublisher = (): null => {
  * mounted, and passes it on to `forwarded`. The surface carries whatever insets
  * stand at the moment it mounts.
  */
-function useInsetSurfaceRef<T extends HTMLElement>(forwarded: React.ForwardedRef<T>): React.RefCallback<T> {
+export function useInsetSurfaceRef<T extends HTMLElement>(forwarded: React.ForwardedRef<T>): React.RefCallback<T> {
   return React.useCallback(
     (node: T) => {
       const release = attachInsetSurface(node);
@@ -64,6 +61,10 @@ function useInsetSurfaceRef<T extends HTMLElement>(forwarded: React.ForwardedRef
     [forwarded]
   );
 }
+
+/** The place and look of a dialog's content, its coming and going included. It reads `data-state`. */
+export const kDialogContentClasses =
+  "fixed left-[calc(50%-var(--docs-panel-inset,0%)*0.5)] top-[calc(50%-var(--keyboard-inset,0px)*0.5+var(--viewport-pan,0px)*0.5)] z-50 grid w-full max-w-[min(32rem,100%-var(--docs-panel-inset,0%))] translate-x-[-50%] translate-y-[-50%] gap-4 border bg-popover p-6 shadow-lg transition-none duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] sm:rounded-lg";
 
 /**
  * Centered modal container. Renders an overlay and an optional close button
@@ -86,14 +87,7 @@ const DialogContent = React.forwardRef<
   return (
     <DialogPortal>
       <DialogOverlay />
-      <DialogPrimitive.Content
-        ref={insetSurfaceRef}
-        className={cn(
-          "fixed left-[calc(50%-var(--docs-panel-inset,0%)*0.5)] top-[calc(50%-var(--keyboard-inset,0px)*0.5+var(--viewport-pan,0px)*0.5)] z-50 grid w-full max-w-[min(32rem,100%-var(--docs-panel-inset,0%))] translate-x-[-50%] translate-y-[-50%] gap-4 border bg-popover p-6 shadow-lg transition-none duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] sm:rounded-lg",
-          className
-        )}
-        {...props}
-      >
+      <DialogPrimitive.Content ref={insetSurfaceRef} className={cn(kDialogContentClasses, className)} {...props}>
         <KeyboardInsetPublisher />
         {children}
         {!hideClose && (

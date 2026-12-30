@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 
 /**
  * What a key pressed in the intent box does: send the intent, leave the box,
@@ -34,6 +34,31 @@ export function landKeyboardInIntent(box: HTMLTextAreaElement | null, asks: numb
   box?.focus({ preventScroll: true });
 }
 
+/**
+ * Where the person was typing in a box that is going away, until the render that
+ * takes it away is done.
+ */
+let leftTypingAt: { readonly start: number; readonly end: number } | undefined;
+
+/** Has the keyboard and the caret go on in `box` where it takes the place of one the person is typing in. */
+function useTypingGoesOn(box: RefObject<HTMLTextAreaElement | null>): void {
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (element === null) return;
+    if (leftTypingAt) {
+      element.focus({ preventScroll: true });
+      element.setSelectionRange(leftTypingAt.start, leftTypingAt.end);
+    }
+    return () => {
+      if (document.activeElement !== element) return;
+      leftTypingAt = { start: element.selectionStart, end: element.selectionEnd };
+      queueMicrotask(() => {
+        leftTypingAt = undefined;
+      });
+    };
+  }, [box]);
+}
+
 /** What the box a request is typed into stands over. */
 export interface RequestBoxProps {
   /** The name of the entity whose brain is open, which the box asks for a change to. */
@@ -58,6 +83,7 @@ export function RequestBox({ name, text, onTextChange, onSend, onStop, onLeave, 
   const box = useRef<HTMLTextAreaElement>(null);
   const latest = useRef({ text, onSend, onLeave });
   latest.current = { text, onSend, onLeave };
+  useTypingGoesOn(box);
 
   // Served at the window, whose capture pass runs ahead of the document the
   // editor listens for Escape on, so a leaving press goes no further.

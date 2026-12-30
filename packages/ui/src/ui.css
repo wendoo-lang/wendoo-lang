@@ -424,6 +424,11 @@
     }
   }
 
+  /* In an area of the page the rules reach its edges. */
+  [data-brain-editor-area] .brain-page-frame {
+    border-radius: 0;
+  }
+
   /* The fade behind what is docked over the rules, near black where the desk is:
      clear at its top, and as dark as it gets 170 px down or at the foot of a lower
      box. A forced palette goes without it. */
@@ -461,6 +466,25 @@
   .brain-page-frame :is([data-lit]:not([data-rule-id], [data-rule-handle]), [data-rule-mark="marked"]) {
     outline: 3px solid Highlight;
   }
+}
+
+/* ==========================================================================
+   See-through grounds
+
+   Where a host lets the page behind the editor show through it, the rules' region
+   carries data-see-through, and its own ground and that of a rule are only as solid
+   as said here. Everything on them stays solid. A theme or a host may set the two
+   values.
+   ========================================================================== */
+
+:root {
+  --brain-rules-area-solid: 45%;
+  --brain-rule-solid: 92%;
+}
+
+[data-see-through] {
+  --brain-rules-area-ground: var(--brain-rules-area-solid);
+  --brain-rule-ground: var(--brain-rule-solid);
 }
 
 /* ==========================================================================

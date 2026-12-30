@@ -7,11 +7,6 @@ export type RuleStands = ReadonlyMap<string, { readonly x: number; readonly y: n
 /** The name the animations of {@link glideRules} go by. */
 const kGlideName = "rule-glide";
 
-/** Whether the person asked for less motion. */
-function motionIsReduced(): boolean {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
 function ruleCards(scroller: Element): HTMLElement[] {
   return [...scroller.querySelectorAll<HTMLElement>("[data-rule-id]")];
 }
@@ -33,13 +28,9 @@ export function endRuleGlides(scroller: Element): void {
   }
 }
 
-/**
- * Glide each rule card of `scroller` from where it stood in `before` to where it
- * is laid out. Under reduced motion they stand there at once.
- */
+/** Glide each rule card of `scroller` from where it stood in `before` to where it is laid out. */
 export function glideRules(scroller: Element, before: RuleStands): void {
   endRuleGlides(scroller);
-  if (motionIsReduced()) return;
   for (const card of ruleCards(scroller)) {
     const from = before.get(card.dataset.ruleId ?? "");
     if (from === undefined) continue;
@@ -55,11 +46,11 @@ export function glideRules(scroller: Element, before: RuleStands): void {
 }
 
 /**
- * Drop the controls of `bar` from `height` pixels above to where they stand, at
- * once under reduced motion. The bar's own ground stays in its place.
+ * Drop the controls of `bar` from `height` pixels above to where they stand. The
+ * bar's own ground stays in its place.
  */
 export function dropBar(bar: Element, height: number): void {
-  if (height <= 0 || motionIsReduced()) return;
+  if (height <= 0) return;
   for (const control of bar.children) {
     control.animate([{ transform: `translateY(${-height}px)` }, { transform: "none" }], {
       duration: kGlideMs,
@@ -70,12 +61,11 @@ export function dropBar(bar: Element, height: number): void {
 
 /**
  * Slide a likeness of the dial standing in `dock` down out of view, for the dial
- * itself to be taken away behind it. Does nothing without a dial, and under
- * reduced motion.
+ * itself to be taken away behind it. Does nothing without a dial.
  */
 export function slideDialAway(dock: Element): void {
   const dial = dock.querySelector("[data-tile-dial]");
-  if (dial === null || motionIsReduced()) return;
+  if (dial === null) return;
   const likeness = dial.cloneNode(true) as HTMLElement;
   // The gradients keep their ids, which the likeness is painted by.
   for (const element of likeness.querySelectorAll("[id]:not(svg *)")) element.removeAttribute("id");

@@ -148,10 +148,6 @@ const kTrackAttribute = "data-dial-track";
 
 const kGripFill = "color-mix(in srgb, var(--color-brain-ink) 88%, var(--color-brain-panel))";
 
-function prefersReducedMotion(): boolean {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
 /** The larger of a wheel's two directions, since a dial turns by either. */
 function wheelDistance(event: WheelEvent): number {
   return Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
@@ -377,15 +373,11 @@ export function TileDial({
     restingTurn.current = turn.current;
   }, []);
 
-  /** Turn smoothly to `target`, or at once where the user asked for reduced motion. */
+  /** Turn smoothly to `target`. */
   const glideTo = useCallback(
     (target: number) => {
       stopGlide();
       restingTurn.current = target;
-      if (prefersReducedMotion()) {
-        moveTo(target);
-        return;
-      }
       const from = turn.current;
       if (from === target) return;
       const startedAt = performance.now();

@@ -99,11 +99,12 @@ how it stands where the side panel is folded away.
 | --- | --- |
 | the rules area, between and around the rules | about 45% solid |
 | a rule, lit or not | about 92% solid |
-| tiles, association panels, rows of controls, the dial, the bars, menus, dialogs | solid |
+| an association panel, whose color is a tint | as its rule |
+| tiles, rows of controls, the dial, the bars, menus, dialogs | solid |
 
 Creatures are drawn with the same art as tiles. What shows between the rules must therefore stay
-clearly behind them, and nothing shows through a tile. The world is not blurred. Where the system
-asks for less transparency, every ground is solid.
+clearly behind them, and nothing shows through a tile. The world is not blurred. The
+grounds are the same whatever the system's transparency setting.
 
 ### Pointer and keyboard
 
@@ -311,15 +312,6 @@ another is chosen. The micro:bit app and the Arcade editor are such apps.
 It needs no world behind it and nothing that runs the brain: the edits then reach the project alone.
 It needs no assistant either: the editor then has no panel for one, and every edit goes by the
 delay.
-
-### What stands in the way
-
-- `EditedBrainProvider` stands inside the dialog, around the side panel the dialog lays out itself.
-  The Assistant tab and the edited-brain workspaces need the open brain outside it.
-- ecosim's assistant panel hands the open brain to a turn only while it is mounted, so it stays
-  mounted while World is shown or the overlay is closed.
-- The dialog returns the keyboard to what held it at opening. Edit Brains is not in the document
-  while the editor is open.
 
 ## What changes elsewhere
 

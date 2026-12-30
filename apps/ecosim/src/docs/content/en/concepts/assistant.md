@@ -9,11 +9,11 @@ The assistant is a helper in the brain editor. Ask it in your own words:
 
 ## Ask It
 
-1. **Open the brain** of the creature you want to change, and select the speech bubble at the top of the editor if the assistant is not showing.
+1. **Open a brain**, and select **Assistant**.
 2. **Write what you want**, and send it.
 3. **Read the answer.** Under it is a list of the rules it added, changed or removed.
 
-**Undo** takes back its changes as it does yours. The creatures follow the changed brain once the assistant has finished. It stops when you go to another creature.
+**Undo** takes back its changes as it does yours.
 
 The assistant can be wrong, so watch what the creatures do.
 

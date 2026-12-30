@@ -114,6 +114,5 @@ export function scrollCellIntoScroller(scroller: HTMLElement, row: Element, cell
     { start: left, end: left + scroller.clientWidth },
     0
   );
-  const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
-  scroller.scrollBy({ left: across, top: distanceDown(scroller, row), behavior });
+  scroller.scrollBy({ left: across, top: distanceDown(scroller, row), behavior: "smooth" });
 }

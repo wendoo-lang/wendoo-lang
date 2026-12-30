@@ -58,9 +58,16 @@ describe("the sounds of the creatures", () => {
     assert.equal([...game.engine().soundsPlaying()].length, 1);
   });
 
-  test("are muffled while a brain editor is open, and held or muted then as at any time", () => {
+  test("are at their full level behind a brain editor that stands over the world", () => {
+    game.scene.setBrainEditorPlace("over-world");
+    game.refresh(60, 1);
+    assert.equal(output.isMuffled, false);
+    assert.equal(output.heard.length, 1);
+  });
+
+  test("are muffled while the brain editor is a dialog, and held or muted then as at any time", () => {
     const { scene } = game;
-    scene.setBrainEditorOpen(true);
+    scene.setBrainEditorPlace("dialog");
     game.refresh(60, 1);
     assert.equal(output.isMuffled, true);
     assert.equal(output.heard.length, 1);
@@ -72,7 +79,7 @@ describe("the sounds of the creatures", () => {
     game.refresh(60, 1);
     assert.equal(output.isHeld, false);
     assert.equal(output.heard.length, 0);
-    scene.setBrainEditorOpen(false);
+    scene.setBrainEditorPlace("closed");
     game.refresh(60, 1);
     assert.equal(output.isMuffled, false);
   });

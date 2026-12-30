@@ -2,30 +2,30 @@ import type { Assistant, EditedBrainWorkspaces } from "@wendoo/assistant-panel";
 import { AssistantPanel, brainPlacesOf, brainSurfaceOf } from "@wendoo/assistant-panel";
 import { DocMarkdown } from "@wendoo/docs";
 import { useEditedBrain, useOptionalBrainEditorConfig } from "@wendoo/ui";
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 
-/** What the side region's tenant is given by the app that put it there. */
+/** What the assistant's panel is given by the view that stands it. */
 export interface AssistantSidePanelProps {
   /** The creature whose brain is open, which the panel names in place of the brain. */
   creatureName: string;
   /** The workspaces a turn's tool calls run against. */
   workspaces: EditedBrainWorkspaces;
-  /** The assistant the region holds, and the person's way to its providers. */
+  /** The assistant the panel holds, and the person's way to its providers. */
   assistant: Assistant;
   /**
-   * How many times the person themselves opened the region. Each new count
-   * lands the keyboard in the intent box. Absent while the region stands as the
+   * How many times the person themselves opened the panel. Each new count
+   * lands the keyboard in the intent box. Absent while the panel stands as the
    * editor opened it, which lands the keyboard nowhere.
    */
   opensByPerson?: number | undefined;
-  /** How many of those opens were made by touch, which land the keyboard on the region instead. */
+  /** How many of those opens were made by touch, which land the keyboard on the panel instead. */
   opensByTouch?: number | undefined;
 }
 
 /**
- * The assistant's panel as this app mounts it: it stands the brain the editor is
- * editing as the one an assistant turn may reach, and shows that brain's
- * conversation.
+ * The assistant's panel as this app mounts it, in the brain editor or in the
+ * dashboard: the conversation about the brain of the `EditedBrainProvider` around
+ * it. The view that stands it hands `workspaces` that brain.
  */
 export function AssistantSidePanel({
   creatureName,
@@ -38,11 +38,6 @@ export function AssistantSidePanel({
   const editorConfig = useOptionalBrainEditorConfig();
   const brainSurface = useMemo(() => brainSurfaceOf(editorConfig, edited?.brainDef.catalog()), [editorConfig, edited]);
   const brainPlaces = useMemo(() => brainPlacesOf(edited, workspaces), [edited, workspaces]);
-
-  useEffect(() => {
-    workspaces.setEditedBrain(edited);
-    return () => workspaces.setEditedBrain(undefined);
-  }, [edited, workspaces]);
 
   return (
     <AssistantPanel

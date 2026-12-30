@@ -109,19 +109,15 @@ const kCapsuleLetterLeading = "mx-0.75";
 
 /**
  * The hover and press growth of a switchable capsule, worn by the box holding
- * the capsule and its badge so the two grow as one. The transition stops under
- * reduced motion.
+ * the capsule and its badge so the two grow as one.
  */
-const kTriggerSwitchBoxClasses =
-  "transition-transform duration-100 motion-reduce:transition-none hover:scale-105 active:scale-95";
+const kTriggerSwitchBoxClasses = "transition-transform duration-100 hover:scale-105 active:scale-95";
 
 /**
  * The pressable affordance the trigger switch wears over a static capsule: the
- * pointer, and the transition its fill and edge take as the mode changes, which
- * stops under reduced motion.
+ * pointer, and the transition its fill and edge take as the mode changes.
  */
-const kTriggerSwitchClasses =
-  "cursor-pointer transition-[background-color,border-color] duration-150 motion-reduce:transition-none";
+const kTriggerSwitchClasses = "cursor-pointer transition-[background-color,border-color] duration-150";
 
 /** The fill, edge and ink each trigger mode's capsule is painted in. */
 const triggerModeChrome: Record<RuleTriggerMode, string> = {
@@ -199,10 +195,16 @@ export type RuleMark = "marked" | "moves-along";
 
 /** The two stops of the ground a card is drawn on, spelled out for Tailwind, which keeps the tokens it finds by name. */
 const kGroundStops: Record<"plain" | "lit" | "half-lit", string> = {
-  plain: "var(--color-brain-rule-from) 0%, var(--color-brain-rule-to) 100%",
-  lit: "var(--color-brain-rule-lit-from) 0%, var(--color-brain-rule-lit-to) 100%",
-  "half-lit": "var(--color-brain-rule-half-lit-from) 0%, var(--color-brain-rule-half-lit-to) 100%",
+  plain: groundStops("var(--color-brain-rule-from)", "var(--color-brain-rule-to)"),
+  lit: groundStops("var(--color-brain-rule-lit-from)", "var(--color-brain-rule-lit-to)"),
+  "half-lit": groundStops("var(--color-brain-rule-half-lit-from)", "var(--color-brain-rule-half-lit-to)"),
 };
+
+/** The gradient stops `from` and `to`, as solid as `--brain-rule-ground` asks, which is unset where rules are not see-through. */
+function groundStops(from: string, to: string): string {
+  const stop = (color: string) => `color-mix(in srgb, ${color} var(--brain-rule-ground, 100%), transparent)`;
+  return `${stop(from)} 0%, ${stop(to)} 100%`;
+}
 
 interface BrainRuleEditorCardProps extends BrainRuleEditorProps {
   /**
@@ -477,18 +479,6 @@ function BrainRuleEditorCard({
   const marked = markedTile(targetOnRule);
   const markedTileDef = marked && ruleDef.side(marked.side).tiles().at(marked.tileIndex);
   const markedPosition = targetOnRule && marked && editPointPositionOf(targetOnRule, marked.tileIndex);
-  // A card standing again under an open picker, as the editor's content is built
-  // anew when the documentation opens, arms it for itself: the target it finds
-  // places through the card that is gone.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only the target found as the card first stands is another card's
-  useLayoutEffect(() => {
-    if (targetOnRule === null) return;
-    armRuleSide(
-      arming,
-      targetOnRule.side,
-      marked && { tileIndex: marked.tileIndex, position: editPointPositionOf(targetOnRule, marked.tileIndex) }
-    );
-  }, []);
   const markedDuplication: MarkedTileDuplication = { run: offering.duplicateMarked };
 
   const deleteMarkedTile = () => {

@@ -64,6 +64,12 @@ export interface SceneBrainState {
   brainLoadFailure?: BrainLoadFailure;
 }
 
+/**
+ * Where the brain editor stands to the scene: nowhere, over the world, which stays
+ * in sight behind it, or as a dialog that takes its place.
+ */
+export type BrainEditorPlace = "closed" | "over-world" | "dialog";
+
 /** The scene's world-construction draws, taken from the renderer's unseeded RNG. */
 const sceneRandom: WorldRandom = {
   int: (min: number, max: number) => Phaser.Math.Between(min, max),
@@ -76,7 +82,9 @@ export class Playground extends Scene {
   private engine: Engine;
   private ground: Ground;
   private gameplayPaused: boolean = false;
-  private isBrainEditorOpen = false;
+  private brainEditorPlace: BrainEditorPlace = "closed";
+  /** What the person drags creatures and obstacles by. */
+  private dragConstraint?: Phaser.Physics.Matter.PointerConstraint;
   /** Makes the sounds of the creatures audible; undefined in a game with no sound output. */
   private soundPlayer?: SoundPlayer;
   private withdrawPictureSource?: () => void;
@@ -158,7 +166,8 @@ export class Playground extends Scene {
     const DRAG_FRICTION_AIR = 0.4;
     const dragOriginals = new Map<MatterJS.BodyType, { density: number; frictionAir: number }>();
 
-    this.matter.add.pointerConstraint({
+    // Phaser's types take what this makes for a plain constraint.
+    const dragConstraint = this.matter.add.pointerConstraint({
       stiffness: 0.05,
       damping: 0.1,
       angularStiffness: 0,
@@ -167,7 +176,9 @@ export class Playground extends Scene {
         mask: CollisionCategory.Wall | CollisionCategory.Actor,
         group: 0,
       },
-    } as Phaser.Types.Physics.Matter.MatterConstraintConfig);
+    } as Phaser.Types.Physics.Matter.MatterConstraintConfig) as unknown as Phaser.Physics.Matter.PointerConstraint;
+    dragConstraint.active = this.brainEditorPlace === "closed";
+    this.dragConstraint = dragConstraint;
 
     this.matter.world.on("dragstart", (body: MatterJS.BodyType) => {
       if ("_obstacleSize" in body) {
@@ -413,7 +424,7 @@ export class Playground extends Scene {
       time,
       speed: this.gameplayPaused ? 0 : this.matter.world.engine.timing.timeScale,
       isAudible: !store.getSoundsMuted(),
-      isMuffled: this.isBrainEditorOpen,
+      isMuffled: this.brainEditorPlace === "dialog",
     });
   }
 
@@ -555,9 +566,17 @@ export class Playground extends Scene {
     this.gameplayPaused = paused;
   }
 
-  /** Tell the scene whether a brain editor is open over it. The world runs on behind one, and its sounds are muffled. */
-  setBrainEditorOpen(isOpen: boolean): void {
-    this.isBrainEditorOpen = isOpen;
+  /**
+   * Tell the scene where the brain editor stands. The world runs on behind it, and
+   * nothing is dragged there: a drag under way ends where it has got to. The sounds
+   * are muffled behind a dialog alone.
+   */
+  setBrainEditorPlace(place: BrainEditorPlace): void {
+    this.brainEditorPlace = place;
+    if (!this.dragConstraint) return;
+    this.dragConstraint.active = place === "closed";
+    // A press anywhere in the page counts as one to a pointer the constraint still holds.
+    if (place !== "closed") this.dragConstraint.stopDrag();
   }
 
   /** Set how much simulation time each physics step, and the gameplay tick ahead of it, covers: 1 is real time. */
