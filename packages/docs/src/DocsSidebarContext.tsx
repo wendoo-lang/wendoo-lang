@@ -1,5 +1,6 @@
 import { assertUnreachable } from "@wendoo/core";
 import type { BrainServices, IBrainTileDef, ITileCatalog } from "@wendoo/core/brain";
+import type { CustomLiteralType } from "@wendoo/ui/brain-editor/BrainEditorContext";
 import type { EditorMode } from "@wendoo/ui/brain-editor/editor-mode";
 import type { TileSourceLibrary } from "@wendoo/ui/brain-editor/tile-library-groups";
 import { resolveTileVisualFrom } from "@wendoo/ui/brain-editor/tile-visual-utils";
@@ -28,6 +29,8 @@ interface DocsSidebarContextValue {
   dataTypeNames: ReadonlyMap<string, string> | undefined;
   /** App-supplied type icon URLs keyed by type id. */
   dataTypeIcons: ReadonlyMap<string, string> | undefined;
+  /** App-defined literal types, which say how a literal of theirs draws or words its value. */
+  customLiteralTypes: readonly CustomLiteralType[];
   /** Whether panel entries and the panel header link to the app's standalone docs pages. */
   showDocsPageLinks: boolean;
   /**
@@ -100,6 +103,9 @@ export function docsPageForTile(
   }
 }
 
+/** The literal types of an app that defines none. */
+const kNoLiteralTypes: readonly CustomLiteralType[] = [];
+
 const DocsSidebarContext = createContext<DocsSidebarContextValue | null>(null);
 
 interface DocsSidebarProviderProps {
@@ -113,6 +119,8 @@ interface DocsSidebarProviderProps {
   dataTypeNames?: ReadonlyMap<string, string>;
   /** App-supplied type icon URLs keyed by type id. */
   dataTypeIcons?: ReadonlyMap<string, string>;
+  /** App-defined literal types, the ones the app gives its brain editor (default none). */
+  customLiteralTypes?: readonly CustomLiteralType[];
   /** Whether panel entries and the panel header link to the app's standalone docs pages (default true). */
   showDocsPageLinks?: boolean;
   /**
@@ -141,6 +149,7 @@ export function DocsSidebarProvider({
   libraries,
   dataTypeNames,
   dataTypeIcons,
+  customLiteralTypes = kNoLiteralTypes,
   showDocsPageLinks,
   printTransport,
   resolveTileVisual: resolveTileVisualProp,
@@ -208,6 +217,7 @@ export function DocsSidebarProvider({
     libraries,
     dataTypeNames,
     dataTypeIcons,
+    customLiteralTypes,
     showDocsPageLinks: showDocsPageLinks ?? true,
     printTransport,
     resolveTileVisual,

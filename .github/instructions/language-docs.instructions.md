@@ -208,7 +208,9 @@ src/
   `@wendoo/ui/brain-editor/tile-size`, and the panels behind the tiles that
   belong together, which `BrainCodeBlock.tsx` reads from core's own parse of
   each side. See the color token contract
-  in `ui.instructions.md`.
+  in `ui.instructions.md`. A literal of an app-defined type draws its value as the
+  editor does where the app passes its `customLiteralTypes` to `DocsSidebarProvider`
+  and `DocsPage`, the same ones its `BrainEditorConfig` takes.
 
 ## Tab Taxonomy -- Three Collections and the Keyboard Category
 

@@ -1,4 +1,5 @@
 import type { BrainServices, IBrainTileDef, ITileCatalog } from "@wendoo/core/brain";
+import type { CustomLiteralType } from "@wendoo/ui/brain-editor/BrainEditorContext";
 import type { TileSourceLibrary } from "@wendoo/ui/brain-editor/tile-library-groups";
 import type { TileVisual } from "@wendoo/ui/brain-editor/types";
 import { BookOpen, ChevronLeft, Printer } from "lucide-react";
@@ -152,6 +153,8 @@ export interface DocsPageProps {
   dataTypeNames?: ReadonlyMap<string, string>;
   /** App-supplied type icon URLs keyed by type id. */
   dataTypeIcons?: ReadonlyMap<string, string>;
+  /** App-defined literal types, the ones the app gives its brain editor (default none). */
+  customLiteralTypes?: readonly CustomLiteralType[];
   /** Optional tile visual resolver for app-provided labels, icons, and colors. */
   resolveTileVisual?: (tileDef: IBrainTileDef) => TileVisual | undefined;
   /** Label displayed in the back link (top-left). Defaults to "Home". */
@@ -169,6 +172,7 @@ export function DocsPage({
   libraries,
   dataTypeNames,
   dataTypeIcons,
+  customLiteralTypes,
   resolveTileVisual,
   backLabel,
   backHref,
@@ -184,6 +188,7 @@ export function DocsPage({
       libraries={libraries}
       dataTypeNames={dataTypeNames}
       dataTypeIcons={dataTypeIcons}
+      customLiteralTypes={customLiteralTypes}
       resolveTileVisual={resolveTileVisual}
       initialTab={tab}
       initialNavKey={key}

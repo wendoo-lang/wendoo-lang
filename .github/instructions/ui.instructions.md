@@ -230,9 +230,10 @@ literal in place. Two facts bind anything touching this:
 
 `renderValue` is resolved by the literal's value type alone, so a literal the
 environment catalog provides and one a document catalog holds draw the same.
-`TileValue` is the only surface that consults it, which covers the value box of
-a placed tile, of a tile on the picker's dial and of a printed one; the assistant
-transcript's chips carry a tile's label rather than its value box.
+`TileValue` consults it for the value box of a placed tile, of a tile on the
+picker's dial and of a printed one, and `DocsTileChip` of `packages/docs` for that
+of a tile illustrated on a docs page; the assistant transcript's chips carry a
+tile's label rather than its value box.
 `customLiteralValueNode` (exported from `TileValue.tsx`) is the shared reading
 of it. **Every value tile frames the same, at the same minimums:** the white
 frame -- the element marked `kTileValueFrameAttribute`, a `border-[3px]` white

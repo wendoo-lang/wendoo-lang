@@ -4,8 +4,8 @@
  * palette literal of their own, and an illustrated rule card wears the rule
  * card's shadow token. Also pins when an illustrated rule stands on two lines,
  * that each line of it is as tall as the largest tile, and that a sensor is
- * drawn larger than a shaper, and how a value tile is drawn whose app has it
- * draw its own art.
+ * drawn larger than a shaper, how a value tile is drawn whose app has it
+ * draw its own art, and that a literal of an app-defined type draws its value.
  */
 
 import assert from "node:assert/strict";
@@ -14,6 +14,7 @@ import { type BrainServices, type IBrainTileDef, RuleSide, RuleTriggerMode } fro
 import { __test__createBrainServices, __test__mkShaperTileDef } from "@wendoo/core/brain/__test__";
 import { BrainTileLiteralDef, BrainTileSensorDef } from "@wendoo/core/brain/tiles";
 import { bag, CoreTypeIds, mkActionDescriptor, mkCallDef, NIL_VALUE } from "@wendoo/core/runtime";
+import type { CustomLiteralType } from "@wendoo/ui/brain-editor/BrainEditorContext";
 import { kActionTileSize, kStandardTileSize, kTileRowMinHeight } from "@wendoo/ui/brain-editor/tile-size";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DocsRuleBlock, DocsTileChip, InlineTileIcon } from "./DocsRule";
@@ -130,5 +131,35 @@ describe("a value tile the app has draw its art", () => {
   test("has its own icon and its type's in the corner, where another shows its value in a frame", () => {
     assert.deepEqual(sourcesOf(true), [typeIconUrl, ownIconUrl]);
     assert.deepEqual(sourcesOf(false), [typeIconUrl]);
+  });
+});
+
+describe("a literal of a type the app defines", () => {
+  const literal = () => new BrainTileLiteralDef(CoreTypeIds.Number, 7, { metadata: { label: "seven" } }, services);
+  const chipOf = (tileDef: IBrainTileDef, customType?: Partial<CustomLiteralType>) =>
+    renderToStaticMarkup(
+      <DocsSidebarProvider
+        customLiteralTypes={
+          customType && [
+            { typeId: CoreTypeIds.Number, description: "", formatValue: (value) => String(value), ...customType },
+          ]
+        }
+      >
+        <DocsTileChip tileDef={tileDef} side={RuleSide.Do} />
+      </DocsSidebarProvider>
+    );
+
+  test("draws the node its type renders for its value, on the panel color", () => {
+    const html = chipOf(literal(), { renderValue: (value) => <i data-drawn={String(value)} /> });
+    assert.match(html, /<i data-drawn="7">/);
+    assert.ok(html.includes("var(--color-panel)"), html);
+    assert.ok(!html.includes("font-math"), html);
+  });
+
+  test("shows its value as text where its type renders none, or the app defines no such type", () => {
+    for (const html of [chipOf(literal(), { renderValue: () => undefined }), chipOf(literal())]) {
+      assert.ok(html.includes("font-math"), html);
+      assert.ok(!html.includes("var(--color-panel)"), html);
+    }
   });
 });

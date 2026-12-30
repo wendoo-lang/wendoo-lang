@@ -3,7 +3,9 @@ import { type IBrainTileDef, RuleSide, RuleTriggerMode, type Span } from "@wendo
 import type { BrainTileAccessorDef, BrainTileLiteralDef, BrainTileVariableDef } from "@wendoo/core/brain/tiles";
 import { createDefaultLocalizer } from "@wendoo/core/localization";
 import { adjustColor, cn, formatValue, readableInk, staticAssetUrl } from "@wendoo/ui";
+import type { CustomLiteralType } from "@wendoo/ui/brain-editor/BrainEditorContext";
 import { SideTiles } from "@wendoo/ui/brain-editor/SideTiles";
+import { customLiteralValueNode } from "@wendoo/ui/brain-editor/TileValue";
 import {
   fitTileLabel,
   kTileRowHeight,
@@ -19,7 +21,7 @@ import {
 } from "@wendoo/ui/brain-editor/tile-visual-utils";
 import { triggerModeLabel } from "@wendoo/ui/brain-editor/trigger-mode";
 import type { TileVisual } from "@wendoo/ui/brain-editor/types";
-import { useLayoutEffect, useState } from "react";
+import { type ReactNode, useLayoutEffect, useState } from "react";
 import { useDocsResolveTileVisual, useDocsSidebar } from "./DocsSidebarContext";
 
 // ---------------------------------------------------------------------------
@@ -34,9 +36,13 @@ interface DocsTileChipProps {
 /**
  * The boxed value a tile chip displays, or undefined for a tile rendered as an
  * icon chip. Value tiles are literal, variable, and accessor tiles; `italic`
- * marks a variable name.
+ * marks a variable name, and `node` is what a literal of a type in
+ * `customLiteralTypes` draws in place of the text.
  */
-function docsTileValue(tileDef: IBrainTileDef): { text: string; italic: boolean } | undefined {
+function docsTileValue(
+  tileDef: IBrainTileDef,
+  customLiteralTypes: readonly CustomLiteralType[]
+): { text: string; italic: boolean; node?: ReactNode } | undefined {
   switch (tileDef.kind) {
     case "literal": {
       const literalDef = tileDef as BrainTileLiteralDef;
@@ -44,13 +50,17 @@ function docsTileValue(tileDef: IBrainTileDef): { text: string; italic: boolean 
         literalDef.displayFormat && literalDef.displayFormat !== "default"
           ? literalDef.value
           : literalDef.valueLabel || literalDef.value;
-      return { text: formatValue(raw, literalDef.valueType, [], literalDef.displayFormat), italic: false };
+      return {
+        text: formatValue(raw, literalDef.valueType, customLiteralTypes, literalDef.displayFormat),
+        italic: false,
+        node: customLiteralValueNode(tileDef, customLiteralTypes),
+      };
     }
     case "variable":
       return { text: (tileDef as BrainTileVariableDef).varName, italic: true };
     case "accessor": {
       const accessorDef = tileDef as BrainTileAccessorDef;
-      return { text: formatValue(accessorDef.fieldName, accessorDef.fieldTypeId, []), italic: false };
+      return { text: formatValue(accessorDef.fieldName, accessorDef.fieldTypeId, customLiteralTypes), italic: false };
     }
     case "undefined":
     case "sensor":
@@ -73,20 +83,18 @@ function docsTileValue(tileDef: IBrainTileDef): { text: string; italic: boolean 
 /** Read-only rendering of a single brain tile, used inside doc tile strips and rule rows. */
 export function DocsTileChip({ tileDef, side }: DocsTileChipProps) {
   const resolveTileVisual = useDocsResolveTileVisual();
-  const { dataTypeIcons } = useDocsSidebar();
+  const { dataTypeIcons, customLiteralTypes } = useDocsSidebar();
   const visual = resolveTileVisual(tileDef);
   const label = visual?.label || tileDef.tileId.split(".").pop() || tileDef.tileId;
   const iconUrl = visual?.iconUrl || staticAssetUrl("assets/brain/icons/question_mark.svg");
   const baseColor = (side === RuleSide.When ? visual?.colorDef?.when : visual?.colorDef?.do) || kDefaultTileHue;
 
   const isValueArt = tileFaceKind(tileDef, visual) === "value-art";
-  const value = isValueArt ? undefined : docsTileValue(tileDef);
+  const value = isValueArt ? undefined : docsTileValue(tileDef, customLiteralTypes);
   const isValueTile = value !== undefined;
-  const displayValue = value?.text;
-  const isItalic = value?.italic ?? false;
   const size = placedTileSize(tileDef);
 
-  const lighterColor2 = adjustColor(baseColor, 0.4);
+  const valueFill = value?.node === undefined ? adjustColor(baseColor, 0.4) : "var(--color-panel)";
   const darkerColor = adjustColor(baseColor, 0);
 
   const [labelBasedWidth, setLabelBasedWidth] = useState<number | undefined>(undefined);
@@ -135,14 +143,16 @@ export function DocsTileChip({ tileDef, side }: DocsTileChipProps) {
             <div
               className="truncate border-[3px] rounded px-2 py-1 shadow-inner"
               style={{
-                backgroundColor: lighterColor2,
+                backgroundColor: valueFill,
                 borderColor: "white",
                 boxShadow: "inset 0 0 0 1px #363535",
               }}
             >
-              <span className={`font-math text-2xl${isItalic ? " italic" : ""}`} style={{ color: "#1a1a1a" }}>
-                {displayValue}
-              </span>
+              {value.node ?? (
+                <span className={`font-math text-2xl${value.italic ? " italic" : ""}`} style={{ color: "#1a1a1a" }}>
+                  {value.text}
+                </span>
+              )}
             </div>
           </div>
         ) : (
