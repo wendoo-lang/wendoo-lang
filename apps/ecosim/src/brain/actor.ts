@@ -8,6 +8,7 @@ import {
   type Vector2,
   type WendooBrain,
 } from "@wendoo/core/app";
+import { ChatBubble } from "@/game/chat-bubble";
 import type { EnergyGauge } from "@/game/energy-gauge";
 import type { SoundBubble } from "@/game/sound-bubble";
 import { SAY_DEFAULT_DURATION_SECONDS } from "./actions/utils";
@@ -156,11 +157,10 @@ export class Actor {
   soundBubble?: SoundBubble; // Picture of the sound the actor is making, beside its body
   readonly bumpQueue = new Set<number>(); // IDs of actors this one has bumped into
   sightQueue: SightResult[] = []; // Visible actors from the last vision check
-  private chatBubble?: Phaser.GameObjects.Container;
+  private chatBubble?: ChatBubble;
   /** Simulation time in ms at which the chat bubble closes. */
   private chatBubbleExpiresAt = 0;
   private chatBubbleText?: string;
-  private chatBubbleTextObject?: Phaser.GameObjects.Text;
   readonly animalComp?: AnimalComp;
   readonly plantComp?: PlantComp;
   bornAt: number = 0;
@@ -384,14 +384,9 @@ export class Actor {
     if (this.chatBubble && this.engine.simTime >= this.chatBubbleExpiresAt) this.clearDisplayString();
   }
 
-  /** Put the chat bubble, if one is open, above the sprite, its text drawn at `resolution` pixels to a world pixel. */
-  placeChatBubble(resolution: number): void {
-    this.chatBubble?.setPosition(this.sprite.x, this.sprite.y - CHAT_BUBBLE_RISE);
-    const text = this.chatBubbleTextObject;
-    if (!text || text.style.resolution === resolution) return;
-    text.setResolution(resolution);
-    // Phaser's canvas renderer, used where there is no WebGL, reads it here.
-    text.frame.source.resolution = resolution;
+  /** Put the chat bubble, if one is open, above the sprite. */
+  placeChatBubble(): void {
+    this.chatBubble?.place(this.sprite.x, this.sprite.y - CHAT_BUBBLE_RISE);
   }
 
   /**
@@ -418,59 +413,8 @@ export class Actor {
       return;
     }
 
-    const scene = this.sprite.scene;
-
-    // Create text object
-    const textObj = scene.add.text(0, 0, text, {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "12px",
-      color: "#000000",
-      wordWrap: { width: 140 },
-      align: "center",
-    });
-    textObj.setOrigin(0.5, 1);
-
-    // Measure text bounds
-    const padding = 6;
-    const pointerHeight = 6;
-    const textWidth = textObj.width;
-    const textHeight = textObj.height;
-    const bgWidth = textWidth + padding * 2;
-    const bgHeight = textHeight + padding * 2;
-
-    // Position text centered in the bubble
-    textObj.setPosition(0, -(pointerHeight + padding));
-
-    // Create bubble background
-    const bg = scene.add.graphics();
-
-    // Shadow
-    bg.fillStyle(0x000000, 0.12);
-    bg.fillRoundedRect(-bgWidth / 2 + 1, -(bgHeight + pointerHeight) + 1, bgWidth, bgHeight, 6);
-
-    // White fill
-    bg.fillStyle(0xffffff, 0.95);
-    bg.fillRoundedRect(-bgWidth / 2, -(bgHeight + pointerHeight), bgWidth, bgHeight, 6);
-
-    // Border
-    bg.lineStyle(1.5, 0x333333, 0.8);
-    bg.strokeRoundedRect(-bgWidth / 2, -(bgHeight + pointerHeight), bgWidth, bgHeight, 6);
-
-    // Pointer triangle
-    bg.fillStyle(0xffffff, 0.95);
-    bg.fillTriangle(-5, -pointerHeight, 5, -pointerHeight, 0, 0);
-    // Pointer border lines (left and right edges only)
-    bg.lineStyle(1.5, 0x333333, 0.8);
-    bg.lineBetween(-5, -pointerHeight, 0, 0);
-    bg.lineBetween(0, 0, 5, -pointerHeight);
-
-    // Assemble container, positioned above the sprite
-    const container = scene.add.container(this.sprite.x, this.sprite.y - CHAT_BUBBLE_RISE, [bg, textObj]);
-    container.setDepth(100);
-
-    this.chatBubble = container;
+    this.chatBubble = new ChatBubble(this.sprite.scene, text);
     this.chatBubbleText = text;
-    this.chatBubbleTextObject = textObj;
     this.chatBubbleExpiresAt = this.engine.simTime + dismissMs;
   }
 
@@ -481,7 +425,6 @@ export class Actor {
       this.chatBubble = undefined;
     }
     this.chatBubbleText = undefined;
-    this.chatBubbleTextObject = undefined;
     this.chatBubbleExpiresAt = 0;
   }
 

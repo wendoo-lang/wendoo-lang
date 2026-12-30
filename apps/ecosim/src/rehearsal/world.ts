@@ -202,22 +202,15 @@ class HeadlessScene {
   readonly matter: { world: unknown };
   readonly add = {
     graphics: () => stubGraphics(),
-    text: () => {
+    container: () => {
+      // The one container of this world is the chat bubble a creature opens as it speaks.
       this.observer.onSay?.();
       return {
-        width: 40,
-        height: 12,
-        setOrigin: () => undefined,
-        setPosition: () => undefined,
-        destroy: () => undefined,
-      } as unknown as Phaser.GameObjects.Text;
-    },
-    container: () =>
-      ({
         setDepth: () => undefined,
         setPosition: () => undefined,
         destroy: () => undefined,
-      }) as unknown as Phaser.GameObjects.Container,
+      } as unknown as Phaser.GameObjects.Container;
+    },
   };
 
   private readonly listeners = new Map<string, WorldListener[]>();

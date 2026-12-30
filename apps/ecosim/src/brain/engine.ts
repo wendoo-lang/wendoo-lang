@@ -344,13 +344,9 @@ export class Engine {
     actor.destroy();
   }
 
-  /**
-   * Put every open chat bubble above its actor. Call once per rendered frame.
-   *
-   * @param resolution - Canvas pixels to a pixel of the world, which the text is drawn at.
-   */
-  placeChatBubbles(resolution: number): void {
-    for (const actor of this.world.entities) actor.placeChatBubble(resolution);
+  /** Put every open chat bubble above its actor. Call once per rendered frame. */
+  placeChatBubbles(): void {
+    for (const actor of this.world.entities) actor.placeChatBubble();
   }
 
   /**

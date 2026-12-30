@@ -156,6 +156,8 @@ apps/ecosim/
       main.ts                    # Phaser Game config factory (Matter, scenes, scaling)
       canvas-fit.ts              # Keeps the canvas at the size and pixel density of its place on the screen
       world-look.ts              # The background and rendering settings every game of the app shares
+      bubble-textures.ts         # The textures the bubbles beside creatures share
+      chat-bubble.ts             # The words a creature says, in a balloon above it
       creature-drawing.ts        # Draws the creatures, for the Playground and the home screen
       destroy-game.ts            # Ends a game and gives its WebGL context back
       home/
@@ -486,8 +488,9 @@ All actor textures are procedurally generated via Phaser Graphics (no image asse
 Additional per-actor visuals:
 
 - **Energy gauge** (`game/energy-gauge.ts`): a short arc below the actor, centered straight under it, 7px out from the body of a carnivore or herbivore and 6px from that of a plant. A track (0x141a38 at 60% opacity), 6px wide with round ends, reaches 0.88 radians to either side of the lowest point, 1.05 for a plant. On it lies a fill 3.6px wide that begins at the left end and covers the part of the gauge that energy is of `maxEnergy`, at least 6%. The fill is green (0x5ee078) from 54% energy up, passes to yellow (0xffd652) by 40%, and is red (0xff5258) at 30% and under. The gauge shows from 60% energy down for a carnivore or herbivore and from 50% for a plant, and hides once energy is 3% over that. It fades in and out over 0.3 seconds. When energy jumps, the fill runs to the new value in a fraction of a second. The gauge does not turn with the actor.
-- **Chat bubble**: White rounded-rect with text + triangle pointer below. Its tip is 20px above the center of the actor. Auto-dismisses after 5 seconds (or custom duration). Triggered by the Say actuator. Its text is drawn at the density of the canvas, and again when that changes.
+- **Chat bubble**: White rounded-rect with text + triangle pointer below. Its tip is 20px above the center of the actor. Auto-dismisses after 5 seconds (or custom duration). Triggered by the Say actuator. Drawn by `game/chat-bubble.ts` as two images, the balloon and the words.
 - **Sound bubble** (`game/sound-bubble.ts`): while an actor makes a sound, the picture of the sound's tile stands beside it in a round white bubble, 33px across, whose tail points at the actor. It stands at the upper right; straight at the right while the actor's chat bubble is open, clear of it; and on the left where the right would reach over the edge of the world. It is always whole inside the world.
+- Both bubbles are drawn with textures made for the density of the canvas, and again when that changes (`game/bubble-textures.ts`): words at one texture pixel to a canvas pixel, balloons at two, so that their edges stay crisp between canvas pixels. Bubbles with the same words, or balloons of the same size, share a texture. The 48 last used stay for later bubbles once nothing shows them, over a restart of the scene too.
 
 ### Tick Loop
 

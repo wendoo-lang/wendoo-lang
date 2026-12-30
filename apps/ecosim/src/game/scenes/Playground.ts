@@ -404,7 +404,7 @@ export class Playground extends Scene {
     for (const block of this.obstacleBlocks) block.follow();
     for (const [sprite, image] of this.bodyImages) image.setPosition(sprite.x, sprite.y);
 
-    this.engine.placeChatBubbles(this.cameras.main.zoom);
+    this.engine.placeChatBubbles();
 
     this.engine.placeSoundBubbles();
     this.playSounds(time);

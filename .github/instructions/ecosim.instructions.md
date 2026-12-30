@@ -263,6 +263,9 @@ const target = getRuleTarget(ctx);
   zooms from one to the other. Never read the world's size from `scene.scale` or the canvas, and take a pointer's
   place in the world from the camera. A sprite with a dense texture and a body comes from `addCircleSprite`:
   `setScale` on a Matter sprite scales the body too
+- Drawing cost: a Phaser `Graphics` works out its triangles again on every frame. Draw a shape that stays
+  the same from a texture, as `game/creature-drawing.ts` and `game/bubble-textures.ts` do, or as a `Polygon`,
+  which keeps its triangles until its points change
 - Physics: Matter.js, zero gravity, top-down 2D; actors use `Mover` from `brain/movement.ts`
   for steering. An actor steers only as its rules say; `move wander` alone keeps clear of obstacles
   and walls by itself
