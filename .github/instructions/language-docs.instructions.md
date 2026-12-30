@@ -263,7 +263,7 @@ The docs package does not import from the brain editor context. Integration uses
 dependency inversion through `BrainEditorConfig`:
 
 - `onTileDocs` -- opens a tile's documentation from the editor (hidden when not provided)
-- `docsIntegration` -- `{ isOpen, toggle, close }` for toolbar button (hidden when not provided)
+- `docsIntegration` -- `{ isOpen, toggle, close }` for Documentation in the editor's `...` menu (left out when not provided)
 
 The host app wires these via `useDocsSidebar()` callbacks.
 

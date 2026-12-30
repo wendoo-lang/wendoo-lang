@@ -20,7 +20,6 @@ import {
   Minus,
   Plus,
   Printer,
-  RotateCcw,
   Upload,
 } from "lucide-react";
 import {
@@ -45,7 +44,7 @@ import { ArmedTargetProvider, type ArmedTileTarget, useArmedTargetState } from "
 import { useBrainEditorConfig } from "./BrainEditorContext";
 import {
   BrainEditorHeader,
-  type BrainMenuAction,
+  type HeaderMenuActions,
   kEditorDescriptionId,
   kEditorTitleId,
   nameFieldHoldsKeyboard,
@@ -179,8 +178,8 @@ interface BrainEditorDialogCommonProps {
   onChange?: (snapshot: () => BrainDef) => void;
   /**
    * What the host stands in a row above the header, such as tabs that choose the
-   * brain to edit. The row spans the dialog, 48 px high, or 40 px where the header
-   * is slim, on `--color-background`, above the header's `--color-card`. Content
+   * brain to edit. The row spans the dialog, 48 px high, or 40 px in an
+   * editor short of room, on `--color-background`, above the header's `--color-card`. Content
    * takes its height with `h-full`. While the keyboard is in the row, showing
    * another editing state leaves it there. Null, undefined and a boolean stand no
    * row.
@@ -281,8 +280,8 @@ export type ContinuousBrainEditorDialogProps = BrainEditorDialogCommonProps & {
   );
 
 /**
- * Brain editor with page navigation, toolbar (undo/redo, copy, paste, print,
- * docs toggle), and save/load. Edits are made on the working copy of a
+ * Brain editor: the rules of a page, and a header with the pages, undo and redo,
+ * and a menu to copy, paste, save, load and print the brain. Edits are made on the working copy of a
  * {@link BrainEditingState}, which carries the source brain's id: the one the
  * host gives, or one the editor makes from `srcBrainDef` as it opens and drops
  * as it closes. Every edit, loading a whole brain included, is a step on that
@@ -305,18 +304,11 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
   const chrome = brainEditorChrome(props);
   const [content, setContent] = useState<HTMLElement | null>(null);
   const rightInset = surfaceOver?.rightInset;
-  const shape = useEditorShape(
-    content,
-    area,
-    {
-      withoutBrainName: givenBrainName !== undefined,
-      withCloseButton: chrome.closeButtonPlace === "header",
-    },
-    rightInset
-  );
-  const { isSlim } = shape;
+  const shape = useEditorShape(area);
+  /** Whether the rows around the rules are 40 px high with little around them, in an editor short of room. */
+  const isTight = shape.window !== "roomy";
   useAreaPlace(content, area);
-  const { getDefaultBrain, docsIntegration, sidePanel, brainServices, tileCatalogs, projectNamespace, telemetry } =
+  const { docsIntegration, sidePanel, brainServices, tileCatalogs, projectNamespace, telemetry } =
     useBrainEditorConfig();
   const isDocsOpen = docsIntegration?.isOpen ?? false;
   const toggleDocs = docsIntegration?.toggle;
@@ -630,7 +622,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
 
   const closeFromButton = () => onOpenChange(false);
 
-  const footerButtonClasses = cn("rounded-lg", isSlim && "pointer-coarse:min-h-10");
+  const footerButtonClasses = cn("rounded-lg", isTight && "pointer-coarse:min-h-10");
 
   // Every control the footer can stand; the session's chrome picks which stand, and in what order.
   const footerControls: Record<BrainEditorFooterControl, ReactNode> = {
@@ -739,11 +731,11 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
   };
 
   /**
-   * A page menu closing. A close that follows a move to another page leaves the
+   * A menu of the header closing. A close that follows a move to another page leaves the
    * keyboard where that page's own landing puts it; every other close hands the
    * keyboard back to the control the menu was opened from, as Radix does.
    */
-  const handlePageMenuCloseAutoFocus = (event: Event) => {
+  const handleMenuCloseAutoFocus = (event: Event) => {
     if (!landsOnNewPageRef.current) return;
     landsOnNewPageRef.current = false;
     event.preventDefault();
@@ -858,96 +850,46 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
     }
   }, [keptState, brainServices, tileCatalogs, projectNamespace]);
 
-  const handleLoadDefault = useCallback(() => {
-    if (!brainDef) return;
-    const defaultBrain = getDefaultBrain?.();
-    if (!defaultBrain) return;
-
-    const extraCatalogs = tileCatalogs ? List.from(tileCatalogs) : undefined;
-    const cloned = defaultBrain.clone(extraCatalogs);
-    if (cloned.pages().size() === 0) {
-      cloned.appendNewPage();
-    }
-    cloned.compile();
-
-    replaceBrainContent(commandHistory, brainDef, cloned, extraCatalogs);
-  }, [brainDef, getDefaultBrain, commandHistory, tileCatalogs]);
-
-  // What the editor's menu holds, in the groups it stands in.
-  const brainActions: readonly (readonly BrainMenuAction[])[] = [
-    ...(keptState === undefined
-      ? []
-      : [
-          [
-            {
-              key: "undo-all-changes",
-              label: "Undo All Changes",
-              icon: <History />,
-              isDisabled: state?.canUndoAllChanges() !== true,
-              run: () => state?.undoAllChanges(),
-            },
-          ],
-        ]),
-    [
-      {
-        key: "load-default",
-        label: "Load Default Brain",
-        icon: <RotateCcw />,
-        isDisabled: !getDefaultBrain,
-        run: handleLoadDefault,
-      },
-      { key: "load-file", label: "Load Brain from File", icon: <Upload />, run: handleLoadFromFile },
-      {
-        key: "save-file",
-        label: "Save Brain to File",
-        icon: <Download />,
-        isDisabled: !brainDef,
-        run: handleSaveToFile,
-      },
-      {
-        key: "print",
-        label: "Print Brain",
-        icon: <Printer />,
-        isDisabled: !brainDef,
-        run: () => setIsPrintDialogOpen(true),
-      },
-    ],
-    [
-      { key: "copy", label: "Copy Brain", icon: <Copy />, isDisabled: !brainDef, run: handleCopyBrain },
-      {
-        key: "paste",
-        label: "Paste Brain",
-        icon: <ClipboardPaste />,
-        isDisabled: !brainDef || !hasBrainClipboard,
-        run: handlePasteBrain,
-      },
-    ],
-    [
-      {
-        key: "add-page-before",
-        label: "Add Page Before",
-        icon: (
-          <>
-            <ChevronLeft />
-            <Plus />
-          </>
-        ),
-        run: handleInsertPageBeforeCurrentClick,
-      },
-      {
-        key: "add-page-after",
-        label: "Add Page After",
-        icon: (
-          <>
-            <Plus />
-            <ChevronRight />
-          </>
-        ),
-        run: handleInsertPageAfterCurrentClick,
-      },
-    ],
-    [{ key: "delete-page", label: "Delete Page", icon: <Minus />, isDestructive: true, run: handleRemovePageClick }],
-  ];
+  // What the header's menus do beyond the header itself.
+  const menuActions: HeaderMenuActions = {
+    "add-page-before": {
+      label: "Add Page Before",
+      icon: (
+        <>
+          <ChevronLeft />
+          <Plus />
+        </>
+      ),
+      run: handleInsertPageBeforeCurrentClick,
+    },
+    "add-page-after": {
+      label: "Add Page After",
+      icon: (
+        <>
+          <Plus />
+          <ChevronRight />
+        </>
+      ),
+      run: handleInsertPageAfterCurrentClick,
+    },
+    "delete-page": { label: "Delete Page", icon: <Minus />, isDestructive: true, run: handleRemovePageClick },
+    "undo-all-changes": keptState && {
+      label: "Undo All Changes",
+      icon: <History />,
+      isDisabled: state?.canUndoAllChanges() !== true,
+      run: () => state?.undoAllChanges(),
+    },
+    copy: { label: "Copy Brain", icon: <Copy />, isDisabled: !brainDef, run: handleCopyBrain },
+    paste: {
+      label: "Paste Brain",
+      icon: <ClipboardPaste />,
+      isDisabled: !brainDef || !hasBrainClipboard,
+      run: handlePasteBrain,
+    },
+    "save-file": { label: "Save to File", icon: <Download />, isDisabled: !brainDef, run: handleSaveToFile },
+    "load-file": { label: "Load from File", icon: <Upload />, run: handleLoadFromFile },
+    print: { label: "Print", icon: <Printer />, isDisabled: !brainDef, run: () => setIsPrintDialogOpen(true) },
+  };
 
   // The history chord, wherever in the editor it is pressed but in a text field
   // that keeps it. A press whose default a surface below has already prevented
@@ -1055,7 +997,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
           {standsTopRow(topRow) && (
             <BrainEditorTopRow
               window={isInArea ? "area" : shape.window}
-              isSlim={isSlim}
+              isTight={isTight}
               onClose={chrome.closeButtonPlace === "top-row" ? closeFromButton : undefined}
             >
               {topRow}
@@ -1063,7 +1005,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
           )}
           <BrainEditorHeader
             key={brainDef?.id()}
-            isSlim={isSlim}
+            isTight={isTight}
             isFlush={isInArea}
             brainDef={brainDef}
             givenBrainName={givenBrainName}
@@ -1073,7 +1015,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
             commandHistory={commandHistory}
             canUndo={canUndo}
             canRedo={canRedo}
-            docs={toggleDocs && { isOpen: isDocsOpen, toggle: toggleDocs, isInMenu: docsIntegration?.isInMenu }}
+            docs={toggleDocs && { isOpen: isDocsOpen, toggle: toggleDocs }}
             sidePanel={
               sidePanel && {
                 isOpen: panelInside ? isSidePanelShown : sidePanel.isOpen,
@@ -1090,12 +1032,15 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
                 buttonRef: sidePanel.buttonRef,
               }
             }
-            actions={brainActions}
+            actions={menuActions}
             zoom={chrome.zoomPlace === "menu" ? { zoom, onZoomChange: setZoom } : undefined}
             onClose={chrome.closeButtonPlace === "header" ? closeFromButton : undefined}
-            onStepToPage={(pageNumber) => state?.showPage(pageNumber)}
+            onStepToPage={(pageNumber) => {
+              showRules();
+              state?.showPage(pageNumber);
+            }}
             onChoosePage={goToPageFromMenu}
-            onPageMenuCloseAutoFocus={handlePageMenuCloseAutoFocus}
+            onMenuCloseAutoFocus={handleMenuCloseAutoFocus}
           />
           {/* The box stands without a side panel too, so that one that comes or goes leaves the rules as they are. */}
           <div
@@ -1140,14 +1085,14 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
               {...{ [kPutAwayAttribute]: "picker" }}
               className={cn(
                 "flex-row items-center gap-2 sm:justify-between",
-                isSlim ? "justify-between" : "flex-wrap border-t border-border pt-3",
+                isTight ? "justify-between" : "flex-wrap border-t border-border pt-3",
                 isInArea && "border-t border-border bg-card px-3 py-1.5"
               )}
             >
               <div className="flex items-center gap-2 min-w-0">
                 <span className="text-xs text-muted-foreground whitespace-nowrap">{zoomPercent(zoom)}%</span>
                 <Slider
-                  className={isSlim ? "h-10 w-24" : "w-32"}
+                  className={isTight ? "h-10 w-24" : "w-32"}
                   min={kZoomRange.min}
                   max={kZoomRange.max}
                   step={0.1}

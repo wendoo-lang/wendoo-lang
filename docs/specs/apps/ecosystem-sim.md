@@ -361,7 +361,6 @@ The brain editor UI (`@wendoo/ui`) is decoupled from app-specific data via a con
 - `isAppVariableFactoryTileId`: predicate identifying app-specific variable factory tiles
 - `customLiteralTypes`: array containing the Vector2 custom literal type (X/Y number inputs, validation, parsing)
 - `resolveTileVisual`: each tile's label, icon and colors. It has a Sound literal, and an output with one of the app's own icons, drawn as their own picture with the type's icon in the corner, where other values stand in a frame, and leaves the clock badge of asynchronous actions off Play Sound
-- `getDefaultBrain()`: a copy of the starter project's brain for the archetype
 
 ---
 
@@ -982,7 +981,7 @@ The sidebar has its place beside the canvas in a window at least 70rem (1120px) 
 While the sidebar is folded away:
 
 - Two buttons stand over the canvas at the top right, 40px, or 48px under a coarse pointer. One opens the brain editor as Edit Brains does, carries the mark with the number of problems, and is unavailable when Edit Brains is. The other opens the sidebar as an overlay, which slides in over the right edge and has a close button in its toolbar. Home and Settings are items of the project menu
-- The editor has a button for World in its top row, and for Assistant in its header, beside Undo and Redo. Each opens the overlay on its tab, or closes it where that tab is in sight. The one for Assistant carries the dot while the conversation is not in sight. Documentation is in the editor's menu
+- The editor has a button for World in its top row, and for Assistant in its header, beside Undo and Redo. Each opens the overlay on its tab, or closes it where that tab is in sight. The one for Assistant carries the dot while the conversation is not in sight
 - In a window less than 40rem wide or 560px high the button for Assistant opens the panel in the editor: below the rules with a divider the person moves, in their place where the window is low, or beside them where it is wide as well. The overlay then shows World's cards without tabs, and neither Edit Brains nor anything in its place while the editor is open. See `docs/specs/live-brain-editor.md`, "Small windows"
 - The overlay dims what is behind it, takes it out of reach, and closes at a press there. On the Assistant tab it does none of this: the editor ends where the overlay begins and stays in use, and keeps that width if the overlay is turned to World. The canvas neither moves nor changes size. Escape closes it after the tile picker, a marked rule and the documentation, and before the editor. The keyboard goes back to the button that opened it, unless something in the rules holds it. Opening the overlay closes the documentation, which would cover it. Documentation opened from inside the overlay gives the keyboard back to it
 - Opening or closing the editor closes the overlay. Nothing is dragged in the world while it is open
@@ -1047,7 +1046,7 @@ The `DocsSidebarProvider` context manages sidebar visibility, active tab, and na
 Two connection points:
 
 1. **Tile documentation**: The brain editor config includes an `onTileDocs` callback. It is reached from the "Docs" entry of a placed tile's menu, which a right-click or a long press on the tile opens, and the `...` button of the tile picker's bar for the marked tile. It opens the docs sidebar to that tile's documentation page.
-2. **Docs toggle in editor toolbar**: `docsIntegration: { isOpen, toggle, close }` adds a docs toggle button to the brain editor toolbar and auto-closes docs when the editor dialog closes.
+2. **Documentation in the editor's menu**: `docsIntegration: { isOpen, toggle, close }` adds Documentation to the brain editor's `...` menu and auto-closes docs when the editor dialog closes.
 
 ### Content Format
 
@@ -1257,9 +1256,9 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 **Deliverables**:
 
 - `components/Sidebar.tsx`: complete dashboard with all sections (playback, Edit Brains, Liveliness with its chart, Populations, Dev Panel, GitHub link). Folded away in a window without room for it, and then an overlay with a backdrop.
-- `brain-editor-config.tsx`: BrainEditorConfig builder with data type icons, names, variable factory predicate, Vector2 custom literal type (dual number inputs with validation), getDefaultBrain() loader
+- `brain-editor-config.tsx`: BrainEditorConfig builder with data type icons, names, variable factory predicate, Vector2 custom literal type (dual number inputs with validation)
 - App.tsx: full layout wiring -- scene ready callback, score polling (250ms + dedup), time speed sync, population count sync (load from the project), brain editor open/close state, the folded sidebar
-- `services/starter-project.ts`: the starter project, its brains for `getDefaultBrain()`, and seeding a folder project from it
+- `services/starter-project.ts`: the starter project, and seeding a folder project from it
 - `PhaserGame.tsx`: useLayoutEffect for game creation, SCENE_READY_KEY callback, cleanup on unmount
 
 **Verification**:
@@ -1273,7 +1272,6 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 - Brain changes in editor are applied to all actors of that archetype immediately
 - Brain changes persist to the project
 - Closing and reopening the editor shows the brain and its undo history as they were left
-- "Load Default Brain" loads the starter project's brain for the archetype
 - The folded sidebar slides in and out, with a backdrop but on the Assistant tab
 - Score polling dedup prevents unnecessary React re-renders
 
@@ -1291,7 +1289,7 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 - `main.tsx` routing: URL path check for `/docs` prefix
 - DocsSidebarProvider + DocsSidebar integration in App.tsx
 - Brain editor `onTileDocs` callback -> opens docs sidebar to tile page
-- Brain editor `docsIntegration` -> docs toggle button in editor toolbar
+- Brain editor `docsIntegration` -> Documentation in the editor's `...` menu
 - Sidebar BookOpen button -> toggles docs sidebar
 
 **Verification**:
@@ -1300,7 +1298,7 @@ Each phase produces a working, verifiable artifact. Phases are sequential unless
 - Docs sidebar opens via BookOpen button in the simulation sidebar
 - Right-clicking a tile in the brain editor and selecting "Docs" opens its documentation
 - Selecting "Docs" in the `...` menu of the tile picker's bar opens the marked tile's documentation
-- Docs toggle button in brain editor toolbar shows/hides docs sidebar
+- Documentation in the brain editor's `...` menu shows/hides docs sidebar
 - All tile documentation pages render correctly with brain-fence code blocks and inline tile chips
 - Pattern documentation pages display correctly
 - URL syncs with navigation state (`/docs/tiles/see`, etc.)

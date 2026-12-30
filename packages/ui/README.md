@@ -62,7 +62,6 @@ const config: BrainEditorConfig = {
   dataTypeNames: new Map([...]),   // type ID -> display name
   isAppVariableFactoryTileId: (id) => ...,
   customLiteralTypes: [...],       // optional app-specific literal types
-  getDefaultBrain: () => ...,      // optional factory for new brains
 };
 
 <BrainEditorProvider config={config}>
@@ -93,7 +92,7 @@ src/
     index.ts                Barrel
     types.ts                TileVisual, TileColorDef
     BrainEditorContext.tsx   BrainEditorConfig, BrainEditorProvider, useBrainEditorConfig
-    BrainEditorDialog.tsx    Full editor (pages, toolbar, undo/redo)
+    BrainEditorDialog.tsx    Full editor (pages, header, undo/redo)
     BrainPageEditor.tsx      Page rules list with depth flattening
     BrainRuleEditor.tsx      WHEN/DO rule row
     BrainTile.tsx            Individual tile button with marquee overflow

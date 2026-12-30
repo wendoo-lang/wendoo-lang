@@ -281,7 +281,6 @@ export class AppEnvironmentHost {
 
   // -- Brain cache --
   private readonly _brainCache = new Map<string, IBrainDef>();
-  private readonly _defaultBrainCache = new Map<string, IBrainDef>();
   /** Settles once every use of the stored brain record asked for so far has. */
   private _brainRecordUses: Promise<void> = Promise.resolve();
 
@@ -665,14 +664,6 @@ export class AppEnvironmentHost {
   /** Returns the keys of the active project's cached brains, in cache order. */
   getCachedBrainKeys(): readonly string[] {
     return [...this._brainCache.keys()];
-  }
-
-  setDefaultBrain(key: string, brainDef: IBrainDef): void {
-    this._defaultBrainCache.set(key, brainDef);
-  }
-
-  getDefaultBrain(key: string): IBrainDef | undefined {
-    return this._defaultBrainCache.get(key);
   }
 
   private async saveAllBrains(): Promise<void> {

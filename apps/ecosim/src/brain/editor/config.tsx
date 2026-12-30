@@ -2,7 +2,6 @@ import type { WendooEnvironment } from "@wendoo/core/app";
 import { Vector2 } from "@wendoo/core/app";
 import type { BrainEditorConfig, CustomLiteralType } from "@wendoo/ui";
 import type { ReactNode } from "react";
-import type { Archetype } from "@/brain/actor";
 import { EcosimTypeIds } from "@/brain/type-system";
 import type { EcosimEnvironmentStore } from "@/services/ecosim-environment-store";
 import { dataTypeIconMap, dataTypeNameMap } from "./data-type-icons";
@@ -101,7 +100,6 @@ const vector2LiteralType: CustomLiteralType = {
 
 interface BuildBrainEditorConfigOptions {
   store: EcosimEnvironmentStore;
-  archetype?: Archetype;
   onTileDocs?: BrainEditorConfig["onTileDocs"];
   docsIntegration?: BrainEditorConfig["docsIntegration"];
   sidePanel?: BrainEditorConfig["sidePanel"];
@@ -109,7 +107,7 @@ interface BuildBrainEditorConfigOptions {
 }
 
 export function buildBrainEditorConfig(options: BuildBrainEditorConfigOptions): BrainEditorConfig {
-  const { store, archetype, onTileDocs, docsIntegration, sidePanel, isBrokenTile } = options;
+  const { store, onTileDocs, docsIntegration, sidePanel, isBrokenTile } = options;
   const environment = store.env;
   const resolveTileVisual = createVfsAwareVisualProvider((url) => store.resolveVfsAssetUrl(url));
 
@@ -118,7 +116,6 @@ export function buildBrainEditorConfig(options: BuildBrainEditorConfigOptions): 
     dataTypeNames: dataTypeNameMap,
     resolveTileVisual,
     customLiteralTypes: [vector2LiteralType],
-    getDefaultBrain: archetype ? () => store.getDefaultBrain(archetype) : undefined,
     brainServices: environment.brainServices,
     localizer: environment.appServices.localizer,
     projectNamespace: store.activeProjectManifest?.id,

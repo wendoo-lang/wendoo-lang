@@ -170,17 +170,11 @@ function creatureNameOf(archetype: Archetype | undefined): string {
  * assistant's panel where the editor is to hold it, into the brain editor config.
  */
 function DocsBrainEditorProvider({
-  archetype,
   sidePanel,
-  isPanelFolded,
   children,
 }: {
-  /** The creature whose brain the editor shows, or showed last. Absent until it is first opened. */
-  archetype: Archetype | undefined;
   /** The assistant's panel in the editor, or its button there. Absent where the panel has its place beside the world. */
   sidePanel: EditorSidePanel | undefined;
-  /** Whether the side panel is folded away, whose button for the documentation the editor's menu then stands in for. */
-  isPanelFolded: boolean;
   children: ReactNode;
 }) {
   const {
@@ -206,13 +200,11 @@ function DocsBrainEditorProvider({
     void compileDiagnostics;
     return buildBrainEditorConfig({
       store,
-      archetype,
       onTileDocs: openDocsForTile,
       docsIntegration: {
         isOpen: isDocsOpen,
         toggle: toggleDocs,
         close: closeDocs,
-        isInMenu: isPanelFolded,
         reportMode: reportEditorMode,
       },
       sidePanel,
@@ -220,9 +212,7 @@ function DocsBrainEditorProvider({
     });
   }, [
     store,
-    archetype,
     sidePanel,
-    isPanelFolded,
     vfsRevision,
     compileDiagnostics,
     openDocsForTile,
@@ -714,7 +704,7 @@ export function ProjectView({
         />
       )}
 
-      <DocsBrainEditorProvider archetype={edited?.archetype} sidePanel={editorSidePanel} isPanelFolded={isPanelFolded}>
+      <DocsBrainEditorProvider sidePanel={editorSidePanel}>
         <Sidebar
           snapshot={snapshot}
           timeSpeed={timeSpeed}

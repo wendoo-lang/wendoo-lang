@@ -1,3 +1,4 @@
+import type { IBrainPageDef } from "@wendoo/core/brain";
 import {
   type BrainCommandHistory,
   type BrainDef,
@@ -7,6 +8,7 @@ import {
 } from "@wendoo/core/brain/model";
 import {
   BookOpen,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -23,14 +25,15 @@ import {
   type KeyboardEvent,
   type ReactNode,
   type Ref,
-  useCallback,
-  useLayoutEffect,
+  type RefObject,
+  useEffect,
   useRef,
   useState,
 } from "react";
 import { flushSync } from "react-dom";
 import { staticAssetUrl } from "../asset-url";
 import { cn } from "../lib/utils";
+import { scrollIntoScroller } from "../scroll-into-scroller";
 import { Button } from "../ui/button";
 import { DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
 import {
@@ -41,7 +44,8 @@ import {
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 import { Input } from "../ui/input";
-import { EditorCloseButton } from "./BrainEditorTopRow";
+import { EditorCloseButton, kTightTargetClasses } from "./BrainEditorTopRow";
+import { type BrainMenuEntry, brainMenuGroups, kPageMenuGroups, type PageMenuEntry } from "./editor-menus";
 import { kHistoryStepAttribute } from "./history-shortcut";
 import { keyboardIsUnheld } from "./page-grid-selection";
 import { kPutAwayAttribute } from "./put-away";
@@ -63,28 +67,30 @@ export function nameFieldHoldsKeyboard(): boolean {
   return document.activeElement?.hasAttribute(kNameFieldAttribute) ?? false;
 }
 
-/** One entry of the editor's menu. */
-export interface BrainMenuAction {
-  /** Tells the entry from the others of the menu. */
-  readonly key: string;
+/** What an entry of the header's menus shows and does. */
+export interface HeaderMenuAction {
   readonly label: string;
-  /** The glyph, or the glyphs, in the entry's box. */
+  /** The glyph, or the two glyphs, before the label. */
   readonly icon: ReactNode;
   readonly isDisabled?: boolean;
   readonly isDestructive?: boolean;
   run(): void;
 }
 
-/** What the header shows of a panel the host stands, and how it opens and closes it. */
-export interface HeaderPanel {
+/** The entries of the two menus that the header carries out itself. */
+type OwnEntry = "zoom" | "rename-brain" | "docs" | "rename-page";
+
+/** What the other entries of the two menus do. Undo All Changes is left out of the menu where it is undefined. */
+export type HeaderMenuActions = Readonly<
+  Record<Exclude<PageMenuEntry | BrainMenuEntry, OwnEntry | "undo-all-changes">, HeaderMenuAction> & {
+    "undo-all-changes"?: HeaderMenuAction | undefined;
+  }
+>;
+
+/** What the header shows of the documentation panel, and how it opens and closes it. */
+export interface HeaderDocs {
   readonly isOpen: boolean;
   toggle(): void;
-}
-
-/** What the header shows of the documentation panel. */
-export interface HeaderDocs extends HeaderPanel {
-  /** Whether the full toolbar has it in the menu too, as the slim row does, in place of a button. */
-  readonly isInMenu?: boolean | undefined;
 }
 
 /** What the header shows of the side panel. */
@@ -106,8 +112,8 @@ export interface HeaderSidePanel {
 }
 
 export interface BrainEditorHeaderProps {
-  /** Whether the header is one slim row, rather than the full toolbar. */
-  isSlim: boolean;
+  /** Whether the row is tight: 40 px high with little around it, in an editor short of room. */
+  isTight: boolean;
   /** Whether the header reaches the edges of the editor, which gives it no padding there, on a ground of its own. */
   isFlush?: boolean;
   /** The brain being edited, or undefined while none stands. */
@@ -130,38 +136,35 @@ export interface BrainEditorHeaderProps {
   docs?: HeaderDocs | undefined;
   /** The side panel, where the host has one. */
   sidePanel?: HeaderSidePanel | undefined;
-  /** What the menu holds, in the groups it stands in. */
-  actions: readonly (readonly BrainMenuAction[])[];
-  /** The zoom, where it stands in the menu. */
+  actions: HeaderMenuActions;
+  /** The zoom, where it stands in the brain menu. */
   zoom?: ZoomMenuRowProps | undefined;
   /** Closes the editor, where the close button stands at the end of the header. */
   onClose?: (() => void) | undefined;
-  /** Shows the page before or after the one shown. */
+  /** Shows the page before or after the one shown, by an arrow. */
   onStepToPage: (pageNumber: number) => void;
   /** Shows a page chosen in the list of pages, as the list closes. */
   onChoosePage: (pageNumber: number) => void;
-  /** Settles where the keyboard goes as the list of pages or the menu closes. */
-  onPageMenuCloseAutoFocus: (event: Event) => void;
+  /** Settles where the keyboard goes as a menu closes. */
+  onMenuCloseAutoFocus: (event: Event) => void;
 }
 
 /** A name of the editor that can be edited. */
 type NameKind = "page" | "brain";
 
-/** A button of the full toolbar. */
-const kToolButtonClasses =
-  "h-8 w-8 px-3 bg-secondary hover:bg-secondary/80 text-secondary-foreground rounded-md aria-disabled:cursor-default aria-disabled:opacity-50";
+/** A button of the row: its glyph alone, 40 px on a side, and no wider under a coarse pointer in a narrow editor. */
+const kRowButtonClasses =
+  "relative size-10 shrink-0 p-0 rounded-lg bg-transparent text-foreground hover:bg-muted aria-expanded:bg-muted disabled:opacity-40 aria-disabled:cursor-default aria-disabled:opacity-40 @max-[30rem]/brain-editor:pointer-coarse:min-w-10 [&_svg]:size-5";
 
-/** A button of the slim row: glyph alone, 40 px on a side. */
-const kSlimButtonClasses =
-  "size-10 shrink-0 p-0 rounded-lg bg-transparent text-foreground hover:bg-muted aria-expanded:bg-muted aria-disabled:cursor-default aria-disabled:opacity-40 pointer-coarse:min-h-10 pointer-coarse:min-w-10 [&_svg]:size-5";
+/** An arrow beside the page control, which stands where the editor is wide enough for both. */
+const kArrowClasses = "hidden @min-[30rem]/brain-editor:inline-flex";
 
-/** A control of the page navigation in the full toolbar. */
-const kPageButtonClasses =
-  "h-8 w-8 bg-background hover:bg-muted text-muted-foreground hover:text-foreground rounded-md border border-border";
+const kMenuClasses =
+  "bg-popover border-border text-popover-foreground min-w-60 max-w-[min(24rem,var(--radix-dropdown-menu-content-available-width))] pointer-coarse:min-w-68";
 
-const kMenuItemClasses = "cursor-pointer focus:bg-accent focus:text-accent-foreground";
+const kMenuItemClasses = "cursor-pointer gap-3 px-3 py-2 focus:bg-accent focus:text-accent-foreground";
 
-const kToolbarGroupClasses = "flex shrink-0 items-center gap-2 bg-muted rounded-lg p-1 border border-border";
+const kDestructiveItemClasses = "text-destructive focus:bg-destructive/10 focus:text-destructive";
 
 function NameIcon({ kind, className }: { kind: NameKind; className: string }) {
   return (
@@ -178,28 +181,107 @@ function NameIcon({ kind, className }: { kind: NameKind; className: string }) {
   );
 }
 
-/** The glyph of a menu entry, in its box. */
+/** What stands before the label of a menu entry, centred in a column of its own. */
 function MenuIcon({ children }: { children: ReactNode }) {
   return (
-    <span
-      aria-hidden="true"
-      className="flex h-8 min-w-8 shrink-0 items-center justify-center rounded-md border border-border px-1"
-    >
+    <span aria-hidden="true" className="flex w-5 shrink-0 items-center justify-center -space-x-1.5">
       {children}
     </span>
   );
 }
 
+function MenuActionItem({ label, icon, isDisabled, isDestructive, run }: HeaderMenuAction) {
+  return (
+    <DropdownMenuItem
+      onClick={run}
+      disabled={isDisabled}
+      className={cn(kMenuItemClasses, isDestructive && kDestructiveItemClasses)}
+    >
+      <MenuIcon>{icon}</MenuIcon>
+      {label}
+    </DropdownMenuItem>
+  );
+}
+
+/** Groups of menu entries with a line between them, each entry drawn by `renderEntry`. */
+function MenuGroups<Entry extends string>({
+  groups,
+  renderEntry,
+}: {
+  groups: readonly (readonly Entry[])[];
+  renderEntry: (entry: Entry) => ReactNode;
+}) {
+  return groups.map((group, index) => (
+    <Fragment key={group[0]}>
+      {index > 0 && <DropdownMenuSeparator className="shrink-0 bg-border" />}
+      {group.map((entry) => (
+        <Fragment key={entry}>{renderEntry(entry)}</Fragment>
+      ))}
+    </Fragment>
+  ));
+}
+
+interface PageListProps {
+  pages: readonly IBrainPageDef[];
+  /** The number of the page shown, counting from one. */
+  pageNumber: number;
+  onChoosePage: (pageNumber: number) => void;
+}
+
 /**
- * The brain editor's header: which page is shown, the names, the history, the
- * host's panels and the editor's menu. It is one row in both its shapes: a toolbar
- * of groups, which cuts the names where they are too long for it, or with `isSlim`
- * a row 40 px high, where the names are edited and the documentation is opened from
- * the menu. Render it inside a `Dialog`, whose content takes its name and description
- * from {@link kEditorTitleId} and {@link kEditorDescriptionId}.
+ * The pages at the top of the page menu, the one shown marked. The list scrolls by
+ * itself, and opens with the page shown in view and, in a menu opened by a key, with
+ * the keyboard on it.
+ */
+export function PageList({ pages, pageNumber, onChoosePage }: PageListProps) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const currentRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // The menu has the height it is given once it has been placed.
+    const frame = requestAnimationFrame(() => {
+      const list = listRef.current;
+      const current = currentRef.current;
+      if (list === null || current === null) return;
+      if (list.contains(document.activeElement)) current.focus({ preventScroll: true });
+      scrollIntoScroller(list, current);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset has no place in a menu
+    <div ref={listRef} role="group" aria-label="Pages" className="max-h-64 min-h-11 overflow-y-auto">
+      {pages.map((page, index) => {
+        const number = index + 1;
+        const isCurrent = number === pageNumber;
+        return (
+          <DropdownMenuItem
+            key={page.pageId()}
+            ref={isCurrent ? currentRef : undefined}
+            role="menuitemradio"
+            aria-checked={isCurrent}
+            onClick={() => onChoosePage(number)}
+            className={cn(kMenuItemClasses, isCurrent && "bg-accent font-semibold")}
+          >
+            <span className="w-5 shrink-0 text-center text-muted-foreground tabular-nums">{number}</span>
+            <span className="min-w-0 flex-1 wrap-anywhere">{page.name()}</span>
+            {isCurrent && <Check aria-hidden="true" />}
+          </DropdownMenuItem>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * The brain editor's header, one row: the page control, which opens the page menu,
+ * between its arrows; the brain's name; undo and redo; the side panel's button; and the "..." button of
+ * the brain menu. `editor-menus.ts` says which entries the menus hold. The arrows
+ * stand by the width of the `brain-editor` container the row is in. Render it inside a
+ * `Dialog`, whose content takes its name and description from {@link kEditorTitleId}
+ * and {@link kEditorDescriptionId}.
  */
 export function BrainEditorHeader({
-  isSlim,
+  isTight,
   isFlush = false,
   brainDef,
   givenBrainName,
@@ -216,7 +298,7 @@ export function BrainEditorHeader({
   onClose,
   onStepToPage,
   onChoosePage,
-  onPageMenuCloseAutoFocus,
+  onMenuCloseAutoFocus,
 }: BrainEditorHeaderProps) {
   const names: Record<NameKind, string> = {
     page: pageDef?.name() ?? "Page",
@@ -224,49 +306,38 @@ export function BrainEditorHeader({
   };
 
   const [edited, setEdited] = useState<{ readonly kind: NameKind; readonly text: string }>();
-  const [menuIsOpen, setMenuIsOpen] = useState(false);
+  /** The open menu, by what its name is that it can edit. */
+  const [openMenu, setOpenMenu] = useState<NameKind>();
   const fieldRef = useRef<HTMLInputElement>(null);
-  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const menuButtonRefs = { page: useRef<HTMLButtonElement>(null), brain: useRef<HTMLButtonElement>(null) };
+  const brainNameRef = useRef<HTMLButtonElement>(null);
+  /** What the name being edited was opened from. */
+  const openerRef = useRef<RefObject<HTMLButtonElement | null>>(undefined);
   /** The kind of pointer the side panel's button was last pressed with. */
   const pressedWithRef = useRef("mouse");
 
-  const editName = (kind: NameKind) => {
-    if ((kind === "page" ? pageDef : brainDef) !== undefined) setEdited({ kind, text: names[kind] });
-  };
-
   /**
-   * Edit a name from the menu. The menu lets go of the keyboard and the field takes
-   * it while the press is still being handled, as a phone asks for before it shows
-   * its keyboard.
+   * Edit a name, from its menu or from `opener`. The menu lets go of the keyboard and
+   * the field takes it while the press is still being handled, as a phone asks for
+   * before it shows its keyboard.
    */
-  const editNameFromMenu = (kind: NameKind) => {
+  const editName = (kind: NameKind, opener = menuButtonRefs[kind]) => {
+    openerRef.current = opener;
     flushSync(() => {
-      setMenuIsOpen(false);
-      editName(kind);
+      setOpenMenu(undefined);
+      setEdited({ kind, text: names[kind] });
     });
     fieldRef.current?.focus();
     fieldRef.current?.select();
   };
 
-  /** Close the field. In the slim row the keyboard goes to the menu's button where nothing else took it. */
+  /** Close the field. The keyboard goes to the button it was opened from where nothing else took it. */
   const closeField = () => {
     setEdited(undefined);
-    if (!isSlim) return;
     requestAnimationFrame(() => {
-      if (keyboardIsUnheld()) menuButtonRef.current?.focus({ preventScroll: true });
+      if (keyboardIsUnheld()) openerRef.current?.current?.focus({ preventScroll: true });
     });
   };
-
-  // The header turning to its other shape renders the field anew, which has the keyboard still.
-  const drawnSlimRef = useRef(isSlim);
-  useLayoutEffect(() => {
-    if (drawnSlimRef.current === isSlim) return;
-    drawnSlimRef.current = isSlim;
-    const field = fieldRef.current;
-    if (field === null || !(keyboardIsUnheld() || document.activeElement === field)) return;
-    field.focus({ preventScroll: true });
-    field.setSelectionRange(field.value.length, field.value.length);
-  }, [isSlim]);
 
   const saveName = () => {
     if (edited === undefined) return;
@@ -285,20 +356,23 @@ export function BrainEditorHeader({
     else if (event.key === "Escape") closeField();
   };
 
-  const nameField = edited && (
-    <NameField
-      ref={fieldRef}
-      kind={edited.kind}
-      text={edited.text}
-      isSlim={isSlim}
-      onChange={(text) => setEdited({ kind: edited.kind, text })}
-      onSave={saveName}
-      onKeyDown={handleFieldKeyDown}
-    />
-  );
+  const rowButtonClasses = cn(kRowButtonClasses, isTight && kTightTargetClasses);
 
-  const showsBrainName = givenBrainName === undefined;
-  const closeButton = onClose && <EditorCloseButton isSlim={isSlim} onClose={onClose} />;
+  const arrow = (step: "previous" | "next") => {
+    const Icon = step === "previous" ? ChevronLeft : ChevronRight;
+    const target = step === "previous" ? pageNumber - 1 : pageNumber + 1;
+    return (
+      <Button
+        className={cn(rowButtonClasses, kArrowClasses)}
+        onClick={() => onStepToPage(target)}
+        disabled={target < 1 || target > pageCount}
+        title={step === "previous" ? "Previous Page" : "Next Page"}
+        aria-label={step === "previous" ? "Go to previous page" : "Go to next page"}
+      >
+        <Icon aria-hidden="true" />
+      </Button>
+    );
+  };
 
   const undoAndRedo = (["undo", "redo"] as const).map((step) => {
     const Icon = step === "undo" ? Undo : Redo;
@@ -306,41 +380,23 @@ export function BrainEditorHeader({
       // Undo and Redo keep the keyboard where the last step leaves them nothing to do.
       <Button
         key={step}
-        className={isSlim ? kSlimButtonClasses : kToolButtonClasses}
+        className={rowButtonClasses}
         {...{ [kHistoryStepAttribute]: step }}
         onClick={() => commandHistory[step]()}
         aria-disabled={!(step === "undo" ? canUndo : canRedo)}
         title={step === "undo" ? "Undo (Ctrl/Cmd+Z)" : "Redo (Ctrl/Cmd+Shift+Z)"}
         aria-label={step === "undo" ? "Undo last action" : "Redo last undone action"}
       >
-        <Icon className="h-4 w-4" aria-hidden="true" />
+        <Icon aria-hidden="true" />
       </Button>
     );
-  });
-
-  // The header turning to its other shape draws the button anew, which has the keyboard still.
-  const panelButtonHeldKeyboardRef = useRef(false);
-  const panelButtonRef = sidePanel?.buttonRef;
-  const setPanelButton = useCallback(
-    (button: HTMLButtonElement) => {
-      panelButtonRef?.(button);
-      if (panelButtonHeldKeyboardRef.current) button.focus({ preventScroll: true });
-      return () => {
-        panelButtonHeldKeyboardRef.current = document.activeElement === button;
-        panelButtonRef?.(null);
-      };
-    },
-    [panelButtonRef]
-  );
-  useLayoutEffect(() => {
-    panelButtonHeldKeyboardRef.current = false;
   });
 
   const isWayToRules = sidePanel?.isOpen === true && sidePanel.isInRulesPlace;
   const sidePanelButton = sidePanel && (
     <Button
-      ref={setPanelButton}
-      className={cn("relative", isSlim ? kSlimButtonClasses : kToolButtonClasses)}
+      ref={sidePanel.buttonRef}
+      className={rowButtonClasses}
       onPointerDown={(event) => {
         pressedWithRef.current = event.pointerType;
       }}
@@ -355,313 +411,225 @@ export function BrainEditorHeader({
             "aria-controls": sidePanel.regionId ?? kSidePanelRegionId,
           })}
     >
-      {isWayToRules ? (
-        <Rows3 className="h-4 w-4" aria-hidden="true" />
-      ) : (
-        (sidePanel.icon ?? <PanelLeft className="h-4 w-4" aria-hidden="true" />)
-      )}
+      {isWayToRules ? <Rows3 aria-hidden="true" /> : (sidePanel.icon ?? <PanelLeft aria-hidden="true" />)}
       {!isWayToRules && sidePanel.news && (
-        <span aria-hidden="true" className={cn("absolute", isSlim ? "top-1.5 right-1.5" : "top-0.5 right-0.5")}>
+        <span aria-hidden="true" className="absolute top-1.5 right-1.5">
           {sidePanel.news.mark}
         </span>
       )}
     </Button>
   );
 
-  /** What the documentation's control does and reports, wherever it stands. */
-  const docsToggle = docs && {
-    onClick: docs.toggle,
-    "aria-expanded": docs.isOpen,
-    "aria-controls": "docs-sidebar",
+  const handleMenuCloseAutoFocus = (event: Event) => {
+    // A name being edited from the menu has the keyboard already.
+    if (nameFieldHoldsKeyboard()) event.preventDefault();
+    else onMenuCloseAutoFocus(event);
   };
 
-  const docsAreInMenu = isSlim || docs?.isInMenu === true;
+  const pageMenuEntry = (entry: PageMenuEntry) =>
+    entry === "rename-page" ? (
+      <MenuActionItem
+        label="Rename Page"
+        icon={<Pencil />}
+        isDisabled={pageDef === undefined}
+        run={() => editName("page")}
+      />
+    ) : (
+      <MenuActionItem {...actions[entry]} />
+    );
 
-  const pageOf = `Page ${pageNumber} of ${pageCount}`;
-  const pageList = (
-    <DropdownMenu>
+  const pageControl = (
+    <DropdownMenu open={openMenu === "page"} onOpenChange={(isOpen) => setOpenMenu(isOpen ? "page" : undefined)}>
       <DropdownMenuTrigger asChild>
-        {isSlim ? (
-          <button
-            type="button"
-            className="flex h-10 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-muted px-2 text-foreground"
-            aria-live="polite"
-            aria-atomic="true"
-            aria-label={`${pageOf}: ${names.page}. Click to select a page.`}
-          >
-            <NameIcon kind="page" className="h-6 w-6 shrink-0" />
-            <span className="truncate text-[0.9375rem] leading-normal font-semibold">{names.page}</span>
-            <span className="ml-auto text-[0.8125rem] font-medium whitespace-nowrap text-muted-foreground tabular-nums">
-              {`${pageNumber}/${pageCount}`}
-            </span>
-            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="flex items-center gap-1 px-3 h-8 text-sm font-medium text-muted-foreground hover:text-foreground whitespace-nowrap bg-background hover:bg-muted rounded-md border border-border cursor-pointer"
-            aria-live="polite"
-            aria-atomic="true"
-            aria-label={`${pageOf}. Click to select a page.`}
-          >
-            {pageOf}
-            <ChevronDown className="h-3 w-3 ml-1 text-muted-foreground" aria-hidden="true" />
-          </button>
-        )}
+        <button
+          ref={menuButtonRefs.page}
+          type="button"
+          className={cn(
+            "flex h-10 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-muted px-2 text-foreground aria-expanded:border-ring @min-[30rem]/brain-editor:flex-initial",
+            !isTight && "pointer-coarse:min-h-11"
+          )}
+          aria-live="polite"
+          aria-atomic="true"
+          title="Pages"
+          aria-label={`Page ${pageNumber} of ${pageCount}: ${names.page}. Pages and page commands`}
+        >
+          <NameIcon kind="page" className="h-6 w-6 shrink-0" />
+          <span className="truncate text-[0.9375rem] leading-normal font-semibold">{names.page}</span>
+          <span className="ml-auto text-[0.8125rem] font-medium whitespace-nowrap text-muted-foreground tabular-nums @min-[30rem]/brain-editor:pl-2">
+            {`${pageNumber}/${pageCount}`}
+          </span>
+          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         {...{ [kEditorPopupAttribute]: "" }}
-        align={isSlim ? "start" : "center"}
-        onCloseAutoFocus={onPageMenuCloseAutoFocus}
-        className="bg-popover border-border text-popover-foreground max-h-[min(16rem,var(--radix-dropdown-menu-content-available-height))] max-w-(--radix-dropdown-menu-content-available-width) overflow-y-auto"
+        align="start"
+        onCloseAutoFocus={handleMenuCloseAutoFocus}
+        collisionPadding={8}
+        className={cn(kMenuClasses, "flex flex-col")}
       >
-        {brainDef
-          ?.pages()
-          .toArray()
-          .map((page, index) => (
-            <DropdownMenuItem
-              key={`page-${page.name()}-${index}`}
-              onClick={() => onChoosePage(index + 1)}
-              className={cn(kMenuItemClasses, index + 1 === pageNumber && "bg-accent font-semibold")}
-            >
-              <span className="text-muted-foreground text-xs w-6 shrink-0 text-right mr-2">{index + 1}</span>
-              <span className="min-w-0 wrap-anywhere">{page.name()}</span>
-            </DropdownMenuItem>
-          ))}
+        <PageList pages={brainDef?.pages().toArray() ?? []} pageNumber={pageNumber} onChoosePage={onChoosePage} />
+        <DropdownMenuSeparator className="shrink-0 bg-border" />
+        <MenuGroups groups={kPageMenuGroups} renderEntry={pageMenuEntry} />
       </DropdownMenuContent>
     </DropdownMenu>
   );
 
-  const menu = (
-    <DropdownMenu open={menuIsOpen} onOpenChange={setMenuIsOpen}>
-      <DropdownMenuTrigger asChild>
-        <Button
-          ref={menuButtonRef}
-          title="Page Actions"
-          className={isSlim ? kSlimButtonClasses : kPageButtonClasses}
-          aria-label="Open page actions menu"
-          aria-haspopup="menu"
-        >
-          <MoreVertical className="h-4 w-4" aria-hidden="true" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        {...{ [kEditorPopupAttribute]: "" }}
-        align="end"
-        onCloseAutoFocus={(event) => {
-          // A name being edited from the menu has the keyboard already.
-          if (nameFieldHoldsKeyboard()) event.preventDefault();
-          else onPageMenuCloseAutoFocus(event);
-        }}
-        collisionPadding={isSlim ? 8 : undefined}
-        className={cn("bg-popover border-border text-popover-foreground", isSlim && "w-70")}
-      >
-        {zoom && (
-          <>
-            <ZoomMenuRow {...zoom} />
-            <DropdownMenuSeparator className="bg-border" />
-          </>
-        )}
-        {isSlim && showsBrainName && (
-          <>
+  const brainName = givenBrainName === undefined && (
+    <button
+      ref={brainNameRef}
+      type="button"
+      className={cn(
+        "hidden h-10 min-w-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-foreground hover:bg-muted @min-[44rem]/brain-editor:flex",
+        !isTight && "pointer-coarse:min-h-11"
+      )}
+      onClick={() => editName("brain", brainNameRef)}
+      disabled={brainDef === undefined}
+      title="Rename Brain"
+      aria-label={`Brain name: ${names.brain}. Rename`}
+    >
+      <NameIcon kind="brain" className="h-6 w-6 shrink-0" />
+      <span className="truncate text-[0.9375rem] leading-normal font-semibold">{names.brain}</span>
+    </button>
+  );
+
+  const nameField = edited && (
+    <NameField
+      ref={fieldRef}
+      kind={edited.kind}
+      text={edited.text}
+      isTight={isTight}
+      onChange={(text) => setEdited({ kind: edited.kind, text })}
+      onSave={saveName}
+      onKeyDown={handleFieldKeyDown}
+    />
+  );
+  /** What makes way for the field where the row has no room for both. */
+  const besideField =
+    edited &&
+    (edited.kind === "page" ? "hidden @min-[30rem]/brain-editor:flex" : "hidden @min-[44rem]/brain-editor:flex");
+
+  const absentEntries = new Set<BrainMenuEntry>();
+  if (zoom === undefined) absentEntries.add("zoom");
+  if (givenBrainName !== undefined) absentEntries.add("rename-brain");
+  if (docs === undefined) absentEntries.add("docs");
+  if (actions["undo-all-changes"] === undefined) absentEntries.add("undo-all-changes");
+
+  const brainMenuEntry = (entry: BrainMenuEntry) => {
+    switch (entry) {
+      case "zoom":
+        return zoom && <ZoomMenuRow {...zoom} />;
+      case "rename-brain":
+        return (
+          <DropdownMenuItem
+            onClick={() => editName("brain")}
+            disabled={brainDef === undefined}
+            className={kMenuItemClasses}
+          >
+            <NameIcon kind="brain" className="h-5 w-5 shrink-0" />
+            <span className="line-clamp-2 min-w-0 flex-1 font-semibold wrap-anywhere">{names.brain}</span>
+            <span className="shrink-0 pl-2 text-muted-foreground">Rename</span>
+          </DropdownMenuItem>
+        );
+      case "docs":
+        return (
+          docs && (
             <DropdownMenuItem
-              onClick={() => editNameFromMenu("brain")}
-              disabled={brainDef === undefined}
+              onClick={docs.toggle}
+              aria-expanded={docs.isOpen}
+              aria-controls="docs-sidebar"
               className={kMenuItemClasses}
             >
-              <NameIcon kind="brain" className="h-8 w-8 shrink-0" />
-              <span className="line-clamp-2 min-w-0 flex-1 font-semibold wrap-anywhere">{names.brain}</span>
-              <span className="shrink-0 pl-2 text-muted-foreground">Rename</span>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator className="bg-border" />
-          </>
-        )}
-        {docsToggle && docsAreInMenu && (
-          <>
-            <DropdownMenuItem {...docsToggle} className={kMenuItemClasses}>
               <MenuIcon>
                 <BookOpen />
               </MenuIcon>
               Documentation
             </DropdownMenuItem>
-            <DropdownMenuSeparator className="bg-border" />
-          </>
-        )}
-        {isSlim && (
-          <>
-            <DropdownMenuItem
-              onClick={() => editNameFromMenu("page")}
-              disabled={pageDef === undefined}
-              className={kMenuItemClasses}
-            >
-              <MenuIcon>
-                <Pencil />
-              </MenuIcon>
-              Rename Page
-            </DropdownMenuItem>
-            <DropdownMenuSeparator className="bg-border" />
-          </>
-        )}
-        {actions.map((group, index) => (
-          <Fragment key={group[0].key}>
-            {index > 0 && <DropdownMenuSeparator className="bg-border" />}
-            {group.map((action) => (
-              <DropdownMenuItem
-                key={action.key}
-                onClick={action.run}
-                disabled={action.isDisabled}
-                className={
-                  action.isDestructive
-                    ? "cursor-pointer text-destructive focus:bg-destructive/10 focus:text-destructive"
-                    : kMenuItemClasses
-                }
-              >
-                <MenuIcon>{action.icon}</MenuIcon>
-                <span className="w-full">{action.label}</span>
-              </DropdownMenuItem>
-            ))}
-          </Fragment>
-        ))}
+          )
+        );
+      default: {
+        const action = actions[entry];
+        return action && <MenuActionItem {...action} />;
+      }
+    }
+  };
+
+  const brainMenu = (
+    <DropdownMenu open={openMenu === "brain"} onOpenChange={(isOpen) => setOpenMenu(isOpen ? "brain" : undefined)}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          ref={menuButtonRefs.brain}
+          title="Brain menu"
+          className={rowButtonClasses}
+          aria-label="Open the brain menu"
+          aria-haspopup="menu"
+        >
+          <MoreVertical aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        {...{ [kEditorPopupAttribute]: "" }}
+        align="end"
+        onCloseAutoFocus={handleMenuCloseAutoFocus}
+        collisionPadding={8}
+        className={kMenuClasses}
+      >
+        <MenuGroups groups={brainMenuGroups(absentEntries)} renderEntry={brainMenuEntry} />
       </DropdownMenuContent>
     </DropdownMenu>
   );
-
-  /** A name with its icon and its pencil, or the field it is edited in, in the full toolbar. */
-  const nameGroup = (kind: NameKind) => {
-    const label = kind === "page" ? "Page" : "Brain";
-    return (
-      // biome-ignore lint/a11y/useSemanticElements: a fieldset would add form semantics to a toolbar
-      <div
-        className="flex min-w-0 bg-muted rounded-lg p-1 border border-border"
-        role="group"
-        aria-label={`${label} name controls`}
-      >
-        <NameIcon kind={kind} className="h-8 w-8 shrink-0 bg-muted" />
-        <div className="flex min-w-0 items-center gap-1">
-          {edited?.kind === kind ? (
-            nameField
-          ) : (
-            <>
-              <button
-                type="button"
-                className="min-w-0 truncate text-foreground font-semibold cursor-pointer hover:bg-accent px-2 py-1 rounded bg-transparent"
-                onClick={() => editName(kind)}
-                title={`Click to edit ${kind} name`}
-                aria-label={`${label} name: ${names[kind]}. Click to edit.`}
-              >
-                {names[kind]}
-              </button>
-              <Button
-                onClick={() => editName(kind)}
-                className={cn(kPageButtonClasses, "shrink-0")}
-                title={`Edit ${kind} name`}
-                aria-label={`Edit ${kind} name`}
-              >
-                <Pencil className="h-4 w-4" aria-hidden="true" />
-              </Button>
-            </>
-          )}
-        </div>
-      </div>
-    );
-  };
-
-  const slimRow = (
-    <div className="flex h-10 items-center gap-0.5">
-      {nameField ?? (
-        <>
-          {pageList}
-          {undoAndRedo}
-          {sidePanelButton}
-          {menu}
-        </>
-      )}
-      {closeButton}
-    </div>
-  );
-
-  const toolbar = (
-    <div className="flex justify-center items-center gap-3">
-      {nameGroup("page")}
-      <div className="grow" />
-      {showsBrainName && (
-        <>
-          {nameGroup("brain")}
-          <div className="grow" />
-        </>
-      )}
-      {/* biome-ignore lint/a11y/useSemanticElements: a fieldset would add form semantics to a toolbar */}
-      <div className={cn(kToolbarGroupClasses, "mr-2")} role="group" aria-label="Undo, redo, and panel controls">
-        {sidePanelButton && (
-          <>
-            {sidePanelButton}
-            <span className="w-px h-5 bg-border" aria-hidden="true" />
-          </>
-        )}
-        {undoAndRedo}
-        {docsToggle && !docsAreInMenu && (
-          <>
-            <span className="w-px h-5 bg-border" aria-hidden="true" />
-            <Button
-              {...docsToggle}
-              className={kToolButtonClasses}
-              title="Documentation"
-              aria-label="Toggle documentation panel"
-            >
-              <BookOpen className="h-4 w-4" aria-hidden="true" />
-            </Button>
-          </>
-        )}
-      </div>
-      {/* biome-ignore lint/a11y/useSemanticElements: a fieldset would add form semantics to a toolbar */}
-      <div className={kToolbarGroupClasses} role="group" aria-label="Page navigation controls">
-        <Button
-          title="Previous Page"
-          className={kPageButtonClasses}
-          onClick={() => onStepToPage(pageNumber - 1)}
-          aria-label="Go to previous page"
-          disabled={pageNumber <= 1}
-        >
-          <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-        </Button>
-        {pageList}
-        <Button
-          title="Next Page"
-          className={kPageButtonClasses}
-          onClick={() => onStepToPage(pageNumber + 1)}
-          aria-label="Go to next page"
-          disabled={pageNumber >= pageCount}
-        >
-          <ChevronRight className="h-4 w-4" aria-hidden="true" />
-        </Button>
-        {menu}
-      </div>
-      {closeButton}
-    </div>
-  );
-  const row = isSlim ? slimRow : toolbar;
 
   return (
     <DialogHeader
       {...{ [kPutAwayAttribute]: "picker" }}
       className={cn(
-        isSlim ? "space-y-0" : "border-b border-border",
-        isFlush ? cn("bg-card", isSlim ? "border-b border-border px-1 py-0.5" : "px-3 py-1.5") : !isSlim && "pb-3"
+        "space-y-0 border-border",
+        isFlush
+          ? cn("border-b bg-card", isTight ? "px-1 py-0.5" : "px-1 py-1.5 @min-[30rem]/brain-editor:px-3")
+          : !isTight && "border-b pb-3"
       )}
     >
+      <DialogTitle id={kEditorTitleId} className="sr-only">
+        {givenBrainName ?? names.brain}
+      </DialogTitle>
       <DialogDescription id={kEditorDescriptionId} className="sr-only">
-        Edit brain pages, rules, and tiles. Use the toolbar to navigate pages, undo/redo, and manage the brain.
+        Edit brain pages, rules, and tiles. Use the header to navigate pages, undo/redo, and manage the brain.
       </DialogDescription>
-      {showsBrainName ? (
-        <DialogTitle id={kEditorTitleId}>{row}</DialogTitle>
-      ) : (
-        <>
-          <DialogTitle id={kEditorTitleId} className="sr-only">
-            {givenBrainName}
-          </DialogTitle>
-          <div className="text-lg font-semibold leading-none tracking-tight">{row}</div>
-        </>
-      )}
+      <div className="flex min-h-10 items-center gap-0.5">
+        {edited?.kind === "page" ? (
+          nameField
+        ) : (
+          <div
+            className={cn(
+              "flex min-w-0 flex-1 items-center gap-0.5 @min-[30rem]/brain-editor:flex-initial",
+              besideField
+            )}
+          >
+            {arrow("previous")}
+            {pageControl}
+            {arrow("next")}
+          </div>
+        )}
+        {edited?.kind === "brain" ? (
+          nameField
+        ) : (
+          // Its width is what the rest of the row leaves, so the brain's name is cut short before the page's.
+          <div
+            className={cn(
+              "hidden min-w-0 flex-1 justify-center px-2 @min-[30rem]/brain-editor:flex",
+              brainName && "@min-[44rem]/brain-editor:min-w-14"
+            )}
+          >
+            {brainName}
+          </div>
+        )}
+        <div className={cn("flex shrink-0 gap-0.5", besideField)}>
+          {undoAndRedo}
+          {sidePanelButton}
+          {brainMenu}
+        </div>
+        {onClose && <EditorCloseButton isTight={isTight} onClose={onClose} />}
+      </div>
     </DialogHeader>
   );
 }
@@ -670,17 +638,17 @@ interface NameFieldProps {
   ref: Ref<HTMLInputElement>;
   kind: NameKind;
   text: string;
-  isSlim: boolean;
+  isTight: boolean;
   onChange: (text: string) => void;
   onSave: () => void;
   onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
 }
 
 /** The field a name is edited in, and the button that saves it. Leaving the field saves too. */
-function NameField({ ref, kind, text, isSlim, onChange, onSave, onKeyDown }: NameFieldProps) {
+function NameField({ ref, kind, text, isTight, onChange, onSave, onKeyDown }: NameFieldProps) {
   return (
-    <>
-      {isSlim && <NameIcon kind={kind} className="mx-1.5 h-6 w-6 shrink-0" />}
+    <div className="flex min-w-0 flex-1 items-center justify-center @min-[30rem]/brain-editor:shrink-999 @min-[30rem]/brain-editor:basis-96">
+      <NameIcon kind={kind} className="mx-1.5 h-6 w-6 shrink-0" />
       <Input
         ref={ref}
         {...{ [kNameFieldAttribute]: "" }}
@@ -689,12 +657,10 @@ function NameField({ ref, kind, text, isSlim, onChange, onSave, onKeyDown }: Nam
         onChange={(event) => onChange(event.target.value)}
         onBlur={onSave}
         onKeyDown={onKeyDown}
-        // The slim row gives the field the keyboard itself, as its menu lets go of it.
-        autoFocus={!isSlim}
         enterKeyHint="done"
         className={cn(
-          "text-foreground font-semibold px-2 py-1 bg-background border-input",
-          isSlim ? "h-10 min-w-0 flex-1 pointer-coarse:min-h-10" : "h-8 max-w-xs"
+          "h-10 min-w-0 flex-1 text-foreground font-semibold px-2 py-1 bg-background border-input @min-[30rem]/brain-editor:max-w-sm",
+          isTight && "pointer-coarse:min-h-10"
         )}
       />
       <Button
@@ -702,16 +668,12 @@ function NameField({ ref, kind, text, isSlim, onChange, onSave, onKeyDown }: Nam
           event.preventDefault();
           onSave();
         }}
-        className={
-          isSlim
-            ? "size-10 ml-1 shrink-0 p-0 rounded-lg pointer-coarse:min-h-10 pointer-coarse:min-w-10"
-            : "h-8 w-8 min-w-8 p-0 rounded-sm"
-        }
+        className={cn("size-10 ml-1 shrink-0 p-0 rounded-lg", isTight && kTightTargetClasses)}
         title={`Save ${kind} name`}
         aria-label={`Save ${kind} name`}
       >
         <Save className="h-4 w-4" aria-hidden="true" />
       </Button>
-    </>
+    </div>
   );
 }

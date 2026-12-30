@@ -55,7 +55,8 @@ src/
     ArmedTargetContext.tsx   Armed tile-picker target (arm/disarm state + matching predicates)
     BrainEditorContext.tsx   BrainEditorConfig interface, BrainEditorProvider, useBrainEditorConfig
     BrainEditorDialog.tsx    Full editor: the dialog, its session, its history and its footer
-    BrainEditorHeader.tsx    The editor's header in both its shapes: pages, names, undo/redo, the host's panels, the menu
+    BrainEditorHeader.tsx    The editor's header row: the page control with its arrows, the brain's name, undo/redo, the side panel's button, the brain menu
+    editor-menus.ts          Which entries the page menu and the brain menu hold, and in what groups
     BrainEditorTopRow.tsx    The host's row above the header, the keyboard in it, and the close button of an editor without a footer
     ZoomMenuRow.tsx          The zoom as a row of the editor's menu, for an editor without a footer
     editor-area.ts           Lays the editor over an element of the page and follows it
@@ -119,7 +120,7 @@ src/
       useTileSelection.ts      Tile selection flow + factory tile handoff
       useShownSidePanel.ts     Whether the side panel is in sight, where it and the rules cannot both be
       useTypingPlace.ts        Whether an on-screen keyboard is up for the side panel or for the rest of the editor
-      useEditorShape.ts        How the window holds the editor, whether its header and footer are slim, and where the side panel stands
+      useEditorShape.ts        How the window holds the editor, and where the side panel stands
       useTileOffering.ts       Oracle query, offering, search and placement for the picker
 ```
 
@@ -139,9 +140,8 @@ Host apps supply a `BrainEditorConfig` object with:
 | `dataTypeNames`              | `ReadonlyMap<string, string>` | Type ID -> display name                                 |
 | `isAppVariableFactoryTileId` | `(id: string) => boolean`     | Identifies app-specific variable factory tiles          |
 | `customLiteralTypes`         | `CustomLiteralType[]`         | Optional app-defined literal tile types (e.g., Vector2) |
-| `getDefaultBrain`            | `() => IBrainDef`             | Optional factory for creating new empty brains          |
 | `onTileDocs` | `(tileDef: IBrainTileDef) => void` | Optional callback opening a tile's documentation (docs integration) |
-| `docsIntegration` | `{ isOpen, toggle, close, isInMenu? }` | Optional docs sidebar controls for the editor toolbar, or with `isInMenu` for its menu alone |
+| `docsIntegration` | `{ isOpen, toggle, close, reportMode? }` | Optional docs sidebar controls, for Documentation in the editor's `...` menu |
 | `sidePanel` | `EditorSidePanel`: `{ isOpen, isOpenByDefault?, setOpen, content \| outsideId, onContentShown?, label?, icon?, news?, buttonRef? }` | Optional panel that belongs to the brain, with one button in the header. With `content` it is a side region laid out beside or below the rules, or in their place. With `outsideId`, the id of the element the host stands it in, the editor has the button alone; `label` is what the host calls the region, which its toggle takes its accessible name from; `setOpen` is told whether the press was made by touch, and `onContentShown` whether the `content` is in sight |
 | `telemetry` | `TelemetryProvider` | Optional sink for the editor's usage events (see Usage Events below); absent, the editor reports none |
 
@@ -520,22 +520,16 @@ Rules for this contract:
 `useEditorShape` (`brain-editor/hooks/useEditorShape.ts`) is the one place that
 decides how the brain editor stands. Nothing it reads depends on its answer, so a
 shape cannot undo the condition it was chosen for: it reads the window, never the
-soft keyboard, and the width of the dialog, which follows from the window and the
-documentation panel. Where a host gives the editor an `area`, that element takes the
-window's place in all of this, with the same limits. The side panel stands below the header and takes none of its
-width.
+soft keyboard. Where a host gives the editor an `area`, that element takes the
+window's place in all of this, with the same limits.
 
 - THE WINDOW. In a `roomy` window the editor is a dialog with a margin. In a
   `narrow` one (below `sm`) and a `low` one (less than 560 px high) it fills all that
   is in sight, less the documentation panel; a low one drops the border and most of
   the padding.
-- SLIM OR FULL. The header and the footer are slim in every narrow or low window, and
-  in a dialog too narrow for the full toolbar on one row: 916 px, or 1024 px under a
-  coarse pointer, whose buttons are wider. Without the brain's name the full toolbar
-  needs 200 px less, and with a close button at its end 52 px more, or 56
-  (`fullToolbarWidth`). The header is one row in both shapes, and the full toolbar
-  cuts long names with an ellipsis.
-
+  The rows around the rules are tight in both (`isTight`): 40 px high, with controls
+  of 40 px under a coarse pointer too, where a `roomy` window gives them 44. The
+  header's buttons keep to 40 px of width in any editor narrower than 30rem.
 - THE SIDE PANEL. An open one stands `beside` the rules from a window 1024 px wide
   on; `below` them, in the split, in a narrower one at least 600 px high, a dialog on a
   phone held upright included; and `in-rules-place` in every other.
@@ -570,7 +564,7 @@ While the side panel stands in the rules' place:
 - Going out of sight closes the tile picker and lets a marked rule go, keeping its
   steps, so nothing of the rules listens for keys.
 - The panel's button in the header is the way back, in glyph and in name. So are a
-  page chosen, added or removed in the header's menus, and a place revealed for the
+  page chosen, added or removed in the header, and a place revealed for the
   person. A reveal of an assistant's edit leaves the panel where it is.
 - In a low editor the header, the row above it and the footer are put away while a
   text field of the panel holds the keyboard, and in the split at any height while an on-screen
@@ -581,27 +575,26 @@ While the side panel stands in the rules' place:
 - The dialog settles the keyboard as the rules go and come back, never leaving it on
   what is out of sight.
 
-The full header holds the page's name, the brain's name, the panels with undo and
-redo, and the page controls with the menu. The slim header is a row 40 px high: one
-button with the page's name and number, which opens the list of pages; Undo and Redo;
-the side panel's button where the host has one; and the menu. The menu then also
-holds the brain's name with Rename, Documentation where the host has it, and Rename
-Page. The slim footer is a row of the same height with the zoom and the session's
-closing controls. A host can leave out the brain's name and the footer, and add a row
-above the header; see "What a host changes around the rules".
+The header is one row in every shape (`docs/specs/live-brain-editor.md`, "The
+header"). A container query on the editor's width (`@min-[30rem]/brain-editor`) alone
+decides whether its arrows stand and whether the page control fills the row, and one
+at 44rem whether the brain's name stands in the middle. That name is there for a host
+without `givenBrainName`, and Rename is in the brain menu at every width. A host
+can leave out the brain's name and the footer, and add a row above the header; see
+"What a host changes around the rules".
 
-`BrainEditorHeader` builds each control once and lays it out for the shape, so only
-one shape stands at a time. Add an entry of the menu to `brainActions` in
-`BrainEditorDialog.tsx`, which both shapes read.
+An entry of the header's two menus has its key and its group in `editor-menus.ts`.
+What it does stands in `menuActions` of `BrainEditorDialog.tsx`, or in
+`BrainEditorHeader.tsx` for what the header does itself. A command on a page goes in
+the page menu, and one on the brain in the brain menu.
 
 Undo and redo are the brain's wherever in the editor they are pressed, except in a
 text field, which keeps them (`keepsHistoryKeys` in `history-shortcut.ts`).
 
-A name is edited in a field: in the place of the name in the full toolbar, across the
-whole row in the slim one. Enter and leaving the field save, and Escape takes the edit
-back. In the slim row the menu gives the keyboard straight to the field, in the same
+A name is edited in a field in the header. Enter and leaving the field save, and Escape
+takes the edit back. The menu gives the keyboard straight to the field, in the same
 press, since a phone shows its keyboard for nothing later; afterwards the keyboard
-goes to the menu's button unless something else took it.
+goes to the button the field was opened from unless something else took it.
 
 While the tile picker is open in a low editor the header, the row above it and the
 footer are put away. See `docs/specs/dial-picker.md`, "Low spaces".
@@ -648,7 +641,7 @@ a tile's removal after an in-place purge leaves a placement whose tile the
 catalog no longer holds.
 
 **Every edit is a step on the history, a whole-brain load included.** Load
-Default Brain and Load Brain from File go through `replaceBrainContent`, which
+from File goes through `replaceBrainContent`, which
 carries the loaded brain's persisted references over and runs a
 `ReplaceBrainCommand`, as Paste Brain does. The working copy keeps its id
 across a load, and a load undoes like any edit. The page shown stays where the
@@ -665,7 +658,7 @@ Optional props, each on its own. Without them the editor stands as described abo
 | Prop | Session | What it does |
 | --- | --- | --- |
 | `topRow: ReactNode` | any | Stands the host's content in a row above the header, across the whole dialog |
-| `hideFooter: boolean` | continuous | Leaves the footer out. The zoom goes to the top of the menu, and the close button to the end of the top row, or of the header, the slim one too, where there is no top row |
+| `hideFooter: boolean` | continuous | Leaves the footer out. The zoom goes to the top of the menu, and the close button to the end of the top row, or of the header where there is no top row |
 | `givenBrainName: string` | any | The brain's own name is neither shown nor renamed. A saved file, a print and the dialog's accessible name take this one. The brain keeps its name, in the saved file's content too |
 | `area: HTMLElement \| null` | any | Stands the editor over that element in place of a dialog; see "In an area of the page" |
 | `isSeeThrough: boolean` | any | In an `area`, lets what it holds show between the rules and faintly through them |
@@ -679,7 +672,7 @@ There is always exactly one close control: with a footer it is the footer's, and
 top row then has none.
 
 The editor gives the top row its ground (`bg-background`), its height (48 px, or 40 px
-where the header is slim) and its close button. The host draws what is in it. Tabs that
+where the rows are tight) and its close button. The host draws what is in it. Tabs that
 are to look like one piece with the header:
 
 - a list `flex h-full items-end`, so that each tab reaches the bottom of the row;
@@ -1061,8 +1054,8 @@ The brain editor integrates with docs via two optional `BrainEditorConfig` field
 
 - `onTileDocs` -- callback invoked when a user opens a placed tile's documentation, by
   selecting Docs in the tile's menu (the picker's bar, right-click, or long-press on touch); see `BrainTileMenu.tsx`
-- `docsIntegration` -- `{ isOpen, toggle, close }` for the docs toggle button in the
-  brain editor toolbar, for Escape closing an open panel instead of the editor, and
+- `docsIntegration` -- `{ isOpen, toggle, close }` for Documentation in the editor's
+  `...` menu, for Escape closing an open panel instead of the editor, and
   for close-on-exit behavior (used by `BrainEditorDialog.tsx`)
 
 These are wired up by the host app (see `apps/ecosim/src/ProjectView.tsx` `DocsBrainEditorProvider`).

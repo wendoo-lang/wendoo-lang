@@ -21,8 +21,8 @@ import { BrainPrintTextView } from "./BrainPrintTextView";
 import { BrainPrintView } from "./BrainPrintView";
 import { brainEditorChrome } from "./editor-session";
 import { steppedZoom } from "./editor-zoom";
-import { fullToolbarWidth } from "./hooks/useEditorShape";
 import { kPutAwayAttribute } from "./put-away";
+import { menuActionsOfNothing } from "./test-only-menu-actions";
 
 let services: BrainServices;
 let brainDef: BrainDef;
@@ -39,19 +39,18 @@ const tabs = <span>tabs</span>;
 /** The editor's rows above the rules, as the dialog places the close button in them for `props`. */
 function renderTop(
   props: { continuous?: boolean; hideFooter?: boolean; topRow?: ReactNode },
-  isSlim: boolean,
   givenBrainName?: string
 ): { row: string; header: string } {
   const { closeButtonPlace } = brainEditorChrome(props);
   const row = renderToStaticMarkup(
-    <BrainEditorTopRow window="roomy" isSlim={isSlim} onClose={closeButtonPlace === "top-row" ? () => {} : undefined}>
+    <BrainEditorTopRow window="roomy" isTight={false} onClose={closeButtonPlace === "top-row" ? () => {} : undefined}>
       {props.topRow}
     </BrainEditorTopRow>
   );
   const header = renderToStaticMarkup(
     <Dialog open>
       <BrainEditorHeader
-        isSlim={isSlim}
+        isTight={false}
         brainDef={brainDef}
         givenBrainName={givenBrainName}
         pageDef={brainDef.pages().get(0) as BrainPageDef}
@@ -60,11 +59,11 @@ function renderTop(
         commandHistory={new BrainCommandHistory()}
         canUndo={false}
         canRedo={false}
-        actions={[]}
+        actions={menuActionsOfNothing}
         onClose={closeButtonPlace === "header" ? () => {} : undefined}
         onStepToPage={() => {}}
         onChoosePage={() => {}}
-        onPageMenuCloseAutoFocus={() => {}}
+        onMenuCloseAutoFocus={() => {}}
       />
     </Dialog>
   );
@@ -86,18 +85,16 @@ describe("the one control that closes the editor", () => {
     },
   ];
   for (const { name, props, closes } of kCases) {
-    for (const isSlim of [false, true]) {
-      test(`${name}, ${isSlim ? "slim" : "full"}: stands in the ${closes[0]}`, () => {
-        const { row, header } = renderTop(props, isSlim);
-        const { footerControls } = brainEditorChrome(props);
-        const standing = [
-          ...footerControls.filter((control) => control !== "submit").map(() => "footer"),
-          ...Array(count(row, kCloseButtonAttribute)).fill("row"),
-          ...Array(count(header, kCloseButtonAttribute)).fill("header"),
-        ];
-        assert.deepEqual(standing, closes);
-      });
-    }
+    test(`${name}: stands in the ${closes[0]}`, () => {
+      const { row, header } = renderTop(props);
+      const { footerControls } = brainEditorChrome(props);
+      const standing = [
+        ...footerControls.filter((control) => control !== "submit").map(() => "footer"),
+        ...Array(count(row, kCloseButtonAttribute)).fill("row"),
+        ...Array(count(header, kCloseButtonAttribute)).fill("header"),
+      ];
+      assert.deepEqual(standing, closes);
+    });
   }
 });
 
@@ -131,14 +128,12 @@ describe("a step of the zoom in the menu", () => {
 });
 
 describe("a brain the host names", () => {
-  for (const isSlim of [false, true]) {
-    test(`goes by that name alone in the ${isSlim ? "slim" : "full"} header, which only a screen reader is told`, () => {
-      const { header } = renderTop({}, isSlim, "Herbivore");
-      assert.ok(!header.includes("Forager"));
-      assert.equal(count(header, "Herbivore"), 1);
-      assert.match(header, /<h2[^>]*class="[^"]*sr-only[^"]*"[^>]*>Herbivore<\/h2>/);
-    });
-  }
+  test("goes by that name alone in the header, which only a screen reader is told", () => {
+    const { header } = renderTop({}, "Herbivore");
+    assert.ok(!header.includes("Forager"));
+    assert.equal(count(header, "Herbivore"), 1);
+    assert.match(header, /<h2[^>]*class="[^"]*sr-only[^"]*"[^>]*>Herbivore<\/h2>/);
+  });
 
   test("is printed under that name, and under its own without one", () => {
     const config: BrainEditorConfig = {
@@ -161,18 +156,8 @@ describe("a brain the host names", () => {
   });
 });
 
-test("the full toolbar needs less width without the brain's name, and more with a close button", () => {
-  for (const pointer of ["fine", "coarse"] as const) {
-    const width = (withoutBrainName: boolean, withCloseButton: boolean) =>
-      fullToolbarWidth(pointer, { withoutBrainName, withCloseButton });
-    assert.ok(width(true, false) < width(true, true));
-    assert.ok(width(true, true) < width(false, false));
-    assert.ok(width(false, false) < width(false, true));
-  }
-});
-
 test("the top row is put away with the header", () => {
-  const { row, header } = renderTop({ topRow: tabs }, true);
+  const { row, header } = renderTop({ topRow: tabs });
   for (const markup of [row, header]) assert.equal(count(markup, `${kPutAwayAttribute}="picker"`), 1);
 });
 

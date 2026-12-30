@@ -1,5 +1,4 @@
 import type { BrainServices, IBrainActionTileDef, IBrainTileDef, ITileCatalog } from "@wendoo/core/brain";
-import type { BrainDef } from "@wendoo/core/brain/model";
 import type { LocalizedValue, Localizer } from "@wendoo/core/localization";
 import { createDefaultLocalizer } from "@wendoo/core/localization";
 import type { TelemetryProvider } from "@wendoo/core/telemetry";
@@ -153,8 +152,6 @@ export interface BrainEditorConfig {
   isBrokenTile?: (tile: IBrainActionTileDef) => boolean;
   /** Custom literal types beyond the core String/Number. */
   customLiteralTypes: ReadonlyArray<CustomLiteralType>;
-  /** Optional callback to load a default brain (replaces the archetype-specific load). */
-  getDefaultBrain?: () => BrainDef | undefined;
   /** Optional BrainServices instance for direct access to tiles, types, etc. */
   brainServices?: BrainServices;
   /**
@@ -171,13 +168,11 @@ export interface BrainEditorConfig {
   libraries?: readonly TileSourceLibrary[];
   /** Optional callback invoked when the user opens a tile's documentation from the editor. */
   onTileDocs?: (tileDef: IBrainTileDef) => void;
-  /** Optional docs sidebar integration for the brain editor dialog toolbar. */
+  /** Optional docs sidebar integration, which gives the editor's menu an entry for the documentation. */
   docsIntegration?: {
     isOpen: boolean;
     toggle: () => void;
     close: () => void;
-    /** True to open the panel from the editor's menu alone, with no button for it in the full toolbar. */
-    isInMenu?: boolean;
     /**
      * Receives the context the editor's keyboard stands in each time it
      * changes, and `undefined` once no editor stands. Documentation that tracks
@@ -187,7 +182,7 @@ export interface BrainEditorConfig {
   };
   /**
    * Optional panel that belongs to the brain being edited, which the host owns and
-   * the editor's toolbar has a button for. The editor lays it out beside its rules,
+   * the editor's header has a button for. The editor lays it out beside its rules,
    * or the host stands it outside.
    */
   sidePanel?: EditorSidePanel;

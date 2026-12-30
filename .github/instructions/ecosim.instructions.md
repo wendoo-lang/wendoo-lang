@@ -123,8 +123,7 @@ const target = getRuleTarget(ctx);
   replace the file; then copy changed brains to `apps/ecosim-rbx` (`ecosim-rbx.instructions.md`, "Brain
   Assets"). `store.createProject()` creates from it with app-host's `createProjectFromDocument`, as import
   does, so a project holds everything before it opens and nothing is filled in later: absent obstacles mean
-  none, as an empty list does, and a kind with no stored brain runs an empty one. "Load Default Brain" loads
-  the starter's brain. A spec that imports the store in Node imports `services/test-only-vite-modules.ts` first
+  none, as an empty list does, and a kind with no stored brain runs an empty one. A spec that imports the store in Node imports `services/test-only-vite-modules.ts` first
 - Examples: `services/shipped-examples.ts` lists the projects the home screen offers under "Examples", each an
   id, its document and its picture, in the order shown. Name and description are those of the document;
   a card has room for a description of about 60 characters. To add one, put `<id>.wendoo` and `<id>.webp` in `projects/`, add its entry, and add its file to

@@ -92,15 +92,57 @@ how it stands where the side panel is folded away.
 
 - TOP ROW: the creature tabs, each with a face and a name, and the editor's close button at the end.
   Where the side panel is folded away, the button for World stands before the close button.
-- SECOND ROW: the page's name, which can be renamed, Undo, Redo, the page controls and the menu. The
-  slim header row takes its place where the editor is too narrow for it. Where the side panel is
-  folded away, the button for Assistant stands in either, since the assistant works on the brain
-  that is open.
+- SECOND ROW, the header: the page control between two arrows, then at the right end Undo, Redo and
+  the "..." menu. Where the side panel is folded away, the button for Assistant stands before the
+  menu, since the assistant works on the brain that is open. "The header" has the details.
 - THE ASSISTANT, in a small window alone, in the space it shares with the rules.
-- THE MENU also holds the zoom and Undo All Changes, and Documentation where the side panel is
-  folded away.
 - There is no OK, no Cancel and no footer. The brain's name is not shown and cannot be renamed. A
   saved file, a print and the assistant's panel name the brain after its creature.
+
+### The header
+
+One row in every window and every app, from the left:
+
+1. an arrow to the page before;
+2. the PAGE CONTROL: the page's icon, its name, its number as in "1/2", and a mark that it opens;
+3. an arrow to the page after;
+4. in the middle the brain's name with its icon, where the app shows that name;
+5. at the right end Undo, Redo, the button of the host's side panel, the "..." button, and the close
+   button where it has no other place ("The shared editor").
+
+- The page control is as wide as what it holds, and the rest of the row is empty. A long name is cut
+  short, so that nothing leaves the row.
+- The arrows stand where the editor is at least 480 px wide. Both always stand there, also with a
+  single page: they hint that there can be more, and nothing new appears with the second page. One
+  that leads nowhere is dimmed and unavailable. Showing a page by an arrow brings back rules that the
+  side panel stands in the place of.
+- In a narrower editor the page control fills the space the buttons leave.
+- The brain's name stands where the editor is at least 704 px wide. Pressing it renames the brain. It
+  is cut short before anything else gives way. In a narrower editor the name is in the brain menu
+  alone.
+
+The page control opens the PAGE MENU:
+
+1. the pages in order, with their numbers, the current one marked for the eye and for a screen reader;
+2. Rename Page, Add Page Before, Add Page After;
+3. Delete Page, as a destructive command.
+
+The list of pages scrolls by itself where it is long, so that the commands stay in reach, in a low
+window too. It opens with the current page in view.
+
+The "..." button opens the BRAIN MENU. It has no submenus, and leaves out what the app does not have:
+
+1. the zoom, where there is no footer to hold it;
+2. the brain's name with Rename, where the app shows that name;
+3. Documentation, and Undo All Changes where the editing state is kept;
+4. Copy Brain, Paste Brain;
+5. Save to File, Load from File, Print.
+
+A name is edited in a field in its own place in the row: the page's in that of the page control and
+its arrows, the brain's in the middle. Where the row has no room for that, the field takes all of it
+but the close button. The keyboard goes to the field at once, and afterwards to the button it was
+opened from. After a page is
+chosen, added or deleted the page shown takes the keyboard.
 
 ### Seeing the world through it
 
@@ -166,8 +208,8 @@ back in sight as it closes.
 
 Edits go live 700 ms after the last one, and at once when the editor closes, the creature tab
 changes, the project is left, saved or exported, or the page is hidden. A paused world takes an edit
-all the same and shows it when it plays on. Undo, redo, Load Default Brain, Load Brain from File and
-Paste Brain are edits like any other.
+all the same and shows it when it plays on. Undo, redo, Load from File and Paste Brain are
+edits like any other.
 
 ### What reaches the creatures
 
@@ -277,8 +319,7 @@ The side panel folds away in a window narrower than 1120 px, where the world wou
 - Where a window grows and the panel has room again, it stands in its place on the same tab. Where
   it loses the room, the panel folds away, but stays as an overlay while it holds the keyboard.
 - The overlay stands above an on-screen keyboard.
-- The slim header row stands where the full one does not fit. Parts of the header are put away as in
-  `docs/specs/dial-picker.md`, "Low spaces", and the top row with them.
+- The header and the top row are put away as in `docs/specs/dial-picker.md`, "Low spaces".
 
 ### Mid-size windows
 
@@ -356,7 +397,7 @@ time, the one its host gives it. The creature tabs, the panel tabs and the popul
 own. What of them stands in the editor comes through the host's row and slots below.
 
 Everything here is optional for a host. An editor whose host asks for none of it is a dialog with
-the brain's name, its footer and solid grounds.
+the brain's name in its header, a footer and solid grounds.
 
 A host must be able to give, each on its own:
 
@@ -378,7 +419,7 @@ title row shows what the host calls the panel, and has a place that the panel ca
 in.
 
 THE CLOSE BUTTON is the editor's own and no part of the host's row. It stands at the end of that row
-where a host gives one, and otherwise at the end of the header, the slim one included. A host that
+where a host gives one, and otherwise at the end of the header. A host that
 keeps the footer has Close there instead.
 
 ### The editor of one brain
@@ -387,7 +428,8 @@ An app with no tabs opens the editor on one brain, chosen elsewhere in the app, 
 another is chosen. The micro:bit app and the Arcade editor are such apps.
 
 - There is no top row. The header is the first row, with the close button at its end.
-- The brain's name is shown and can be renamed, unless the host hides it.
+- The brain's name stands in the header and can be renamed there and in the brain menu, unless the
+  host hides it. In a narrow editor it is in the menu alone.
 - The editor is a dialog with solid grounds, unless the host asks otherwise.
 - Everything else is as with tabs: edits go live as they are made, the history and the page are kept
   after a close, and the menu holds Undo All Changes.
@@ -447,8 +489,10 @@ Each is a fixed list of cases. None pins display prose.
   an end does; what gives way when; the share kept through a close and a change of brain.
 - PINCH: the place under the fingers stays there, at both ends of the zoom and past an end of the
   scroll too; which events are a pinch; a second finger cancels what the first pressed.
-- CLOSE BUTTON: there is one, at the end of the host's row, of the header, of the slim header, or in
-  the footer.
+- CLOSE BUTTON: there is one, at the end of the host's row, of the header, or in the footer.
+- HEADER: both arrows with one page, and which of them leads nowhere; which entries each menu has, and
+  what is left out for an app without it; the brain's
+  name in the header, and not where the app gives another; the current page marked in the page menu.
 
 Staying on the page changes core's behavior, so core has a case that a runtime without it fails. The
 Luau build of core has the same case in ecosim-rbx's suites. The conformance corpus cannot hold it,

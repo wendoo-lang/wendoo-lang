@@ -72,7 +72,7 @@ import {
 } from "./project-io";
 import { freeProjectName, nextProjectName } from "./project-name";
 import type { ShippedExample } from "./shipped-examples";
-import { seedFolderProject, starterBrainJson, starterDocument } from "./starter-project";
+import { seedFolderProject, starterDocument } from "./starter-project";
 
 /**
  * Platform content mounts for the sim, applied at the workspace root. Empty:
@@ -658,14 +658,6 @@ export class EcosimEnvironmentStore {
 
   async loadBrainFromProject(archetype: Archetype): Promise<BrainDef | undefined> {
     return this.host.loadBrainFromProject(archetype) as Promise<BrainDef | undefined>;
-  }
-
-  /** A new copy of the starter project's brain for `archetype`, or undefined while no project is open. */
-  getDefaultBrain(archetype: Archetype): BrainDef | undefined {
-    const projectId = this.activeProjectManifest?.id;
-    return projectId === undefined
-      ? undefined
-      : (this.env.deserializeBrainJsonFromPlain(starterBrainJson(archetype), projectId) as BrainDef);
   }
 
   /** Subscribes to brain-diagnostics revision changes for `useSyncExternalStore`. Returns an unsubscribe function. */

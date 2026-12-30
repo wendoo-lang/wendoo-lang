@@ -132,7 +132,7 @@ the project. Exports do not contain it.
 
 The brain editor UI lives in `@wendoo/ui`. The sim provides app-specific configuration via `BrainEditorProvider`:
 
-- `brain-editor-config.tsx` builds a `BrainEditorConfig` with data type icons, tile visuals, a Vector2 custom literal type, and a `getDefaultBrain` that gives the starter project's brain for the archetype
+- `brain-editor-config.tsx` builds a `BrainEditorConfig` with data type icons, tile visuals and a Vector2 custom literal type
 - `ProjectView.tsx` wraps the `BrainEditorDialog` in a `<BrainEditorProvider>` with this config
 
 UI primitives (Button, Slider, etc.) are also imported from `@wendoo/ui` rather than local shadcn/ui copies.

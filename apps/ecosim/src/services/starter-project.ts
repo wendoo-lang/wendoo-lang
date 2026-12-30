@@ -1,6 +1,5 @@
 import { type ProjectStore, readProjectDocument } from "@wendoo/app-host";
 import { logger } from "@wendoo/core/app";
-import type { Archetype } from "@/brain/actor";
 import { name as simName } from "../../package.json";
 import starterDocument from "../../projects/starter.wendoo?raw";
 import { BRAINS_KEY, DESIRED_COUNTS_KEY, OBSTACLES_KEY, translateEcosimAppChunk } from "./project-io";
@@ -20,11 +19,6 @@ function starterAppData(): Readonly<Record<string, string>> {
     throw new Error(`the starter project is invalid: ${diagnostics[0]?.message}`);
   }
   return content.appData;
-}
-
-/** The persisted JSON of the starter project's brain for `archetype`, a new copy on each call. */
-export function starterBrainJson(archetype: Archetype): unknown {
-  return (JSON.parse(starterAppData()[BRAINS_KEY]!) as Record<Archetype, unknown>)[archetype];
 }
 
 /**

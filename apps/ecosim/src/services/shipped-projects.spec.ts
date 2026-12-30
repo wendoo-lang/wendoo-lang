@@ -195,17 +195,6 @@ describe("the shipped projects", () => {
     assert.deepEqual(await projectNames(), [first.name, second.name]);
   });
 
-  it("the starter's brain is what Load Default Brain loads, whatever the project holds", async () => {
-    assert.equal(store.getDefaultBrain("carnivore"), undefined, "no brain while no project is open");
-    await store.createProject();
-    await store.saveBrainForArchetype("carnivore", store.getDefaultBrain("plant")!);
-
-    for (const archetype of ARCHETYPE_NAMES) {
-      const brain = store.getDefaultBrain(archetype)!;
-      assert.deepEqual(store.host.serializeBrainForStorage(brain), STARTER.brains[archetype]);
-    }
-  });
-
   it("a project with no obstacles stays without any, through a reopening and through export and import", async () => {
     await store.createProject();
     const { id } = store.activeProjectManifest!;

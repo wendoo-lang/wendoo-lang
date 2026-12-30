@@ -118,9 +118,8 @@ const brainEditorConfig: BrainEditorConfig = {
 | `dataTypeNames`              | `ReadonlyMap<string, string>`      | Yes      | Type ID -> display name                       |
 | `isAppVariableFactoryTileId` | `(id: string) => boolean`          | Yes      | Identifies app variable factory tiles         |
 | `customLiteralTypes`         | `ReadonlyArray<CustomLiteralType>` | Yes      | App-defined literal tile types (e.g. Vector2) |
-| `getDefaultBrain`            | `() => BrainDef \| undefined`      | No       | Factory for "Load Default Brain" action       |
 | `onTileDocs`                 | `(tileDef) => void`                | No       | Callback opening a tile's documentation       |
-| `docsIntegration`            | `{ isOpen, toggle, close }`        | No       | Docs sidebar controls for the editor toolbar  |
+| `docsIntegration`            | `{ isOpen, toggle, close }`        | No       | Docs sidebar controls for the editor's menu    |
 
 ### Rendering the Editor
 
@@ -240,7 +239,7 @@ export default function MyDocsPage() {
 
 ### Connecting Docs to the Brain Editor
 
-To enable the Help context menu on tiles and the docs toggle in the editor toolbar,
+To enable the Help context menu on tiles and Documentation in the editor's menu,
 bridge the two contexts:
 
 ```tsx

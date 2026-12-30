@@ -16,14 +16,17 @@ export function keyboardIsInTopRow(): boolean {
 /** Attribute marking the close button of an editor without a footer, valued empty. */
 export const kCloseButtonAttribute = "data-brain-editor-close";
 
+/** Holds a button to 40 px on a side under a coarse pointer, for a tight row. */
+export const kTightTargetClasses = "pointer-coarse:min-h-10 pointer-coarse:min-w-10";
+
 interface EditorCloseButtonProps {
-  /** Whether it stands in a slim row, 40 px high. */
-  isSlim: boolean;
+  /** Whether it stands in a tight row, 40 px high. */
+  isTight: boolean;
   onClose: () => void;
 }
 
 /** The button that closes an editor without a footer, at the end of the row it stands in. */
-export function EditorCloseButton({ isSlim, onClose }: EditorCloseButtonProps) {
+export function EditorCloseButton({ isTight, onClose }: EditorCloseButtonProps) {
   return (
     <Button
       {...{ [kCloseButtonAttribute]: "" }}
@@ -32,7 +35,7 @@ export function EditorCloseButton({ isSlim, onClose }: EditorCloseButtonProps) {
       onClick={onClose}
       className={cn(
         "size-10 shrink-0 p-0 rounded-lg bg-transparent text-foreground hover:bg-muted [&_svg]:size-5",
-        isSlim && "pointer-coarse:min-h-10 pointer-coarse:min-w-10"
+        isTight && kTightTargetClasses
       )}
     >
       <X aria-hidden="true" />
@@ -51,8 +54,8 @@ const kBleedClasses: Record<EditorWindow | "area", string> = {
 export interface BrainEditorTopRowProps {
   /** The window that holds the editor's dialog, or `area` for an editor in an area of the page. */
   window: EditorWindow | "area";
-  /** Whether the row is 40 px high, as the slim header is, rather than 48. */
-  isSlim: boolean;
+  /** Whether the row is tight, 40 px high rather than 48. */
+  isTight: boolean;
   /** Closes the editor, where the close button stands in this row. */
   onClose?: (() => void) | undefined;
   /** What the host put in the row. */
@@ -64,18 +67,18 @@ export interface BrainEditorTopRowProps {
  * app's darkest ground. It gives its content its full height and the width the
  * close button leaves.
  */
-export function BrainEditorTopRow({ window, isSlim, onClose, children }: BrainEditorTopRowProps) {
+export function BrainEditorTopRow({ window, isTight, onClose, children }: BrainEditorTopRowProps) {
   return (
     <div
       {...{ [kTopRowAttribute]: "", [kPutAwayAttribute]: "picker" }}
       className={cn(
         "flex shrink-0 items-center gap-1 bg-background pr-1",
-        isSlim ? "h-10" : "h-12",
+        isTight ? "h-10" : "h-12",
         kBleedClasses[window]
       )}
     >
       <div className="h-full min-w-0 grow">{children}</div>
-      {onClose && <EditorCloseButton isSlim={isSlim} onClose={onClose} />}
+      {onClose && <EditorCloseButton isTight={isTight} onClose={onClose} />}
     </div>
   );
 }
