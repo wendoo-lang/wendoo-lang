@@ -11,7 +11,7 @@ import { type ButtonHTMLAttributes, type RefObject, useRef } from "react";
 import type { ProviderStanding, ProvidersState } from "../setup/providers";
 import { isReady } from "../setup/providers";
 import { costText } from "../setup/words";
-import { ChevronGlyph } from "./glyphs";
+import { AssistantGlyph, ChevronGlyph } from "./glyphs";
 
 function SwitcherButton({
   inUse,
@@ -28,8 +28,11 @@ function SwitcherButton({
       data-assistant-switcher={inUse.listed.id}
       aria-label={`Provider: ${displayName}`}
       title={`Provider: ${displayName}`}
-      className="flex min-w-11 max-w-40 items-center gap-1 rounded-md border border-border px-2 py-1.5 [@container_assistant_(width<18rem)]:px-1.5 text-muted-foreground text-xs hover:text-foreground pointer-coarse:min-h-11"
+      className="flex min-w-11 max-w-40 items-center gap-1 rounded-md border border-border px-2 py-1.5 [@container_assistant_(width<18rem)]:px-1.5 text-muted-foreground text-xs hover:text-foreground pointer-coarse:min-h-11 group-data-plain/assistant:mr-auto group-data-plain/assistant:min-h-10 group-data-plain/assistant:gap-2 group-data-plain/assistant:border-0 group-data-plain/assistant:text-foreground group-data-plain/assistant:text-sm"
     >
+      <span className="hidden group-data-plain/assistant:block">
+        <AssistantGlyph />
+      </span>
       <span className="truncate">{displayName}</span>
       <ChevronGlyph />
     </button>

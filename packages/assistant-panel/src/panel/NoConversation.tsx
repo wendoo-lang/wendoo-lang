@@ -1,7 +1,10 @@
+import { cn } from "@wendoo/ui/lib/utils";
 import { type ReactNode, type RefObject, useEffect, useRef } from "react";
+import { boxOutlineClasses, boxPlaceClasses } from "../conversation/RequestBox";
 import { SurfaceFrame } from "../SurfaceFrame";
 import { LoadAgain } from "../setup/LoadAgain";
 import type { ProviderStanding, Providers } from "../setup/providers";
+import { AssistantGlyph } from "./glyphs";
 
 /**
  * What stands in the panel while the conversation does not: that a provider is
@@ -12,6 +15,7 @@ export function NoConversation({
   providers,
   inUse,
   controls,
+  isPlain,
   heading,
   onChoose,
   onLeave,
@@ -22,6 +26,8 @@ export function NoConversation({
   inUse: ProviderStanding | undefined;
   /** What stands at the end of the header. */
   controls: ReactNode;
+  /** Whether it stands without a frame, and its header without the name. */
+  isPlain: boolean;
   /** Set to the heading, which can hold the keyboard. */
   heading: RefObject<HTMLHeadingElement | null>;
   /** Take the person to the choice of a provider. */
@@ -48,7 +54,7 @@ export function NoConversation({
   }, []);
 
   return (
-    <SurfaceFrame ref={frame} name={name} controls={controls}>
+    <SurfaceFrame ref={frame} name={name} controls={controls} isPlain={isPlain}>
       <div className="flex min-h-0 grow flex-col items-start gap-3 overflow-y-auto px-3 py-4 text-sm text-foreground">
         <h2 ref={heading} tabIndex={-1} className="font-semibold outline-none">
           {inUse ? "The assistant did not load" : "Connect the assistant"}
@@ -71,6 +77,40 @@ export function NoConversation({
             </button>
           </>
         )}
+      </div>
+    </SurfaceFrame>
+  );
+}
+
+/** The way to a provider in a folded panel while none is in use: one button in the place of the request box. */
+export function SetUpAssistant({
+  name,
+  isPlain,
+  button,
+  onChoose,
+}: {
+  name: string;
+  /** Whether it stands without a frame. */
+  isPlain: boolean;
+  /** Set to the button. */
+  button: RefObject<HTMLButtonElement | null>;
+  /** Take the person to the choice of a provider. */
+  onChoose: () => void;
+}) {
+  return (
+    <SurfaceFrame name={name} controls={undefined} isPlain={isPlain} isFolded>
+      <div className={boxPlaceClasses}>
+        <button
+          ref={button}
+          type="button"
+          data-assistant-choose-provider
+          aria-haspopup="dialog"
+          onClick={onChoose}
+          className={cn(boxOutlineClasses, "flex min-h-13.5 w-full items-center justify-center gap-2.5 font-medium")}
+        >
+          <AssistantGlyph />
+          Set up the assistant
+        </button>
       </div>
     </SurfaceFrame>
   );

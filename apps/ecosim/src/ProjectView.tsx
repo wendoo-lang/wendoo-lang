@@ -1,13 +1,17 @@
 import type { Assistant, AssistantPanelStanding, EditedBrainWorkspaces } from "@wendoo/assistant-panel";
 import {
   AssistantGlyph,
+  answerAnnouncement,
   brainKeyOf,
   isPanelOpen,
   isPanelOpenByDefault,
+  newsDot,
+  newsInWords,
   panelAtBrainChange,
   panelAtBrainTurn,
   panelAtEditorOpening,
   panelSetByPerson,
+  useAssistantNews,
 } from "@wendoo/assistant-panel";
 import { useDocsSidebar } from "@wendoo/docs";
 import {
@@ -33,15 +37,7 @@ import { AssistantSidePanel } from "./components/AssistantSidePanel";
 import { ARCHETYPE_LABELS } from "./components/archetype-labels";
 import { CreatureTabs } from "./components/CreatureTabs";
 import { FoldedPanelButtons } from "./components/dashboard/FoldedPanelButtons";
-import {
-  answerAnnouncement,
-  newsDot,
-  newsInWords,
-  PANEL_TAB_LABELS,
-  panelTabFor,
-  SIDE_PANEL_ID,
-  WorldButton,
-} from "./components/dashboard/PanelTabs";
+import { PANEL_TAB_LABELS, panelTabFor, SIDE_PANEL_ID, WorldButton } from "./components/dashboard/PanelTabs";
 import {
   overlayAfterRoomChange,
   overlayDims,
@@ -55,7 +51,6 @@ import { Sidebar } from "./components/Sidebar";
 import { WendooLogotype } from "./components/WendooLogo";
 import { useEcosimEnvironment } from "./contexts/ecosim-environment";
 import type { Playground, SceneBrainState } from "./game/scenes/Playground";
-import { useAssistantNews } from "./hooks/use-assistant-news";
 import { useWindowRoom } from "./hooks/use-editor-place";
 import { useKeyboardBackFromDocs, usePanelOverlay } from "./hooks/use-panel-overlay";
 import type { ProjectActions } from "./hooks/use-project-actions";

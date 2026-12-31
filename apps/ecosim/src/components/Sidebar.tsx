@@ -1,3 +1,4 @@
+import type { AssistantNews } from "@wendoo/assistant-panel";
 import { cn } from "@wendoo/ui";
 import { X } from "lucide-react";
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -15,7 +16,6 @@ import { PANEL_OVERLAY_WIDTH } from "@/components/dashboard/panel-overlay";
 import { EMPTY_HISTORY, withSnapshot } from "@/components/dashboard/population-chart";
 import { VsCodeBridgeControls } from "@/components/dashboard/VsCodeBridgeControls";
 import { useEcosimEnvironment } from "@/contexts/ecosim-environment";
-import type { AssistantNews } from "@/hooks/use-assistant-news";
 
 /** What the panel holds more while the brain editor is open and the assistant is not part of it. */
 export interface PanelTabsState {

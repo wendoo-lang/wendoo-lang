@@ -195,7 +195,7 @@ const target = getRuleTarget(ctx);
 - Panel tabs: `components/dashboard/PanelTabs.tsx` holds World and Assistant, which take the box of Edit Brains.
   While the panel is folded away, `WorldButton` stands in the editor's `topRow`, and the button for Assistant is the
   editor's own, given by `sidePanel` with an `outsideId`. In a `tight` window there are no tabs, and `sidePanel`
-  has the assistant as its `content`. `useAssistantNews` gives the dot. `components/MovableAssistant.tsx` renders the one
+  has the assistant as its `content`. `useAssistantNews` of `assistant-panel` gives the dot. `components/MovableAssistant.tsx` renders the one
   `AssistantSidePanel` for as long as the editor is open, and moves its element between the tab and the editor
 - Dashboard: `components/Sidebar.tsx` reads the store and holds what is folded; the sections are in
   `components/dashboard/` and keep no state, so `dashboard.spec.ts` calls them as functions. What a press has to

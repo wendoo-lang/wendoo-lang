@@ -1,4 +1,6 @@
-import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
+import { cn } from "@wendoo/ui/lib/utils";
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef } from "react";
+import { SendGlyph, StopGlyph } from "../panel/glyphs";
 
 /**
  * What a key pressed in the intent box does: send the intent, leave the box,
@@ -59,6 +61,22 @@ function useTypingGoesOn(box: RefObject<HTMLTextAreaElement | null>): void {
   }, [box]);
 }
 
+/** Where the box stands: at the foot of the panel, at the same place in a low one as in a high one. */
+export const boxPlaceClasses =
+  "shrink-0 px-1.5 py-1.5 [@container_assistant_(height<240px)]:pt-0 group-data-plain/assistant:px-3.5 group-data-plain/assistant:pb-3.5";
+
+/** The one outline around the box and its buttons. */
+export const boxOutlineClasses =
+  "rounded-[1.6875rem] border border-input bg-background text-sm text-foreground pointer-coarse:text-base group-data-plain/assistant:text-base";
+
+/** What the round button at the end of the box is drawn as, whichever it is. */
+const roundButtonClasses =
+  "flex size-11 shrink-0 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-50";
+
+/** The measures of the text in the box: one line high to four, or to two in a low panel. */
+const boxTextClasses =
+  "col-start-1 row-start-1 min-h-11 max-h-26.5 min-w-0 whitespace-pre-wrap py-2.75 leading-5.25 [overflow-wrap:anywhere] [@container_assistant_(height<240px)]:max-h-16";
+
 /** What the box a request is typed into stands over. */
 export interface RequestBoxProps {
   /** The name of the entity whose brain is open, which the box asks for a change to. */
@@ -76,10 +94,24 @@ export interface RequestBoxProps {
    * new count lands it in the box; absent lands it nowhere.
    */
   asksForKeyboard?: number | undefined;
+  /** What stands in the box before its button. */
+  control?: ReactNode;
 }
 
-/** The box the next request is typed into, with the control that sends it or stops the running turn. */
-export function RequestBox({ name, text, onTextChange, onSend, onStop, onLeave, asksForKeyboard }: RequestBoxProps) {
+/**
+ * The box the next request is typed into, with the control that sends it or stops
+ * the running turn. It is one line high and grows with what is typed in it.
+ */
+export function RequestBox({
+  name,
+  text,
+  onTextChange,
+  onSend,
+  onStop,
+  onLeave,
+  asksForKeyboard,
+  control,
+}: RequestBoxProps) {
   const box = useRef<HTMLTextAreaElement>(null);
   const latest = useRef({ text, onSend, onLeave });
   latest.current = { text, onSend, onLeave };
@@ -111,38 +143,55 @@ export function RequestBox({ name, text, onTextChange, onSend, onStop, onLeave, 
 
   const label = `Ask for a change to ${name}`;
   return (
-    <div className="flex shrink-0 items-end gap-2 border-t border-border p-2">
-      <textarea
-        ref={box}
-        data-assistant-intent
-        // In a panel too low for two lines it is one line high, and grows to two as it is typed in.
-        className="min-h-16 grow resize-none rounded-md border border-input bg-background px-2 py-1.5 text-sm text-foreground placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:text-base [@container_assistant_(height<240px)]:h-11 [@container_assistant_(height<240px)]:max-h-16 [@container_assistant_(height<240px)]:min-h-11 [@container_assistant_(height<240px)]:supports-[field-sizing:content]:field-sizing-content [@container_assistant_(height<240px)]:supports-[field-sizing:content]:h-auto"
-        rows={2}
-        value={text}
-        onChange={(event) => onTextChange(event.target.value)}
-        aria-label={label}
-        placeholder={`${label}...`}
-      />
-      {onStop ? (
-        <button
-          type="button"
-          data-assistant-stop
-          onClick={onStop}
-          className="shrink-0 rounded-md border border-border px-3 py-1.5 text-sm font-medium text-card-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-        >
-          Stop
-        </button>
-      ) : (
-        <button
-          type="button"
-          data-assistant-send
-          onClick={onSend}
-          disabled={text.trim().length === 0}
-          className="shrink-0 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-        >
-          Send
-        </button>
-      )}
+    <div className={boxPlaceClasses}>
+      <div
+        className={cn(boxOutlineClasses, "flex items-end gap-2 p-1 pl-3.5 has-[textarea:focus]:outline-2 outline-ring")}
+      >
+        <div className="grid min-w-0 grow">
+          <textarea
+            ref={box}
+            data-assistant-intent
+            className={cn(
+              boxTextClasses,
+              "resize-none overflow-y-auto bg-transparent outline-none placeholder:whitespace-nowrap placeholder:text-muted-foreground"
+            )}
+            rows={1}
+            value={text}
+            onChange={(event) => onTextChange(event.target.value)}
+            aria-label={label}
+            placeholder={`${label}...`}
+          />
+          {/* Lies under the text with the same words, and so is as high as they are. The space keeps an empty last line. */}
+          <div aria-hidden="true" className={cn(boxTextClasses, "invisible overflow-hidden")}>
+            {`${text} `}
+          </div>
+        </div>
+        {control}
+        {onStop ? (
+          <button
+            type="button"
+            data-assistant-stop
+            onClick={onStop}
+            aria-label="Stop"
+            title="Stop"
+            className={cn(roundButtonClasses, "bg-foreground text-background")}
+          >
+            <StopGlyph />
+          </button>
+        ) : (
+          <button
+            type="button"
+            data-assistant-send
+            onClick={onSend}
+            disabled={text.trim().length === 0}
+            aria-label="Send"
+            title="Send"
+            className={cn(roundButtonClasses, "bg-primary text-primary-foreground")}
+          >
+            <SendGlyph />
+          </button>
+        )}
+      </div>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type AssistantNews, assistantNews } from "./use-assistant-news";
+import { type AssistantNews, assistantNews } from "./assistant-news";
 
 const cases: readonly (readonly [string, string | undefined, boolean, AssistantNews | undefined])[] = [
   ["runs", undefined, false, "working"],

@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
+  type AssistantNews,
   type AssistantPanelStanding,
   initialPanelStanding,
   panelAtBrainTurn,
@@ -15,7 +16,6 @@ import {
   panelSetByPerson,
 } from "@wendoo/assistant-panel";
 import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
-import type { AssistantNews } from "@/hooks/use-assistant-news";
 import { EditBrainsSection } from "./EditBrainsSection";
 import { PanelCards, type PanelTab, PanelTabs, panelTabFor, WorldButton } from "./PanelTabs";
 

@@ -29,6 +29,12 @@ export interface ConversationPanelProps {
   onCancelSignIn: () => void;
   /** The control that names the provider in use. */
   switcher: ReactNode;
+  /** A control of the app's: in the box while folded, else at the end of the header. */
+  appControl: ReactNode;
+  /** Whether it stands without a frame, and its header without the name. */
+  isPlain: boolean;
+  /** Whether the box stands alone, the rest out of sight and reach. */
+  isFolded: boolean;
   /** The code of the provider `providerId`; `undefined` while it is not loaded. */
   providerOf: (providerId: string) => ModelProvider | undefined;
   onDraftChange: (draft: string) => void;
@@ -62,7 +68,7 @@ export interface ConversationPanelProps {
  * the person has scrolled up.
  */
 export function ConversationPanel(props: ConversationPanelProps) {
-  const { conversation, asksByTouch, heldFor, name, switcher } = props;
+  const { appControl, conversation, asksByTouch, heldFor, isFolded, isPlain, name, switcher } = props;
   const { draft, turns, waiting } = conversation;
   const latest = useRef(props);
   latest.current = props;
@@ -104,6 +110,8 @@ export function ConversationPanel(props: ConversationPanelProps) {
       ref={surface}
       name={name}
       lastWords={lastWords}
+      isPlain={isPlain}
+      isFolded={isFolded}
       controls={
         <>
           {switcher}
@@ -116,12 +124,19 @@ export function ConversationPanel(props: ConversationPanelProps) {
             <NewConversationGlyph />
           </HeaderButton>
           <CopyControl text={turns.length === 0 ? undefined : props.transcript} />
+          {!isFolded && appControl}
         </>
       }
     >
       <ActivityAnnouncer activity={running?.activity} />
       <HeldAnnouncer standing={heldFor} />
-      <div ref={scroller} onScroll={noteScroll} className="relative min-h-0 grow overflow-y-auto">
+      <div
+        ref={scroller}
+        data-assistant-turns
+        hidden={isFolded}
+        onScroll={noteScroll}
+        className="relative min-h-0 grow overflow-y-auto"
+      >
         {/* The padding stands inside what scrolls, so that a low panel can give all its room to the box. */}
         <div className="flex flex-col gap-5 px-3 py-4">
           {isEmpty && (
@@ -163,6 +178,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
           if (props.onLeaveIntent?.() !== true) surface.current?.focus();
         }}
         asksForKeyboard={props.asksForKeyboard}
+        control={isFolded && appControl}
       />
     </SurfaceFrame>
   );

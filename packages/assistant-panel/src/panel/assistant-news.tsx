@@ -1,5 +1,6 @@
-import type { Assistant } from "@wendoo/assistant-panel";
+import { cn } from "@wendoo/ui/lib/utils";
 import { useEffect, useSyncExternalStore } from "react";
+import type { Assistant } from "../assistant/assistant";
 
 /** What the person has not seen of the assistant: that it is `working`, or has `answered`. */
 export type AssistantNews = "working" | "answered";
@@ -39,9 +40,28 @@ export function useAssistantNews(
     const { turns } = assistant.conversation(brainId).getState();
     return turns[turns.length - 1];
   };
-  const newest = useSyncExternalStore(assistant.subscribe, readNewest);
+  const newest = useSyncExternalStore(assistant.subscribe, readNewest, readNewest);
   useEffect(() => {
     if (isShown && newest?.ending) seen.add(newest.id);
   }, [isShown, newest, seen]);
   return isShown ? undefined : assistantNews(newest, seen);
 }
+
+const NEWS_IN_WORDS: Readonly<Record<AssistantNews, string>> = { working: "working", answered: "has answered" };
+
+/** The dot that tells of `news`. Say {@link newsInWords} beside it. */
+export const newsDot = (news: AssistantNews) => (
+  <span
+    data-testid="assistant-news"
+    data-news={news}
+    className={cn("block size-2 rounded-full bg-brain-accent", news === "working" && "animate-pulse")}
+  />
+);
+
+/** `news` in words that go on from the name of the assistant. */
+export const newsInWords = (news: AssistantNews): string => NEWS_IN_WORDS[news];
+
+/** Announces an answer to a screen reader, while it stands. */
+export const answerAnnouncement = (news: AssistantNews | undefined) => (
+  <output className="sr-only">{news === "answered" && "The assistant has answered."}</output>
+);

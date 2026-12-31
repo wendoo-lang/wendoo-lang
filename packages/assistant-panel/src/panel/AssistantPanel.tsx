@@ -12,7 +12,7 @@ import { BrainSurfaceProvider } from "../conversation/tile-visuals";
 import { ProvidersDialog } from "../setup/ProvidersDialog";
 import { ConversationPanel } from "./ConversationPanel";
 import { useLastPressIsByTouch } from "./last-press";
-import { NoConversation } from "./NoConversation";
+import { NoConversation, SetUpAssistant } from "./NoConversation";
 import { ProviderSwitcher } from "./ProviderSwitcher";
 import { useChangeOfSurface } from "./surface-change";
 
@@ -50,6 +50,18 @@ export interface AssistantPanelProps {
   libraryOffers?: LibraryOffers | undefined;
   /** Why the person cannot sign out of the app now, as they are to read it. Absent lets them. */
   signOutHindrance?: string | undefined;
+  /**
+   * Whether the panel is folded to its request box, or while no provider is in use
+   * to one button that opens the providers dialog, at the foot of its place and
+   * without a ground. The rest stays mounted, and a turn goes on.
+   */
+  isFolded?: boolean | undefined;
+  /** Whether the panel stands without a frame, and its header without the name, which the app shows beside it. */
+  isPlain?: boolean | undefined;
+  /** A control of the app's own: in the request box while folded, else at the end of the header. Absent while folded with no provider in use. */
+  appControl?: ReactNode;
+  /** Called as the person sends what the box holds, by its button or by Enter. */
+  onSend?: (() => void) | undefined;
 }
 
 /** A conversation about no brain. */
@@ -72,6 +84,10 @@ export function AssistantPanel({
   brainPlaces,
   libraryOffers,
   signOutHindrance,
+  isFolded = false,
+  isPlain = false,
+  appControl,
+  onSend,
 }: AssistantPanelProps) {
   const { providers } = assistant;
   const providersState = useSyncExternalStore(providers.subscribe, providers.getState, providers.getState);
@@ -85,6 +101,7 @@ export function AssistantPanel({
   const root = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const switcher = useRef<HTMLButtonElement>(null);
+  const setUp = useRef<HTMLButtonElement>(null);
   /** What the providers dialog was last opened from. */
   const opener = useRef<Element | null>(null);
   /** The providers dialog, with the provider whose view it opens at; absent until it is first opened. */
@@ -108,7 +125,8 @@ export function AssistantPanel({
     [conversation, libraryOffers]
   );
 
-  const isConversing = inUse !== undefined && !inUse.didNotLoad;
+  // The box of a folded panel stands whether or not the code loaded, which is told as the panel opens.
+  const isConversing = inUse !== undefined && (isFolded || !inUse.didNotLoad);
   const opens = moves.all === 0 ? opensByPerson : (opensByPerson ?? 0) + moves.all;
   const asksByTouch = opensByTouch + moves.byTouch;
   const moveKeyboard = (): void => {
@@ -128,9 +146,9 @@ export function AssistantPanel({
     if (heldKeyboard && !state.isHeld) moveKeyboard();
   });
 
-  // The conversation's box takes the keyboard by itself; the other surface's heading is handed it here.
+  // The conversation's box takes the keyboard by itself; what stands in its place is handed it here.
   useEffect(() => {
-    if (opens !== undefined) heading.current?.focus({ preventScroll: true });
+    if (opens !== undefined) (heading.current ?? setUp.current)?.focus({ preventScroll: true });
   }, [opens]);
 
   const manage = (providerId?: string): void => {
@@ -157,12 +175,21 @@ export function AssistantPanel({
         <LibraryOffersProvider value={offers}>
           <div ref={root} className="contents">
             <output className="sr-only">{announced}</output>
-            {!isConversing && (
+            {!isConversing && isFolded && (
+              <SetUpAssistant name={name} isPlain={isPlain} button={setUp} onChoose={() => manage()} />
+            )}
+            {!isConversing && !isFolded && (
               <NoConversation
                 name={name}
                 providers={providers}
                 inUse={inUse}
-                controls={switcherControl}
+                controls={
+                  <>
+                    {switcherControl}
+                    {appControl}
+                  </>
+                }
+                isPlain={isPlain}
                 heading={heading}
                 onChoose={() => manage()}
                 onLeave={() => onLeaveIntent?.()}
@@ -185,8 +212,14 @@ export function AssistantPanel({
                     conversation?.takeBackHeld();
                   }}
                   switcher={isConversing && switcherControl}
+                  appControl={isConversing && appControl}
+                  isPlain={isPlain}
+                  isFolded={isFolded}
                   onDraftChange={(draft) => conversation?.setDraft(draft)}
-                  onSend={() => conversation?.send()}
+                  onSend={() => {
+                    conversation?.send();
+                    onSend?.();
+                  }}
                   onStop={() => conversation?.stop()}
                   onTakeBack={(id) => {
                     conversation?.takeBack(id);

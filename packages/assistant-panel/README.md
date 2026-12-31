@@ -114,6 +114,10 @@ const assistant = createAssistant({
   opened or closed it for. `isPanelOpenByDefault` tells the two apart, for the editor's
   `sidePanel.isOpenByDefault`. The app holds the value for as long as it runs. It also counts
   the person's opens, and those made by touch, for `opensByPerson` and `opensByTouch`.
+- An app with a place of its own for the panel can fold it to its request box with `isFolded`, put a
+  control of its own in it with `appControl`, hear of a sent request by `onSend`, and leave out the
+  frame and the name with `isPlain`. `useAssistantNews` tells what the person has not seen while the
+  conversation is out of sight, with `newsDot`, `newsInWords` and `answerAnnouncement` to say it.
 - Call `assistant.stopAll()` when the editor closes. It stops the running turns
   and drops what waits behind them. A request held for a sign-in goes back in the box.
 - Call `assistant.forgetConversations()` when the person signed in to the app signs

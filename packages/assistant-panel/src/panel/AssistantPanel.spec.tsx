@@ -26,6 +26,7 @@ import {
 } from "../assistant/test-only-stand";
 import { brainPlacesOf } from "../conversation/brain-places";
 import { ProviderList } from "../setup/ProviderList";
+import type { AssistantPanelProps } from "./AssistantPanel";
 import { AssistantPanel } from "./AssistantPanel";
 
 const silent: ScriptedCall = { hangs: true };
@@ -38,7 +39,7 @@ async function playing(script: (stand: AssistantStand) => readonly ScriptedCall[
 }
 
 /** The panel over the stand's first brain, as its editor holds it. */
-function draw({ assistant, brainId, workspace }: AssistantStand): string {
+function draw({ assistant, brainId, workspace }: AssistantStand, more: Partial<AssistantPanelProps> = {}): string {
   const edited = {
     brainDef: workspace.brainDef,
     history: new BrainCommandHistory(),
@@ -59,6 +60,7 @@ function draw({ assistant, brainId, workspace }: AssistantStand): string {
       renderGuide={(markdown) => <p data-guide>{markdown}</p>}
       brainPlaces={brainPlacesOf(edited, workspaces)}
       libraryOffers={{ entryFor: () => shelvedLibrary, install: () => Promise.resolve(true) }}
+      {...more}
     />
   );
 }
@@ -136,6 +138,72 @@ describe("the way to a provider", () => {
     assert.deepEqual(groups(), [["add", ["written", "box"]]]);
     assert.deepEqual([asked, written.checked.length, box.checked.length], [0, 0, 0]);
   });
+});
+
+describe("a folded panel", () => {
+  const appControl = <button type="button" data-app-control />;
+  /** Whether what is marked `mark` stands in sight; `undefined` where it does not stand at all. */
+  const isInSight = (markup: string, mark: string): boolean | undefined => {
+    const tag = tagOf(markup, mark);
+    return tag === undefined ? undefined : !/\shidden=""/.test(tag);
+  };
+
+  test("has its box alone in sight, the rest mounted behind it", async () => {
+    const stand = await playing(() => [{ text: ["It waits."] }]);
+    await stand.ask("what does it do?");
+    const [open, folded] = [draw(stand), draw(stand, { isFolded: true })];
+    const parts = ["data-put-away", "data-assistant-turns", "data-assistant-intent", "data-assistant-send"];
+
+    assert.deepEqual(
+      parts.map((mark) => isInSight(open, mark)),
+      [true, true, true, true]
+    );
+    assert.deepEqual(
+      parts.map((mark) => isInSight(folded, mark)),
+      [false, false, true, true]
+    );
+  });
+
+  test("has the app's control once: in the box before its button, and otherwise at the end of the header", async () => {
+    const stand = await playing(() => []);
+    /** The marks of the panel around the control, in the order they stand. */
+    const order = (markup: string): string[] =>
+      [...markup.matchAll(/data-(app-control|assistant-(?:export|turns|intent|send))(?=[ =>])/g)].map(
+        ([, mark]) => mark!
+      );
+
+    assert.deepEqual(order(draw(stand, { appControl })), [
+      "assistant-export",
+      "app-control",
+      "assistant-turns",
+      "assistant-intent",
+      "assistant-send",
+    ]);
+    assert.deepEqual(order(draw(stand, { appControl, isFolded: true })), [
+      "assistant-export",
+      "assistant-turns",
+      "assistant-intent",
+      "app-control",
+      "assistant-send",
+    ]);
+    assert.equal(tagOf(draw(stand), "data-app-control"), undefined);
+  });
+
+  test("has one button to a provider in place of the box while none is in use, and no control of the app's", () => {
+    const stand = assistantStand(writtenProvider(), mapDevice().tab());
+    const [open, folded] = [draw(stand, { appControl }), draw(stand, { appControl, isFolded: true })];
+
+    for (const markup of [open, folded]) assert.ok(isUsable(markup, "data-assistant-choose-provider"));
+    assert.ok(tagOf(open, "data-app-control"));
+    assert.equal(tagOf(folded, "data-app-control"), undefined);
+    assert.equal(folded.slice(0, folded.indexOf('class="hidden"')).match(/<button/g)?.length, 1);
+  });
+});
+
+test("a plain panel leaves the name out of its header", async () => {
+  const stand = await playing(() => []);
+  assert.ok(tagOf(draw(stand), "data-assistant-entity"));
+  assert.equal(tagOf(draw(stand, { isPlain: true }), "data-assistant-entity"), undefined);
 });
 
 describe("a provider reached with a sign-in", () => {

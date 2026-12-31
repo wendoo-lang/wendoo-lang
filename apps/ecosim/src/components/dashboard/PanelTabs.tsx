@@ -1,8 +1,15 @@
-import { AssistantGlyph, type AssistantPanelStanding, isPanelOpen } from "@wendoo/assistant-panel";
+import {
+  AssistantGlyph,
+  type AssistantNews,
+  type AssistantPanelStanding,
+  answerAnnouncement,
+  isPanelOpen,
+  newsDot,
+  newsInWords,
+} from "@wendoo/assistant-panel";
 import { cn, kOutsidePanelAttribute } from "@wendoo/ui";
 import { Globe } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";
-import type { AssistantNews } from "@/hooks/use-assistant-news";
 
 /** The two tabs of the side panel while the brain editor is open. */
 export type PanelTab = "world" | "assistant";
@@ -22,25 +29,6 @@ const TABS = [
   { tab: "world", label: PANEL_TAB_LABELS.world, icon: <Globe className="size-4.5" aria-hidden="true" /> },
   { tab: "assistant", label: PANEL_TAB_LABELS.assistant, icon: <AssistantGlyph /> },
 ] as const;
-
-const NEWS_IN_WORDS: Readonly<Record<AssistantNews, string>> = { working: "working", answered: "has answered" };
-
-/** The dot that tells of `news`. Say {@link newsInWords} beside it. */
-export const newsDot = (news: AssistantNews) => (
-  <span
-    data-testid="assistant-news"
-    data-news={news}
-    className={cn("block size-2 rounded-full bg-brain-accent", news === "working" && "animate-pulse")}
-  />
-);
-
-/** `news` in words that go on from the name of the assistant. */
-export const newsInWords = (news: AssistantNews): string => NEWS_IN_WORDS[news];
-
-/** Announces an answer to a screen reader, while it stands. */
-export const answerAnnouncement = (news: AssistantNews | undefined) => (
-  <output className="sr-only">{news === "answered" && "The assistant has answered."}</output>
-);
 
 const tabId = (tab: PanelTab) => `panel-tab-${tab}`;
 const cardsId = (tab: PanelTab) => `panel-${tab}`;

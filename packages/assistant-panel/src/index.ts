@@ -13,6 +13,13 @@ export type { AssistantIntroductionProps } from "./introduction/AssistantIntrodu
 export { AssistantIntroduction } from "./introduction/AssistantIntroduction";
 export type { AssistantPanelProps } from "./panel/AssistantPanel";
 export { AssistantPanel } from "./panel/AssistantPanel";
+export type { AssistantNews } from "./panel/assistant-news";
+export {
+  answerAnnouncement,
+  newsDot,
+  newsInWords,
+  useAssistantNews,
+} from "./panel/assistant-news";
 export { AssistantGlyph } from "./panel/glyphs";
 export type { AssistantPanelStanding } from "./panel/panel-standing";
 export {

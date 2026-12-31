@@ -13,6 +13,13 @@ export interface SurfaceFrameProps {
   controls: ReactNode;
   /** What a title row shows in place of the controls while it stands without this. */
   lastWords?: string | undefined;
+  /**
+   * Whether it stands without a frame around it, and its header without the name,
+   * its controls starting at the left.
+   */
+  isPlain?: boolean | undefined;
+  /** Whether it has neither header nor ground, with what stands in it at its foot. */
+  isFolded?: boolean | undefined;
   children: ReactNode;
   ref?: RefObject<HTMLDivElement | null> | undefined;
 }
@@ -25,29 +32,43 @@ export interface SurfaceFrameProps {
  * way. Under a title row of the brain editor's it has no header, and the controls
  * stand in that row.
  */
-export function SurfaceFrame({ name, controls, lastWords, children, ref }: SurfaceFrameProps) {
+export function SurfaceFrame({
+  name,
+  controls,
+  lastWords,
+  isPlain = false,
+  isFolded = false,
+  children,
+  ref,
+}: SurfaceFrameProps) {
   const title = useContext(SidePanelTitleContext);
   return (
     <div
       ref={ref}
       tabIndex={-1}
+      data-plain={isPlain || undefined}
       className={cn(
         "group/assistant [container:assistant/size] relative flex h-full min-h-0 flex-col overflow-hidden outline-none",
-        title === undefined && "rounded-lg border border-border"
+        title === undefined && "rounded-lg border border-border",
+        isPlain && "border-transparent",
+        isFolded && "justify-end"
       )}
-      style={{ background: kBrainDeskFill }}
+      style={isFolded ? undefined : { background: kBrainDeskFill }}
     >
       {title === undefined ? (
         <header
           {...{ [kPutAwayAttribute]: "typing" }}
-          className="flex min-h-12 shrink-0 items-center gap-2 border-b border-border px-3 py-2 [@container_assistant_(width<18rem)]:gap-1 [@container_assistant_(width<18rem)]:px-2 [@container_assistant_(height<240px)]:group-has-[textarea:focus]/assistant:hidden"
+          hidden={isFolded}
+          className="flex min-h-12 shrink-0 items-center gap-2 border-b border-border px-3 py-2 [@container_assistant_(width<18rem)]:gap-1 [@container_assistant_(width<18rem)]:px-2 [@container_assistant_(height<240px)]:group-has-[textarea:focus]/assistant:hidden group-data-plain/assistant:gap-0.5 group-data-plain/assistant:border-b-0 group-data-plain/assistant:px-2 group-data-plain/assistant:pt-2 group-data-plain/assistant:pb-0"
         >
-          <span
-            data-assistant-entity
-            className="mr-auto max-w-1/2 shrink-0 truncate text-sm font-semibold text-card-foreground"
-          >
-            {name}
-          </span>
+          {!isPlain && (
+            <span
+              data-assistant-entity
+              className="mr-auto max-w-1/2 shrink-0 truncate text-sm font-semibold text-card-foreground"
+            >
+              {name}
+            </span>
+          )}
           {controls}
         </header>
       ) : (
@@ -83,7 +104,7 @@ export function HeaderButton({
       type="button"
       aria-label={label}
       title={label}
-      className="flex shrink-0 items-center justify-center rounded-md border border-border p-1.5 text-muted-foreground text-xs [@container_assistant_(width<18rem)]:p-1 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:text-muted-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+      className="flex shrink-0 items-center justify-center rounded-md border border-border p-1.5 text-muted-foreground text-xs [@container_assistant_(width<18rem)]:p-1 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:text-muted-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11 group-data-plain/assistant:size-10 group-data-plain/assistant:border-0 group-data-plain/assistant:[&_svg]:size-4.5"
     >
       {children}
     </button>

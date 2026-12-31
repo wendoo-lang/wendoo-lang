@@ -826,6 +826,10 @@ that it spends their Hugging Face credit.
 
 The panel is a request box with results above it.
 
+**The request box** is one rounded outline around the text and a round button at its end: an
+arrow up that sends, or Stop in its place while a turn runs. It is one line high and grows with
+what is typed to four lines, and then scrolls. Enter sends, and Shift+Enter makes a line.
+
 | State | What stands in the panel |
 | --- | --- |
 | No provider in use | what is needed, and a button that opens the providers dialog |
@@ -855,7 +859,8 @@ conversation a few lines above the request box. The window decides, or the area 
 gives the editor in its place. Neither the device nor the on-screen keyboard does.
 
 An app can stand the panel outside the editor instead, as ecosim does in all but its small
-windows ("In ecosim"). There the panel is open while it is in sight. The rest of this section
+windows ("In ecosim"), and the micro:bit app always ("In the micro:bit app"). In ecosim the panel
+is open there while it is in sight. The rest of this section
 holds for a panel in the editor.
 
 **In the split** the panel's title row is a divider the person moves, and stands in place of the
@@ -900,7 +905,7 @@ low (`docs/specs/dial-picker.md`, "Low spaces"), its header and footer are put a
 the box holds the keyboard, and return when it is let go. In the split they are put away while
 an on-screen keyboard is up for the box, whatever the height, and the panel has all that is left.
 In a panel less than 240 px high,
-wherever it stands, the box is one line high and grows to two, and the panel's own header
+wherever it stands, the box grows to no more than two lines, and the panel's own header
 is put away with the editor's while the box holds the keyboard.
 
 The conversation in ecosim's small windows, with the split at half, without an on-screen keyboard
@@ -908,13 +913,13 @@ and with one of the height given:
 
 | Window | The panel stands | Conversation | Typing |
 | --- | --- | --- | --- |
-| 320 x 568 | in the rules' place | 339 px | |
-| 320 x 640 | in the split | 146 px | 256 px (250 px) |
-| 390 x 664 | in the split | 176 px | 230 px (300 px) |
-| 390 x 844 | in the split | 246 px | |
-| 844 x 390 | in the rules' place | 161 px | |
+| 320 x 568 | in the rules' place | 354 px | |
+| 320 x 640 | in the split | 165 px | 271 px (250 px) |
+| 390 x 664 | in the split | 177 px | 245 px (300 px) |
+| 390 x 844 | in the split | 261 px | |
+| 844 x 390 | in the rules' place | 176 px | |
 
-A second line typed takes 18 px of it where the box is one line high.
+Each line typed after the first takes about 21 px of it.
 
 ### The activity indicator
 
@@ -1098,6 +1103,35 @@ Reloading, renewing a sign-in, and following another tab send nothing.
 `account.sign-in` and `account.sign-out` are the app's; the others belong to
 `assistant-panel`. A provider is named by its id and a failure by its code. No event carries
 a key, an address, a model of the person's own, what anyone wrote, or who the person is.
+
+## In the micro:bit app
+
+The panel stands under the board of the micro:bit shown, beside the brain editor, whose brain it
+works on. In a narrow window that column stands above the editor. The view of all micro:bits has no
+assistant, and going there stops a running turn.
+
+The panel has three sizes:
+
+| Size | What stands in the column |
+| --- | --- |
+| folded | the whole board, and the request box alone |
+| open | the whole board, and the panel in the space between it and the box |
+| full | a small live board without controls, with A and B to press beside it, and the panel in the rest |
+
+- The app starts with the panel folded, whatever the provider. Sending a request opens a folded
+  panel, and a full one stays full. Pressing the small board brings the whole one back.
+- One arrow steps from folded to open, to full and to folded again. It stands in the box, before its
+  button, while the panel is folded, and otherwise at the end of the header. It points down where
+  the next step folds.
+- The box stays in its place as the size changes.
+- Folding ends nothing. A turn goes on, and what is typed, the caret and the scroll position stay. A
+  dot on the arrow of the folded panel says that the assistant works or has answered, by the rule of
+  ecosim's Assistant tab.
+- The size is one for the whole app and lasts as long as it runs. Another micro:bit, brain or project
+  and a new conversation leave it alone.
+- With no provider in use, one button, "Set up the assistant", stands in place of the box and opens the
+  providers dialog. There is no arrow, and the whole board is shown.
+- The panel's header leaves out the brain's name, which stands above the board and in the editor.
 
 ## Hosted, in outline
 
