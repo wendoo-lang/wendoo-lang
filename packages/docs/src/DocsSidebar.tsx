@@ -765,7 +765,7 @@ function MobilePanel() {
       role="dialog"
       aria-modal="true"
       aria-label="Documentation"
-      className="fixed inset-0 z-60 pointer-events-auto bg-background flex flex-col"
+      className="fixed inset-0 z-60 p-safe-area pointer-events-auto bg-background flex flex-col"
     >
       {/* Header with back button */}
       <div className="flex items-center gap-2 px-3 py-2.5 border-b border-border shrink-0">
@@ -917,7 +917,7 @@ export function DocsSidebar() {
     <aside
       ref={asideRef}
       id="docs-sidebar"
-      className="fixed right-0 inset-y-0 z-60 pointer-events-auto flex flex-col bg-background border-l border-border transition-transform duration-300 ease-in-out"
+      className="fixed right-0 inset-y-0 z-60 pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pointer-events-auto flex flex-col bg-background border-l border-border transition-transform duration-300 ease-in-out"
       style={{
         width: `${widthPct}%`,
         transform: isOpen ? "translateX(0)" : "translateX(100%)",

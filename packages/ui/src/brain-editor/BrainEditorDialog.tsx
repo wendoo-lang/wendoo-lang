@@ -160,6 +160,12 @@ export interface SurfaceOverEditor {
   readonly onClose: () => void;
 }
 
+/** The tile picker of an editor while it is open, for the editor's host. */
+export interface OpenTilePicker {
+  /** Closes it, as its own close button does. */
+  close(): void;
+}
+
 /** What every host of {@link BrainEditorDialog} passes, whichever kind of session it stands. */
 interface BrainEditorDialogCommonProps {
   /**
@@ -229,6 +235,11 @@ interface BrainEditorDialogCommonProps {
    * `EditedBrainProvider` around a panel of the host's own outside the editor.
    */
   onEditedBrain?: ((editedBrain: EditedBrain | undefined) => void) | undefined;
+  /**
+   * Called as the tile picker opens, and with undefined as it closes, before either
+   * is painted. A host short of room can give the editor's `area` more meanwhile.
+   */
+  onTilePicker?: ((picker: OpenTilePicker | undefined) => void) | undefined;
   /**
    * True for an editor that leaves the keyboard with what holds it in the page around
    * its `area` as it opens. Where nothing does, and in a dialog, the editor takes it.
@@ -607,8 +618,15 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
   useLayoutEffect(() => onEditedBrainRef.current?.(toldBrain), [toldBrain]);
   useLayoutEffect(() => () => onEditedBrainRef.current?.(undefined), []);
 
-  const { panelUnderRules } = props;
+  const { panelUnderRules, onTilePicker } = props;
   const pickerIsOpen = armedTarget.target !== null;
+  const onTilePickerRef = useRef(onTilePicker);
+  onTilePickerRef.current = onTilePicker;
+  useLayoutEffect(() => {
+    if (!pickerIsOpen) return;
+    onTilePickerRef.current?.({ close: disarmTileTarget });
+    return () => onTilePickerRef.current?.(undefined);
+  }, [pickerIsOpen, disarmTileTarget]);
   const isPanelUnderRulesShut = panelUnderRules !== undefined && (pickerIsOpen || !panelUnderRules.isOpen);
   const rulesRegion = (
     <LatchedBrainRulesRegion

@@ -61,6 +61,7 @@ export type {
   ContinuousBrainEditorDialogProps,
   KeptPanelShare,
   KeptZoom,
+  OpenTilePicker,
   SurfaceOverEditor,
 } from "./BrainEditorDialog";
 // Components

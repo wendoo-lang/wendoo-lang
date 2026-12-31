@@ -27,7 +27,7 @@ import { usePageGrid } from "./PageGridContext";
 import { kPageGridCellAttribute, pageGridCellKey, type RuleMoveDirection } from "./page-grid-model";
 import { keyboardIsUnheld } from "./page-grid-selection";
 import { pickerKeyEffect } from "./picker-keys";
-import { kPutAwayAttribute } from "./put-away";
+import { kLowEditorVar, kPutAwayAttribute } from "./put-away";
 import { kBrainRulesAttribute } from "./rules-region";
 import { type DialPart, dialOptionId, dialParts, TileDial, type TileDialHandle } from "./TileDial";
 import { dialLayout } from "./tile-dial-geometry";
@@ -43,10 +43,10 @@ const kSearchBoxAttribute = "data-picker-search-box";
 const kBarHeight = 52;
 
 /** The rules area the dial is laid out for until the real one is measured, in CSS pixels. */
-const kUnmeasuredArea = { width: 920, height: 760 };
+const kUnmeasuredArea = { width: 920, height: 760, isInLowEditor: false };
 
 /** The size of the picker until it is measured. */
-const kNoSize = { width: 0, height: 0 };
+const kNoSize = { width: 0, height: 0, isInLowEditor: false };
 
 /** Context tag the picker's own prose is looked up under. */
 const kPickerPhraseContext = "tile-offering";
@@ -122,6 +122,8 @@ const positionNames: Record<EditPointPosition, string> = {
 interface Size {
   readonly width: number;
   readonly height: number;
+  /** Whether the editor around the element is low, as `ui.css` says. */
+  readonly isInLowEditor: boolean;
 }
 
 /** The size of `element`, measured before the first paint and whenever it changes; `unmeasured` until then. */
@@ -131,7 +133,12 @@ function useSizeOf(element: HTMLElement | null | undefined, unmeasured: Size): S
     if (!element) return;
     const measure = () => {
       const { clientWidth: width, clientHeight: height } = element;
-      setSize((current) => (current.width === width && current.height === height ? current : { width, height }));
+      const isInLowEditor = getComputedStyle(element).getPropertyValue(kLowEditorVar) !== "";
+      setSize((current) =>
+        current.width === width && current.height === height && current.isInLowEditor === isInLowEditor
+          ? current
+          : { width, height, isInLowEditor }
+      );
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -223,8 +230,8 @@ export function TilePicker({
 
   const pageGrid = usePageGrid();
   const dock = pageGrid?.pickerDock ?? null;
-  const { width, height } = useSizeOf(dock?.parentElement, kUnmeasuredArea);
-  const layout = useMemo(() => dialLayout(width, height), [width, height]);
+  const { width, height, isInLowEditor } = useSizeOf(dock?.parentElement, kUnmeasuredArea);
+  const layout = useMemo(() => dialLayout(width, height, isInLowEditor), [width, height, isInLowEditor]);
 
   const fullParts = useMemo(() => dialParts(bestNext, sections, layout), [bestNext, sections, layout]);
   const parts = useMemo<readonly DialPart[]>(

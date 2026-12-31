@@ -354,6 +354,14 @@
   initial-value: 0px;
 }
 
+/*
+ * Keeps what fills the page clear of a phone's notch and home bar. All of it is 0
+ * in an app whose viewport does not reach under them (`viewport-fit=cover`).
+ */
+@utility p-safe-area {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
 /* ==========================================================================
    Coarse-pointer target floor
 
@@ -501,10 +509,16 @@
    A side panel below the rules takes and gives up room at any height: the first three
    are away while an on-screen keyboard is up for it, and its title row is while the
    picker searches.
+
+   The dial reads --in-low-editor, and its arc is flatter there.
    ========================================================================== */
 
 @layer utilities {
   @container brain-editor (height < 520px) {
+    [data-brain-rules] {
+      --in-low-editor: 1;
+    }
+
     [data-brain-editor-content]:has([data-tile-picker], [data-in-rules-place] :is(input, textarea):focus)
       [data-put-away="picker"]:not(:focus-within),
     [data-brain-editor-content]:has([data-picker-search-box]) [data-put-away="search"]:not(:focus-within) {

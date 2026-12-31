@@ -689,7 +689,7 @@ export function ExtensionBrowserDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className={cn(
-          "left-0 top-(--viewport-pan,0px) h-[calc(100dvh-var(--keyboard-inset,0px)-var(--viewport-pan,0px))] max-w-full translate-x-0 translate-y-0 gap-0 rounded-none p-0",
+          "left-0 top-(--viewport-pan,0px) h-[calc(100dvh-var(--keyboard-inset,0px)-var(--viewport-pan,0px))] max-w-full translate-x-0 translate-y-0 gap-0 rounded-none p-0 max-sm:pt-[env(safe-area-inset-top)] max-sm:pb-[env(safe-area-inset-bottom)]",
           "sm:left-[50%] sm:top-[calc(50%-var(--keyboard-inset,0px)*0.5+var(--viewport-pan,0px)*0.5)] sm:h-150 sm:max-h-[calc(100dvh-var(--keyboard-inset,0px)-var(--viewport-pan,0px)-2rem)] sm:w-[calc(100vw-2rem)] sm:max-w-lg sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-lg"
         )}
         onCloseAutoFocus={(event) => {

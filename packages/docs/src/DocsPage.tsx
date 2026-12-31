@@ -99,7 +99,7 @@ function DocsPageLayout({ backLabel = "Home", backHref = "/" }: DocsPageLayoutPr
   const canPrint = detailContent !== null;
 
   return (
-    <div className="h-screen flex flex-col bg-background text-foreground">
+    <div className="h-screen p-safe-area flex flex-col bg-background text-foreground">
       {/* Header */}
       <header className="flex items-center gap-3 px-4 py-3 border-b border-border shrink-0">
         <a

@@ -10,3 +10,6 @@
  * of a screen reader. One that holds the keyboard stays until it has let it go.
  */
 export const kPutAwayAttribute = "data-put-away";
+
+/** Custom property that `ui.css` sets on the rules' region while the editor is low, and at no other time. */
+export const kLowEditorVar = "--in-low-editor";

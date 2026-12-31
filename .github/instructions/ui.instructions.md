@@ -313,7 +313,8 @@ rule's.
 
 In a low editor the header, the row above it and the footer are not laid out while the picker is open,
 nor the picker's bar while it searches (`put-away.ts`). Measure what is there rather
-than assume a height for them.
+than assume a height for them. `ui.css` sets `kLowEditorVar` on the rules' region while the editor
+is low; read that where code has to know it.
 
 The picker's keys, search and announcements are described in
 `docs/devs/dial-picker.md`.
@@ -679,6 +680,7 @@ Optional props, each on its own. Without them the editor stands as described abo
 | `zoom: KeptZoom` (`{ value, onChange }`) | any | Has the host keep the zoom: `value` is the one the editor opens at and shows, whichever brain it shows |
 | `panelShare: KeptPanelShare` (`{ value, onChange }`) | any | Has the host keep the share of the height a side panel below the rules has. Start it at `kOpeningPanelShare` |
 | `panelUnderRules: PanelUnderRules` (`{ title, content, isOpen, setOpen }`) | any | Stands a panel of the host's under the rules. Its bar, 44 px high, is there for as long as this is given; the open content takes its height from the lower end of the rules, which stay where they are at any scroll place. It is shut while the tile picker is open, and a press on the bar then closes the picker. The content keeps its state meanwhile, and scrolls for itself |
+| `onTilePicker: (picker \| undefined) => void` | any | Tells of the tile picker as it opens, with a `close` for the host, and with undefined as it closes, both before the browser paints. For a host that gives the editor's `area` more room meanwhile |
 | `onEditedBrain: (editedBrain \| undefined) => void` | any | Hands out what `EditedBrainProvider` takes, for a panel of the host's outside the editor |
 | `leavesKeyboard: boolean` | any | In an `area`, leaves the keyboard as the editor opens with what holds it in the page |
 | `returnFocusTo: () => HTMLElement \| null \| undefined` | any | Asked once the editor has closed for the element that takes the keyboard |
@@ -735,8 +737,8 @@ const [editedBrain, setEditedBrain] = useState<EditedBrain>();
   there too, except in a text field.
 - A page shown anew leaves the keyboard where it is in the page. A tap there lets a
   marked rule go, and leaves the tile picker open.
-- It follows the area as its size, the window or a scroller around it changes, not
-  one moved by a transform or an animation alone.
+- It follows the area as its size, the window or a scroller around it changes, and as a
+  soft keyboard comes, goes or pans the page, not one moved by a transform or an animation alone.
 - Taking `area` away turns the editor into the modal dialog, and giving it back turns it
   again, with nothing rendered anew: scroll, tile picker, a text being typed and the
   keyboard stay. The keyboard comes in from the page as it turns modal.
@@ -1055,6 +1057,12 @@ through `react-dom/server`. Verify a coarse floor in a browser by replaying the
 `@media (pointer: coarse)` blocks into the live page unconditionally, which
 exercises the real cascade; measure with `getBoundingClientRect`, never a
 screenshot.
+
+## Safe Areas
+
+An app whose viewport has `viewport-fit=cover` reaches under a phone's notch and home bar. What fills the
+page carries `p-safe-area` (`src/ui.css`), and what stands at one edge pads that edge with the browser's
+`env(safe-area-inset-*)`. All of them are 0 in an app without it.
 
 ## Adding UI Primitives
 

@@ -4,7 +4,7 @@ status: In-Progress
 # Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
 # Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
 created: 2026-12-28
-updated: 2026-12-29
+updated: 2026-12-31
 ---
 
 # Spec: Dial picker
@@ -90,8 +90,8 @@ what is lit.
 - A long label wraps. A word too long for the tile is set smaller, never cut.
 - Tiles are tilted to stand square to the arc. Some art means something by its
   angle: a times sign leaning past about 22 degrees reads as a plus. A phone's
-  arc is flat enough that its edge tile leans at most 12 degrees; a desktop's
-  edge tile leans at most 21 degrees. That is near the limit: lower it if a times
+  arc is flat enough that its edge tile leans at most 12 degrees, and so is the arc
+  in a low editor of any width; a desktop's edge tile leans at most 21 degrees. That is near the limit: lower it if a times
   sign at the edge is mistaken for a plus.
 
 ### Sizes
@@ -111,9 +111,12 @@ any width or height but the whole number of tiles in view:
 - Tiles stand 3 px apart at their closest corners. Where the width allows more,
   the space grows to 7 px, and past that the dial stays as it is, in the middle.
 - The name row, 46 px, is part of the dial's height.
+- In a low editor (see Low spaces) the edge tile leans at most 12 degrees at any
+  width. The flatter arc is lower, and the tiles are larger by what that frees: the
+  dial takes no more height than the steeper one would.
 - Where even tiles of 50 px leave less than the bar and one rule (194 px) clear
-  above the dial, the arc is flatter: its edge tile leans less, down to 4 degrees,
-  until they are clear. Tiles are never smaller than 50 px.
+  above the dial, the arc is flatter still: its edge tile leans less, down to 4
+  degrees, until they are clear. Tiles are never smaller than 50 px.
 
 | Rules area | Tiles in view | Tile width | Edge lean | Dial height | Picker height, with the bar |
 | --- | --- | --- | --- | --- | --- |
@@ -124,11 +127,13 @@ any width or height but the whole number of tiles in view:
 | 920 x 760 | 10 | 82 px | 21 degrees | 246 px | 298 px |
 | 1280 x 760 | 10 | 86 px | 21 degrees | 258 px | 310 px |
 | 920 x 548 | 10 | 67 px | 21 degrees | 220 px | 272 px |
-| 667 x 367 | 8 | 50 px | 16 degrees | 173 px | 225 px |
+| 667 x 367 | 8 | 54 px | 12 degrees | 173 px | 225 px |
+| 844 x 390 | 9 | 60 px | 12 degrees | 186 px | 238 px |
+| 932 x 430 | 10 | 62 px | 12 degrees | 190 px | 242 px |
 | 740 x 352 | 8 | 50 px | 5 degrees | 158 px | 210 px |
 
-An editor in a 1280x800 window has a rules area about 548 px high. The last two
-rows are phones held sideways.
+An editor in a 1280x800 window has a rules area about 548 px high. The last four
+rows are phones held sideways, whose editor is low.
 
 ### Low spaces
 
@@ -143,6 +148,8 @@ rows are phones held sideways.
   not.
 - In a low editor the header, the row an app may have above it, and the footer are
   put away while the picker is open, and return as it closes. The picker's bar is put away too while a search is open.
+- In a low editor the arc of the dial is flatter, in a window of any width (see
+  Sizes).
 - The height alone decides, whatever the device. It follows from the window and the
   keyboard and not from what is put away, so putting something away never brings it
   back.

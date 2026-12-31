@@ -32,8 +32,20 @@ import {
 const kWidths = [320, 360, 390, 430, 431, 500, 600, 700, 800, 899, 900, 920, 1000, 1280, 1920];
 const kHeights = [160, 352, 367, 400, 548, 600, 760, 1100];
 const kSizes = kWidths.flatMap((width) =>
-  kHeights.map((height) => ({ width, height, layout: dialLayout(width, height) }))
+  kHeights.flatMap((height) =>
+    [false, true].map((isLow) => ({ width, height, isLow, layout: dialLayout(width, height, isLow) }))
+  )
 );
+
+/** The rules areas of phones held sideways, without and with a host's bar under the rules. */
+const kSideways = [
+  [844, 390],
+  [844, 346],
+  [932, 430],
+  [932, 386],
+  [667, 375],
+  [667, 331],
+] as const;
 
 /** Suggestions and five groups, one of them a single tile, which overflow every view. */
 const kParts = [6, 14, 1, 10, 3, 5];
@@ -98,9 +110,9 @@ describe("the size of the dial", () => {
     }
   });
 
-  test("a whole tile leans at most 12 degrees on a phone and 21 anywhere", () => {
-    for (const { width, layout } of kSizes) {
-      const limit = (width <= 430 ? 12 : 21) * kDegree;
+  test("a whole tile leans at most 12 degrees on a phone and in a low editor, and 21 anywhere", () => {
+    for (const { width, isLow, layout } of kSizes) {
+      const limit = (width <= 430 || isLow ? 12 : 21) * kDegree;
       const list = dialList(layout, kParts);
       for (const stop of list.stops) {
         for (const index of wholeTiles(layout, list, stop)) {
@@ -128,12 +140,26 @@ describe("the size of the dial", () => {
   });
 
   test("a pixel of width or height never makes a tile jump in size", () => {
-    for (const width of kWidths) {
-      for (const height of kHeights) {
-        const { tileWidth } = dialLayout(width, height);
-        assert.ok(Math.abs(dialLayout(width + 1, height).tileWidth - tileWidth) < 0.6);
-        assert.ok(Math.abs(dialLayout(width, height + 1).tileWidth - tileWidth) < 0.8);
-      }
+    for (const { width, height, isLow, layout } of kSizes) {
+      const { tileWidth } = layout;
+      assert.ok(Math.abs(dialLayout(width + 1, height, isLow).tileWidth - tileWidth) < 0.6);
+      assert.ok(Math.abs(dialLayout(width, height + 1, isLow).tileWidth - tileWidth) < 0.8);
+    }
+  });
+
+  test("a low editor has the same dial on a phone held upright", () => {
+    for (const width of [320, 390, 430]) {
+      for (const height of kHeights) assert.deepEqual(dialLayout(width, height, true), dialLayout(width, height));
+    }
+  });
+
+  test("the flatter arc of a low editor takes no more height, and has no smaller tiles and no fewer", () => {
+    for (const [width, height] of kSideways) {
+      const steep = dialLayout(width, height);
+      const flat = dialLayout(width, height, true);
+      assert.ok(flat.height <= steep.height, `${width}x${height}`);
+      assert.ok(flat.tileWidth >= steep.tileWidth);
+      assert.equal(flat.tilesInView, steep.tilesInView);
     }
   });
 });

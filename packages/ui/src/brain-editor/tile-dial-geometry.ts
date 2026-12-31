@@ -35,6 +35,8 @@ const kTrackInset = 9;
 /** What stays clear beside the edge tiles, for the ring one may wear. */
 const kSideMargin = 4;
 const kTopMargin = 2;
+/** The most the edge tile leans in a low editor. */
+const kLowEditorLean = 12 * kDegree;
 /** The least an arc made flatter for a low rules area has its edge tile lean. */
 const kFlattestLean = 4 * kDegree;
 /** The room between two parts of the list, in tiles. */
@@ -83,8 +85,10 @@ export interface DialLayout {
  * tile, within its limits, that lets the tiles wanted at this width stand side
  * by side and leaves {@link kRoomAboveDial} above the dial. Where even the
  * smallest tile does not leave {@link kLeastRoomAboveDial}, the arc is flatter.
+ * In an editor that `isLow` the edge tile leans no more than on a phone, and the
+ * tiles are larger by the height that frees.
  */
-export function dialLayout(areaWidth: number, areaHeight: number): DialLayout {
+export function dialLayout(areaWidth: number, areaHeight: number, isLow = false): DialLayout {
   // From a phone's width to a desktop's, both the tiles wanted and their lean grow.
   const wide = Math.min(1, Math.max(0, (areaWidth - 430) / (900 - 430)));
   const wanted = 6 + 4 * wide;
@@ -92,7 +96,7 @@ export function dialLayout(areaWidth: number, areaHeight: number): DialLayout {
   // A phone has no width to spare; a desktop's view keeps its last tile whole where two parts meet in it.
   const partRoom = kPartGap * wide;
 
-  const layoutFor = (tileWidth: number, maxLean = fullLean): DialLayout & { readonly holdsWanted: boolean } => {
+  const layoutFor = (tileWidth: number, maxLean: number): DialLayout & { readonly holdsWanted: boolean } => {
     const widestPitch = (2 * maxLean) / (wanted - 1 + partRoom);
     const tileHeight = tileWidth + kTileExtraHeight;
     // A tile stands square to the arc, so its inner corners are the closest to its neighbors'.
@@ -129,31 +133,40 @@ export function dialLayout(areaWidth: number, areaHeight: number): DialLayout {
       holdsWanted: radiusOfArea >= radiusHolding(kTileGap),
     };
   };
-  const fits = (tileWidth: number) => {
-    const layout = layoutFor(tileWidth);
-    return layout.holdsWanted && layout.height <= areaHeight - kRoomAboveDial;
+  /** The largest tile with which the wanted ones stand side by side in a dial no higher than `mostHeight`, or the smallest there is. */
+  const largestTile = (maxLean: number, mostHeight: number): number => {
+    const fits = (tileWidth: number) => {
+      const layout = layoutFor(tileWidth, maxLean);
+      return layout.holdsWanted && layout.height <= mostHeight;
+    };
+    if (fits(kLargestTileWidth)) return kLargestTileWidth;
+    // Both conditions only get easier as the tile gets smaller, so halving finds the largest.
+    let fitting = kSmallestTileWidth;
+    let tooLarge = kLargestTileWidth;
+    while (tooLarge - fitting > 0.01) {
+      const middle = (fitting + tooLarge) / 2;
+      if (fits(middle)) fitting = middle;
+      else tooLarge = middle;
+    }
+    return fitting;
   };
 
-  if (fits(kLargestTileWidth)) return layoutFor(kLargestTileWidth);
-  // Both conditions only get easier as the tile gets smaller, so halving finds the largest.
-  let fitting = kSmallestTileWidth;
-  let tooLarge = kLargestTileWidth;
-  while (tooLarge - fitting > 0.01) {
-    const middle = (fitting + tooLarge) / 2;
-    if (fits(middle)) fitting = middle;
-    else tooLarge = middle;
+  const tileWidth = largestTile(fullLean, areaHeight - kRoomAboveDial);
+  const leavesLeast = (lean: number) => layoutFor(tileWidth, lean).height <= areaHeight - kLeastRoomAboveDial;
+  let maxLean = fullLean;
+  if (!leavesLeast(fullLean)) {
+    // The flatter the arc, the lower the dial.
+    maxLean = kFlattestLean;
+    let tooCurved = fullLean;
+    while (tooCurved - maxLean > 0.01 * kDegree) {
+      const middle = (maxLean + tooCurved) / 2;
+      if (leavesLeast(middle)) maxLean = middle;
+      else tooCurved = middle;
+    }
   }
-  const leavesLeast = (lean: number) => layoutFor(fitting, lean).height <= areaHeight - kLeastRoomAboveDial;
-  if (leavesLeast(fullLean)) return layoutFor(fitting);
-  // The flatter the arc, the lower the dial.
-  let flatEnough = kFlattestLean;
-  let tooCurved = fullLean;
-  while (tooCurved - flatEnough > 0.01 * kDegree) {
-    const middle = (flatEnough + tooCurved) / 2;
-    if (leavesLeast(middle)) flatEnough = middle;
-    else tooCurved = middle;
-  }
-  return layoutFor(fitting, flatEnough);
+  const layout = layoutFor(tileWidth, maxLean);
+  if (!isLow || maxLean <= kLowEditorLean) return layout;
+  return layoutFor(largestTile(kLowEditorLean, layout.height), kLowEditorLean);
 }
 
 /** One part of the list, as positions of its first and last tile. */

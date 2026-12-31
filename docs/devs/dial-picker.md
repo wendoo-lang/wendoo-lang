@@ -35,7 +35,9 @@ position in it (`showCell`), by the least scrolling that takes.
 ## Low Spaces
 
 `dialLayout` sizes the dial from the rules' frame. It makes tiles smaller to keep two
-rules clear, down to 50 px, and then the arc flatter to keep one clear.
+rules clear, down to 50 px, and then the arc flatter to keep one clear. In a low editor
+the arc is never as steep as in others; the picker reads from `--in-low-editor`, which
+`ui.css` sets there, that it is in one.
 
 `kPutAwayAttribute` (`put-away.ts`) marks the header, the host's row above it and the
 footer, with `picker`, and the picker's bar, with `search`. The editor's dialog is a size container named
