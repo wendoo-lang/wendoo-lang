@@ -218,8 +218,9 @@ function buildOutputTiles(
 
 /**
  * Build the action descriptor, action tile, parameter tiles, and output tiles for
- * a compiled user tile. Returns undefined when a parameter or output type cannot
- * be resolved.
+ * a compiled user tile. The action tile of a program has the program's
+ * `capabilities` among its own. Returns undefined when a parameter or output
+ * type cannot be resolved.
  */
 export function buildUserTileMetadata(
   program: UserTileSurface,
@@ -242,7 +243,8 @@ export function buildUserTileMetadata(
     tags: program.tags,
   };
 
-  const userTileCaps = new BitSet().set(CoreCapabilityBits.UserTile);
+  const hostCaps = "capabilities" in program ? program.capabilities : undefined;
+  const userTileCaps = new BitSet(hostCaps).set(CoreCapabilityBits.UserTile);
   if (program.presenceGated) {
     userTileCaps.set(CoreCapabilityBits.PresenceGated);
   }

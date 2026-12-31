@@ -61,6 +61,7 @@ function newStand() {
       saveBrainForKey: async (key, brain) => {
         saved.push(`${key} ${(brain as BrainDef).name()}`);
       },
+      subscribeToDocRevision: () => () => {},
       onProjectSaving: (listener) => {
         save = listener;
         return () => {};

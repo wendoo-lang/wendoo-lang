@@ -140,16 +140,17 @@ describe("the entries of the menus", () => {
         ["docs", "undo-all-changes"],
         ["copy", "paste"],
         ["save-file", "load-file", "print"],
+        ["exports"],
       ],
     },
     {
       name: "one of a group left out",
-      without: ["rename-brain", "docs"],
+      without: ["rename-brain", "docs", "exports"],
       groups: [["zoom"], ["undo-all-changes"], ["copy", "paste"], ["save-file", "load-file", "print"]],
     },
     {
       name: "whole groups left out",
-      without: ["zoom", "rename-brain", "docs", "undo-all-changes"],
+      without: ["zoom", "rename-brain", "docs", "undo-all-changes", "exports"],
       groups: [
         ["copy", "paste"],
         ["save-file", "load-file", "print"],

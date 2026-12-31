@@ -381,7 +381,7 @@ describe("content from outside", () => {
   });
 });
 
-describe("tiles whose library goes or comes back while the state is kept", () => {
+describe("tiles that go, come back or are declared anew while the state is kept", () => {
   /** A state on a brain whose first rule holds, by an edit, a tile the library brings; and the library's catalog. */
   function stateOnLibrary() {
     const library = new TileCatalog();
@@ -398,8 +398,68 @@ describe("tiles whose library goes or comes back while the state is kept", () =>
         .tiles()
         .toArray()
         .map((placed) => placed.kind);
-    return { state, library, install, tileId, when, kinds };
+    /** Bring the tile in as another object, as a compile of its changed declaration does. */
+    const declareAnew = () => {
+      library.clear();
+      install();
+      return library.get(tileId)!;
+    };
+    return { state, library, install, declareAnew, tileId, when, kinds };
   }
+
+  test("a tile declared anew takes its place in the rules, which is no edit and moves nothing", () => {
+    const { state, declareAnew, when } = stateOnLibrary();
+    state.brainDef.appendNewPage();
+    state.showPage(2);
+    state.noteScroll(pageAt(state.brainDef, 1), { left: 0, top: 90 });
+    rename(state, "Chaser");
+    state.history.undo();
+    const reported = namesReported(state);
+    const page = state.shownPage();
+    const version = state.version();
+
+    const renewed = declareAnew();
+    state.resolveTiles();
+
+    assert.equal(when().tiles().get(0), renewed);
+    assert.ok(when().isDirty(), "the rule is checked again and rendered");
+    assert.deepEqual(reported, []);
+    assert.equal(state.version(), version);
+    assert.equal(state.history.undoDepth(), 1);
+    assert.ok(state.history.canRedo());
+    assert.equal(state.shownPage(), page);
+    assert.deepEqual(state.scroll(), { left: 0, top: 90 });
+  });
+
+  test("steps made before it was declared anew undo and redo to the tile there is now", () => {
+    const { state, declareAnew, when } = stateOnLibrary();
+    state.history.executeCommand(new RemoveTileCommand(firstRule(state.brainDef), RuleSide.When, 0));
+    const renewed = declareAnew();
+    state.resolveTiles();
+    rename(state, "Chaser");
+
+    state.history.undo();
+    state.history.undo();
+    assert.equal(when().tiles().get(0), renewed);
+    state.history.undo();
+    assert.equal(when().tiles().size(), 0);
+    state.history.redo();
+    assert.equal(when().tiles().get(0), renewed);
+  });
+
+  test("an open batch goes on past it, and where it is aborted gives back the tile there is now", () => {
+    const { state, declareAnew, when } = stateOnLibrary();
+    state.history.beginBatch("Edit");
+    state.history.executeCommand(new RemoveTileCommand(firstRule(state.brainDef), RuleSide.When, 0));
+    const renewed = declareAnew();
+    state.resolveTiles();
+    assert.ok(state.history.isBatchOpen());
+
+    state.history.abortBatch();
+
+    assert.equal(when().tiles().get(0), renewed);
+    assert.equal(state.history.undoDepth(), 1);
+  });
 
   test("the next opening shows the tile missing and then whole again, and the history stands", () => {
     const { state, library, install, tileId, when, kinds } = stateOnLibrary();

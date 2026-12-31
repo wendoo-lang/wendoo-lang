@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import {
+  BitSet,
   type CompiledActionArtifact,
   type CompiledActionBundle,
   coreModule,
@@ -15,6 +16,7 @@ import {
   type WendooModule,
 } from "@wendoo/core";
 import {
+  APP_CAPABILITY_BIT_OFFSET,
   type Brain,
   type BrainServices,
   type ITileCatalog,
@@ -321,6 +323,30 @@ describe("wendoo environment", () => {
     );
   });
 
+  test("registers a module's host function, of either kind, with the capabilities it declares", () => {
+    const capabilities = new BitSet().set(APP_CAPABILITY_BIT_OFFSET);
+    const callDef = mkCallDef({ type: "bag", items: [] });
+    const fn = { exec: () => TRUE_VALUE };
+    const environment = createWendooEnvironment({
+      modules: [
+        coreModule(),
+        {
+          id: "capable-functions",
+          install(api): void {
+            api.registerFunction({ id: 2101, name: "sync", isAsync: false, fn, callDef, capabilities });
+            api.registerFunction({ id: 2102, name: "async", isAsync: true, fn, callDef, capabilities });
+            api.registerFunction({ id: 2103, name: "plain", isAsync: false, fn, callDef });
+          },
+        },
+      ],
+    });
+    const { functions } = getEnvironmentServices(environment).runtime;
+
+    assert.equal(functions.get("sync")?.capabilities, capabilities);
+    assert.equal(functions.get("async")?.capabilities, capabilities);
+    assert.equal(functions.get("plain")?.capabilities, undefined);
+  });
+
   test("isolates module-owned registries between environments", () => {
     const capture: {
       sensorTile?: BrainTileSensorDef;
@@ -591,6 +617,29 @@ describe("wendoo environment", () => {
     assert.equal(alphaBrain.status, "active");
     assert.equal(betaBrain.status, "active");
     assert.equal(localBrain.status, "active");
+  });
+
+  test("a brain that runs on with a placeholder is invalidated when the action of its tile comes back", () => {
+    const environment = createWendooEnvironment({ modules: [coreModule()] });
+    const alpha = createBundleSensor("bundle.alpha");
+    environment.replaceActionBundle(createActionBundle("bundle.rev1", [alpha]));
+    const definition = createSensorBrainDef(getEnvironmentServices(environment), "Alpha Brain", alpha.tile);
+    const brain = environment.createBrain(definition);
+    const resolveAndRebuild = () => {
+      definition.resolvePlacedTiles(List.from(environment.tileCatalogs()));
+      environment.rebuildInvalidatedBrains();
+    };
+
+    environment.replaceActionBundle(createActionBundle("bundle.rev2", []));
+    resolveAndRebuild();
+    assert.equal(brain.status, "active");
+    assert.equal(brain.getProgram()!.actions?.size() ?? 0, 0);
+
+    environment.replaceActionBundle(createActionBundle("bundle.rev3", [alpha]));
+    assert.equal(brain.status, "invalidated");
+    resolveAndRebuild();
+    assert.equal(brain.status, "active");
+    assert.equal(brain.getProgram()!.actions?.size(), 1);
   });
 
   test("rebuildInvalidatedBrains rebuilds valid brains even when another fails to rebuild", () => {

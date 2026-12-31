@@ -19,7 +19,9 @@ export * from "./rule";
 export * from "./rule-path";
 export { BrainServices } from "./services";
 export * from "./services-factory";
+export * from "./tile-capabilities";
 export * as tiles from "./tiles";
+export * from "./user-action-use";
 
 import { registerCoreRuntimeComponents } from "../runtime";
 import type { BrainServices } from "./services";

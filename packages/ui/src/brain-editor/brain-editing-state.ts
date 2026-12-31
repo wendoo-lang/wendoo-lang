@@ -1,5 +1,5 @@
 import { List, type ReadonlyList } from "@wendoo/core";
-import type { IBrainRuleDef, IBrainTileSet, ITileCatalog } from "@wendoo/core/brain";
+import type { ITileCatalog } from "@wendoo/core/brain";
 import {
   AddRuleCommand,
   BrainChangeKind,
@@ -8,7 +8,6 @@ import {
   BrainEditOrigin,
   type BrainJson,
   type BrainPageDef,
-  BrainTileSet,
   ReplaceBrainCommand,
 } from "@wendoo/core/brain/model";
 import { detachedBrainSnapshot, replaceBrainContent, watchBrainEdits } from "./editor-session";
@@ -41,8 +40,8 @@ let lastShownPageKey = 0;
 export interface BrainEditingStateOptions {
   /**
    * Answers the catalogs of the app and of the project's libraries, as they are
-   * at the call. Without it the brain resolves its tiles against the catalogs it
-   * was made with.
+   * at the call. Without it the brain keeps the catalogs it was made with, and
+   * its tiles are taken never to change.
    */
   readonly tileCatalogs?: () => readonly ITileCatalog[] | undefined;
 }
@@ -68,34 +67,6 @@ function contentText(brainDef: BrainDef): string {
     .sort((a, b) => (a.tileId < b.tileId ? -1 : 1));
   const pagesText = JSON.stringify(pages, (key, value) => (key === "ruleId" ? undefined : value));
   return JSON.stringify([name, placed, pagesText]);
-}
-
-/** Have `side` hold for each of its tiles what loading the tile's id against `catalogs` gives. */
-function resolveSide(side: IBrainTileSet, catalogs: List<ITileCatalog>): void {
-  side.tiles().forEach((tile, index) => {
-    const found = catalogs.toArray().find((catalog) => catalog.has(tile.tileId));
-    if (found ? found.get(tile.tileId) === tile : tile.kind === "missing") return;
-    const loaded = new BrainTileSet(undefined, side.side());
-    loaded.deserializeJson(List.from([tile.tileId]), catalogs);
-    side.replaceTileAtIndex(index, loaded.tiles().get(0));
-  });
-}
-
-/**
- * Have every placed tile of `brainDef` be what loading the brain now would make
- * of it: the tile the catalogs hold, or a placeholder where none does. Rules and
- * ids stay as they are.
- */
-function resolvePlacedTiles(brainDef: BrainDef): void {
-  const catalogs = brainDef.deserializationCatalogs();
-  const resolveRule = (rule: IBrainRuleDef): void => {
-    resolveSide(rule.when(), catalogs);
-    resolveSide(rule.do(), catalogs);
-    rule.children().forEach(resolveRule);
-  };
-  brainDef.pages().forEach((pageDef) => {
-    pageDef.children().forEach(resolveRule);
-  });
 }
 
 /**
@@ -139,14 +110,16 @@ export class BrainEditingState {
       if (what === "page_added" || what === "page_removed") {
         this.standPage(Math.max(this.shownPage_.pageNumber - 1, 0));
       } else if (what === "brain_replaced") {
-        this.refreshTileCatalogs();
+        this.resolveTiles();
         const pageId = this.shownPage_.pageDef?.pageId();
         this.standPage(pageId === undefined ? 0 : Math.max(this.pageIndexOf(pageId), 0));
       }
     });
     this.history.onChange((_, kind) => {
-      // A step holds the tiles as they were when it was made.
-      if (kind === BrainChangeKind.Undo || kind === BrainChangeKind.Redo) resolvePlacedTiles(this.brainDef);
+      // A step holds the tiles as they were when it was made, and so does one of an aborted batch.
+      if (kind === BrainChangeKind.Undo || kind === BrainChangeKind.Redo || kind === BrainChangeKind.Discard) {
+        this.resolveTiles();
+      }
       this.differs = undefined;
       this.notify();
     });
@@ -188,7 +161,7 @@ export class BrainEditingState {
    * read whether or not an editor shows the state.
    */
   snapshot(): BrainDef {
-    this.refreshTileCatalogs();
+    this.resolveTiles();
     return detachedBrainSnapshot(this.brainDef);
   }
 
@@ -259,8 +232,7 @@ export class BrainEditingState {
    * that holds no rule one to start from, as a change of the editor's own.
    */
   showIn(opening: object): void {
-    this.refreshTileCatalogs();
-    resolvePlacedTiles(this.brainDef);
+    this.resolveTiles();
     if (!this.hasBeenShown) {
       this.hasBeenShown = true;
       if (brainHoldsNoRule(this.brainDef)) {
@@ -275,10 +247,14 @@ export class BrainEditingState {
     this.notify();
   }
 
-  /** Have the working copy resolve tiles against the catalogs as they are now. Call it when those change. */
-  refreshTileCatalogs(): void {
+  /**
+   * Have every tile the working copy places be the one the catalogs hold now, or
+   * a placeholder where none does. Call it when they change. It is no edit: it
+   * takes no step of the history, and {@link watchEdits} does not report it.
+   */
+  resolveTiles(): void {
     const catalogs = this.currentTileCatalogs();
-    if (catalogs !== undefined) this.brainDef.setExtraCatalogs(catalogs);
+    if (catalogs !== undefined) this.brainDef.resolvePlacedTiles(catalogs);
   }
 
   private currentTileCatalogs(): ReadonlyList<ITileCatalog> | undefined {

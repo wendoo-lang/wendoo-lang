@@ -181,6 +181,16 @@ export class LiveBrainEdits<K extends string> {
   }
 
   /**
+   * Have every kept brain hold the tiles the catalogs hold now, as
+   * {@link BrainEditingState.resolveTiles} does. Call it when they change, before
+   * an open editor is rendered with them. Nothing is saved, and no waiting edit
+   * goes live by it.
+   */
+  resolveTiles(): void {
+    for (const { state } of this.kept.values()) state.resolveTiles();
+  }
+
+  /**
    * Forget the brain, as when it was removed or the environment its state was made
    * in was replaced. A turn on it is stopped, and what waits is dropped without
    * being saved. An editor that shows its state has to close or {@link open} anew.

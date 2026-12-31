@@ -1,6 +1,7 @@
 import { Error } from "../platform/error";
 import { List, type ReadonlyList } from "../platform/list";
 import { TypeUtils } from "../platform/types";
+import type { ReadonlyBitSet } from "../util/bitset";
 import type { StableIdOwner } from "./abi-ids";
 import { CoreTypeIds } from "./core-types";
 import { parseTileId } from "./tile-ids";
@@ -632,6 +633,8 @@ export type BrainFunctionCommon = {
   id: number;
   name: string;
   callDef: BrainActionCallDef;
+  /** See {@link IFunctionRegistry.register}; undefined for a function that declares none. */
+  capabilities?: ReadonlyBitSet;
 };
 
 export type BrainSyncFunctionEntry = BrainFunctionCommon & {
@@ -688,8 +691,20 @@ export interface IFunctionRegistry {
    * must be a non-negative integer, unused in this registry, and inside the
    * range of the active registration owner. Throws on any violation, and
    * when `name` is empty or already registered.
+   *
+   * `capabilities` are capability bits that say what the function uses, such as
+   * a sensor of the device. Every compiled user tile whose code can reach a
+   * call of the function has them too. A bit some tile requires would make each
+   * such tile provide it: declare only a target's bits that no tile requires.
    */
-  register(id: number, name: string, isAsync: boolean, fn: HostFn, callDef: BrainActionCallDef): BrainFunctionEntry;
+  register(
+    id: number,
+    name: string,
+    isAsync: boolean,
+    fn: HostFn,
+    callDef: BrainActionCallDef,
+    capabilities?: ReadonlyBitSet
+  ): BrainFunctionEntry;
   /**
    * Run `body` with registrations validated against `owner`'s id range:
    * core `[0, TARGET_FUNC_ID_BASE)`, target `[TARGET_FUNC_ID_BASE, ...)`.

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { Dict } from "@wendoo/core";
 import {
   CoreTypeIds,
   coreModule,
@@ -342,4 +343,65 @@ describe("extension tiles across compilation roots", () => {
     );
     assert.ok(linked.program, "the extension action links into a runnable brain program");
   });
+});
+
+describe("the tile objects a compile registers", () => {
+  const SOURCES = {
+    "gauge.ts": `
+import { modifier, optional, param, Sensor, type Context } from "wendoo";
+
+export default Sensor({
+  id: "gauge",
+  name: "gauge",
+  args: [optional(modifier("fine", { label: "fine" })), param("scale", { type: "number" })],
+  outputs: [{ name: "peak", type: "number" }],
+  tags: ["measuring"],
+  presenceGated: true,
+  onExecute(ctx: Context): number {
+    return 0;
+  },
+});
+`,
+  };
+
+  const tilesOf = (env: WendooEnvironment) => env.appliedActionBundle()!.tiles;
+
+  test("are those from before where nothing about them changed", () => {
+    const env = createWendooEnvironment({ modules: [coreModule()] });
+    applyCompiledUserTiles(env, compile(env, SOURCES));
+    const before = tilesOf(env);
+    assert.deepEqual(before.map(({ kind }) => kind).sort(), ["modifier", "output", "parameter", "sensor"]);
+
+    applyCompiledUserTiles(env, compile(env, SOURCES));
+
+    tilesOf(env).forEach((tile, index) => {
+      assert.equal(tile, before[index]);
+    });
+  });
+
+  // Values a comparison by JSON takes for equal.
+  const pairs: { title: string; before: unknown; after: unknown }[] = [
+    { title: "a Dict", before: new Dict([["a", 1]]), after: new Dict([["a", 2]]) },
+    { title: "a Map", before: new Map([["a", 1]]), after: new Map([["a", 2]]) },
+    { title: "a Set", before: new Set([1]), after: new Set([2]) },
+    { title: "a function", before: () => 1, after: () => 2 },
+    { title: "undefined and not-a-number", before: { a: undefined, b: null }, after: { b: Number.NaN } },
+  ];
+  for (const { title, before, after } of pairs) {
+    test(`are new ones where they differ only in ${title}`, () => {
+      const env = createWendooEnvironment({ modules: [coreModule()] });
+      const applyWith = (extra: unknown) => {
+        const result = compile(env, SOURCES);
+        for (const tile of result.bundle!.tiles) Object.assign(tile, { extra });
+        applyCompiledUserTiles(env, result);
+        return tilesOf(env);
+      };
+      const old = applyWith(before);
+
+      const now = applyWith(after);
+
+      assert.equal(now.length, old.length);
+      for (const tile of now) assert.ok(!old.includes(tile));
+    });
+  }
 });

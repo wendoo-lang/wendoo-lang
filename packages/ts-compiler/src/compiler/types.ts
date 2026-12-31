@@ -1,3 +1,4 @@
+import type { ReadonlyBitSet } from "@wendoo/core";
 import type { BrainServices, DiagnosticSeverity } from "@wendoo/core/brain";
 import type { ShaperSignature, TypeId, UserActionArtifact, UserActionKind } from "@wendoo/core/runtime";
 import type ts from "typescript";
@@ -42,6 +43,11 @@ export interface UserAuthoredProgram extends UserActionArtifact {
   shaper?: ShaperSignature;
   /** When true (shapers only), the tile picker offers the shaper again in a run of shapers that holds it. */
   canRepeat?: boolean;
+  /**
+   * Capability bits of the host functions the program's code can reach, which
+   * its tile has too. Absent when those declare none, and on a conversion.
+   */
+  capabilities?: ReadonlyBitSet;
   /** Struct types this program declares or imports; accessor and variable-factory tiles derive from them at registration. */
   structTypes?: ArtifactStructTypeInfo[];
 }

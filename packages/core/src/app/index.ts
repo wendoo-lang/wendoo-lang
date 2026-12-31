@@ -44,6 +44,8 @@ export {
   encodePersistedBrainJson,
   renameBrainNamespaces,
 } from "../brain/model";
+export { brainHasCapability, pageHasCapability } from "../brain/tile-capabilities";
+export { brainUsesAction } from "../brain/user-action-use";
 
 // -- Call-spec builders ---------------------------------------------------------
 

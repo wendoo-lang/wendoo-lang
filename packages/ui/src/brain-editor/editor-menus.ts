@@ -11,7 +11,8 @@ export type BrainMenuEntry =
   | "paste"
   | "save-file"
   | "load-file"
-  | "print";
+  | "print"
+  | "exports";
 
 /** The commands of the page menu, in the groups they stand in below the list of pages. */
 export const kPageMenuGroups: readonly (readonly PageMenuEntry[])[] = [
@@ -25,6 +26,7 @@ const kBrainMenuGroups: readonly (readonly BrainMenuEntry[])[] = [
   ["docs", "undo-all-changes"],
   ["copy", "paste"],
   ["save-file", "load-file", "print"],
+  ["exports"],
 ];
 
 /** The entries of the brain menu in the groups they stand in, for an editor that is `without` some of them. */

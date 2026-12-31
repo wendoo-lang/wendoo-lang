@@ -673,6 +673,16 @@ export class BrainRuleDef implements IBrainRuleDef {
     return false;
   }
 
+  /** Resolve the tiles of this rule and of every rule nested under it, as `BrainDef.resolvePlacedTiles` states. */
+  resolveTiles_(catalogs: ReadonlyList<ITileCatalog>): boolean {
+    let changed = this.when_.resolveTiles_(catalogs);
+    if (this.do_.resolveTiles_(catalogs)) changed = true;
+    this.children_.forEach((child) => {
+      if (child.resolveTiles_(catalogs)) changed = true;
+    });
+    return changed;
+  }
+
   isEmpty(inclChildren: boolean = false): boolean {
     // recursively check if children are empty too
     if (inclChildren) {

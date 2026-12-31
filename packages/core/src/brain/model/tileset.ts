@@ -33,13 +33,22 @@ export const UnregisteredTileErrorCode = {
 export type UnregisteredTileErrorCode = (typeof UnregisteredTileErrorCode)[keyof typeof UnregisteredTileErrorCode];
 
 function createMissingTileFallback(tileId: string): BrainTileMissingDef {
-  logger.warn(`BrainTileSet.deserializeJson: tileId '${tileId}' not found -- inserting missing-tile placeholder`);
+  logger.warn(`BrainTileSet: tileId '${tileId}' not found -- inserting missing-tile placeholder`);
   const parsed = parseTileId(tileId);
   const kind = parsed ? parsed.area : "undefined";
   const id = parsed ? parsed.id : tileId;
   const dotIdx = SU.lastIndexOf(id, ".");
   const label = dotIdx >= 0 ? SU.substring(id, dotIdx + 1) : id;
   return new BrainTileMissingDef(tileId, kind, label);
+}
+
+/** The tile that a reference to `tileId` resolves to: that of the first of `catalogs` holding it, or undefined. */
+function findTileDef(catalogs: ReadonlyList<ITileCatalog>, tileId: string): IBrainTileDef | undefined {
+  for (let i = 0; i < catalogs.size(); i++) {
+    const tileDef = catalogs.get(i).get(tileId);
+    if (tileDef) return tileDef;
+  }
+  return undefined;
 }
 
 /** Concrete {@link IBrainTileSet}: ordered list of tiles backing one side of a rule. */
@@ -223,15 +232,25 @@ export class BrainTileSet implements IBrainTileSet {
   deserializeJson(json: ReadonlyList<string>, catalogs: List<ITileCatalog>): void {
     for (let i = 0; i < json.size(); i++) {
       const tileId = json.get(i);
-      let tileDef: IBrainTileDef | undefined;
-      for (let j = 0; j < catalogs.size(); j++) {
-        tileDef = catalogs.get(j).get(tileId) as IBrainTileDef | undefined;
-        if (tileDef) break;
-      }
-      if (!tileDef) {
-        tileDef = createMissingTileFallback(tileId);
-      }
-      this.tiles_.push(tileDef);
+      this.tiles_.push(findTileDef(catalogs, tileId) ?? createMissingTileFallback(tileId));
     }
+  }
+
+  /**
+   * Have each tile be the one {@link deserializeJson} makes of its id with
+   * `catalogs`. Marks this side dirty where that changes a tile. Returns whether
+   * it did.
+   */
+  resolveTiles_(catalogs: ReadonlyList<ITileCatalog>): boolean {
+    let changed = false;
+    for (let i = 0; i < this.tiles_.size(); i++) {
+      const tileDef = this.tiles_.get(i);
+      const found = findTileDef(catalogs, tileDef.tileId);
+      if (found === tileDef || (found === undefined && tileDef.kind === "missing")) continue;
+      this.tiles_.set(i, found ?? createMissingTileFallback(tileDef.tileId));
+      changed = true;
+    }
+    if (changed) this.markDirty();
+    return changed;
   }
 }

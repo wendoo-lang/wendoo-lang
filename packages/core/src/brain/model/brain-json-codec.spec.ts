@@ -668,7 +668,7 @@ describe("persisted brain JSON codec", () => {
     const sensor = userSensor(NS, "beam");
     library.registerTileDef(sensor);
     const brainDef = BrainDef.emptyBrainDef(services, "Edited");
-    brainDef.setExtraCatalogs(List.from([library]));
+    brainDef.resolvePlacedTiles(List.from([library]));
     brainDef.pages().get(0).children().get(0).when().appendTile(sensor);
     const saved = JSON.stringify(encodePersistedBrainJson(brainDef, NS));
 

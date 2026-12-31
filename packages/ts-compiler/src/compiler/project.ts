@@ -45,6 +45,7 @@ import {
   parseExtensionCompilerPath,
   splitExtensionSpecifier,
 } from "./extension-mounts.js";
+import { reachableHostCapabilities } from "./host-capabilities.js";
 import type {
   FunctionEntry,
   ImportedClass,
@@ -977,6 +978,7 @@ export class UserTileProject {
       shaper: shaperSignature,
       canRepeat: descriptor.shaper?.canRepeat,
     };
+    program.capabilities = reachableHostCapabilities(program, services.runtime.functions);
 
     return {
       diagnostics: [...lowerWarnings, ...metaDiags],

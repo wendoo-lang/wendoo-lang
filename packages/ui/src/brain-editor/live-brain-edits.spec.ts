@@ -12,6 +12,8 @@ import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import { logger } from "@wendoo/core";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import { BrainDef, BrainEditOrigin, RenameBrainCommand } from "@wendoo/core/brain/model";
+import { BrainTileParameterDef, TileCatalog } from "@wendoo/core/brain/tiles";
+import { CoreTypeIds } from "@wendoo/core/runtime";
 import type { BrainEditingState } from "./brain-editing-state";
 import { type BrainTurns, LiveBrainEdits } from "./live-brain-edits";
 
@@ -56,6 +58,7 @@ function newStand(options: { saving?: Saving; delayMs?: number } = {}) {
   const firstShown: string[] = [];
   const firstStored: string[] = [];
   const store = { isFull: false, attempts: 0 };
+  const library = new TileCatalog();
   const write = (key: string, brain: BrainDef) => {
     store.attempts++;
     if (store.isFull) throw new Error("quota");
@@ -63,7 +66,7 @@ function newStand(options: { saving?: Saving; delayMs?: number } = {}) {
   };
   const edits = new LiveBrainEdits<string>({
     sourceOf: (key) => sources[key],
-    tileCatalogs: () => undefined,
+    tileCatalogs: () => [library],
     save: options.saving === "at once" ? write : async (key, brain) => write(key, brain),
     onFirstShown: (key) => firstShown.push(key),
     onFirstStored: (key) => firstStored.push(key),
@@ -71,7 +74,7 @@ function newStand(options: { saving?: Saving; delayMs?: number } = {}) {
   });
   const setRunner = (when?: "live" | "close") =>
     edits.setRunner((key, brain) => live.push(`${key} ${brain.name()}`), when);
-  return { brainOf, sources, saved, live, firstShown, firstStored, store, edits, setRunner };
+  return { brainOf, sources, saved, live, firstShown, firstStored, store, library, edits, setRunner };
 }
 
 /** A stand whose brains run, with an assistant beside them. */
@@ -288,6 +291,49 @@ describe("a turn of the assistant's", () => {
     asTool(lamp, () => lamp.history.endBatch());
     stand.turns.end(lamp);
     assertHanded(["lamp Half", "lamp Whole"], ["lamp Whole"]);
+  });
+});
+
+describe("tiles declared anew", () => {
+  /** Register the library's tile as a new object, as a compile of a changed declaration does. */
+  function declareTile() {
+    const tile = new BrainTileParameterDef("library.speed", CoreTypeIds.Number);
+    stand.library.clear();
+    stand.library.registerTileDef(tile);
+    return tile;
+  }
+
+  const whenOf = ({ brainDef }: BrainEditingState) => brainDef.pages().get(0).children().get(0).when();
+  const tileOf = (state: BrainEditingState) => whenOf(state).tiles().get(0);
+
+  it("reach the brain shown and one shown before, and leave a waiting edit its delay", () => {
+    const alarm = stand.edits.open("alarm")!;
+    const before = declareTile();
+    for (const state of [alarm, lamp]) whenOf(state).appendTile(before);
+    rename(alarm, "Mine");
+    mock.timers.tick(699);
+
+    const now = declareTile();
+    stand.edits.resolveTiles();
+
+    for (const state of [alarm, lamp]) assert.equal(tileOf(state), now);
+    assertHanded([]);
+    mock.timers.tick(1);
+    assertHanded(["alarm Mine"]);
+  });
+
+  it("are nothing to save, and leave a turn running", () => {
+    whenOf(lamp).appendTile(declareTile());
+    stand.turns.start(lamp);
+
+    declareTile();
+    stand.edits.resolveTiles();
+    mock.timers.tick(5000);
+    void stand.edits.flush();
+    stand.turns.end(lamp);
+
+    assert.deepEqual(stand.turns.asked, []);
+    assertHanded([]);
   });
 });
 

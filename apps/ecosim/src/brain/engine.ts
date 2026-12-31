@@ -1,4 +1,4 @@
-import type { BrainDef, Vector2, WendooEnvironment } from "@wendoo/core/app";
+import { type BrainDef, type IBrainDef, List, type Vector2, type WendooEnvironment } from "@wendoo/core/app";
 import * as ECS from "miniplex";
 import type { Playground } from "@/game/scenes/Playground";
 import { heatColor } from "@/lib/color";
@@ -426,6 +426,18 @@ export class Engine {
     for (const actor of this.actors[archetype].entities) {
       if (!linked || !actor.runsProgram(linked)) actor.replaceBrain(newBrainDef);
     }
+  }
+
+  /**
+   * Have the brain def of every archetype, and those the live actors run, hold
+   * the tiles registered now. Call it when the environment's tiles change; an
+   * actor whose program that concerns takes it up as its brain is rebuilt.
+   */
+  resolveTiles(): void {
+    const defs = new Set<IBrainDef>(Object.values(this.brains ?? {}));
+    for (const actor of this.world.entities) defs.add(actor.brainDef);
+    const catalogs = List.from(this.env.tileCatalogs());
+    for (const def of defs) def.resolvePlacedTiles(catalogs);
   }
 
   /**

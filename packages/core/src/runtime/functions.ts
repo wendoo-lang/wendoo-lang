@@ -2,6 +2,7 @@ import { Dict } from "../platform/dict";
 import { Error } from "../platform/error";
 import { MathOps } from "../platform/math";
 import { StringUtils as SU } from "../platform/string";
+import type { ReadonlyBitSet } from "../util/bitset";
 import { type StableIdOwner, TARGET_FUNC_ID_BASE } from "./abi-ids";
 import type {
   BrainActionCallDef,
@@ -31,7 +32,14 @@ export class FunctionRegistry implements IFunctionRegistry {
     }
   }
 
-  register(id: number, name: string, isAsync: boolean, fn: HostFn, callDef: BrainActionCallDef): BrainFunctionEntry {
+  register(
+    id: number,
+    name: string,
+    isAsync: boolean,
+    fn: HostFn,
+    callDef: BrainActionCallDef,
+    capabilities?: ReadonlyBitSet
+  ): BrainFunctionEntry {
     if (!name || !SU.length(name)) {
       throw new Error("FunctionRegistry.register: name must be a non-empty string");
     }
@@ -46,6 +54,7 @@ export class FunctionRegistry implements IFunctionRegistry {
         isAsync: true,
         fn: fn as HostAsyncFn,
         callDef,
+        capabilities,
       };
       this.fnDict.set(name, entry);
       this.fnById.set(id, entry);
@@ -57,6 +66,7 @@ export class FunctionRegistry implements IFunctionRegistry {
         isAsync: false,
         fn: fn as HostSyncFn,
         callDef,
+        capabilities,
       };
       this.fnDict.set(name, entry);
       this.fnById.set(id, entry);

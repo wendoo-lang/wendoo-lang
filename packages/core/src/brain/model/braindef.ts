@@ -173,10 +173,6 @@ export class BrainDef implements IBrainDef {
     this.id_ = id ?? mintDocumentId(services.app.rng);
   }
 
-  setExtraCatalogs(catalogs: ReadonlyList<ITileCatalog> | undefined): void {
-    this.extraCatalogs_ = catalogs;
-  }
-
   deserializationCatalogs(): List<ITileCatalog> {
     return buildDeserializationCatalogs(this.catalog_, this.servicesTiles(), this.extraCatalogs_);
   }
@@ -340,6 +336,16 @@ export class BrainDef implements IBrainDef {
       }
     }
     return false;
+  }
+
+  resolvePlacedTiles(extraCatalogs: ReadonlyList<ITileCatalog>): boolean {
+    this.extraCatalogs_ = extraCatalogs;
+    const catalogs = this.deserializationCatalogs();
+    let changed = false;
+    this.pages_.forEach((page) => {
+      if (page.resolveTiles_(catalogs)) changed = true;
+    });
+    return changed;
   }
 
   purgeUnusedTiles(): void {

@@ -1,4 +1,4 @@
-import { List } from "../platform/list";
+import { List, type ReadonlyList } from "../platform/list";
 import { INFINITY, MathOps } from "../platform/math";
 
 /**
@@ -19,6 +19,10 @@ const P: BitSetData = {
 
 /** Read-only view of a {@link BitSet}. */
 export interface ReadonlyBitSet {
+  /** The 32-bit words of the set, lowest bits first. */
+  readonly data: ReadonlyList<number>;
+  /** The word that stands for every one past the end of `data`: 0 or ~0. */
+  readonly _: number;
   get(ndx: number): number;
   isEmpty(): boolean;
   cardinality(): number;
@@ -38,7 +42,7 @@ export class BitSet implements ReadonlyBitSet, BitSetData {
   // this value (0 or ~0) fills all words beyond the stored data length.
   _: number = 0;
 
-  constructor(param?: string | BitSet | number) {
+  constructor(param?: string | ReadonlyBitSet | number) {
     this.data = new List<number>();
     BitSet.parse(this, param);
     this.data = List.from(this.data.toArray());
@@ -67,7 +71,7 @@ export class BitSet implements ReadonlyBitSet, BitSetData {
     return r;
   }
 
-  private static parse(P: BitSetData, val?: string | BitSet | number) {
+  private static parse(P: BitSetData, val?: string | ReadonlyBitSet | number) {
     if (val === undefined) {
       P.data = List.from([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
       P._ = 0;
@@ -176,7 +180,7 @@ export class BitSet implements ReadonlyBitSet, BitSetData {
     return t;
   }
 
-  or(val: BitSet): BitSet {
+  or(val: ReadonlyBitSet): BitSet {
     const t = this.clone();
     const valLen = val.data.size();
 

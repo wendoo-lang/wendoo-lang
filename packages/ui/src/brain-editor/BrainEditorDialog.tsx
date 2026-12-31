@@ -44,6 +44,7 @@ import { ArmedTargetProvider, type ArmedTileTarget, useArmedTargetState } from "
 import { useBrainEditorConfig } from "./BrainEditorContext";
 import {
   BrainEditorHeader,
+  type BrainExport,
   type HeaderMenuActions,
   kEditorDescriptionId,
   kEditorTitleId,
@@ -191,6 +192,8 @@ interface BrainEditorDialogCommonProps {
    * The brain itself keeps its name.
    */
   givenBrainName?: string | undefined;
+  /** What the host can export the brain as, beside the editor's own Save to File. The brain menu lists it last. */
+  brainExports?: readonly BrainExport[] | undefined;
   /**
    * The element of the page the editor covers, in place of a dialog over the
    * window. The editor takes its shape from it, is not modal there, and leaves the
@@ -527,7 +530,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
   // installs, asset revision bumps. The brain being edited stands through that,
   // and resolves its tiles against the catalogs of the day.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the catalogs are an intentional trigger signal
-  useEffect(() => state?.refreshTileCatalogs(), [state, tileCatalogs]);
+  useEffect(() => state?.resolveTiles(), [state, tileCatalogs]);
 
   // Stand the state the host keeps in the present opening.
   useEffect(() => {
@@ -1048,6 +1051,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
               }
             }
             actions={menuActions}
+            brainExports={props.brainExports}
             zoom={chrome.zoomPlace === "menu" ? { zoom, onZoomChange: setZoom } : undefined}
             onClose={chrome.closeButtonPlace === "header" ? closeFromButton : undefined}
             onStepToPage={(pageNumber) => {

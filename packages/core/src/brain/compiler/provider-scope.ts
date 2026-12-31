@@ -26,11 +26,11 @@ export function emptyProviderScope(): ProviderScope {
 
 /** `scope` with the capabilities and output keys of each tile of `tiles` added, as a scope of its own. */
 function withProviders(scope: ProviderScope, tiles: ReadonlyList<IBrainTileDef>): ProviderScope {
-  let capabilities = new BitSet(scope.capabilities as BitSet);
+  let capabilities = new BitSet(scope.capabilities);
   const outputKeys = new UniqueSet<string>(scope.outputKeys.toArray());
   for (let i = 0; i < tiles.size(); i++) {
     const tile = tiles.get(i);
-    if (!tile.capabilities().isEmpty()) capabilities = capabilities.or(tile.capabilities() as BitSet);
+    if (!tile.capabilities().isEmpty()) capabilities = capabilities.or(tile.capabilities());
     const provided = tile.providedOutputs();
     for (let k = 0; k < provided.size(); k++) outputKeys.add(provided.get(k));
   }

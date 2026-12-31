@@ -273,7 +273,8 @@ number, Boolean or string kind.
 
 A shaper tile declares no placement: its position follows from what it produces (see
 What a shaper is). It declares no named outputs, provides no capability to other tiles
-and requires none.
+and requires none. The capability bits a shaper in user code has from the host functions
+it calls say what it uses, and no tile requires them.
 
 - **Host registration** (`createHostShaper`, registered with `registerHostShaper`): a
   host or a target declares the facts above with a body and the stable ids every host

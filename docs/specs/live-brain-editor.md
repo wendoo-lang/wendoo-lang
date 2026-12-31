@@ -136,7 +136,8 @@ The "..." button opens the BRAIN MENU. It has no submenus, and leaves out what t
 2. the brain's name with Rename, where the app shows that name;
 3. Documentation, and Undo All Changes where the editing state is kept;
 4. Copy Brain, Paste Brain;
-5. Save to File, Load from File, Print.
+5. Save to File, Load from File, Print;
+6. what else the app can export the brain as, such as the `.hex` file of the micro:bit app.
 
 A name is edited in a field in its own place in the row: the page's in that of the page control and
 its arrows, the brain's in the middle. Where the row has no room for that, the field takes all of it
@@ -235,7 +236,7 @@ Unfinished rules run as the language has them. A condition that lacks something 
 the ELSE after it runs. A rule with an empty WHEN always runs. An action that lacks something it
 needs is left out. The editor holds nothing back and adds no notice.
 
-A tile whose library is missing loads as a placeholder, and its rule runs as an unfinished one. What
+A tile whose library or TypeScript file is missing is a placeholder, and its rule runs as an unfinished one. What
 keeps the whole brain from being built, such as an action with nothing bound to it, stops the
 creatures of that kind. The tab's mark says so. They go on with the next edit that builds, with their
 variables and on their page.
@@ -245,8 +246,13 @@ variables and on their page.
 In folder mode a brain can change outside the app, in the project's `wendoo.json`. The creatures
 take it as they take an edit. Where the brain has an editing state, the new content replaces the old
 as one step of its history, which undo takes back. That step is not written to the project again. It
-takes the place of an edit still waiting, and it ends a running turn on that brain. A compile of
-TypeScript code updates the running brains and leaves the editing states as they are.
+takes the place of an edit still waiting, and it ends a running turn on that brain.
+
+A compile of TypeScript code updates the running brains. A tile whose declaration it changed takes
+its new form at once in every brain that uses it, the open editor and the editing states included,
+and the rules show its problems. A tile whose file is gone turns into a placeholder, and back when
+the file is there again. This is no edit: it is no step of a history and is not saved, a waiting edit
+keeps its delay, and a running turn goes on.
 
 ### What every app shares, and what each chooses
 
@@ -404,6 +410,7 @@ A host must be able to give, each on its own:
 - the area the editor stands in, in place of the window;
 - a row above the header, here with the creature tabs and the button for World;
 - that there is no footer;
+- the files of its own that the brain can be exported as;
 - that the brain's name is not shown, and what a file and a print are named instead;
 - see-through grounds for the rules area and the rules, and that the editor is not modal;
 - the zoom it opens at, and that the zoom stands in the menu;
@@ -486,6 +493,9 @@ Each is a fixed list of cases. None pins display prose.
 - TURN: one update for a turn, at each kind of ending; an edit of the person's goes live without
   waiting for the model.
 - OUTSIDE CHANGE: it is one undoable step, and is not written back.
+- TILE CHANGE: a tile declared anew, deleted or back again reaches the project's brains, what runs
+  them and the editing states, with no step, no save and no end of a turn; an undo to before the
+  compile gives the tile there is now; a compile that changes no tile touches no brain.
 - WHAT AN APP CHOOSES: another delay; one update at the close, and none without an edit since the
   last; a save that is done at once and one that is not; a brain that is forgotten; no assistant.
 - SPLIT: which arrangement stands at which size; the ends of the divider, what each key and a drag past

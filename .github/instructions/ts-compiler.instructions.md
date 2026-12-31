@@ -1692,6 +1692,26 @@ The compiler emits every strict `CALL` with the callee's own parameter count.
   single value at or after the type's rest position, is refused with
   `RestParameterMisaligned`.
 
+## Capabilities From Host Functions
+
+A program has the capability bits of every host function its code can reach
+(`UserAuthoredProgram.capabilities`, `reachableHostCapabilities`), and
+`buildUserTileMetadata` gives them to its tile. "Capability Bits" of
+`brain.instructions.md` says what they mean. The author declares nothing.
+
+- Reach is that of core's tree shaker (`reachableFunctions`): from the entry, the
+  initializer and the page hooks through calls, closures, function values and the
+  Systems whose state is loaded or stored. A function the program carries and never
+  reaches adds nothing. Host calls of every kind count.
+- A tile that has only its definition has no such bits. One that keeps its last good
+  program keeps that program's.
+- Limit: the bits can name more than the tile uses, never less. A method call reaches
+  the methods of its name in every class of the program, unless the class of the
+  receiver is certain ("Struct Fields Resolve on the Value"). A function that is the
+  value of a module-level variable (`export const read = (ctx) => ...`) is reached by
+  every tile that imports the file, because the initializer sets the variable. No
+  diagnostic reports it.
+
 ## Probe Before Believing
 
 Claims about current behavior come from compiled probes, not from reading the

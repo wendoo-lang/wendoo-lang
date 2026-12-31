@@ -12,6 +12,7 @@ import { anyVariableInit, NO_VARIABLE_INIT, remapProgramTypeEntry, variableInitA
 import { NativeType } from "../../runtime/type-defs";
 import type { Value } from "../../runtime/value";
 import { forEachValueTypeId, isFunctionValue } from "../../runtime/value";
+import { actionFuncIds, reachableFunctions, type SystemFuncIds } from "./reachable-functions";
 
 function requireActions(program: Program): List<BytecodeExecutableAction> {
   const actions = program.actions;
@@ -22,90 +23,37 @@ function requireActions(program: Program): List<BytecodeExecutableAction> {
 }
 
 function markReachableFunctions(program: Program, pages: List<PageMetadata>): UniqueSet<number> {
-  const reachable = new UniqueSet<number>();
-  const worklist = List.empty<number>();
-
-  function enqueue(funcId: number): void {
-    if (funcId >= 0 && funcId < program.functions.size() && !reachable.has(funcId)) {
-      reachable.add(funcId);
-      worklist.push(funcId);
-    }
-  }
+  const roots = List.empty<number>();
 
   if (program.entryPoint !== undefined) {
-    enqueue(program.entryPoint);
+    roots.push(program.entryPoint);
   }
 
   for (let p = 0; p < pages.size(); p++) {
     const page = pages.get(p);
     for (let r = 0; r < page.rootRuleFuncIds.size(); r++) {
-      enqueue(page.rootRuleFuncIds.get(r));
+      roots.push(page.rootRuleFuncIds.get(r));
     }
   }
 
   const actions = requireActions(program);
   for (let a = 0; a < actions.size(); a++) {
-    const action = actions.get(a);
-    enqueue(action.entryFuncId);
-    if (action.initializerFuncId !== undefined) {
-      enqueue(action.initializerFuncId);
-    }
-    if (action.activationFuncId !== undefined) {
-      enqueue(action.activationFuncId);
-    }
-    if (action.deactivationFuncId !== undefined) {
-      enqueue(action.deactivationFuncId);
+    const funcIds = actionFuncIds(actions.get(a));
+    for (let i = 0; i < funcIds.size(); i++) {
+      roots.push(funcIds.get(i));
     }
   }
 
-  function markFuncIdsInValue(v: Value): void {
-    if (!isFunctionValue(v)) return;
-    enqueue(v.funcId);
-    if (v.captures) {
-      for (let i = 0; i < v.captures.size(); i++) {
-        markFuncIdsInValue(v.captures.get(i));
-      }
-    }
-  }
-
-  // A reachable LOAD/STORE_SYSTEM_VAR for a System's store slot marks that
-  // System's init and think wrappers as reachable.
-  const systemBySlot = new Dict<number, SystemRegistration>();
+  const systemsBySlot = new Dict<number, SystemFuncIds>();
   const systems = program.systems;
   if (systems) {
     for (let i = 0; i < systems.size(); i++) {
       const sys = systems.get(i)!;
-      systemBySlot.set(sys.storeSlot, sys);
+      systemsBySlot.set(sys.storeSlot, sys);
     }
   }
 
-  while (worklist.size() > 0) {
-    const funcId = worklist.pop()!;
-    const fn = program.functions.get(funcId);
-    const code = fn.code;
-
-    for (let i = 0; i < code.size(); i++) {
-      const ins = code.get(i);
-      if (ins.op === Op.CALL || ins.op === Op.MAKE_CLOSURE || ins.op === Op.SPAWN_RULE) {
-        if (ins.a !== undefined) {
-          enqueue(ins.a);
-        }
-      }
-      if (ins.op === Op.PUSH_CONST_VAL && ins.a !== undefined) {
-        const constVal = program.constantPools.values.get(ins.a);
-        markFuncIdsInValue(constVal);
-      }
-      if ((ins.op === Op.LOAD_SYSTEM_VAR || ins.op === Op.STORE_SYSTEM_VAR) && ins.a !== undefined) {
-        const sys = systemBySlot.get(ins.a);
-        if (sys) {
-          if (sys.initFuncId !== undefined) enqueue(sys.initFuncId);
-          if (sys.thinkFuncId !== undefined) enqueue(sys.thinkFuncId);
-        }
-      }
-    }
-  }
-
-  return reachable;
+  return reachableFunctions(program, roots, systemsBySlot);
 }
 
 interface ReachableConstSets {

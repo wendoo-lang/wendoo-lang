@@ -108,6 +108,33 @@ tile may not have run in this evaluation: WHEN `a or p` DO `t`, where the call
 `p` provides what `t` needs, builds, and when `a` is true, `t` reads what an
 earlier evaluation of `p` left.
 
+## Capability Bits
+
+A tile's `capabilities()` are bits; 0 to 31 are core's (`CoreCapabilityBits`), and a
+target's start at `APP_CAPABILITY_BIT_OFFSET`. A bit some tile has among its
+`requirements()` gates that tile on a provider ("Provider Order"). A target's bit that no
+tile requires only states a fact about the tile, such as the sensor of a device it reads.
+
+- A host function may declare bits too (`capabilities` of `HostFunctionDefinition` and of
+  `IFunctionRegistry.register`): what a call of it uses. A compiled user tile has, beside
+  its own bits, those of every host function its code can reach. A bit some tile requires
+  would make such a tile a provider, so a host function declares only a target's bits that
+  no tile requires.
+- `pageHasCapability` and `brainHasCapability` (`tile-capabilities.ts`) answer whether a
+  page or a brain holds a tile with a bit, by the tiles as they are placed ("Placed
+  Tiles"). A conversion a person writes has no tile, so what only its code uses is not seen.
+
+## Placed Tiles
+
+A brain holds the tile objects themselves, and a compile of user code registers a new object
+for each tile it changes. Whoever keeps a brain across a compile calls
+`IBrainDef.resolvePlacedTiles` with `WendooEnvironment.tileCatalogs()` before anything reads
+the brain: it replaces, in place, each placed tile with the registered one, or with a
+placeholder where there is none. The keepers are the project host's cached brains
+(`bridge-app`), the editing states (`ui`) and the defs ecosim's creatures run. The
+environment compiles a brain with the tiles it holds, and invalidates each brain that places
+the tile of a changed action, also where a placeholder stands for it (`brainUsesAction`).
+
 ## Adding New Sensors / Actuators
 
 Follow the existing pattern: one file made and three edited.

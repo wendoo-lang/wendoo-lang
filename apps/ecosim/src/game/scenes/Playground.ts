@@ -87,6 +87,7 @@ export class Playground extends Scene {
   private unsubProjectUnloading?: () => void;
   private unsubProjectLoaded?: () => void;
   private unsubExternalProjectData?: () => void;
+  private unsubDocRevision?: () => void;
   private obstacleBodies: ObstacleBody[] = [];
   private obstacleBlocks: ObstacleBlock[] = [];
   /**
@@ -230,6 +231,7 @@ export class Playground extends Scene {
         if (this.unsubProjectLoaded) this.scene.restart();
       });
     });
+    this.unsubDocRevision = store.subscribeToDocRevision(() => this.engine.resolveTiles());
     this.unsubExternalProjectData = store.onExternalProjectDataChange((change) => {
       if (change.obstaclesChanged) {
         this.engine.shutdown();
@@ -361,6 +363,8 @@ export class Playground extends Scene {
     this.unsubProjectLoaded = undefined;
     this.unsubExternalProjectData?.();
     this.unsubExternalProjectData = undefined;
+    this.unsubDocRevision?.();
+    this.unsubDocRevision = undefined;
     // The scene has let go of `this.matter.world` when the game is destroyed.
     this.steppedWorld?.off("beforeupdate", this.tickGameplay, this);
     this.steppedWorld = undefined;

@@ -168,6 +168,11 @@ or the manager left a deleted project. Changes are ordered by the manager's queu
   and writes one after another, so overlapping saves lose nothing, and `loadBrainFromProject` and
   `reconcileBrainsFromStore` see every save asked for before them. `saveBrainForKey` updates the
   cached brain and its diagnostics before it returns.
+- After each compile the cached brains hold the tiles it registered
+  (`IBrainDef.resolvePlacedTiles`), a change of libraries included. This happens in place, with
+  the diagnostics of each brain it changes, before any listener is told; `subscribeToDocRevision`
+  is where an app brings the brains it keeps itself up to date. A tile the compile left as it was
+  keeps its object (`applyCompiledUserTiles`), so a brain without a changed tile is not touched.
 - Over a project manager with `allowsNoProject`, no project open is an ordinary state. The host
   then holds no compiler, served file system, brains, libraries, compile diagnostics or bridge.
   What reads the project answers as for an empty one, `connectBridge` and `initBridge` do nothing,

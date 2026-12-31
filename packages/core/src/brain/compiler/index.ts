@@ -40,6 +40,7 @@ export {
   ruleSideSurroundings,
   sideSurroundings,
 } from "./provider-scope";
+export { actionFuncIds, reachableFunctions } from "./reachable-functions";
 export type { CompilationDiag } from "./rule-compiler";
 export { treeshakeProgram } from "./tree-shaker";
 export type {

@@ -13,13 +13,14 @@ export interface BrainEditingEvents {
 
 type EditsHost = Pick<
   AppEnvironmentHost,
-  "env" | "getCachedBrain" | "saveBrainForKey" | "onProjectSaving" | "onProjectUnloading"
+  "env" | "getCachedBrain" | "saveBrainForKey" | "subscribeToDocRevision" | "onProjectSaving" | "onProjectUnloading"
 >;
 
 /**
  * The live edits of the creatures' brains, over the project `host` has open:
- * what waits is handed over as the project is saved, and everything is forgotten
- * and the assistant stopped as it unloads.
+ * they hold the tiles of the latest compile, what waits is handed over as the
+ * project is saved, and everything is forgotten and the assistant stopped as it
+ * unloads.
  */
 export function createLiveBrainEdits(host: EditsHost, events: BrainEditingEvents): LiveBrainEdits<Archetype> {
   const edits = new LiveBrainEdits<Archetype>({
@@ -28,6 +29,7 @@ export function createLiveBrainEdits(host: EditsHost, events: BrainEditingEvents
     save: (archetype, brain) => host.saveBrainForKey(archetype, brain),
     ...events,
   });
+  host.subscribeToDocRevision(() => edits.resolveTiles());
   host.onProjectSaving(() => void edits.flush());
   host.onProjectUnloading((reason) => {
     // Edits made since the save began are handed over here.

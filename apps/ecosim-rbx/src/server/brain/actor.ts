@@ -1,10 +1,8 @@
 import {
   type CreateBrainOptions,
   type IBrainDef,
-  type IBrainPageDef,
-  type IBrainRuleDef,
-  type IBrainTileSet,
   logger,
+  pageHasCapability,
   type Vector2,
   type WendooBrain,
 } from "@wendoo/core/app";
@@ -20,34 +18,6 @@ import type { SightResult } from "./vision";
 
 /** The three kinds of creature the simulation supports. */
 export type Archetype = "carnivore" | "herbivore" | "plant";
-
-/** True when any tile in the tile set carries the given capability bit. */
-function tileSetHasCapability(tileSet: IBrainTileSet, bit: number): boolean {
-  const tiles = tileSet.tiles();
-  for (let i = 0; i < tiles.size(); i++) {
-    if (tiles.get(i).capabilities().get(bit) !== 0) return true;
-  }
-  return false;
-}
-
-/** True when the rule or any of its descendant rules uses a tile with the given capability bit. */
-function ruleHasCapability(rule: IBrainRuleDef, bit: number): boolean {
-  if (tileSetHasCapability(rule.when(), bit) || tileSetHasCapability(rule.do(), bit)) return true;
-  const children = rule.children();
-  for (let i = 0; i < children.size(); i++) {
-    if (ruleHasCapability(children.get(i), bit)) return true;
-  }
-  return false;
-}
-
-/** True when any rule on the page uses a tile that carries the given capability bit. */
-function pageHasCapability(page: IBrainPageDef, bit: number): boolean {
-  const rules = page.children();
-  for (let i = 0; i < rules.size(); i++) {
-    if (ruleHasCapability(rules.get(i), bit)) return true;
-  }
-  return false;
-}
 
 /** Locomotion component owned by carnivores and herbivores. */
 export class AnimalComp {

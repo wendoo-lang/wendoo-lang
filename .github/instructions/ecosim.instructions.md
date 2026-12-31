@@ -152,7 +152,9 @@ const target = getRuleTarget(ctx);
   assistant's turns through `followTurns`. Get the state to edit from `store.showBrain(archetype)`, as the editor opens
   and as it turns to another creature, never from the engine's def. It also notes the creature Edit Brains opens on next.
   The Playground scene gives it the creatures (`setRunner`) once their brains have loaded, and
-  `Engine.updateBrainDef` passes over a creature that already runs the same program (`brain/same-program.ts`). Before
+  `Engine.updateBrainDef` passes over a creature that already runs the same program (`brain/same-program.ts`). As a
+  compile changes tiles, the scene has the engine's own defs take them (`Engine.resolveTiles`), since those can be copies
+  of the project's. Before
   reading the stored project, as an export does, await `store.brainEdits.flush()`; it answers whether every edit is stored
 - Two views: `App.tsx` shows `HomeView.tsx` or `ProjectView.tsx` by the store's `getView()`, and holds
   what serves both, or outlasts a project's view: the assistant and where its panel stands, the

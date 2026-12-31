@@ -171,6 +171,15 @@ export class BrainPageDef implements IBrainPageDef {
     return false;
   }
 
+  /** Resolve the tiles of every rule of the page, as `BrainDef.resolvePlacedTiles` states. */
+  resolveTiles_(catalogs: ReadonlyList<ITileCatalog>): boolean {
+    let changed = false;
+    this.children_.forEach((rule) => {
+      if (rule.resolveTiles_(catalogs)) changed = true;
+    });
+    return changed;
+  }
+
   typecheck(): void {
     this.children_.forEach((child) => {
       child.typecheck();

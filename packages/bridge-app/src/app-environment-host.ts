@@ -40,6 +40,7 @@ import {
   createWendooEnvironment,
   Dict,
   encodePersistedBrainJson,
+  List,
   logger,
   renameBrainNamespaces,
 } from "@wendoo/core/app";
@@ -530,10 +531,13 @@ export class AppEnvironmentHost {
       dependencyMounts,
       onDidCompile: (result) => {
         this._lastCompileResult = result;
-        this.setCompileDiagnostics(result);
         this.persistMintedActionIds(result.projectResult.sourceRewrites);
         logWorkspaceCompile(result);
         const tileResult = applyCompiledUserTiles(this.env, result);
+        if (tileResult) {
+          this.resolveCachedBrainTiles();
+        }
+        this.setCompileDiagnostics(result);
         if (tileResult) {
           this._lastUserTileMetadata = tileResult.metadata;
           this.bumpDocRevision();
@@ -810,18 +814,16 @@ export class AppEnvironmentHost {
   }
 
   /**
-   * Re-resolve every cached brain's tile references against the current
-   * catalogs by round-tripping it through its persisted form -- the same
-   * resolution a project load performs, so a tile whose library left the
-   * closure becomes a placeholder and a placeholder whose library returned
-   * becomes the real tile again. A brain whose round-trip fails keeps its
-   * current definition.
+   * Have every cached brain, in place, hold the tiles registered now, as a
+   * project load would: a tile that is gone becomes a placeholder, and a
+   * placeholder whose tile is back becomes that tile. The stored typecheck of a
+   * brain this changes is made anew; any other brain is left alone.
    */
-  private refreshBrainCache(): void {
-    for (const [key, brainDef] of [...this._brainCache]) {
-      const refreshed = this.deserializeBrainForKey(key, this.serializeBrainForStorage(brainDef));
-      if (refreshed) {
-        this._brainCache.set(key, refreshed);
+  private resolveCachedBrainTiles(): void {
+    const catalogs = List.from(this.env.tileCatalogs());
+    for (const brainDef of this._brainCache.values()) {
+      if (brainDef.resolvePlacedTiles(catalogs)) {
+        typecheckBrainProblems(brainDef);
       }
     }
   }
@@ -1200,7 +1202,6 @@ export class AppEnvironmentHost {
       this._fetchFailures.delete(reference);
     }
     this.applyResolution(resolution);
-    this.refreshBrainCache();
 
     const outcome = diffProjectDiagnostics(baseline, this.captureProjectDiagnostics());
     this.bumpBrainDiagnosticsRevision();
@@ -1808,6 +1809,7 @@ export class AppEnvironmentHost {
   // Doc / VFS revision (useSyncExternalStore pattern)
   // ---------------------------------------------------------------------------
 
+  /** A number that changes with the registered tiles and their documentation. */
   get docRevision(): number {
     return this._docRevision;
   }
@@ -1826,6 +1828,15 @@ export class AppEnvironmentHost {
     }
   }
 
+  /**
+   * Subscribe to {@link docRevision}, for `useSyncExternalStore` and for whoever
+   * keeps what depends on the registered tiles. The revision bumps after each
+   * compile that applied its tiles, whether or not one of them changed, and as a
+   * project unloads. The environment's tile catalogs and the cached brains are
+   * current when the listeners are called, which is in the order they
+   * subscribed; bring a brain kept elsewhere up to date here with
+   * `IBrainDef.resolvePlacedTiles`. Returns an unsubscribe function.
+   */
   subscribeToDocRevision = (listener: () => void): (() => void) => {
     this._docRevisionListeners.add(listener);
     return () => this._docRevisionListeners.delete(listener);

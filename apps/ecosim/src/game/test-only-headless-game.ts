@@ -199,6 +199,7 @@ export async function startHeadlessGame(options: HeadlessGameOptions): Promise<H
     },
     saveBrainForArchetype: async () => {},
     flushPendingBrainRebuilds: () => {},
+    subscribeToDocRevision: subscribe,
     onProjectUnloading: subscribe,
     onProjectLoaded: subscribe,
     onExternalProjectDataChange: subscribe,

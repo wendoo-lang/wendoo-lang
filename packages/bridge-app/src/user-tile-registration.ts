@@ -1,5 +1,6 @@
 import type { BrainActionCallSpec, TileActionKind, WendooEnvironment } from "@wendoo/core/app";
-import { logger, mkActionTileId } from "@wendoo/core/app";
+import { BitSet, List, logger, mkActionTileId } from "@wendoo/core/app";
+import type { IBrainTileDef } from "@wendoo/core/brain";
 import type { ActionKey } from "@wendoo/core/runtime";
 import type {
   CompileDiagnostic,
@@ -155,9 +156,49 @@ export function collectTileSourceCompileErrors(result: WorkspaceCompileResult): 
   return byKey;
 }
 
+/** What a tile holds is made of these, and of primitive values. */
+const COMPARED_PROTOTYPES: ReadonlySet<unknown> = new Set([
+  Object.prototype,
+  Array.prototype,
+  List.prototype,
+  BitSet.prototype,
+]);
+
+/** Whether two values a tile holds are the same. An object of any other kind is the same as itself alone. */
+function isSameValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  const prototype = Object.getPrototypeOf(a);
+  return prototype === Object.getPrototypeOf(b) && COMPARED_PROTOTYPES.has(prototype) && holdSameValues(a, b);
+}
+
+function holdSameValues(a: object, b: object): boolean {
+  const keys = Reflect.ownKeys(a);
+  return (
+    keys.length === Reflect.ownKeys(b).length &&
+    keys.every((key) => Object.hasOwn(b, key) && isSameValue(Reflect.get(a, key), Reflect.get(b, key)))
+  );
+}
+
+/** Whether two tiles are the same in everything they hold. A tile that holds a function of its own never is. */
+function isSameTile(a: IBrainTileDef, b: IBrainTileDef): boolean {
+  return Object.getPrototypeOf(a) === Object.getPrototypeOf(b) && holdSameValues(a, b);
+}
+
+/** `tiles`, with the object `env` has applied in place of each that is the same as before. */
+function withKeptTiles(env: WendooEnvironment, tiles: readonly IBrainTileDef[]): readonly IBrainTileDef[] {
+  const applied = new Map(env.appliedActionBundle()?.tiles.map((tile) => [tile.tileId, tile]));
+  return tiles.map((tile) => {
+    const before = applied.get(tile.tileId);
+    return before && isSameTile(before, tile) ? before : tile;
+  });
+}
+
 /**
  * Apply the user-tile bundle from a project compile result to the environment.
- * Returns `undefined` when the compile produced no bundle.
+ * A tile the compile left as it was keeps the object it was registered with, so
+ * a brain that places it holds the registered one still. Returns `undefined`
+ * when the compile produced no bundle.
  */
 export function applyCompiledUserTiles(
   env: WendooEnvironment,
@@ -170,7 +211,7 @@ export function applyCompiledUserTiles(
 
   const metadata = collectMetadataFromCompile(result);
 
-  const update = env.replaceActionBundle(bundle);
+  const update = env.replaceActionBundle({ ...bundle, tiles: withKeptTiles(env, bundle.tiles) });
   if (metadata.length > 0 || update.changedActionKeys.length > 0) {
     logger.debug(
       `[user-tile-registration] applied bundle: ${metadata.length} tile(s), ${update.changedActionKeys.length} changed action(s), ${update.invalidatedBrains.length} invalidated brain(s)`

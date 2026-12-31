@@ -49,6 +49,7 @@ const PART_OF_FIELD: Readonly<Record<keyof UserAuthoredProgram, ProgramPart>> = 
   consumesWhenResult: "surface",
   shaper: "surface",
   canRepeat: "surface",
+  capabilities: "surface",
   structTypes: "surface",
   conversion: "surface",
 

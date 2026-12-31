@@ -20,6 +20,7 @@ import { BrainTileParameterDef } from "./brain/tiles/parameters";
 import { BrainTileSensorDef } from "./brain/tiles/sensors";
 import { BrainTileShaperDef } from "./brain/tiles/shapers";
 import { registerVariableFactoryTileDef } from "./brain/tiles/variables";
+import { brainUsesAction } from "./brain/user-action-use";
 import type { Localizer } from "./localization/localizer";
 import { Dict } from "./platform/dict";
 import { Error } from "./platform/error";
@@ -66,6 +67,7 @@ import { mkShaperActionDescriptor, NativeType } from "./runtime";
 import type { ExecutionContext, HostActionBinding } from "./runtime/context";
 import type { AsyncHandle, Value } from "./runtime/value";
 import { createDefaultTelemetryProvider, type TelemetryProvider } from "./telemetry/telemetry-provider";
+import type { ReadonlyBitSet } from "./util/bitset";
 
 /** Tile definition value. Alias for {@link IBrainTileDef}. */
 export type TileDefinitionInput = IBrainTileDef;
@@ -111,6 +113,8 @@ export interface HostFunctionDefinition {
   readonly isAsync: boolean;
   readonly fn: HostFn;
   readonly callDef: BrainActionCallDef;
+  /** Capability bits a user tile has when its code can reach the function; `IFunctionRegistry.register` says which bits to declare. */
+  readonly capabilities?: ReadonlyBitSet;
 }
 
 /** A host-implemented sensor: descriptor + function + action exec + sensor tile. Build with {@link createHostSensor}. */
@@ -633,7 +637,8 @@ function ensureFunctionRegistered(services: BrainServices, definition: HostFunct
     definition.name,
     definition.isAsync,
     definition.fn,
-    definition.callDef
+    definition.callDef,
+    definition.capabilities
   );
 }
 
@@ -1515,14 +1520,15 @@ class ManagedWendooBrain extends Brain implements WendooBrain {
     }
   }
 
+  /**
+   * Whether one of `changedActionKeys` is in the program this brain runs, or a
+   * rule of its definition places its tile, which can be one that was missing.
+   */
   usesChangedBundleActions(changedActionKeys: Dict<string, boolean>): boolean {
-    if (changedActionKeys.isEmpty() || this.linkedActionRevisions.isEmpty()) {
-      return false;
-    }
-
-    const actionKeys = this.linkedActionRevisions.keys();
+    const actionKeys = changedActionKeys.keys();
     for (let i = 0; i < actionKeys.size(); i++) {
-      if (changedActionKeys.has(actionKeys.get(i)!)) {
+      const key = actionKeys.get(i)!;
+      if (this.linkedActionRevisions.has(key) || brainUsesAction(this.definition, key)) {
         return true;
       }
     }

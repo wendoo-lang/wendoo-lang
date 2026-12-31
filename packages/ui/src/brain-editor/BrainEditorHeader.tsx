@@ -12,6 +12,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Download,
   MoreVertical,
   PanelLeft,
   Pencil,
@@ -77,8 +78,15 @@ export interface HeaderMenuAction {
   run(): void;
 }
 
+/** A file of the app's own that the brain can be exported as: an entry of the brain menu. */
+export interface BrainExport {
+  /** The entry's words, which name the kind of file. */
+  readonly label: string;
+  run(): void;
+}
+
 /** The entries of the two menus that the header carries out itself. */
-type OwnEntry = "zoom" | "rename-brain" | "docs" | "rename-page";
+type OwnEntry = "zoom" | "rename-brain" | "docs" | "exports" | "rename-page";
 
 /** What the other entries of the two menus do. Undo All Changes is left out of the menu where it is undefined. */
 export type HeaderMenuActions = Readonly<
@@ -137,6 +145,8 @@ export interface BrainEditorHeaderProps {
   /** The side panel, where the host has one. */
   sidePanel?: HeaderSidePanel | undefined;
   actions: HeaderMenuActions;
+  /** What the host can export the brain as, in the order the brain menu lists it. */
+  brainExports?: readonly BrainExport[] | undefined;
   /** The zoom, where it stands in the brain menu. */
   zoom?: ZoomMenuRowProps | undefined;
   /** Closes the editor, where the close button stands at the end of the header. */
@@ -294,6 +304,7 @@ export function BrainEditorHeader({
   docs,
   sidePanel,
   actions,
+  brainExports = [],
   zoom,
   onClose,
   onStepToPage,
@@ -514,6 +525,7 @@ export function BrainEditorHeader({
   if (givenBrainName !== undefined) absentEntries.add("rename-brain");
   if (docs === undefined) absentEntries.add("docs");
   if (actions["undo-all-changes"] === undefined) absentEntries.add("undo-all-changes");
+  if (brainExports.length === 0) absentEntries.add("exports");
 
   const brainMenuEntry = (entry: BrainMenuEntry) => {
     switch (entry) {
@@ -547,6 +559,10 @@ export function BrainEditorHeader({
             </DropdownMenuItem>
           )
         );
+      case "exports":
+        return brainExports.map(({ label, run }) => (
+          <MenuActionItem key={label} label={label} icon={<Download />} run={run} />
+        ));
       default: {
         const action = actions[entry];
         return action && <MenuActionItem {...action} />;

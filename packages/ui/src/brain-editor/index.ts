@@ -64,6 +64,7 @@ export type {
 } from "./BrainEditorDialog";
 // Components
 export { BrainEditorDialog } from "./BrainEditorDialog";
+export type { BrainExport } from "./BrainEditorHeader";
 export { BrainPageEditor } from "./BrainPageEditor";
 export { BrainPrintDialog } from "./BrainPrintDialog";
 export { BrainPrintTextView } from "./BrainPrintTextView";

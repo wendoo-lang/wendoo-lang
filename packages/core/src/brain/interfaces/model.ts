@@ -46,6 +46,16 @@ export interface IBrainDef {
   /** Insert a page at `index`, made and named as {@link appendNewPage} does. */
   insertNewPageAtIndex(index: number): OpResult<{ page: IBrainPageDef; index: number }>;
   containsTileId(tileId: string): boolean;
+  /**
+   * Have every placed tile be what loading the brain now would make of it: the
+   * tile the catalogs hold, or a placeholder where none does. Rules, ids and the
+   * brain's own tiles stay as they are. Returns whether a tile changed; a rule
+   * where one did is left dirty.
+   *
+   * @param extraCatalogs Catalogs the brain resolves tiles against from now on,
+   * beside its own.
+   */
+  resolvePlacedTiles(extraCatalogs: ReadonlyList<ITileCatalog>): boolean;
   purgeUnusedTiles(): void;
   toJson(): unknown;
 }

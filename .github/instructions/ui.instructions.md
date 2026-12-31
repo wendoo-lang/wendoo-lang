@@ -662,6 +662,7 @@ Optional props, each on its own. Without them the editor stands as described abo
 | `hideFooter: boolean` | continuous | Leaves the footer out. The zoom goes to the top of the menu, and the close button to the end of the top row, or of the header where there is no top row |
 | `neverCloses: boolean` | continuous | In an `area`, leaves the person no way to close the editor: no row has a close button, and Escape does all else it does and is then the page's. A dialog closes all the same |
 | `givenBrainName: string` | any | The brain's own name is neither shown nor renamed. A saved file, a print and the dialog's accessible name take this one. The brain keeps its name, in the saved file's content too |
+| `brainExports: readonly BrainExport[]` (`{ label, run }`) | any | Lists what the host can export the brain as, as the last group of the brain menu |
 | `area: HTMLElement \| null` | any | Stands the editor over that element in place of a dialog; see "In an area of the page" |
 | `isSeeThrough: boolean` | any | In an `area`, lets what it holds show between the rules and faintly through them |
 | `surfaceOver: SurfaceOverEditor` (`{ isModal, rightInset?, onClose }`) | any | In an `area`, says that something of the host's stands over the editor. Escape calls `onClose` ahead of closing the editor. With `isModal` the editor is inert, its tile picker closes and a marked rule is let go. With `rightInset`, a CSS length, the editor ends that far from the right edge of the window, or at the documentation where that reaches further |
@@ -765,9 +766,10 @@ state.watchEdits((snapshot, origin) => save(snapshot, origin));
   open shows that one, and neither loses anything. It never follows the brain it
   was made from, so a host may replace that one as edits are saved.
 - `tileCatalogs` is read again wherever tiles are resolved. Give it where the
-  project's libraries can change while the state is kept. Each opening, undo and
-  redo resolves the placed tiles anew, as loading the brain would: one whose library
-  has gone shows as missing, and one whose library is back is whole. No step is added.
+  project's libraries or TypeScript tiles can change while the state is kept. Each
+  opening, undo and redo resolves the placed tiles anew, as loading the brain would: one
+  whose library has gone shows as missing, and one whose library is back is whole. No step
+  is added. Call `resolveTiles()` as the catalogs change, for a state that is shown then.
 - `watchEdits(listener)` reports by the rule of `watchBrainEdits`, with the origin,
   person or tool, whether the editor shows the state, shows another or is closed.
   The dialog's `onChange` reports only while the state is shown.
@@ -811,6 +813,9 @@ const edits = new LiveBrainEdits<string>({
   `close` for one update as the editor closes or turns to another brain. Leave it out where nothing does.
 - `followTurns(turns)` is for a host with an assistant; an `Assistant` of `assistant-panel` fits as it is.
 - Call `flush()` before the stored project is read or left, and as the page is hidden.
+- Call `resolveTiles()` when the environment's tiles change, as after a compile, and before the
+  editor is rendered with the new `tileCatalogs`: what the picker offers is worked out from the
+  placed tiles in that render. It is no edit, so nothing is saved.
 - For content from outside call `replaceFromOutside(key, brain)`. A host where the person's edits
   win asks `hasUnsaved(key)` first.
 - `forget(key)` and `forgetAll()` save nothing. Call one when a brain is removed, the project closes,

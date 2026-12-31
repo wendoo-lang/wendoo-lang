@@ -39,6 +39,7 @@ All files below are under `packages/core/src/runtime/` unless noted otherwise.
 - `callsite-store.ts` - Per-call-site state store (`ICallsiteStore`); its host-state methods raise on an undefined call site
 - `runtime-services.ts` / `rule-services.ts` - Factory helpers that build the `PlatformServices` adapters
 - `packages/core/src/brain/compiler/tree-shaker.ts` - `treeshakeProgram` (dead-code elimination on linked programs)
+- `packages/core/src/brain/compiler/reachable-functions.ts` - `reachableFunctions` (the functions that can run from given ones), which the tree shaker and the ts-compiler share
 - `action-registry.ts` - Action registration helpers
 - `sensors/` / `actuators/` / `shapers/` - Core sensor, actuator and shaper implementations
 - `packages/core/src/brain/brain.ts` - `Brain` class: page/rule orchestration, variable storage, think() loop
