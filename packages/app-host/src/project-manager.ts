@@ -268,6 +268,11 @@ export class ProjectManager {
     return { ...manifest, extensions: this.defaultExtensions };
   }
 
+  /**
+   * Create a project that holds what is given, in the active project
+   * collection, without opening it. When storing any of it fails, deletes the
+   * project again and rejects with that error.
+   */
   async createFromSnapshot(
     name: string,
     description: string,
@@ -283,18 +288,25 @@ export class ProjectManager {
       throw appHostError(AppHostErrorCode.NO_ACTIVE_PROJECT_COLLECTION, "No active project collection");
     }
     const manifest = await this.store.createProject(collection.projectCollectionId, name);
-    await this.store.updateProject(manifest.id, {
-      description,
-      thumbnailUrl,
-      extensions,
-      ...(version === undefined ? {} : { version }),
-      ...(targets === undefined ? {} : { targets }),
-    });
-    await this.store.saveProjectFiles(manifest.id, snapshot);
-    if (appData) {
-      for (const [key, value] of Object.entries(appData)) {
-        await this.store.saveAppData(manifest.id, key, value);
+    try {
+      await this.store.updateProject(manifest.id, {
+        description,
+        thumbnailUrl,
+        extensions,
+        ...(version === undefined ? {} : { version }),
+        ...(targets === undefined ? {} : { targets }),
+      });
+      await this.store.saveProjectFiles(manifest.id, snapshot);
+      if (appData) {
+        for (const [key, value] of Object.entries(appData)) {
+          await this.store.saveAppData(manifest.id, key, value);
+        }
       }
+    } catch (error) {
+      await this.store.deleteProject(manifest.id).catch((deletionError: unknown) => {
+        logger.error("[app-host] deleting a project that could not be stored whole failed", deletionError);
+      });
+      throw error;
     }
     await this.announceProjectListChanged(collection.projectCollectionId);
     return manifest;

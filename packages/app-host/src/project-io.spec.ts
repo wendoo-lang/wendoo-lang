@@ -23,6 +23,7 @@ import {
   syncManifestToWendooJson,
   WENDOO_JSON_PATH,
 } from "@wendoo/app-host";
+import { logger } from "@wendoo/core";
 import type { WendooProjectFileContent } from "@wendoo/service-api";
 import {
   fileContentToBytes,
@@ -886,6 +887,30 @@ describe("project targets interchange", () => {
 });
 
 describe("ProjectManager.createFromSnapshot", () => {
+  it("leaves no project when a later write fails, and passes its error on even if the deletion fails too", async (t) => {
+    const store = new MemoryProjectStore();
+    const pm = new ProjectManager(store, { allowsNoProject: true });
+    await pm.init();
+    const full = new Error("full");
+    const failing = t.mock.method(store, "saveAppData", async () => {
+      throw full;
+    });
+    const create = () => pm.createFromSnapshot("Partial", "", new Map(), { brains: "{}" });
+
+    await assert.rejects(create, (error) => error === full);
+    assert.deepStrictEqual(await pm.listProjects(), []);
+
+    t.mock.method(logger, "error", () => {});
+    const deletion = t.mock.method(store, "deleteProject", async () => {
+      throw new Error("cannot delete");
+    });
+    await assert.rejects(create, (error) => error === full);
+    assert.strictEqual(deletion.mock.callCount(), 1);
+
+    failing.mock.restore();
+    assert.strictEqual((await store.getProject((await create()).id))?.name, "Partial");
+  });
+
   it("writes manifest, description, project files, and app data without opening", async () => {
     const store = new MemoryProjectStore();
     const pm = new ProjectManager(store);
