@@ -431,6 +431,8 @@ interface DocsRuleBlockProps {
    * where there is no room beside it. Off, such a row scrolls.
    */
   standalone?: boolean;
+  /** The number the first rule shows, those after it counting on. 1 when omitted. */
+  firstLineNumber?: number;
 }
 
 function flattenRules(rules: DocsRuleData[], startLine: number = 1): Array<DocsRuleData & { lineNumber: number }> {
@@ -448,8 +450,8 @@ function flattenRules(rules: DocsRuleData[], startLine: number = 1): Array<DocsR
 }
 
 /** Render a stack of read-only brain rules as numbered rows. */
-export function DocsRuleBlock({ rules, standalone }: DocsRuleBlockProps) {
-  const flat = flattenRules(rules);
+export function DocsRuleBlock({ rules, standalone, firstLineNumber }: DocsRuleBlockProps) {
+  const flat = flattenRules(rules, firstLineNumber);
   return (
     <div className="rounded-lg overflow-hidden" style={{ zoom: 0.75 }}>
       {flat.map((rule) => (

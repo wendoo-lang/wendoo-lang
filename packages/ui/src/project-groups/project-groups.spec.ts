@@ -146,6 +146,21 @@ test("no section stands for examples a host does not give", () => {
   assert.ok(!draw({}).markup.includes("data-project-examples"));
 });
 
+test("hidden when empty, the person's group goes while it holds no project, and Import stands with the examples", () => {
+  const empty = draw({ hideWhenEmpty: true, projects: [], examples }).markup;
+  const [ownPart, examplesOnly] = empty.split("data-project-examples");
+  assert.ok(!ownPart!.includes("<h2"));
+  assert.deepEqual(read(examplesOnly!), { cards: [], deletable: 0, creates: false, imports: true });
+
+  assert.equal(draw({ hideWhenEmpty: true, examples }).markup, draw({ examples }).markup);
+});
+
+test("the person's group stays while it is empty for a host that does not hide it", () => {
+  const { markup } = draw({ projects: [], examples });
+  assert.ok(markup.indexOf("data-project-create") < markup.indexOf("data-project-examples"));
+  assert.equal(read(examplesPart(markup)).imports, false);
+});
+
 test("the examples are inside the part that reads as busy", () => {
   // React puts preload links for the pictures ahead of the component's own one root element.
   const root = draw({ examples, isBusy: true }).markup.replace(/^(<link[^>]*>)*/, "");

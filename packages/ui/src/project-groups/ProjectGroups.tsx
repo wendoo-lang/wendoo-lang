@@ -36,6 +36,11 @@ export interface ProjectGroupsProps {
   /** A line under that heading. */
   note?: string;
   projects: readonly ProjectCardItem[];
+  /**
+   * Whether the person's group is left out while it holds no project and there
+   * are `examples`. Import then stands with the examples. False when omitted.
+   */
+  hideWhenEmpty?: boolean;
   onOpen: (id: string) => void;
   /** Called after the person confirmed on the card. */
   onDelete: (id: string) => void;
@@ -64,6 +69,7 @@ export function ProjectGroups({
   title,
   note,
   projects,
+  hideWhenEmpty = false,
   onOpen,
   onDelete,
   onCreate,
@@ -75,6 +81,8 @@ export function ProjectGroups({
 }: ProjectGroupsProps) {
   const [confirmingId, setConfirmingId] = React.useState<string | null>(null);
   const createRef = React.useRef<HTMLButtonElement>(null);
+  const importRef = React.useRef<HTMLButtonElement>(null);
+  const isOwnGroupHidden = hideWhenEmpty && projects.length === 0 && examples !== undefined;
   /** The project the person deleted, until its card is gone. */
   const deletedIdRef = React.useRef<string | null>(null);
   const id = React.useId();
@@ -83,61 +91,83 @@ export function ProjectGroups({
     if (deletedIdRef.current === null || projects.some((project) => project.id === deletedIdRef.current)) return;
     deletedIdRef.current = null;
     // The card that went had the keyboard.
-    createRef.current?.focus();
+    (createRef.current ?? importRef.current)?.focus();
   }, [projects]);
+
+  const importButton = (
+    <Button
+      ref={importRef}
+      variant="outline"
+      className="h-11 shrink-0 rounded-xl text-[0.9375rem] text-foreground"
+      data-project-import
+      onClick={onImport}
+    >
+      <Upload aria-hidden="true" />
+      Import
+    </Button>
+  );
+
+  const examplesHeading = examples && (
+    <h2 id={`${id}-examples-title`} className={HEADING_CLASSES}>
+      {examples.title}
+    </h2>
+  );
 
   return (
     <div aria-busy={isBusy} className={cn("transition-opacity", isBusy && "pointer-events-none opacity-60")}>
-      <section
-        aria-labelledby={`${id}-title`}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") setConfirmingId(null);
-        }}
-      >
-        <div className="flex items-center justify-between gap-4">
-          <h2 id={`${id}-title`} className={HEADING_CLASSES}>
-            {title}
-          </h2>
-          <Button
-            variant="outline"
-            className="h-11 shrink-0 rounded-xl text-[0.9375rem] text-foreground"
-            data-project-import
-            onClick={onImport}
-          >
-            <Upload aria-hidden="true" />
-            Import
-          </Button>
-        </div>
-        {note !== undefined && (
-          <p id={`${id}-note`} className={cn(NOTE_CLASSES, "mt-0.5")}>
-            {note}
-          </p>
-        )}
-        <div className="mt-5">
-          <ProjectCards
-            projects={projects}
-            labelledBy={`${id}-title`}
-            describedBy={note === undefined ? undefined : `${id}-note`}
-            action="Open"
-            onSelect={onOpen}
-            creation={{ onCreate, buttonRef: createRef, note: createNote }}
-            deletion={{
-              confirmingId,
-              onConfirmingChange: setConfirmingId,
-              onDelete: (projectId) => {
-                setConfirmingId(null);
-                deletedIdRef.current = projectId;
-                onDelete(projectId);
-              },
-            }}
-          />
-        </div>
-      </section>
+      {!isOwnGroupHidden && (
+        <section
+          aria-labelledby={`${id}-title`}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setConfirmingId(null);
+          }}
+        >
+          <div className="flex items-center justify-between gap-4">
+            <h2 id={`${id}-title`} className={HEADING_CLASSES}>
+              {title}
+            </h2>
+            {importButton}
+          </div>
+          {note !== undefined && (
+            <p id={`${id}-note`} className={cn(NOTE_CLASSES, "mt-0.5")}>
+              {note}
+            </p>
+          )}
+          <div className="mt-5">
+            <ProjectCards
+              projects={projects}
+              labelledBy={`${id}-title`}
+              describedBy={note === undefined ? undefined : `${id}-note`}
+              action="Open"
+              onSelect={onOpen}
+              creation={{ onCreate, buttonRef: createRef, note: createNote }}
+              deletion={{
+                confirmingId,
+                onConfirmingChange: setConfirmingId,
+                onDelete: (projectId) => {
+                  setConfirmingId(null);
+                  deletedIdRef.current = projectId;
+                  onDelete(projectId);
+                },
+              }}
+            />
+          </div>
+        </section>
+      )}
       {examples && (
-        <section data-project-examples aria-labelledby={`${id}-examples-title`} className="mt-12">
-          <h2 id={`${id}-examples-title`} className={HEADING_CLASSES}>
-            {examples.title}
-          </h2>
+        <section
+          data-project-examples
+          aria-labelledby={`${id}-examples-title`}
+          className={isOwnGroupHidden ? undefined : "mt-12"}
+        >
+          {isOwnGroupHidden ? (
+            <div className="flex items-center justify-between gap-4">
+              {examplesHeading}
+              {importButton}
+            </div>
+          ) : (
+            examplesHeading
+          )}
           <p id={`${id}-examples-note`} className={cn(NOTE_CLASSES, "mb-5")}>
             {examples.note}
           </p>

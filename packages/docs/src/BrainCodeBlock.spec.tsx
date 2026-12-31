@@ -104,6 +104,23 @@ describe("the capsule a fenced rule draws", () => {
   });
 });
 
+test("the rules a fence draws count on from the first number given, and from 1 without one", () => {
+  const content = JSON.stringify([
+    { when: [], do: [] },
+    { when: [], do: [] },
+  ]);
+  const numbersFrom = (firstLineNumber?: number) => {
+    const html = renderToStaticMarkup(
+      <DocsSidebarProvider>
+        <BrainCodeBlock content={content} meta="noframe" firstLineNumber={firstLineNumber} />
+      </DocsSidebarProvider>
+    );
+    return [...html.matchAll(/>(\d+)<\/span>/g)].map(([, number]) => Number(number));
+  };
+  assert.deepEqual(numbersFrom(), [1, 2]);
+  assert.deepEqual(numbersFrom(4), [4, 5]);
+});
+
 describe("the rules a fence copies to the clipboard", () => {
   test("reach the destination brain carrying the mode the fence declared", () => {
     const block = parseBrainFence(oneRuleFence(RuleTriggerMode.Then));

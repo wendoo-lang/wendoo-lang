@@ -72,6 +72,8 @@ interface BrainCodeBlockProps {
    * where there is no room beside it. Off, such a row scrolls.
    */
   standalone?: boolean;
+  /** The number the first rule shows, those after it counting on. 1 when omitted. */
+  firstLineNumber?: number;
 }
 
 /**
@@ -80,7 +82,7 @@ interface BrainCodeBlockProps {
  * rows. For rule blocks, also exposes a copy-to-clipboard action so the user
  * can paste the example into the brain editor.
  */
-export function BrainCodeBlock({ content, meta = "", standalone }: BrainCodeBlockProps) {
+export function BrainCodeBlock({ content, meta = "", standalone, firstLineNumber }: BrainCodeBlockProps) {
   const { close } = useDocsSidebar();
   const tileCatalog = useDocsTileCatalog();
   const brainServices = useDocsBrainServices();
@@ -148,7 +150,7 @@ export function BrainCodeBlock({ content, meta = "", standalone }: BrainCodeBloc
   if (fenceMeta.noFrame) {
     return (
       <div className="my-3">
-        <DocsRuleBlock rules={parsed.rules} standalone={standalone} />
+        <DocsRuleBlock rules={parsed.rules} standalone={standalone} firstLineNumber={firstLineNumber} />
       </div>
     );
   }
@@ -157,7 +159,7 @@ export function BrainCodeBlock({ content, meta = "", standalone }: BrainCodeBloc
     <div className="my-3 rounded-lg border border-slate-700 overflow-hidden">
       {/* Rendered tiles */}
       <div className="p-2 bg-muted/50">
-        <DocsRuleBlock rules={parsed.rules} standalone={standalone} />
+        <DocsRuleBlock rules={parsed.rules} standalone={standalone} firstLineNumber={firstLineNumber} />
       </div>
 
       {/* Insert button */}
