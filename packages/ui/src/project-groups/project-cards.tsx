@@ -99,7 +99,9 @@ function ProjectCard({ project, action, onSelect, deletion }: ProjectCardProps) 
           drawing={project.drawing}
           blankClassName={cn("bg-linear-to-br", cardGradient(project.id))}
         />
-        <CardText title={project.title}>{formatRelativeTime(project.lastUsedAt)}</CardText>
+        <CardText title={project.title} className={deletion && "pointer-coarse:pr-8"}>
+          {formatRelativeTime(project.lastUsedAt)}
+        </CardText>
       </div>
 
       {!isConfirmingDelete && (
@@ -118,16 +120,19 @@ function ProjectCard({ project, action, onSelect, deletion }: ProjectCardProps) 
       )}
 
       {deletion && !isConfirmingDelete && (
-        <button
-          tabIndex={-1}
-          type="button"
-          className="absolute right-2.5 top-2.5 z-10 flex size-8 items-center justify-center rounded-lg bg-black/45 text-white outline-none transition-opacity hover:bg-black/65 focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-inset sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
-          data-project-delete
-          aria-label={`Delete ${project.title}`}
-          onClick={deletion.onStart}
-        >
-          <Trash2 aria-hidden="true" className="size-4" />
-        </button>
+        // Over the picture, where the pointer brings it out. Under a finger it stays in sight, beside the title.
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 aspect-4/3">
+          <button
+            tabIndex={-1}
+            type="button"
+            className="pointer-events-auto absolute top-2.5 right-2.5 flex size-8 items-center justify-center rounded-lg bg-black/45 text-white outline-none transition-opacity hover:bg-black/65 focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-inset pointer-fine:opacity-0 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:opacity-100 pointer-coarse:top-full pointer-coarse:-right-3 pointer-coarse:bg-transparent pointer-coarse:text-muted-foreground"
+            data-project-delete
+            aria-label={`Delete ${project.title}`}
+            onClick={deletion.onStart}
+          >
+            <Trash2 aria-hidden="true" className="size-4" />
+          </button>
+        </div>
       )}
 
       {deletion && isConfirmingDelete && (

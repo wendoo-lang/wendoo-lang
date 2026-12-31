@@ -53,9 +53,17 @@ export function CardPicture({
  * smaller lines under it. Screen readers pass over the title, which the
  * {@link CardButton} says.
  */
-export function CardText({ title, children }: { title: string; children?: React.ReactNode }) {
+export function CardText({
+  title,
+  className,
+  children,
+}: {
+  title: string;
+  className?: string;
+  children?: React.ReactNode;
+}) {
   return (
-    <div className="mt-3 min-h-18">
+    <div className={cn("mt-3 min-h-18", className)}>
       <div aria-hidden="true" className="truncate text-[1.0625rem] leading-snug font-semibold">
         {title}
       </div>
