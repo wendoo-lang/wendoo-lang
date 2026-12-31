@@ -38,7 +38,7 @@ const tabs = <span>tabs</span>;
 
 /** The editor's rows above the rules, as the dialog places the close button in them for `props`. */
 function renderTop(
-  props: { continuous?: boolean; hideFooter?: boolean; topRow?: ReactNode },
+  props: Parameters<typeof brainEditorChrome>[0],
   givenBrainName?: string
 ): { row: string; header: string } {
   const { closeButtonPlace } = brainEditorChrome(props);
@@ -96,6 +96,43 @@ describe("the one control that closes the editor", () => {
       assert.deepEqual(standing, closes);
     });
   }
+});
+
+describe("an editor that never closes", () => {
+  const area = {} as HTMLElement;
+  const kRows = [
+    { name: "its footer", props: {} },
+    { name: "a top row and its footer", props: { topRow: tabs } },
+    { name: "no footer", props: { hideFooter: true } },
+    { name: "no footer, with a top row", props: { hideFooter: true, topRow: tabs } },
+  ];
+  for (const { name, props } of kRows) {
+    test(`has no control that closes it in its area, with ${name}, and keeps the zoom where it was`, () => {
+      const closing = { continuous: true, area, ...props };
+      const { row, header } = renderTop({ ...closing, neverCloses: true });
+      const chrome = brainEditorChrome({ ...closing, neverCloses: true });
+      assert.equal(count(row, kCloseButtonAttribute) + count(header, kCloseButtonAttribute), 0);
+      assert.deepEqual(chrome.footerControls, []);
+      assert.equal(chrome.canClose, false);
+      assert.equal(chrome.zoomPlace, brainEditorChrome(closing).zoomPlace);
+    });
+
+    test(`closes as any other in a dialog, with ${name}`, () => {
+      const inDialog = { continuous: true, area: null, ...props };
+      assert.deepEqual(brainEditorChrome({ ...inDialog, neverCloses: true }), brainEditorChrome(inDialog));
+    });
+  }
+
+  test("is no modal session", () => {
+    const props: BrainEditorDialogProps = {
+      isOpen: true,
+      onOpenChange: () => {},
+      onSubmit: () => {},
+      // @ts-expect-error OK and Cancel close the editor
+      neverCloses: true,
+    };
+    assert.equal(brainEditorChrome({ ...props, area }).canClose, true);
+  });
 });
 
 test("the zoom stands in the menu only where there is no footer", () => {

@@ -4,7 +4,7 @@ status: In-Progress
 # Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
 # Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
 created: 2026-12-29
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Spec: Live brain editor
@@ -266,8 +266,8 @@ Each app chooses:
 
 | Choice | ecosim | What else an app may need |
 | --- | --- | --- |
-| the delay | 700 ms, the value where an app states none | An app whose store limits how often it can be written keeps the delay above what that allows. The Arcade editor must not go under 667 ms. |
-| when what runs the brain is updated | each time edits go live | As the editor closes or turns to another brain: the project still gets the edits as they are made, and what runs the brain gets one update, if there were edits since its last. This suits the micro:bit app, where an update restarts the board. |
+| the delay | 700 ms, the value where an app states none | An app whose store limits how often it can be written keeps the delay above what that allows. The Arcade editor must not go under 667 ms. The micro:bit app takes 700 ms too. |
+| when what runs the brain is updated | each time edits go live | As the editor closes or turns to another brain: the project still gets the edits as they are made, and what runs the brain gets one update, if there were edits since its last. The micro:bit app does as ecosim. An update restarts the brain's micro:bits, each only where the program differs from the one it runs. |
 | who wins when content changes outside | the content from outside | The person's edits, while one of them is not stored. The Arcade editor takes a change from outside only when none is. |
 
 ## Going back
@@ -411,7 +411,8 @@ A host must be able to give, each on its own:
 - an editing state for each brain, which the host keeps, so that it outlives a close;
 - a place for the assistant's panel outside the editor, still bound to the brain that is open, and
   word when the person asks for a place in the rules;
-- where the keyboard goes as the editor closes.
+- where the keyboard goes as the editor closes;
+- that an editor in an area of the page never closes.
 
 THE SPLIT is the shared editor's own, in every app: any side panel a host puts in it stands below the
 rules, with the same divider, in a window or an area narrower than 1024 px and at least 600 px high. The
@@ -420,7 +421,8 @@ in.
 
 THE CLOSE BUTTON is the editor's own and no part of the host's row. It stands at the end of that row
 where a host gives one, and otherwise at the end of the header. A host that
-keeps the footer has Close there instead.
+keeps the footer has Close there instead. An editor that never closes has none, and Escape is the
+page's once nothing in the editor takes it.
 
 ### The editor of one brain
 
@@ -489,7 +491,8 @@ Each is a fixed list of cases. None pins display prose.
   an end does; what gives way when; the share kept through a close and a change of brain.
 - PINCH: the place under the fingers stays there, at both ends of the zoom and past an end of the
   scroll too; which events are a pinch; a second finger cancels what the first pressed.
-- CLOSE BUTTON: there is one, at the end of the host's row, of the header, or in the footer.
+- CLOSE BUTTON: there is one, at the end of the host's row, of the header, or in the footer, and none
+  in an editor that never closes.
 - HEADER: both arrows with one page, and which of them leads nowhere; which entries each menu has, and
   what is left out for an app without it; the brain's
   name in the header, and not where the app gives another; the current page marked in the page menu.

@@ -240,6 +240,8 @@ export interface BrainEditorDialogProps extends BrainEditorDialogCommonProps {
   editingState?: undefined;
   /** A modal session keeps its footer, which holds OK and Cancel. */
   hideFooter?: false | undefined;
+  /** A modal session ends as it closes. */
+  neverCloses?: false | undefined;
 }
 
 /**
@@ -264,6 +266,12 @@ export type ContinuousBrainEditorDialogProps = BrainEditorDialogCommonProps & {
    * the host gives no such row.
    */
   hideFooter?: boolean | undefined;
+  /**
+   * True for an editor that the person cannot close while it stands in its `area`.
+   * No row of it then has a close button, and Escape is the page's once nothing in
+   * the editor takes it. A dialog closes all the same.
+   */
+  neverCloses?: boolean | undefined;
 } & (
     | {
         /** Called after each edit, as in any session; a continuous session's edits reach the host through it. */
@@ -973,6 +981,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
               docsAreOpen: isDocsOpen,
               isBesidePage: isInArea,
               isUnderSurface: surfaceOver !== undefined,
+              canClose: chrome.canClose,
               closeAsks: holdsDiscardableEdits,
             });
             if (effect === "leave") return;
@@ -1080,7 +1089,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
               <div aria-hidden="true" className="shrink-0" style={{ flexBasis: kPanelHeight }} />
             )}
           </div>
-          {chrome.footerControls.length > 0 && (
+          {chrome.zoomPlace === "footer" && (
             <DialogFooter
               {...{ [kPutAwayAttribute]: "picker" }}
               className={cn(

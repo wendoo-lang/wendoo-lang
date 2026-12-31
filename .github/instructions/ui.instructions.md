@@ -660,6 +660,7 @@ Optional props, each on its own. Without them the editor stands as described abo
 | --- | --- | --- |
 | `topRow: ReactNode` | any | Stands the host's content in a row above the header, across the whole dialog |
 | `hideFooter: boolean` | continuous | Leaves the footer out. The zoom goes to the top of the menu, and the close button to the end of the top row, or of the header where there is no top row |
+| `neverCloses: boolean` | continuous | In an `area`, leaves the person no way to close the editor: no row has a close button, and Escape does all else it does and is then the page's. A dialog closes all the same |
 | `givenBrainName: string` | any | The brain's own name is neither shown nor renamed. A saved file, a print and the dialog's accessible name take this one. The brain keeps its name, in the saved file's content too |
 | `area: HTMLElement \| null` | any | Stands the editor over that element in place of a dialog; see "In an area of the page" |
 | `isSeeThrough: boolean` | any | In an `area`, lets what it holds show between the rules and faintly through them |
@@ -669,8 +670,8 @@ Optional props, each on its own. Without them the editor stands as described abo
 | `onEditedBrain: (editedBrain \| undefined) => void` | any | Hands out what `EditedBrainProvider` takes, for a panel of the host's outside the editor |
 | `returnFocusTo: () => HTMLElement \| null \| undefined` | any | Asked once the editor has closed for the element that takes the keyboard |
 
-There is always exactly one close control: with a footer it is the footer's, and the
-top row then has none.
+There is always exactly one close control, but for `neverCloses`: with a footer it is the
+footer's, and the top row then has none.
 
 The editor gives the top row its ground (`bg-background`), its height (48 px, or 40 px
 where the rows are tight) and its close button. The host draws what is in it. Tabs that

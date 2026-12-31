@@ -48,6 +48,7 @@ describe("Escape", () => {
     docsAreOpen: false,
     isBesidePage: false,
     isUnderSurface: false,
+    canClose: true,
     closeAsks: false,
   };
   const kCases: readonly { name: string; facts: Partial<EscapeFacts>; dialog: EscapeEffect; area: EscapeEffect }[] = [
@@ -100,6 +101,12 @@ describe("Escape", () => {
       assert.equal(decideEditorEscape({ ...kNothingOpen, ...facts }), dialog);
       assert.equal(decideEditorEscape({ ...kNothingOpen, ...facts, isBesidePage: true }), area);
     });
+
+    if (area === "ask-to-discard") continue;
+    const effect = area === "close-editor" ? "leave" : area;
+    test(`with ${name}: ${effect} in an area whose editor never closes`, () => {
+      assert.equal(decideEditorEscape({ ...kNothingOpen, ...facts, isBesidePage: true, canClose: false }), effect);
+    });
   }
 });
 
@@ -113,6 +120,7 @@ describe("Escape under something the host stands over the editor in an area", ()
     docsAreOpen: false,
     isBesidePage: true,
     isUnderSurface: true,
+    canClose: true,
     closeAsks: false,
   };
   const kCases: readonly { name: string; facts: Partial<EscapeFacts>; effect: EscapeEffect }[] = [
@@ -133,6 +141,7 @@ describe("Escape under something the host stands over the editor in an area", ()
   for (const { name, facts, effect } of kCases) {
     test(`with ${name}: ${effect}`, () => {
       assert.equal(decideEditorEscape({ ...kUnderSurface, ...facts }), effect);
+      assert.equal(decideEditorEscape({ ...kUnderSurface, ...facts, canClose: false }), effect);
     });
   }
 });

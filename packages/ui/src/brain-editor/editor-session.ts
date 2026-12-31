@@ -81,9 +81,11 @@ export type BrainEditorFooterControl = "cancel" | "submit" | "close";
 export interface BrainEditorChrome {
   /** The footer's controls, in the order they stand. An editor without a footer has none. */
   readonly footerControls: readonly BrainEditorFooterControl[];
-  /** The row that ends with the close button, or undefined where the footer closes the editor. */
+  /** The row that ends with the close button, or undefined where the footer closes the editor or nothing does. */
   readonly closeButtonPlace?: "top-row" | "header" | undefined;
-  /** Where the zoom stands. */
+  /** Whether the person can close the editor. */
+  readonly canClose: boolean;
+  /** Where the zoom stands: in the footer, or in the menu of an editor without one. */
   readonly zoomPlace: "footer" | "menu";
   /** True when closing with edits standing first asks to discard them. */
   readonly closeConfirmsDiscard: boolean;
@@ -91,11 +93,13 @@ export interface BrainEditorChrome {
 
 const kModalChrome: BrainEditorChrome = {
   footerControls: ["cancel", "submit"],
+  canClose: true,
   zoomPlace: "footer",
   closeConfirmsDiscard: true,
 };
 const kContinuousChrome: BrainEditorChrome = {
   footerControls: ["close"],
+  canClose: true,
   zoomPlace: "footer",
   closeConfirmsDiscard: false,
 };
@@ -109,18 +113,24 @@ export function standsTopRow(topRow: ReactNode): boolean {
  * The chrome the session `props` ask for: a continuous one when `continuous`
  * is true, and a modal one otherwise. A continuous one may be without a footer,
  * and is then closed from the end of the top row, or of the header where there is
- * no such row.
+ * no such row. One that never closes, in an area of the page, has no control for it.
  */
 export function brainEditorChrome(props: {
   readonly continuous?: boolean;
+  readonly neverCloses?: boolean | undefined;
+  readonly area?: HTMLElement | null | undefined;
   readonly hideFooter?: boolean | undefined;
   readonly topRow?: ReactNode;
 }): BrainEditorChrome {
   if (props.continuous !== true) return kModalChrome;
-  if (props.hideFooter !== true) return kContinuousChrome;
+  const canClose = props.neverCloses !== true || props.area == null;
+  if (props.hideFooter !== true) {
+    return canClose ? kContinuousChrome : { ...kContinuousChrome, footerControls: [], canClose };
+  }
   return {
     footerControls: [],
-    closeButtonPlace: standsTopRow(props.topRow) ? "top-row" : "header",
+    closeButtonPlace: !canClose ? undefined : standsTopRow(props.topRow) ? "top-row" : "header",
+    canClose,
     zoomPlace: "menu",
     closeConfirmsDiscard: false,
   };

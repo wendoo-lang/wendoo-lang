@@ -14,6 +14,8 @@ export interface EscapeFacts {
   readonly isBesidePage: boolean;
   /** Whether something of the host's stands over the editor, which the key closes. */
   readonly isUnderSurface: boolean;
+  /** Whether the person can close the editor. */
+  readonly canClose: boolean;
   /** Whether closing asks about work it would lose. */
   readonly closeAsks: boolean;
 }
@@ -37,7 +39,7 @@ export type EscapeEffect =
 /**
  * The first of these that applies: a name being edited, the tile picker or a
  * marked rule, the documentation panel, what the host stands over the editor, the
- * editor. With the keyboard elsewhere in the page only the documentation closes,
+ * editor, unless it never closes. With the keyboard elsewhere in the page only the documentation closes,
  * unless the editor is modal or stands under something of the host's.
  */
 export function decideEditorEscape(facts: EscapeFacts): EscapeEffect {
@@ -51,6 +53,6 @@ export function decideEditorEscape(facts: EscapeFacts): EscapeEffect {
   }
   if (facts.docsAreOpen) return "close-docs";
   if (facts.isUnderSurface) return "close-surface";
-  if (isElsewhere && facts.isBesidePage) return "leave";
+  if (!facts.canClose || (isElsewhere && facts.isBesidePage)) return "leave";
   return facts.closeAsks ? "ask-to-discard" : "close-editor";
 }
