@@ -236,6 +236,12 @@ Unfinished rules run as the language has them. A condition that lacks something 
 the ELSE after it runs. A rule with an empty WHEN always runs. An action that lacks something it
 needs is left out. The editor holds nothing back and adds no notice.
 
+A tile with a problem has a BADGE at its corner, red for one that keeps the brain from being built and
+yellow for one it runs with. A press on the badge, by mouse, finger or key, says in plain words what is
+wrong, in a small pop-up over the editor; a mouse resting there shows the same. A press elsewhere or
+Escape closes it, and does nothing else to the rules. For the keys the badge is the stop of Tab after
+its tile. The badges of a rule's trigger and of an action that may take time work alike.
+
 A tile whose library or TypeScript file is missing is a placeholder, and its rule runs as an unfinished one. What
 keeps the whole brain from being built, such as an action with nothing bound to it, stops the
 creatures of that kind. The tab's mark says so. They go on with the next edit that builds, with their
@@ -415,6 +421,9 @@ A host must be able to give, each on its own:
 - see-through grounds for the rules area and the rules, and that the editor is not modal;
 - the zoom it opens at, and that the zoom stands in the menu;
 - the share a side panel below the rules has of the height;
+- a panel of its own under the rules, such as a console. Its bar always stands. Open, it takes its height
+  from the lower end of the rules and moves none of them, and it gives way to the dial;
+- what a press on the badge of a tile whose code does not compile does, in place of the pop-up;
 - an editing state for each brain, which the host keeps, so that it outlives a close;
 - a place for the assistant's panel outside the editor, still bound to the brain that is open, and
   word when the person asks for a place in the rules;

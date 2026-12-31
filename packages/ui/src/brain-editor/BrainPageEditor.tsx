@@ -24,7 +24,7 @@ import { endEditMark, showEditMarks } from "./edit-mark-display";
 import { type EditMarks, editMarkHolds } from "./edit-marks";
 import { keyboardPlace } from "./editor-keyboard";
 import { kOfferingLayer, kRuleContentLayer } from "./editor-layers";
-import { rulesLayerStyle } from "./editor-zoom";
+import { endRoomHeight, rulesLayerStyle } from "./editor-zoom";
 import { type FlattenedRule, flattenRules } from "./flatten-rules";
 import { kHistoryStepAttribute } from "./history-shortcut";
 import { useKeyboardUse } from "./hooks/useKeyboardUse";
@@ -77,6 +77,13 @@ interface BrainPageEditorProps {
   openingScroll?: ScrollPlace | undefined;
   /** Told how far the rules are scrolled, each time they are. */
   onScroll?: ((place: ScrollPlace) => void) | undefined;
+  /**
+   * How high a shut panel under the rules is when it is open, as a CSS length;
+   * absent without one and while it is open. As much room is kept below the last
+   * rule, so that the rules scroll equally far either way and stand still as the
+   * panel opens and shuts.
+   */
+  shutPanelHeight?: string | undefined;
 }
 
 /** The ids of `tiles`, in the order they stand. */
@@ -179,6 +186,7 @@ export function BrainPageEditor({
   editMarks,
   openingScroll,
   onScroll,
+  shutPanelHeight,
 }: BrainPageEditorProps) {
   const localizer = useLocalizer();
   const { tileCatalogs, brainServices } = useBrainEditorConfig();
@@ -836,13 +844,15 @@ export function BrainPageEditor({
   // The room kept at the bottom of the rules for what is docked there.
   const dockHeight = marked === undefined ? pickerHeight : kRuleBarHeight;
 
+  const roomHeight = (atZoom: number) => endRoomHeight(dockHeight, shutPanelHeight, atZoom);
+
   const layerRef = useRef<HTMLDivElement | null>(null);
   const dockRoomRef = useRef<HTMLDivElement | null>(null);
   const shownZoomRef = usePinchZoom({
     scrollerRef: containerRef,
     layerRef,
     roomRef: dockRoomRef,
-    roomHeight: dockHeight,
+    roomHeight,
     zoom,
     onZoomChange,
     onPinchStart: endReveal,
@@ -852,7 +862,7 @@ export function BrainPageEditor({
     <RuleDragProvider value={dragContextValue}>
       <PageGridProvider value={gridBinding}>
         {/* The frame the rules stand inside, which does not scroll. */}
-        <div ref={frameRef} className="brain-page-frame relative h-full">
+        <div ref={frameRef} className="brain-page-frame relative h-full min-h-0">
           {/* Positioned, so what the rules place out of flow, such as text for a
               screen reader alone, scrolls in here and adds nothing to the
               height of the dialog around the editor. */}
@@ -917,7 +927,7 @@ export function BrainPageEditor({
                 </button>
               </div>
               {/* The room the picker or the rule bar takes, so the last rule scrolls clear of it. */}
-              <div ref={dockRoomRef} style={{ height: dockHeight / zoom }} />
+              <div ref={dockRoomRef} style={{ height: roomHeight(zoom) }} />
             </div>
             <output aria-live="polite" className="sr-only">
               {announcement}

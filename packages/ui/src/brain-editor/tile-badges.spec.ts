@@ -23,6 +23,7 @@ import {
   BrainTileAccessorDef,
   BrainTileActuatorDef,
   BrainTileLiteralDef,
+  BrainTileMissingDef,
   BrainTileModifierDef,
   BrainTileOutputDef,
   BrainTileParameterDef,
@@ -33,6 +34,7 @@ import { bag, CoreOpId, CoreTypeIds, choice, mkCallDef, mod, optional, param, re
 import { BitSet } from "@wendoo/core/util";
 import {
   applyBrokenTileBadges,
+  applyMissingTileBadges,
   BROKEN_TILE_BADGE_MESSAGE,
   buildNodeMap,
   computeTileBadges,
@@ -62,6 +64,7 @@ describe("applyBrokenTileBadges", () => {
     assert.ok(badge, "the broken tile index gets a badge");
     assert.equal(badge.type, "error");
     assert.equal(badge.message, BROKEN_TILE_BADGE_MESSAGE);
+    assert.equal(badge.isOfBrokenTile, true);
   });
 
   test("a predicate that returns false produces no broken-tile badge", () => {
@@ -109,6 +112,28 @@ describe("applyBrokenTileBadges", () => {
   });
 });
 
+describe("the placeholder of a tile that the project no longer has", () => {
+  const missing = new BrainTileMissingDef("tile.sensor->gone", "sensor", "gone");
+  const misplaced: TileBadge = { type: "warning", message: "misplaced" };
+
+  test("says something of its own, with its badge of the kind it had", () => {
+    const badges = applyMissingTileBadges(
+      [missing, nonActionTile("p.text")],
+      new Map([
+        [0, misplaced],
+        [1, misplaced],
+      ])
+    );
+    assert.equal(badges.get(0)?.type, "warning");
+    assert.notEqual(badges.get(0)?.message, misplaced.message);
+    assert.equal(badges.get(1), misplaced);
+  });
+
+  test("gets no badge where it has none", () => {
+    assert.equal(applyMissingTileBadges([missing], new Map()).size, 0);
+  });
+});
+
 /** A parse result carrying `codes` as its diagnostics and no expressions. */
 function parseResultWith(codes: readonly number[]): ParseResult {
   const diags = List.from<ParseDiag>(codes.map((code) => ({ code, message: "", span: { from: 0, to: 0 } })));
@@ -133,7 +158,6 @@ describe("computeTriggerBadge", () => {
       assert.equal(badge.type, "error");
       assert.ok(badge.message.length > 0);
     }
-    assert.notEqual(badges[0]?.message, badges[1]?.message);
   });
 
   test("the badge is found among diagnostics the side raises for other reasons", () => {
@@ -554,10 +578,8 @@ describe("the side's surplus", () => {
     });
   });
 
-  test("1 ) ): the first surplus tile shows the diagnostic's message, a later one the painting's", () => {
-    // The messages are compared with each other and with a one-tile surplus,
-    // never with their wording: the first `)` shows what the lone stray
-    // parenthesis of `1 )` shows, and the second `)` shows something else.
+  test("1 ) ): every tile of the surplus says what a surplus of one says", () => {
+    // The messages are compared with each other, never with their wording.
     const messagesOf = (tiles: IBrainTileDef[]) => {
       const parseResult = parseBrainTiles(
         List.from(tiles),
@@ -568,10 +590,9 @@ describe("the side's surplus", () => {
       return computeTileBadges(parseResult, [], buildNodeMap(parseResult));
     };
     const surplus = messagesOf([one, closeParen, closeParen]);
-    const lone = messagesOf([one, closeParen]);
-    assert.equal(surplus.get(1)?.message, lone.get(1)?.message, "the first surplus tile carries the diagnostic");
-    assert.notEqual(surplus.get(2)?.message, surplus.get(1)?.message, "a later surplus tile carries the painting");
-    assert.equal(surplus.get(2)?.type, "warning");
+    const lone = messagesOf([one, closeParen]).get(1);
+    assert.ok(lone);
+    assert.deepEqual([surplus.get(1), surplus.get(2)], [lone, lone]);
   });
 
   test("1 ) 1: one diagnostic; the stray tile and the tile after it carry a warning badge", () => {
@@ -799,10 +820,9 @@ describe("a badge's kind is the build severity of its diagnostic", () => {
     const warning = { code: ParseDiagCode.UnexpectedExpressionAfterExpression, from: 0, to: 1 };
     const both = computeTileBadges(painted([error, warning]), [], new Map()).get(0);
     const errorAlone = computeTileBadges(painted([error]), [], new Map()).get(0);
-    const warningOverWarning = computeTileBadges(painted([warning, warning]), [], new Map()).get(0);
     assert.equal(errorAlone?.type, "error");
     assert.deepEqual(both, errorAlone);
-    assert.notEqual(warningOverWarning?.message, errorAlone?.message, "the surplus paints a message of its own");
+    assert.notEqual(errorAlone?.message, soleMessage(warning.code), "the two say different things");
   });
 
   describe("a missing operand after a group carries one badge, the diagnostic's, on the tile before the gap", () => {
@@ -928,7 +948,7 @@ describe("a badge's kind is the build severity of its diagnostic", () => {
       ]);
     });
 
-    test("1 2 1: a side's surplus, every tile a warning and the first showing the diagnostic", () => {
+    test("1 2 1: a side's surplus, every tile a warning showing the diagnostic", () => {
       const { rows } = badgesOf("when", [one, two, one]);
       assert.deepEqual(
         rows.map(([index, type]) => [index, type]),
@@ -937,7 +957,8 @@ describe("a badge's kind is the build severity of its diagnostic", () => {
           [2, "warning"],
         ]
       );
-      assert.equal(rows[0]?.[2], soleMessage(ParseDiagCode.UnexpectedExpressionAfterExpression));
+      const message = soleMessage(ParseDiagCode.UnexpectedExpressionAfterExpression);
+      assert.ok(rows.every((row) => row[2] === message));
     });
 
     test("1 = 2: an invalid assignment target, painted over the whole assignment", () => {
@@ -950,8 +971,8 @@ describe("a badge's kind is the build severity of its diagnostic", () => {
           [2, "warning"],
         ]
       );
-      assert.equal(rows[0]?.[2], soleMessage(ParseDiagCode.InvalidAssignmentTarget));
-      assert.equal(rows[1]?.[2], rows[2]?.[2], "the painted tiles share the painting's message");
+      const message = soleMessage(ParseDiagCode.InvalidAssignmentTarget);
+      assert.ok(rows.every((row) => row[2] === message));
     });
 
     test("act 1 = 2: an assignment as an argument value, its target taking none", () => {

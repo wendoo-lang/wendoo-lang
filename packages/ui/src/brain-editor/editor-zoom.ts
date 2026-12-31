@@ -66,3 +66,12 @@ export function wheelSpread({ deltaY, deltaMode }: Pick<WheelEvent, "deltaY" | "
 export function rulesLayerStyle(zoom: number) {
   return { transform: `scale(${zoom})`, minWidth: `${100 / zoom}%`, minHeight: `${100 / zoom}%` };
 }
+
+/**
+ * The height of the room kept at the end of the column of the rules at `zoom`,
+ * as it is laid out there: seen, it is `dockHeight` pixels of the screen high, or
+ * `panelHeight`, a CSS length, where that is more.
+ */
+export function endRoomHeight(dockHeight: number, panelHeight: string | undefined, zoom: number): string {
+  return panelHeight === undefined ? `${dockHeight / zoom}px` : `calc(max(${dockHeight}px, ${panelHeight}) / ${zoom})`;
+}

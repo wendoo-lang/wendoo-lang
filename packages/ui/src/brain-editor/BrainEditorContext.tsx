@@ -4,6 +4,7 @@ import { createDefaultLocalizer } from "@wendoo/core/localization";
 import type { TelemetryProvider } from "@wendoo/core/telemetry";
 import { createContext, type ReactNode, useContext, useMemo } from "react";
 import type { PrintTransport } from "../print/standalone-print-document";
+import type { BadgeAction } from "./BrainBadge";
 import type { EditorMode } from "./editor-mode";
 import type { TileSourceLibrary } from "./tile-library-groups";
 import type { TileVisual } from "./types";
@@ -150,6 +151,13 @@ export interface BrainEditorConfig {
    * tiles leave this undefined, and no broken-tile badges are shown.
    */
   isBrokenTile?: (tile: IBrainActionTileDef) => boolean;
+  /**
+   * Shows the person the errors in the code of the tiles that `isBrokenTile`
+   * reports. A press on the badge of such a tile runs it, after the tile picker
+   * has closed, and the badge's accessible name ends with its label. Left out,
+   * the press shows the badge's message, as on any other tile.
+   */
+  brokenTileAction?: BadgeAction | undefined;
   /** Custom literal types beyond the core String/Number. */
   customLiteralTypes: ReadonlyArray<CustomLiteralType>;
   /** Optional BrainServices instance for direct access to tiles, types, etc. */

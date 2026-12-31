@@ -1,7 +1,7 @@
 import type { IBrainTileDef, RuleSide } from "@wendoo/core/brain";
 import type { BrainCommandHistory, BrainRuleDef } from "@wendoo/core/brain/model";
 import { useId, useState } from "react";
-import { type ArmedTileTarget, isTileTargetForTile } from "./ArmedTargetContext";
+import { type ArmedTileTarget, isTileTargetForTile, useArmedTargetActions } from "./ArmedTargetContext";
 import { useBrainEditorConfig } from "./BrainEditorContext";
 import { BrainTile } from "./BrainTile";
 import { BrainTileMenu, type MarkedTileDuplication } from "./BrainTileMenu";
@@ -62,6 +62,8 @@ export function BrainTileEditor({
   const armedHintId = useId();
   const [menuOpen, setMenuOpen] = useState(false);
   const editorConfig = useBrainEditorConfig();
+  const { disarm } = useArmedTargetActions();
+  const { brokenTileAction } = editorConfig;
 
   // The tile's place in the page's selection grid: one cell of its rule's
   // structural row, named by where it stands among the tiles of its side.
@@ -100,6 +102,18 @@ export function BrainTileEditor({
           tileDef={tileDef}
           side={side}
           badge={badge}
+          badgeAction={
+            badge?.isOfBrokenTile && brokenTileAction
+              ? {
+                  label: brokenTileAction.label,
+                  run: () => {
+                    // What the host shows can be the panel under the rules, which stands shut beside an open picker.
+                    disarm();
+                    brokenTileAction.run();
+                  },
+                }
+              : undefined
+          }
           placed
           aria-label={cellName}
           aria-describedby={position ? armedHintId : undefined}

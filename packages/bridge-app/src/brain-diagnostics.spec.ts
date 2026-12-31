@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { coreModule, createWendooEnvironment } from "@wendoo/core";
 import type { IBrainDef } from "@wendoo/core/app";
-import { BrainRuleDef } from "@wendoo/core/brain/model";
-import { collectBrainErrorDiagnostics } from "./brain-diagnostics.js";
+import type { IBrainActionTileDef, IBrainTileDef } from "@wendoo/core/brain";
+import { __test__appendTile } from "@wendoo/core/brain/__test__";
+import { BrainDef, type BrainPageDef, BrainRuleDef } from "@wendoo/core/brain/model";
+import { CompileDiagCode } from "@wendoo/ts-compiler";
+import { collectBrainErrorDiagnostics, collectBrainTileCompileDiagnostics } from "./brain-diagnostics.js";
 import { typecheckBrainProblems } from "./extension-install.js";
 
 const PROJECT_ID = "p1";
@@ -97,10 +100,76 @@ describe("collectBrainErrorDiagnostics", () => {
     const brain = loadTypecheckedBrain(brainJsonUsingMissingLibrary(CUTEBOT));
     const collected = collectBrainErrorDiagnostics(brain);
     assert.ok(collected.length > 0, "a rule holding a missing library tile carries stored diagnostics");
-    assert.deepEqual(collected, storedDiagnosticRows(brain), "each row is the stored diagnostic as emitted");
+    assert.deepEqual(
+      collected.map(({ code, location, message }) => ({ code, location, message })),
+      storedDiagnosticRows(brain),
+      "each row is the stored diagnostic as emitted"
+    );
     for (const entry of collected) {
       assert.equal(entry.location, "Page 1/Rule 1");
       assert.equal(typeof entry.code, "number");
     }
+  });
+});
+
+describe("the page and the severity of a brain's problems", () => {
+  const environment = createWendooEnvironment({ modules: [coreModule()] });
+  const tile = (tileId: string): IBrainTileDef => {
+    const [found] = environment.tileCatalogs().flatMap((catalog) => catalog.get(tileId) ?? []);
+    assert.ok(found, tileId);
+    return found;
+  };
+  const RESTART = "tile.actuator->restart-page";
+  const NOT = "tile.op->not";
+
+  /** A brain with a page for each entry of `pages`, whose one rule holds those tiles on its WHEN side, under an empty rule if `isNested`. */
+  function brainWith(pages: readonly (readonly string[])[], isNested = false): IBrainDef {
+    const brain = environment.withServices((services) => BrainDef.emptyBrainDef(services));
+    pages.forEach((tileIds, i) => {
+      if (i > 0) {
+        brain.appendNewPage();
+      }
+      const page = brain.pages().get(i) as BrainPageDef;
+      const outer = page.appendNewRule();
+      const rule = isNested ? outer.appendNewRule() : outer;
+      for (const tileId of tileIds) {
+        __test__appendTile(rule.when(), tile(tileId));
+      }
+    });
+    typecheckBrainProblems(brain);
+    return brain;
+  }
+  const pageIds = (brain: IBrainDef) =>
+    brain
+      .pages()
+      .toArray()
+      .map((page) => page.pageId());
+
+  it("says for each problem of a rule on which page it is and whether the brain can be built with it", () => {
+    for (const isNested of [false, true]) {
+      // An operator without a value after it, nothing, and an action on the WHEN side.
+      const brain = brainWith([[NOT], [], [RESTART]], isNested);
+      const [first, , third] = pageIds(brain);
+      assert.deepEqual(
+        collectBrainErrorDiagnostics(brain).map(({ pageId, severity }) => [pageId, severity]),
+        [
+          [first, "warning"],
+          [third, "error"],
+        ]
+      );
+    }
+  });
+
+  it("names the first page that uses a tile whose code has an error", () => {
+    const brain = brainWith([[], [RESTART], [RESTART]]);
+    const { key } = (tile(RESTART) as IBrainActionTileDef).action;
+    const diagnostic = { code: CompileDiagCode.TypeScriptError, message: "wrong", severity: "error" } as const;
+    const found = collectBrainTileCompileDiagnostics(brain, (asked) =>
+      asked === key ? { path: "src/restart.ts", diagnostics: [diagnostic] } : undefined
+    );
+    assert.deepEqual(
+      found.map(({ pageId, severity, location }) => [pageId, severity, location]),
+      [[pageIds(brain)[1], "error", "src/restart.ts"]]
+    );
   });
 });

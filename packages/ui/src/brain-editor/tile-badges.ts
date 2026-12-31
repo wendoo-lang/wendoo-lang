@@ -33,6 +33,8 @@ export interface TileBadge {
    */
   type: "error" | "warning";
   message: string;
+  /** True for the badge of a tile whose underlying user-authored definition failed to compile. */
+  isOfBrokenTile?: true;
 }
 
 /**
@@ -47,7 +49,7 @@ export function diagBadgeKind(code: DiagCode): TileBadge["type"] | undefined {
 }
 
 /** Fixed, generic message shown on a rule tile whose underlying user-authored definition failed to compile. */
-export const BROKEN_TILE_BADGE_MESSAGE = "Tile has a compile error";
+export const BROKEN_TILE_BADGE_MESSAGE = "The code of this tile has an error.";
 
 /**
  * Overlays broken-tile error badges onto a per-side badge map. For each action
@@ -63,52 +65,76 @@ export function applyBrokenTileBadges(
 ): Map<number, TileBadge> {
   tiles.forEach((tileDef, index) => {
     if (isActionTileDef(tileDef) && isBrokenTile(tileDef)) {
-      badges.set(index, { type: "error", message: BROKEN_TILE_BADGE_MESSAGE });
+      badges.set(index, { type: "error", message: BROKEN_TILE_BADGE_MESSAGE, isOfBrokenTile: true });
     }
   });
   return badges;
 }
 
+/** Shown where a tile stands after something that it cannot follow. */
+const kDoesNotFollow = "This tile does not fit after the one before it.";
+const kDoesNotFit = "This tile does not fit here.";
+const kReadOnly = "The field here can be read but not set.";
+const kNeedsRuleAbove = "This needs a rule above it, at the same level.";
+const kIsUnknown = "This tile is not known here.";
+const kWrongKind = "A different kind of value is needed here.";
+
+/** What a badge says for each parse diagnostic, in words for someone new to brains. */
 const parseDiagMessages: Record<number, string> = {
-  [ParseDiagCode.UnexpectedActionCallAfterExpression]: "Unexpected action after expression",
-  [ParseDiagCode.UnexpectedExpressionAfterExpression]: "Unexpected expression",
-  [ParseDiagCode.ActionCallParseFailure]: "Missing or invalid action arguments",
-  [ParseDiagCode.ExpectedExpressionInSubExpr]: "Expected expression",
-  [ParseDiagCode.UnexpectedTokenKindInExpression]: "Unexpected token",
-  [ParseDiagCode.UnexpectedOperatorInExpression]: "Unexpected operator",
-  [ParseDiagCode.ExpectedClosingParen]: "Missing closing parenthesis",
-  [ParseDiagCode.UnexpectedControlFlowInExpression]: "Unexpected control flow",
-  [ParseDiagCode.NoPrecedingSiblingRule]: "Needs a rule above it",
-  [ParseDiagCode.OtherwiseTriggerNoPrecedingSiblingRule]: "Needs a rule above it to complement",
-  [ParseDiagCode.ThenTriggerNoPrecedingSiblingRule]: "Needs a rule above it to follow",
-  [ParseDiagCode.UnknownOperator]: "Unknown operator",
-  [ParseDiagCode.InvalidAssignmentTarget]: "Invalid assignment target",
-  [ParseDiagCode.ReadOnlyFieldAssignment]: "Cannot assign to read-only field",
-  [ParseDiagCode.ReadOnlyResultFieldAssignment]: "Cannot assign to a field of this value",
-  [ParseDiagCode.TilePlacementSideMismatch]: "Cannot be used on this side",
+  [ParseDiagCode.UnexpectedActionCallAfterExpression]: kDoesNotFollow,
+  [ParseDiagCode.UnexpectedExpressionAfterExpression]: kDoesNotFollow,
+  [ParseDiagCode.ActionCallParseFailure]: "This tile needs something more, or something else, after it.",
+  [ParseDiagCode.ExpectedExpressionInSubExpr]: "This tile needs a value after it.",
+  [ParseDiagCode.UnexpectedTokenKindInExpression]: kDoesNotFit,
+  [ParseDiagCode.UnexpectedOperatorInExpression]: "This tile needs a value before it.",
+  [ParseDiagCode.ExpectedClosingParen]: "A closing parenthesis is missing.",
+  [ParseDiagCode.UnexpectedControlFlowInExpression]: kDoesNotFit,
+  [ParseDiagCode.NoPrecedingSiblingRule]: kNeedsRuleAbove,
+  [ParseDiagCode.OtherwiseTriggerNoPrecedingSiblingRule]: kNeedsRuleAbove,
+  [ParseDiagCode.ThenTriggerNoPrecedingSiblingRule]: kNeedsRuleAbove,
+  [ParseDiagCode.UnknownOperator]: kIsUnknown,
+  [ParseDiagCode.InvalidAssignmentTarget]: "Only a variable or a field can be set.",
+  [ParseDiagCode.ReadOnlyFieldAssignment]: kReadOnly,
+  [ParseDiagCode.ReadOnlyResultFieldAssignment]: kReadOnly,
+  [ParseDiagCode.TilePlacementSideMismatch]: "This tile belongs on the other side of the rule.",
   [ParseDiagCode.OutputTileMissingProvider]:
-    "Needs the tile that gives this value, placed before it or in a rule around it",
-  [ParseDiagCode.TileRequirementsNotProvided]: "Needs another tile before it, or in a rule around it",
-  [ParseDiagCode.TileWhenResultUnavailable]: "Needs a WHEN that gives the right kind of result",
-  [ParseDiagCode.AssignmentInArgumentValue]: "An assignment cannot be an argument value",
-  [ParseDiagCode.HeadOnlySensorOutOfPosition]: "Can only start a WHEN side",
-  [ParseDiagCode.ShaperWithoutSignal]: "Needs a signal before it to read",
-  [ParseDiagCode.ShaperOutsideChain]: "Can only end a WHEN side",
-  [ParseDiagCode.ValueShaperAfterChain]: "Must come before the shapers that end the side",
+    "This tile needs the tile that gives its value, before it or in a rule around it.",
+  [ParseDiagCode.TileRequirementsNotProvided]: "This tile needs another one before it, or in a rule around it.",
+  [ParseDiagCode.TileWhenResultUnavailable]: "This tile needs a result from WHEN that it can use.",
+  [ParseDiagCode.AssignmentInArgumentValue]: "Nothing can be set inside another tile's value.",
+  [ParseDiagCode.HeadOnlySensorOutOfPosition]: "This tile can only be the first in WHEN.",
+  [ParseDiagCode.ShaperWithoutSignal]: "This tile has nothing before it to work on.",
+  [ParseDiagCode.ShaperOutsideChain]: "This tile can only be at the end of WHEN.",
+  [ParseDiagCode.ValueShaperAfterChain]: "This tile must stand further to the left.",
 };
 
+/** What a badge says for each type diagnostic that takes one. */
 const typeDiagMessages: Record<number, string> = {
-  [TypeDiagCode.NoOverloadForBinaryOp]: "No matching operator for these types",
-  [TypeDiagCode.NoOverloadForUnaryOp]: "No matching operator for this type",
-  [TypeDiagCode.DataTypeMismatch]: "Type mismatch",
-  [TypeDiagCode.TileTypeMismatch]: "Type mismatch",
-  [TypeDiagCode.TileNotFound]: "Tile not found",
-  [TypeDiagCode.DataTypeConverted]: "Type conversion applied",
-  [TypeDiagCode.AccessorBaseTypeMismatch]: "This field does not belong to this value",
+  [TypeDiagCode.NoOverloadForBinaryOp]: "These values do not work together.",
+  [TypeDiagCode.NoOverloadForUnaryOp]: "This tile does not work with the value after it.",
+  [TypeDiagCode.DataTypeMismatch]: kWrongKind,
+  [TypeDiagCode.TileTypeMismatch]: kWrongKind,
+  [TypeDiagCode.TileNotFound]: kIsUnknown,
+  [TypeDiagCode.AccessorBaseTypeMismatch]: "This value does not have the field after it.",
 };
 
 function diagMessage(code: number): string {
-  return parseDiagMessages[code] ?? typeDiagMessages[code] ?? "Parse error";
+  return parseDiagMessages[code] ?? typeDiagMessages[code] ?? "There is a problem with this tile.";
+}
+
+/**
+ * Has the badge on each placeholder of a tile that the project no longer has,
+ * as one from a removed library, say so. Mutates and returns `badges`.
+ */
+export function applyMissingTileBadges(
+  tiles: readonly IBrainTileDef[],
+  badges: Map<number, TileBadge>
+): Map<number, TileBadge> {
+  tiles.forEach((tileDef, index) => {
+    const badge = badges.get(index);
+    if (tileDef.kind === "missing" && badge) badges.set(index, { ...badge, message: kIsUnknown });
+  });
+  return badges;
 }
 
 /** The diagnostics a rule's trigger mode raises where its position rejects that mode. */
@@ -172,14 +198,12 @@ export function computeTileBadges(
   const firstExprNodes = new Map<number, Expr>();
   acceptExprVisitor(exprs.get(0), new NodeMapCollector(firstExprNodes));
   for (const node of firstExprNodes.values()) {
-    if (node.kind === "errorExpr") markSpanWithBadge(badges, node.span, node.code, "Parse error");
+    if (node.kind === "errorExpr") markSpanWithBadge(badges, node.span, node.code);
   }
 
   for (let i = 1; i < exprs.size(); i++) {
     const surplus = exprs.get(i);
-    if (surplus.kind === "errorExpr") {
-      markSpanWithBadge(badges, surplus.span, surplus.code, "Unexpected expression");
-    }
+    if (surplus.kind === "errorExpr") markSpanWithBadge(badges, surplus.span, surplus.code);
   }
 
   // The width of the narrowest diagnostic that has reached each tile.
@@ -220,23 +244,23 @@ export function computeTileBadges(
   return badges;
 }
 
-/** Marks every tile index in `span` with the badge of a diagnostic of `code` showing `message`. */
-function markSpanWithBadge(badges: Map<number, TileBadge>, span: Span, code: DiagCode, message: string): void {
+/** Marks every tile index in `span` with the badge of a diagnostic of `code`. */
+function markSpanWithBadge(badges: Map<number, TileBadge>, span: Span, code: DiagCode): void {
   for (let i = span.from; i < span.to; i++) {
-    setBadge(badges, i, code, message);
+    setBadge(badges, i, code);
   }
 }
 
 /**
- * Sets the badge of a diagnostic of `code` showing `message` on a tile index,
+ * Sets the badge of a diagnostic of `code` on a tile index,
  * where an error badge already there is not replaced by a warning badge. An
  * "info" code sets nothing.
  */
-function setBadge(badges: Map<number, TileBadge>, tileIndex: number, code: DiagCode, message: string): void {
+function setBadge(badges: Map<number, TileBadge>, tileIndex: number, code: DiagCode): void {
   const kind = diagBadgeKind(code);
   if (kind === undefined) return;
   if (kind === "warning" && badges.get(tileIndex)?.type === "error") return;
-  badges.set(tileIndex, { type: kind, message });
+  badges.set(tileIndex, { type: kind, message: diagMessage(code) });
 }
 
 class NodeMapCollector implements ExprVisitor<void> {

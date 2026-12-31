@@ -45,6 +45,7 @@ export {
 } from "./accelerators";
 export type { ActionArgEntry, ActionArgTileEntry, ActionArgTypeEntry, TypeDisplaySources } from "./action-arg-tiles";
 export { getActionArgEntries, resolveTypeDisplayName } from "./action-arg-tiles";
+export type { BadgeAction } from "./BrainBadge";
 export type { BrainEditorConfig, CustomLiteralType, DialogLiteralType, EditorSidePanel } from "./BrainEditorContext";
 export {
   BrainEditorProvider,
@@ -96,6 +97,7 @@ export { useTileSelection } from "./hooks/useTileSelection";
 export type { BrainTurns, LiveBrainEditsOptions } from "./live-brain-edits";
 // When the edits of kept states reach the project and what runs the brains
 export { LiveBrainEdits } from "./live-brain-edits";
+export type { PanelUnderRules } from "./PanelUnderRules";
 export { RenameVariableDialog } from "./RenameVariableDialog";
 // Clipboard utilities
 export {

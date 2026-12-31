@@ -58,6 +58,7 @@ import { EditPointCaret, SideTiles } from "./SideTiles";
 import { focusTilePicker, TilePicker } from "./TilePicker";
 import {
   applyBrokenTileBadges,
+  applyMissingTileBadges,
   buildNodeMap,
   computeTileBadges,
   computeTriggerBadge,
@@ -315,7 +316,7 @@ function BrainRuleEditorCard({
     if (ruleDef.isDirty()) ruleDef.typecheck();
   });
 
-  // Compute tile badges from typecheck results, then overlay broken-tile badges
+  // Compute tile badges from typecheck results, then overlay those of missing tiles and broken-tile badges
   // (an action tile whose definition failed to compile), which take precedence
   // over any per-rule diagnostic on the same tile.
   const updateBadgesForSide = useCallback(
@@ -330,10 +331,9 @@ function BrainRuleEditorCard({
         const typeDiags = result.typeInfo.diags.toArray().filter((d) => nodeMap.has(d.nodeId));
         badges = computeTileBadges(sideParseResult, typeDiags, nodeMap);
       }
-      if (isBrokenTile) {
-        const tiles = (side === RuleSide.When ? ruleDef.when() : ruleDef.do()).tiles().toArray();
-        applyBrokenTileBadges(tiles, badges, isBrokenTile);
-      }
+      const tiles = ruleDef.side(side).tiles().toArray();
+      applyMissingTileBadges(tiles, badges);
+      if (isBrokenTile) applyBrokenTileBadges(tiles, badges, isBrokenTile);
       if (side === RuleSide.When) {
         setWhenBadges(badges);
         setTriggerBadge(result === undefined ? undefined : computeTriggerBadge(result.whenParseResult));
@@ -676,11 +676,6 @@ function BrainRuleEditorCard({
             </div>
           ) : (
             <div className={`relative ml-2 ${kTriggerSwitchBoxClasses}`}>
-              {triggerBadge && (
-                <BrainBadge className={problemBadgeClasses(triggerBadge.type)} message={triggerBadge.message}>
-                  <CircleAlert className="w-4 h-4" />
-                </BrainBadge>
-              )}
               <button
                 type="button"
                 className={`${kCapsuleClasses} ${triggerModeChrome[triggerMode]} ${kTriggerSwitchClasses}`}
@@ -694,6 +689,15 @@ function BrainRuleEditorCard({
                   {stackedLetters(triggerModeLabel(triggerMode, localizer))}
                 </span>
               </button>
+              {triggerBadge && (
+                <BrainBadge
+                  className={problemBadgeClasses(triggerBadge.type)}
+                  message={triggerBadge.message}
+                  tabIndex={cellProps({ kind: "trigger", ruleId })?.tabIndex}
+                >
+                  <CircleAlert className="w-4 h-4" />
+                </BrainBadge>
+              )}
             </div>
           )}
           {sideTiles(RuleSide.When, whenBadges)}

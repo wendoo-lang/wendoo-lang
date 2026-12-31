@@ -15,6 +15,8 @@ export interface BrainRulesRegionProps {
   isFlush?: boolean;
   /** Whether the page behind the editor shows through the region. */
   isSeeThrough?: boolean;
+  /** What stands at the bottom of the region, under the rules, whatever `stand` is. The rules have the rest of its height. */
+  underRules?: ReactNode;
   /** The rules, rendered only while `stand` is `"rules"`. */
   children: ReactNode;
 }
@@ -29,6 +31,7 @@ export function BrainRulesRegion({
   isAway = false,
   isFlush = false,
   isSeeThrough = false,
+  underRules,
   children,
 }: BrainRulesRegionProps) {
   return (
@@ -39,7 +42,11 @@ export function BrainRulesRegion({
         ...(isAway && { [kRulesAwayAttribute]: "" }),
         ...(isSeeThrough && { [kSeeThroughAttribute]: "" }),
       }}
-      className={cn("overflow-hidden grow data-rules-away:invisible", !isFlush && "rounded-lg")}
+      className={cn(
+        "overflow-hidden grow data-rules-away:invisible",
+        !isFlush && "rounded-lg",
+        underRules !== undefined && "flex flex-col"
+      )}
       // Only the flat ground lies over what shows through.
       style={
         isSeeThrough
@@ -56,6 +63,7 @@ export function BrainRulesRegion({
       {stand === "rules" && children}
       {stand === "loading" && <LoadingIndicator label="Loading..." className="text-brain-ink/80" />}
       {stand === "no-page" && <p className="text-brain-ink/80 p-6">No BrainDef attached to this object.</p>}
+      {underRules}
     </section>
   );
 }
@@ -70,6 +78,8 @@ export interface LatchedBrainRulesRegionProps<T> {
   isFlush?: boolean;
   /** As in {@link BrainRulesRegionProps}. */
   isSeeThrough?: boolean;
+  /** As in {@link BrainRulesRegionProps}. */
+  underRules?: ReactNode;
   /** The rules of `shownPage`, rendered once they are latched on. */
   children: ReactNode;
 }

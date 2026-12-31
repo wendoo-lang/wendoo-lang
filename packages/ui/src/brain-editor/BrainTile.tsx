@@ -1,9 +1,9 @@
 import { type IBrainTileDef, isActionTileDef, type RuleSide } from "@wendoo/core/brain";
 import { CircleAlert, ClockFading } from "lucide-react";
 import { type ButtonHTMLAttributes, forwardRef, useLayoutEffect, useState } from "react";
-import { BrainBadge, problemBadgeClasses } from "./BrainBadge";
+import { type BadgeAction, BrainBadge, kTimedBadgeClasses, problemBadgeClasses } from "./BrainBadge";
 import { useBrainEditorConfig } from "./BrainEditorContext";
-import { kRuleChromeLayer, kRuleContentLayer } from "./editor-layers";
+import { kRuleContentLayer } from "./editor-layers";
 import { kLitAttribute, kTileBoxAttribute } from "./rule-elements";
 import { TileCornerIcon, TileValueFrame, tileFace } from "./TileFace";
 import type { TileBadge } from "./tile-badges";
@@ -14,6 +14,8 @@ interface BrainTileProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "
   tileDef: IBrainTileDef;
   side: RuleSide;
   badge?: TileBadge;
+  /** What a press on `badge` does in place of showing its message. */
+  badgeAction?: BadgeAction | undefined;
   /** Whether the tile stands in a rule, where a sensor or an actuator is drawn larger. False by default. */
   placed?: boolean;
   /** Whether the tile is the marked one, whose ground is lighter. False by default. */
@@ -68,7 +70,7 @@ function measureTileLabelWidth(label: string): number {
  * larger than every other tile. Forwards a ref to the underlying button.
  */
 export const BrainTile = forwardRef<HTMLButtonElement, BrainTileProps>(
-  ({ tileDef, side, badge, placed = false, lit = false, className = "", style, ...props }, ref) => {
+  ({ tileDef, side, badge, badgeAction, placed = false, lit = false, className = "", style, ...props }, ref) => {
     const editorConfig = useBrainEditorConfig();
     const [isOverflowing, setIsOverflowing] = useState(false);
     const [isHovered, setIsHovered] = useState(false);
@@ -93,19 +95,6 @@ export const BrainTile = forwardRef<HTMLButtonElement, BrainTileProps>(
         {...{ [kTileBoxAttribute]: "" }}
         className={`relative self-end ${size.corner} transition-transform duration-100 hover:scale-105`}
       >
-        {mayTakeTime && (
-          <BrainBadge
-            className={`absolute -top-1.5 -left-1.5 ${kRuleChromeLayer} flex items-center justify-center rounded-full w-6 h-6 shadow-md border pointer-events-auto bg-brain-timed border-brain-timed-ink text-brain-timed-ink`}
-            message="May take time to complete"
-          >
-            <ClockFading className="w-4 h-4" />
-          </BrainBadge>
-        )}
-        {badge && (
-          <BrainBadge className={problemBadgeClasses(badge.type)} message={badge.message}>
-            <CircleAlert className="w-4 h-4" />
-          </BrainBadge>
-        )}
         <button
           ref={ref}
           data-scrollable={isOverflowing}
@@ -153,6 +142,22 @@ export const BrainTile = forwardRef<HTMLButtonElement, BrainTileProps>(
             </span>
           </div>
         </button>
+        {/* After the tile, so that Tab goes on from it to them. */}
+        {badge && (
+          <BrainBadge
+            className={problemBadgeClasses(badge.type)}
+            message={badge.message}
+            action={badgeAction}
+            tabIndex={props.tabIndex}
+          >
+            <CircleAlert className="w-4 h-4" />
+          </BrainBadge>
+        )}
+        {mayTakeTime && (
+          <BrainBadge className={kTimedBadgeClasses} message="May take time to complete" tabIndex={props.tabIndex}>
+            <ClockFading className="w-4 h-4" />
+          </BrainBadge>
+        )}
       </div>
     );
   }

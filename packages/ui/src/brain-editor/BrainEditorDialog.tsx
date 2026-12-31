@@ -86,6 +86,7 @@ import { useEditorShape } from "./hooks/useEditorShape";
 import { useShownSidePanel } from "./hooks/useShownSidePanel";
 import { useTypingPlace } from "./hooks/useTypingPlace";
 import { MarkedRuleProvider, useMarkedRuleState } from "./MarkedRuleContext";
+import { kPanelUnderRulesHeight, type PanelUnderRules, PanelUnderRulesRegion } from "./PanelUnderRules";
 import { keyboardIsUnheld, takePageGridKeyboard } from "./page-grid-selection";
 import { kPutAwayAttribute } from "./put-away";
 import type { RuleReveal } from "./rule-reveal";
@@ -216,6 +217,12 @@ interface BrainEditorDialogCommonProps {
   zoom?: KeptZoom | undefined;
   /** The share of a side panel below the rules, where the host keeps it, as it may the `zoom`. */
   panelShare?: KeptPanelShare | undefined;
+  /**
+   * What the host stands under the rules, as wide as they are. Its bar is there for
+   * as long as this is given. Open, it takes its height from the lower end of the rules,
+   * which stay where they are. While the tile picker is open it is shut.
+   */
+  panelUnderRules?: PanelUnderRules | undefined;
   /**
    * Called with the brain being edited as the editor opens, with another object as
    * it shows another brain, and with undefined as it closes. Give it to an
@@ -600,8 +607,21 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
   useLayoutEffect(() => onEditedBrainRef.current?.(toldBrain), [toldBrain]);
   useLayoutEffect(() => () => onEditedBrainRef.current?.(undefined), []);
 
+  const { panelUnderRules } = props;
+  const pickerIsOpen = armedTarget.target !== null;
+  const isPanelUnderRulesShut = panelUnderRules !== undefined && (pickerIsOpen || !panelUnderRules.isOpen);
   const rulesRegion = (
-    <LatchedBrainRulesRegion shownPage={shownPage} isAway={rulesAreAway} isFlush={isInArea} isSeeThrough={isSeeThrough}>
+    <LatchedBrainRulesRegion
+      shownPage={shownPage}
+      isAway={rulesAreAway}
+      isFlush={isInArea}
+      isSeeThrough={isSeeThrough}
+      underRules={
+        panelUnderRules && (
+          <PanelUnderRulesRegion panel={panelUnderRules} isGivingWay={pickerIsOpen} onClosePicker={disarmTileTarget} />
+        )
+      }
+    >
       {state === undefined || shownPage === undefined || currentPageDef === undefined ? null : (
         <ArmedTargetProvider value={armedTargetController}>
           <MarkedRuleProvider value={markedRule}>
@@ -615,6 +635,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
               editMarks={editMarks}
               openingScroll={state.scroll()}
               onScroll={(place) => state.noteScroll(currentPageDef, place)}
+              shutPanelHeight={isPanelUnderRulesShut ? kPanelUnderRulesHeight : undefined}
             />
           </MarkedRuleProvider>
         </ArmedTargetProvider>

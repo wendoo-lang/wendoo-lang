@@ -8,9 +8,9 @@ export interface UsePinchZoomOptions {
   scrollerRef: RefObject<HTMLElement | null>;
   /** The column of the rules, standing at the top left of what scrolls and styled by {@link rulesLayerStyle}. */
   layerRef: RefObject<HTMLElement | null>;
-  /** The room kept at the end of the column, `roomHeight` pixels of the screen high at every zoom. */
+  /** The room kept at the end of the column, as high as `roomHeight` says at each zoom. */
   roomRef: RefObject<HTMLElement | null>;
-  roomHeight: number;
+  roomHeight: (zoom: number) => string;
   zoom: number;
   /** Called with the zoom a pinch came to, as it ends. */
   onZoomChange: ((zoom: number) => void) | undefined;
@@ -50,7 +50,7 @@ export function usePinchZoom(options: UsePinchZoomOptions): RefObject<number> {
       const { roomRef, roomHeight } = optionsRef.current;
       shownZoomRef.current = next.zoom;
       Object.assign(layer.style, rulesLayerStyle(next.zoom));
-      if (roomRef.current !== null) roomRef.current.style.height = `${roomHeight / next.zoom}px`;
+      if (roomRef.current !== null) roomRef.current.style.height = roomHeight(next.zoom);
       scroller.scrollTo({ left: next.left, top: next.top, behavior: "instant" });
       next = undefined;
     };

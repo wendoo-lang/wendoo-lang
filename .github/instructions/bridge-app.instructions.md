@@ -189,6 +189,13 @@ or the manager left a deleted project. Changes are ordered by the manager's queu
   `PROJECT_NOT_OPEN`. Loading a project commits its catalog moves without `whileOpen`, being part
   of a change already.
 
+## Brain Diagnostics
+
+`collectBrainErrorDiagnostics` and `collectBrainTileCompileDiagnostics` (`brain-diagnostics.ts`) list a
+brain's problems as `BrainDiagnosticEntry` records. Each says how severe the problem is, by core's
+`diagnosticSeverity`, and names its page by id; two pages can have one name. For a tile whose code does not
+compile that is the first page that uses it. Both fields are optional, for entries an app makes itself.
+
 ## The Folder-Host Session
 
 The app end of the folder-host session: an app embedded in a host that owns the project

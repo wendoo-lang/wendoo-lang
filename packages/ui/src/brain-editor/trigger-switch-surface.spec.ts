@@ -103,7 +103,7 @@ function switchBoxTag(markup: string, ruleDef: BrainRuleDef): string {
 
 /** The opening tag of every capsule error badge the page renders, in order. */
 function badgeTags(markup: string): string[] {
-  return [...markup.matchAll(/<span class="[^"]*bg-destructive[^"]*"[^>]*>/g)].map((match) => match[0]);
+  return [...markup.matchAll(/<button[^>]*bg-destructive[^>]*>/g)].map((match) => match[0]);
 }
 
 /**
@@ -202,7 +202,7 @@ describe("the trigger-mode switch a rule card stands", () => {
     assert.ok(badge?.includes(`class="${problemBadgeClasses(kind)}"`), badge);
   });
 
-  test("the badge names its summary and stands one that shows on hover, as a tile's does", () => {
+  test("the badge is a button of its own named by its message, whose pop-up stands in no markup until it shows", () => {
     const { pageDef, rules } = makePage(3);
     rules[1].setTrigger(RuleTriggerMode.Then);
     assert.ok(rules[1].indent(), "the second rule indents under the first");
@@ -211,13 +211,11 @@ describe("the trigger-mode switch a rule card stands", () => {
     const badge = badgeTags(markup)[0];
     assert.ok(badge, "the rejected mode stands a badge");
 
-    assert.ok(badge.includes('role="img"'), badge);
+    assert.ok(badge.startsWith("<button"), badge);
     assert.ok(badge.includes("aria-label="), badge);
     assert.ok(!badge.includes("aria-hidden"), badge);
     assert.ok(badge.includes("pointer-events-auto"), badge);
-    // The summary is portaled as the pointer arrives, so it stands in no markup
-    // a server render produces; `BrainBadge` is the seam that carries it.
-    assert.ok(!markup.includes("data-brain-badge-tip"), markup.slice(0, 200));
+    assert.ok(!markup.includes("data-brain-badge-popup"), markup.slice(0, 200));
   });
 
   test("the growth a switchable capsule takes is worn by the box holding its badge too", () => {

@@ -80,7 +80,9 @@ src/
     BrainRuleEditor.tsx      WHEN/DO rule row
     association-panels.ts    Which tiles of a side belong together, read from the side's parse, for the panels behind them
     SideTiles.tsx            One side's tiles on a baseline with the panels behind them, for the editor and the docs
-    BrainTile.tsx            Individual tile button with marquee overflow
+    BrainTile.tsx            Individual tile button with marquee overflow, and its badges
+    BrainBadge.tsx           A corner badge of a tile or a capsule: a button with its message in a pop-up
+    PanelUnderRules.tsx      What a host stands under the rules: its bar, and its content while it is open
     TileFace.tsx             What a tile's face shows and in which colors, and its corner icon and value frame, for a placed tile and the dial
     TileDial.tsx             The dial of tiles: arc, track and grip, and group names (docs/specs/dial-picker.md)
     tile-dial-geometry.ts    The dial's size, where its tiles stand at a turn, and where a turn comes to rest
@@ -106,7 +108,7 @@ src/
     BrainPrintTextView.tsx   Plain-text print layout
     rule-clipboard.ts        Serialize/deserialize rules for clipboard
     tile-clipboard.ts        Serialize/deserialize tiles for clipboard
-    tile-badges.ts           Tile badge rendering helpers
+    tile-badges.ts           Which tiles of a side carry a badge, and what each badge says
     tile-size.ts             The two sizes a tile stands in a rule at, a sensor or an actuator the larger, for the editor, the docs and print
     rule-reveal.ts           Brings a rule asked for into view, and across to the tiles of it that were named
     edit-marks.ts            What an edit placed and removed, read by comparing the brain before and after it
@@ -142,6 +144,8 @@ Host apps supply a `BrainEditorConfig` object with:
 | `customLiteralTypes`         | `CustomLiteralType[]`         | Optional app-defined literal tile types (e.g., Vector2) |
 | `onTileDocs` | `(tileDef: IBrainTileDef) => void` | Optional callback opening a tile's documentation (docs integration) |
 | `docsIntegration` | `{ isOpen, toggle, close, reportMode? }` | Optional docs sidebar controls, for Documentation in the editor's `...` menu |
+| `isBrokenTile` | `(tile) => boolean` | Whether the code of a user's tile fails to compile, which gives the tile an error badge |
+| `brokenTileAction` | `BadgeAction`: `{ label, run }` | What a press on that badge does in place of showing its message, such as opening the host's list of errors. The tile picker closes first |
 | `sidePanel` | `EditorSidePanel`: `{ isOpen, isOpenByDefault?, setOpen, content \| outsideId, onContentShown?, label?, icon?, news?, buttonRef? }` | Optional panel that belongs to the brain, with one button in the header. With `content` it is a side region laid out beside or below the rules, or in their place. With `outsideId`, the id of the element the host stands it in, the editor has the button alone; `label` is what the host calls the region, which its toggle takes its accessible name from; `setOpen` is told whether the press was made by touch, and `onContentShown` whether the `content` is in sight |
 | `telemetry` | `TelemetryProvider` | Optional sink for the editor's usage events (see Usage Events below); absent, the editor reports none |
 
@@ -382,6 +386,12 @@ by the severity `diagnosticSeverity` gives its code (`diagBadgeKind` in
 `brain-editor/tile-badges.ts`); a tile whose own definition fails to compile
 carries an error badge. A tile's badge and the trigger-mode switch's badge take
 their look from one choice, `problemBadgeClasses` in `brain-editor/BrainBadge.tsx`.
+
+A badge is a button beside its tile, never inside it. Its message shows in one pop-up, while the mouse
+rests on it or after a press, and the messages are written in `tile-badges.ts` for someone new to brains:
+give each code that takes a badge a sentence there that is true on the tile the badge lands on. A badge is
+no cell of the page grid. It follows its tile in the document and has a tab stop while the selection rests
+on that tile, so Tab reaches it from there.
 
 Rules a theme must hold to:
 
@@ -668,6 +678,7 @@ Optional props, each on its own. Without them the editor stands as described abo
 | `surfaceOver: SurfaceOverEditor` (`{ isModal, rightInset?, onClose }`) | any | In an `area`, says that something of the host's stands over the editor. Escape calls `onClose` ahead of closing the editor. With `isModal` the editor is inert, its tile picker closes and a marked rule is let go. With `rightInset`, a CSS length, the editor ends that far from the right edge of the window, or at the documentation where that reaches further |
 | `zoom: KeptZoom` (`{ value, onChange }`) | any | Has the host keep the zoom: `value` is the one the editor opens at and shows, whichever brain it shows |
 | `panelShare: KeptPanelShare` (`{ value, onChange }`) | any | Has the host keep the share of the height a side panel below the rules has. Start it at `kOpeningPanelShare` |
+| `panelUnderRules: PanelUnderRules` (`{ title, content, isOpen, setOpen }`) | any | Stands a panel of the host's under the rules. Its bar, 44 px high, is there for as long as this is given; the open content takes its height from the lower end of the rules, which stay where they are at any scroll place. It is shut while the tile picker is open, and a press on the bar then closes the picker. The content keeps its state meanwhile, and scrolls for itself |
 | `onEditedBrain: (editedBrain \| undefined) => void` | any | Hands out what `EditedBrainProvider` takes, for a panel of the host's outside the editor |
 | `leavesKeyboard: boolean` | any | In an `area`, leaves the keyboard as the editor opens with what holds it in the page |
 | `returnFocusTo: () => HTMLElement \| null \| undefined` | any | Asked once the editor has closed for the element that takes the keyboard |
