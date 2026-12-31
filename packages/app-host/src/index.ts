@@ -167,6 +167,7 @@ export type {
 } from "./project-manager.js";
 export { DEFAULT_PROJECT_NAME, ProjectManager } from "./project-manager.js";
 export type { ProjectManifest } from "./project-manifest.js";
+export { freeProjectName, nextProjectName } from "./project-name.js";
 export type { MovedProject, ProjectCollectionTabSession, ProjectStore } from "./project-store.js";
 export { registryTargetEntry, seedProjectTargets } from "./project-target-seed.js";
 export type { UnpackedTree, UnpackRefusal } from "./project-unpack.js";

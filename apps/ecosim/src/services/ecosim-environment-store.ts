@@ -5,9 +5,11 @@ import {
   createWebLocksProjectLock,
   DEFAULT_PROJECT_NAME,
   followProjectCollection,
+  freeProjectName,
   type ImportAppChunkResult,
   type ImportResult,
   importProjectDocument,
+  nextProjectName,
   type ProjectChangeReason,
   type ProjectCollectionChange,
   type ProjectFileSystem,
@@ -70,7 +72,6 @@ import {
   parseObstacles,
   translateEcosimAppChunk,
 } from "./project-io";
-import { freeProjectName, nextProjectName } from "./project-name";
 import type { ShippedExample } from "./shipped-examples";
 import { seedFolderProject, starterDocument } from "./starter-project";
 

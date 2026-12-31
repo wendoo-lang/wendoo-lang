@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { freeProjectName, nextProjectName } from "./project-name";
+import { freeProjectName, nextProjectName } from "@wendoo/app-host";
 
 test("a new project takes the smallest number no other project has", () => {
   assert.equal(nextProjectName([]), "Project 1");

@@ -39,6 +39,7 @@ src/
   project-collection-broadcast.ts # messages to other tabs: a project deleted, a project list changed
   project-collection-following.ts # keeps the manager on the project collection an app wants
   project-manifest.ts             # ProjectManifest type
+  project-name.ts                 # names for a new project and for a copy, free among those taken
   project-lock.ts                 # Web Locks API for multi-tab safety
   project-file-system.ts          # ProjectFileSystem interface
   project-file-snapshot.ts        # ProjectFileSnapshot, ProjectFileChange types
@@ -72,6 +73,8 @@ src/
   from the ids the app hands it. This package knows nothing else of sign-in.
 - `createWebLocksProjectLock` -- prevents the same project from being opened in
   multiple browser tabs.
+- `nextProjectName` / `freeProjectName` -- the name for a new project, "Project" and a number, and the
+  name for a copy, each free among the names already taken.
 - `readProjectDocument` / `createProjectFromDocument` / `importProjectDocument` -- validate and
   extract a `.wendoo` document, create a project from its text (under a name the caller may
   give), and do so from a file a person chose. Each is built on the one before, so validation and
@@ -205,6 +208,7 @@ Current test files:
 - `idb-project-store.spec.ts` -- IndexedDB ProjectStore behavior
 - `project-manager.spec.ts` -- ProjectManager lifecycle, auto-save, events
 - `project-collection-following.spec.ts` -- followProjectCollection over a real store
+- `project-name.spec.ts` -- free names for new projects and copies
 - `wendoo-json.spec.ts` -- parse/serialize round-trips
 - `wendoo-json-sync.spec.ts` -- manifest <-> wendoo.json sync
 
