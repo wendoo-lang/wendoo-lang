@@ -82,7 +82,7 @@ function sampleProgramJson(): LinkedBrainProgramJson {
       {
         pageIndex: 0,
         pageId: "PAGEID0001",
-        pageName: "Unnamed Page",
+        pageName: "Page 1",
         rootRuleFuncIds: [0],
         actionCallSites: [
           { binding: "host", callSiteId: 0, actionId: 8 },

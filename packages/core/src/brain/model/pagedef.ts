@@ -26,9 +26,12 @@ export const kMaxPageNameLength = 100; // never reduce this value!
 // v2: added stable pageId
 const kVersion = 2;
 
-/** Concrete {@link IBrainPageDef}: a named page with a list of {@link BrainRuleDef}s. */
+/**
+ * Concrete {@link IBrainPageDef}: a named page with a list of {@link BrainRuleDef}s.
+ * A page made on its own is named "Page 1".
+ */
 export class BrainPageDef implements IBrainPageDef {
-  private name_: string = "Unnamed Page";
+  private name_: string = "Page 1";
   private readonly rng_: IRngServices;
   private readonly pageId_: string;
   private brain_?: IBrainDef;
@@ -60,9 +63,9 @@ export class BrainPageDef implements IBrainPageDef {
     return this.emitter_.consumer();
   }
 
+  /** Rename the page, cutting `newName` to {@link kMaxPageNameLength}. An empty name leaves the page's name as it is. */
   setName(newName: string) {
-    newName = newName || "Unnamed Page";
-    if (newName === this.name_) {
+    if (!newName || newName === this.name_) {
       return;
     }
     if (SU.length(newName) > kMaxPageNameLength) {

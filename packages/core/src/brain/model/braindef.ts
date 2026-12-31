@@ -253,8 +253,25 @@ export class BrainDef implements IBrainDef {
     return new Brain(this, this.services_);
   }
 
+  /**
+   * Name for a new page going in at `index`: "Page N", N counting from one,
+   * raised until no page of the brain has the name in any letter case.
+   */
+  private newPageName_(index: number): string {
+    const taken = new Dict<string, boolean>();
+    this.pages_.forEach((page) => {
+      taken.set(SU.toLowerCase(page.name()), true);
+    });
+    let pageNumber = index + 1;
+    while (taken.has(`page ${pageNumber}`)) {
+      pageNumber++;
+    }
+    return `Page ${pageNumber}`;
+  }
+
   appendNewPage(): OpResult<{ page: BrainPageDef; index: number }> {
     const page = new BrainPageDef(this.services_.app.rng);
+    page.setName(this.newPageName_(this.pages_.size()));
     const addPageResult = this.addPage(page);
     if (!addPageResult.success) {
       return opFailure(BrainDefWarningCode.MaxPagesExceeded);
@@ -309,6 +326,7 @@ export class BrainDef implements IBrainDef {
 
   insertNewPageAtIndex(index: number): OpResult<{ page: BrainPageDef; index: number }> {
     const page = new BrainPageDef(this.services_.app.rng);
+    page.setName(this.newPageName_(index));
     // Add a blank rule to the new page
     page.appendNewRule();
     return this.insertPageAtIndex(index, page);

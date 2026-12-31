@@ -38,10 +38,12 @@ export interface IBrainDef {
   servicesRng(): IRngServices;
   typecheck(): void;
   compile(): IBrain;
+  /** Append a page holding one empty rule, named "Page N" by its place, N raised until the name is free. */
   appendNewPage(): OpResult<{ page: IBrainPageDef; index: number }>;
   addPage(page: IBrainPageDef): OpResult<{ page: IBrainPageDef; index: number }>;
   removePageAtIndex(index: number): OpResult<boolean>;
   insertPageAtIndex(index: number, page: IBrainPageDef): OpResult<{ page: IBrainPageDef; index: number }>;
+  /** Insert a page at `index`, made and named as {@link appendNewPage} does. */
   insertNewPageAtIndex(index: number): OpResult<{ page: IBrainPageDef; index: number }>;
   containsTileId(tileId: string): boolean;
   purgeUnusedTiles(): void;

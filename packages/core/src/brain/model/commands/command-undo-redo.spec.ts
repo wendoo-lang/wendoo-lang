@@ -784,6 +784,101 @@ describe("page commands round-trip the document", () => {
   });
 });
 
+describe("a new page is named by its number in the brain", () => {
+  /** A brain whose pages have `names`, in order. */
+  function brainOfPages(names: readonly string[]): BrainDef {
+    const brain = newBrain();
+    while (brain.pages().size() < names.length) brain.appendNewPage();
+    names.forEach((name, i) => {
+      brain.pages().get(i).setName(name);
+    });
+    return brain;
+  }
+
+  function pageNames(brain: BrainDef): string[] {
+    return brain
+      .pages()
+      .toArray()
+      .map((page) => page.name());
+  }
+
+  const added: readonly { title: string; before: string[]; at?: number; after: string[] }[] = [
+    { title: "appended after named pages", before: ["Graze", "Flee"], after: ["Graze", "Flee", "Page 3"] },
+    {
+      title: "inserted where its number is taken",
+      before: ["Page 1", "Page 2", "Page 3"],
+      at: 1,
+      after: ["Page 1", "Page 4", "Page 2", "Page 3"],
+    },
+    {
+      title: "appended where its number is taken",
+      before: ["Page 1", "Page 3"],
+      after: ["Page 1", "Page 3", "Page 4"],
+    },
+    { title: "taken in another letter case", before: ["Graze", "pAGE 3"], after: ["Graze", "pAGE 3", "Page 4"] },
+    {
+      title: "inserted where its number is free",
+      before: ["Graze", "Flee"],
+      at: 0,
+      after: ["Page 1", "Graze", "Flee"],
+    },
+  ];
+  for (const { title, before: names, at, after } of added) {
+    test(`${title}, and back under the same name on redo`, () => {
+      const brain = brainOfPages(names);
+      const history = new BrainCommandHistory();
+
+      history.executeCommand(new AddPageCommand(brain, at));
+      assert.deepEqual(pageNames(brain), after);
+      history.undo();
+      assert.deepEqual(pageNames(brain), names);
+      history.redo();
+      assert.deepEqual(pageNames(brain), after);
+    });
+  }
+
+  test("a new brain opens with Page 1", () => {
+    assert.deepEqual(pageNames(BrainDef.emptyBrainDef(services)), ["Page 1"]);
+  });
+
+  test("the page that replaces the last one is Page 1", () => {
+    const brain = brainOfPages(["Graze"]);
+    const history = new BrainCommandHistory();
+
+    history.executeCommand(new ReplaceLastPageCommand(brain, 0));
+    assert.deepEqual(pageNames(brain), ["Page 1"]);
+    history.undo();
+    assert.deepEqual(pageNames(brain), ["Graze"]);
+    history.redo();
+    assert.deepEqual(pageNames(brain), ["Page 1"]);
+  });
+
+  test("the name and its page tile stand when listeners hear of the page", () => {
+    const brain = brainOfPages(["Graze", "Flee"]);
+    const heard: (string | undefined)[][] = [];
+    brain.events().on("brain_changed", ({ what }) => {
+      if (what !== "page_added") return;
+      const page = brain.pages().get(2);
+      heard.push([page.name(), brain.catalog().get(mkPageTileId(page.pageId()))?.metadata?.label]);
+    });
+
+    brain.appendNewPage();
+    assert.deepEqual(heard[0], ["Page 3", "Page 3"]);
+  });
+
+  test("a page keeps its name when the pages before it go", () => {
+    const brain = brainOfPages(["Page 1", "Page 2"]);
+    brain.removePageAtIndex(0);
+    assert.deepEqual(pageNames(brain), ["Page 2"]);
+  });
+
+  test("an empty name leaves the page's name as it is", () => {
+    const brain = brainOfPages(["Graze"]);
+    firstPage(brain).setName("");
+    assert.deepEqual(pageNames(brain), ["Graze"]);
+  });
+});
+
 describe("page commands keep the page they act on across undo and redo", () => {
   /** Page ids of `brain`, in document order. */
   function pageIds(brain: BrainDef): string[] {
