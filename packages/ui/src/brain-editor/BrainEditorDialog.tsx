@@ -220,6 +220,11 @@ interface BrainEditorDialogCommonProps {
    */
   onEditedBrain?: ((editedBrain: EditedBrain | undefined) => void) | undefined;
   /**
+   * True for an editor that leaves the keyboard with what holds it in the page around
+   * its `area` as it opens. Where nothing does, and in a dialog, the editor takes it.
+   */
+  leavesKeyboard?: boolean | undefined;
+  /**
    * Asked as the editor has closed for the element that takes the keyboard. With
    * none, or nothing of the kind in the document, it goes to what held it as the
    * editor opened.
@@ -953,6 +958,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
           // as soon as its selection has a cell to rest on.
           onOpenAutoFocus={(e) => {
             e.preventDefault();
+            if (isInArea && props.leavesKeyboard === true && !keyboardIsUnheld()) return;
             if (e.currentTarget instanceof HTMLElement) e.currentTarget.focus();
           }}
           // The keyboard goes to the element the host names, or back to whatever held

@@ -668,6 +668,7 @@ Optional props, each on its own. Without them the editor stands as described abo
 | `zoom: KeptZoom` (`{ value, onChange }`) | any | Has the host keep the zoom: `value` is the one the editor opens at and shows, whichever brain it shows |
 | `panelShare: KeptPanelShare` (`{ value, onChange }`) | any | Has the host keep the share of the height a side panel below the rules has. Start it at `kOpeningPanelShare` |
 | `onEditedBrain: (editedBrain \| undefined) => void` | any | Hands out what `EditedBrainProvider` takes, for a panel of the host's outside the editor |
+| `leavesKeyboard: boolean` | any | In an `area`, leaves the keyboard as the editor opens with what holds it in the page |
 | `returnFocusTo: () => HTMLElement \| null \| undefined` | any | Asked once the editor has closed for the element that takes the keyboard |
 
 There is always exactly one close control, but for `neverCloses`: with a footer it is the

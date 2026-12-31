@@ -411,6 +411,7 @@ A host must be able to give, each on its own:
 - an editing state for each brain, which the host keeps, so that it outlives a close;
 - a place for the assistant's panel outside the editor, still bound to the brain that is open, and
   word when the person asks for a place in the rules;
+- that an editor in an area leaves the keyboard with what holds it as the editor opens;
 - where the keyboard goes as the editor closes;
 - that an editor in an area of the page never closes.
 
