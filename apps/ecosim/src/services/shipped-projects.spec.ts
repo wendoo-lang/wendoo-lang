@@ -166,7 +166,7 @@ describe("the shipped projects", () => {
       ]
     );
     for (const { title, description, picture } of exampleCardItems()) {
-      assert.ok(title && description);
+      assert.ok(title && description && picture);
       assert.equal(readFileSync(new URL(picture)).toString("latin1", 8, 12), "WEBP");
     }
   });

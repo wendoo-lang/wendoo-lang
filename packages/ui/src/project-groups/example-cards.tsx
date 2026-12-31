@@ -8,8 +8,10 @@ export interface ExampleCardItem {
   title: string;
   /** What the example shows, short enough for three lines of a card. */
   description: string;
-  /** URL of a picture of it, 4 wide to 3 high. */
-  picture: string;
+  /** URL of a picture of it, 4 wide to 3 high. Give this or a `drawing`. */
+  picture?: string;
+  /** A drawing of it, in place of a picture. Fills a frame 4 wide to 3 high, and is decoration alone. */
+  drawing?: React.ReactNode;
 }
 
 /** Props for {@link ExampleCards}. */
@@ -28,7 +30,7 @@ export function ExampleCards({ examples, labelledBy, describedBy, onSelect }: Ex
     <CardGrid aria-labelledby={labelledBy} aria-describedby={describedBy}>
       {examples.map((example) => (
         <CardFrame key={example.id} data-example={example.id}>
-          <CardPicture src={example.picture} />
+          <CardPicture src={example.picture} drawing={example.drawing} />
           <CardText title={example.title}>
             <span id={`${id}-${example.id}`}>{example.description}</span>
           </CardText>

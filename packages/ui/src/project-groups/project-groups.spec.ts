@@ -103,6 +103,20 @@ const examples = {
   onOpen: () => {},
 };
 
+test("a drawing stands in place of a picture, once in its card, out of the reach of every kind of use", () => {
+  const drawing = createElement("i", { id: "drawn" });
+  const { markup } = draw({
+    projects: [{ ...own[0]!, picture: "/own.jpg", drawing }],
+    examples: { ...examples, examples: [{ id: "drawn-example", title: "D", description: "Drawn", drawing }] },
+  });
+
+  for (const card of markup.split("data-project-examples")) {
+    assert.equal(card.split("<i ").length - 1, 1);
+    assert.match(card, /<div aria-hidden="true" inert=""[^>]*><i id="drawn"><\/i><\/div>/);
+    assert.doesNotMatch(card, /<img/);
+  }
+});
+
 /** The part of the markup that holds the examples, up to the copy source. */
 function examplesPart(markup: string): string {
   return markup.split("data-project-examples")[1]!.split("data-project-copy-source")[0]!;

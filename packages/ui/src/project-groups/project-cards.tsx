@@ -11,8 +11,10 @@ export interface ProjectCardItem {
   title: string;
   /** When the project was last used, in milliseconds since the Unix epoch. */
   lastUsedAt: number;
-  /** URL of a picture of it, 4 wide to 3 high. Absent, its card has a block of color in the picture's place. */
+  /** URL of a picture of it, 4 wide to 3 high. Without one, and without a `drawing`, its card has a block of color. */
   picture?: string;
+  /** A drawing of it, in place of a picture. Fills a frame 4 wide to 3 high, and is decoration alone. */
+  drawing?: React.ReactNode;
 }
 
 const CARD_GRADIENTS = [
@@ -92,7 +94,11 @@ function ProjectCard({ project, action, onSelect, deletion }: ProjectCardProps) 
       </span>
 
       <div aria-hidden="true">
-        <CardPicture src={project.picture} blankClassName={cn("bg-linear-to-br", cardGradient(project.id))} />
+        <CardPicture
+          src={project.picture}
+          drawing={project.drawing}
+          blankClassName={cn("bg-linear-to-br", cardGradient(project.id))}
+        />
         <CardText title={project.title}>{formatRelativeTime(project.lastUsedAt)}</CardText>
       </div>
 

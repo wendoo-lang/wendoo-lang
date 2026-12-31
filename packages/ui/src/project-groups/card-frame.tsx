@@ -16,20 +16,29 @@ const PICTURE_CLASSES =
   "block aspect-4/3 w-full rounded-2xl border-2 border-border object-cover transition group-hover:border-ring sm:group-hover:-translate-y-0.5";
 
 /**
- * The framed picture at the top of a card, as an image 4 wide to 3 high.
- * Without `src` a block of the same shape stands there, painted by
- * `blankClassName` and holding `children`. Decoration: screen readers pass it
- * over.
+ * The framed picture at the top of a card, 4 wide to 3 high: `drawing`, which
+ * fills the frame, or else the image at `src`. Without either a block of the
+ * same shape stands there, painted by `blankClassName` and holding `children`.
+ * Decoration: screen readers, the pointer and the keyboard pass a drawing over.
  */
 export function CardPicture({
   src,
+  drawing,
   blankClassName,
   children,
 }: {
   src: string | undefined;
+  drawing?: React.ReactNode;
   blankClassName?: string;
   children?: React.ReactNode;
 }) {
+  if (drawing !== undefined) {
+    return (
+      <div aria-hidden="true" inert className={cn(PICTURE_CLASSES, "overflow-hidden")}>
+        {drawing}
+      </div>
+    );
+  }
   return src === undefined ? (
     <div aria-hidden="true" className={cn(PICTURE_CLASSES, blankClassName)}>
       {children}
