@@ -1,6 +1,6 @@
 {
   "name": "@wendoo/identity",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Who is signed in to a Wendoo app: what an identity provider is, the current identity, and sign-in with Hugging Face",
   "license": "MIT",
   "type": "module",
