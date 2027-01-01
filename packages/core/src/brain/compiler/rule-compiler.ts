@@ -142,6 +142,12 @@ interface CompilationContext {
   ruleSide: RuleSide;
   /** Node id of the side's root expression, the one expression of the side code generation emits. */
   sideRootNodeId: number;
+  /**
+   * Whether the rule waits for an asynchronous host action at the root of the
+   * side. When false the action's handle stands as the call's result and nothing
+   * awaits it.
+   */
+  awaitsRootAction: boolean;
   /** Tiles of the rule side being compiled, indexed by expression span position. */
   sideTiles: ReadonlyList<IBrainTileDef>;
   /** Diagnostics collected during compilation */
@@ -828,7 +834,7 @@ export class ExprCompiler implements ExprVisitor<void> {
   // Actuators
   // ==========================================
 
-  /** Lowers an actuator call; its result is left on the stack, where the DO side ignores it. */
+  /** Lowers an actuator call; its result, or a handle nothing awaits, is left on the stack, where the DO side ignores it. */
   visitActuator(expr: ActuatorExpr): void {
     this.emitActionCall(expr);
   }
@@ -862,7 +868,8 @@ export class ExprCompiler implements ExprVisitor<void> {
 
     this.emitActionArguments(argSlots, argumentEvaluationOrder(expr), expr.parameters, expr.modifiers, gate, 0);
     const callSiteId = this.nextCallSiteId();
-    this.emitActionDispatch(action, argc, callSiteId, expr.nodeId);
+    const awaits = this.context.awaitsRootAction || !this.valueIsDiscarded(expr);
+    this.emitActionDispatch(action, argc, callSiteId, expr.nodeId, awaits);
     this.emitNothingGateTail(gate, argc, NIL_VALUE);
   }
 
@@ -1093,8 +1100,17 @@ export class ExprCompiler implements ExprVisitor<void> {
    * slot (`ACTION_CALL` / `ACTION_CALL_ASYNC`). An unresolvable action records a
    * {@link LinkDiagCode.MissingActionBinding} diagnostic and falls back to the
    * slot path so the operand stack stays balanced for error recovery.
+   *
+   * An asynchronous action is awaited. With `awaitsHostAction` false a host
+   * action is not, and its handle stands in place of its value.
    */
-  private emitActionDispatch(action: ActionDescriptor, argc: number, callSiteId: number, nodeId: number): void {
+  private emitActionDispatch(
+    action: ActionDescriptor,
+    argc: number,
+    callSiteId: number,
+    nodeId: number,
+    awaitsHostAction: boolean = true
+  ): void {
     this.pinStructType(action.outputType);
     if (action.outputs !== undefined) {
       for (const output of action.outputs) {
@@ -1107,7 +1123,9 @@ export class ExprCompiler implements ExprVisitor<void> {
       const actionId = resolved.id ?? 0;
       if (action.isAsync) {
         this.emitter.hostActionCallAsync(actionId, argc, callSiteId);
-        this.emitter.await();
+        if (awaitsHostAction) {
+          this.emitter.await();
+        }
       } else {
         this.emitter.hostActionCall(actionId, argc, callSiteId);
       }

@@ -1,6 +1,7 @@
 import type { IBrainDef, IBrainPageDef, IBrainRuleDef, IBrainTileSet } from "./interfaces";
 
-function tileSetHasCapability(tileSet: IBrainTileSet, bit: number): boolean {
+/** Whether `tileSet`, one side of a rule, holds a tile whose `capabilities()` have `bit`. */
+export function tileSetHasCapability(tileSet: IBrainTileSet, bit: number): boolean {
   const tiles = tileSet.tiles();
   for (let i = 0; i < tiles.size(); i++) {
     if (tiles.get(i).capabilities().get(bit) !== 0) return true;

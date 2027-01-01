@@ -4,7 +4,7 @@ status: Accepted
 # Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
 # Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
 created: 2026-08-31
-updated: 2026-12-19
+updated: 2026-12-31
 ---
 
 # Spec: rule trigger modes (WHEN / OTHERWISE / THEN)
@@ -201,6 +201,28 @@ expression; a false answer takes the skip path.
 The waiting `then` is woken exactly once per subject firing, so a bare `then`
 runs its DO once per completion by construction -- no consumption state, no
 stamps, nothing to clear.
+
+### Rules that do not wait
+
+A rule waits for the asynchronous action of its DO before it is checked again, with one
+exception: a USER-ACTIVATED rule, one the user starts by a deliberate act such as a press or a
+gesture. (The term is that of browsers.) Its action goes on while the rule is checked again in the
+next think, so the user can start it again. The compiler makes the exception, by leaving out the
+`AWAIT` after the action, for a rule that meets both conditions:
+
+- It is user-activated: a tile of its **own** WHEN declares
+  `CoreCapabilityBits.UserActivation`, or it is a `then` directly after a user-activated rule,
+  and so on along a run of `then` rules. An `otherwise` takes nothing from the rule above
+  it. A tile in an enclosing rule's WHEN does not count: an input that stays true for many
+  thinks would otherwise run the children again in each of them.
+- No rule waits for it to finish. These wait: its child rules; a `then` directly after it or
+  after a rule that encloses it; and an `otherwise` directly after it, or after its outermost
+  encloser, at the top level, which stays quiet while the action goes on. An `otherwise` below
+  the top level does not count: it runs once per firing of its parent.
+
+Only a host action at the root of the DO is left running. An asynchronous call in an argument or
+in the WHEN is awaited, and so is a tile with a body of its own (`ACTION_CALL_ASYNC`). How a
+second start meets an action still going on is the action's to say.
 
 ### Firing
 

@@ -18,8 +18,9 @@ import { anyVariableInit, CoreFuncId, CoreHostActions } from "../../runtime";
 import { BYTECODE_VERSION, type FunctionBytecode, type Instr, Op } from "../../runtime/bytecode";
 import { NIL_VALUE, TRUE_VALUE, type Value } from "../../runtime/value";
 import type { IBrainDef, IBrainPageDef, IBrainRuleDef, IBrainTileDef, ITileCatalog } from "../interfaces";
-import { RuleSide, RuleTriggerMode } from "../interfaces";
+import { CoreCapabilityBits, RuleSide, RuleTriggerMode } from "../interfaces";
 import { childRulePath, rootRulePath } from "../rule-path";
+import { tileSetHasCapability } from "../tile-capabilities";
 import { ConstantPool } from "./constant-pool";
 import { type BrainBuildDiagnostic, type BrainBuildResult, type DiagParams, diagnosticSeverity } from "./diagnostics";
 import { BytecodeEmitter } from "./emitter";
@@ -64,6 +65,16 @@ function replaceAllSlashes(str: string): string {
 /** `params` carrying `rulePath`, the rule the diagnostic was reported in. */
 function withRulePath(params: DiagParams | undefined, rulePath: string): DiagParams {
   return params ? { ...params, rulePath } : { rulePath };
+}
+
+/**
+ * Whether `ruleDef` is user-activated: a tile of its own WHEN side declares
+ * {@link CoreCapabilityBits.UserActivation}, or it is a `then` directly after a
+ * user-activated rule, as `previousUserActivated` says.
+ */
+function isUserActivated(ruleDef: IBrainRuleDef, previousUserActivated: boolean): boolean {
+  if (tileSetHasCapability(ruleDef.when(), CoreCapabilityBits.UserActivation)) return true;
+  return previousUserActivated && ruleDef.trigger() === RuleTriggerMode.Then;
 }
 
 /**
@@ -296,9 +307,14 @@ export class BrainCompiler {
     const rules = pageDef.children();
     const pageMetadata = this.pages.get(pageIdx)!;
 
+    let userActivated = false;
     for (let ruleIdx = 0; ruleIdx < rules.size(); ruleIdx++) {
       const ruleDef = rules.get(ruleIdx);
-      this.compileRule(ruleDef, rootRulePath(pageIdx, ruleIdx), ruleIdx);
+      userActivated = isUserActivated(ruleDef, userActivated);
+      // An `otherwise` below a top-level rule stays quiet while that rule waits.
+      const nextTrigger = rules.at(ruleIdx + 1)?.trigger() ?? RuleTriggerMode.When;
+      const laterRuleWaits = nextTrigger !== RuleTriggerMode.When;
+      this.compileRule(ruleDef, rootRulePath(pageIdx, ruleIdx), ruleIdx, userActivated, laterRuleWaits);
     }
 
     // Collect all action callsites from all compiled rules in this page
@@ -352,8 +368,18 @@ export class BrainCompiler {
    * @param rulePath - The rule's `pageIndex/ruleIndex[/childIndex...]` path.
    * @param siblingIndex - The rule's zero-based position among the rules at its
    *   own nesting level.
+   * @param userActivated - Whether the rule is user-activated ({@link isUserActivated}).
+   * @param laterRuleWaits - Whether a later rule waits for this one to finish: a
+   *   `then` directly after it or after a rule that encloses it, or an
+   *   `otherwise` directly after it or its outermost encloser at the top level.
    */
-  private compileRule(ruleDef: IBrainRuleDef, rulePath: string, siblingIndex: number): void {
+  private compileRule(
+    ruleDef: IBrainRuleDef,
+    rulePath: string,
+    siblingIndex: number,
+    userActivated: boolean,
+    laterRuleWaits: boolean
+  ): void {
     const funcId = this.ruleIndex.get(rulePath);
     if (funcId === undefined) {
       throw new Error(`BrainCompiler: No function ID assigned for rule at ${rulePath}`);
@@ -370,15 +396,23 @@ export class BrainCompiler {
       }
     }
 
-    // Compile this rule's WHEN and DO
+    // Compile this rule's WHEN and DO. A user-activated rule that nothing
+    // waits for leaves its action running and is checked again in the next think.
+    const isWaitedFor = childFuncIds.size() > 0 || laterRuleWaits;
     const fn = this.functions.get(funcId)!;
-    const body = this.compileRuleBody(ruleDef, childFuncIds, rulePath, siblingIndex);
+    const body = this.compileRuleBody(ruleDef, childFuncIds, rulePath, siblingIndex, userActivated && !isWaitedFor);
     fn.code = body.code;
 
     // Recursively compile children
+    let childUserActivated = false;
     for (let childIdx = 0; childIdx < children.size(); childIdx++) {
       const childDef = children.get(childIdx);
-      this.compileRule(childDef, childRulePath(rulePath, childIdx), childIdx);
+      childUserActivated = isUserActivated(childDef, childUserActivated);
+      // An `otherwise` among children runs once per firing of their parent, so
+      // it gets no turn of its own while a rule above it is at work.
+      const thenFollows = children.at(childIdx + 1)?.trigger() === RuleTriggerMode.Then;
+      const childPath = childRulePath(rulePath, childIdx);
+      this.compileRule(childDef, childPath, childIdx, childUserActivated, laterRuleWaits || thenFollows);
     }
   }
 
@@ -416,12 +450,15 @@ export class BrainCompiler {
 
   /**
    * Compile a rule's WHEN/DO body and emit CALL instructions for children.
+   *
+   * @param leavesActionRunning - Whether the rule is done without waiting for the host action of its DO side.
    */
   private compileRuleBody(
     ruleDef: IBrainRuleDef,
     childFuncIds: List<number>,
     rulePath: string,
-    siblingIndex: number
+    siblingIndex: number,
+    leavesActionRunning: boolean
   ): RuleCompileResult {
     const whenTiles = ruleDef.when().tiles();
     const doTiles = ruleDef.do().tiles();
@@ -544,7 +581,7 @@ export class BrainCompiler {
     if (trigger === RuleTriggerMode.When) {
       if (!whenIsEmpty) {
         emitter.whenStart();
-        this.emitExprs(whenParseResult.exprs, emitter, typeEnv, true, rulePath, RuleSide.When, whenTiles);
+        this.emitExprs(whenParseResult.exprs, emitter, typeEnv, true, rulePath, RuleSide.When, whenTiles, true);
         if (presenceGated) {
           emitter.whenEndPresent(endLabel);
         } else {
@@ -563,7 +600,7 @@ export class BrainCompiler {
         const unarmedLabel = emitter.label();
         const gateLabel = emitter.label();
         emitter.jmpIfFalse(unarmedLabel);
-        this.emitExprs(whenParseResult.exprs, emitter, typeEnv, true, rulePath, RuleSide.When, whenTiles);
+        this.emitExprs(whenParseResult.exprs, emitter, typeEnv, true, rulePath, RuleSide.When, whenTiles, true);
         emitter.jmp(gateLabel);
         emitter.mark(unarmedLabel);
         emitter.pushConst(this.constantPool.addOther(NIL_VALUE));
@@ -582,7 +619,7 @@ export class BrainCompiler {
       emitter.hostCall(CoreFuncId.ContextSetWhenResult, 1, this.nextCallSiteIdCounter.value++);
       emitter.pop();
     }
-    this.emitExprs(doParseResult.exprs, emitter, typeEnv, false, rulePath, RuleSide.Do, doTiles);
+    this.emitExprs(doParseResult.exprs, emitter, typeEnv, false, rulePath, RuleSide.Do, doTiles, !leavesActionRunning);
     emitter.doEnd();
 
     // Spawn each child rule in its own fiber (only if WHEN was true, i.e., we're
@@ -673,6 +710,7 @@ export class BrainCompiler {
    * @param rulePath - Rule path of the enclosing rule, in `page/rule[/child]` form
    * @param ruleSide - Rule side being emitted
    * @param sideTiles - Tiles of the side being emitted, indexed by expression span position
+   * @param awaitsRootAction - Whether the rule waits for an asynchronous host action at the root of the side
    */
   private emitExprs(
     exprs: ReadonlyList<Expr>,
@@ -681,7 +719,8 @@ export class BrainCompiler {
     isWhenContext: boolean,
     rulePath: string,
     ruleSide: RuleSide,
-    sideTiles: ReadonlyList<IBrainTileDef>
+    sideTiles: ReadonlyList<IBrainTileDef>,
+    awaitsRootAction: boolean
   ): void {
     const context = {
       variableIndices: this.variableIndices,
@@ -701,6 +740,7 @@ export class BrainCompiler {
       rulePath,
       ruleSide,
       sideRootNodeId: exprs.get(0).nodeId,
+      awaitsRootAction,
       sideTiles,
       diags: List.empty<CompilationDiag>(),
     };

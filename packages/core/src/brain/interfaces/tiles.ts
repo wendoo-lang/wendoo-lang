@@ -372,6 +372,13 @@ export const CoreCapabilityBits = {
    * which has no rule above it.
    */
   RequiresPrecedingSiblingRule: 3,
+  /**
+   * Marks a sensor of a deliberate act of the user, such as a press or a gesture:
+   * what browsers call user activation. A rule with such a tile in its own WHEN side, or a `then` rule that
+   * follows one, which no other rule waits for, does not wait for the action of
+   * its DO side, so the user can start it again while the action goes on.
+   */
+  UserActivation: 4,
 } as const;
 
 /**
