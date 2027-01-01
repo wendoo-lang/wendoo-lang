@@ -21,3 +21,5 @@ export * from "./project-groups";
 // Package-level runtime settings
 export * from "./settings";
 export * from "./ui";
+// The Wendoo logo
+export * from "./wendoo-logo";

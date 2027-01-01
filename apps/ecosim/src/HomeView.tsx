@@ -1,13 +1,12 @@
 import { DEFAULT_PROJECT_COLLECTION_ID } from "@wendoo/app-host";
 import type { Assistant } from "@wendoo/assistant-panel";
-import { type ProjectCardItem, ProjectGroups } from "@wendoo/ui";
+import { type ProjectCardItem, ProjectGroups, WendooLogo } from "@wendoo/ui";
 import { Settings } from "lucide-react";
 import type { RefObject } from "react";
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AppControls, ToolbarButton } from "./components/AppControls";
 import { HomeBand } from "./components/home/HomeBand";
 import { SettingsDialog } from "./components/SettingsDialog";
-import { WendooLogotype } from "./components/WendooLogo";
 import { useEcosimEnvironment } from "./contexts/ecosim-environment";
 import type { ProjectActions } from "./hooks/use-project-actions";
 import { type ListedProject, useProjectList } from "./hooks/use-project-list";
@@ -60,7 +59,7 @@ export function HomeView({ assistant, projectActions, arrivalRef }: HomeViewProp
     <div className="h-dvh scroll-pt-16 overflow-y-auto max-[22.5rem]:scroll-pt-20 bg-background text-foreground [scrollbar-gutter:stable]">
       <header className="sticky top-0 z-20 border-b border-border bg-background">
         <div className="mx-auto flex w-full max-w-[77.5rem] items-center gap-3 px-4 py-2.5 sm:px-6">
-          <div className="flex shrink-0 flex-col gap-1 max-[22.5rem]:w-min sm:flex-row sm:items-center sm:gap-4">
+          <div className="flex shrink-0 flex-col gap-1.5 max-[22.5rem]:w-min sm:flex-row sm:items-center sm:gap-4">
             {/* The area to tap grows around the link, so that the header keeps its height. */}
             <a
               href="https://wendoo.com"
@@ -69,7 +68,7 @@ export function HomeView({ assistant, projectActions, arrivalRef }: HomeViewProp
               aria-label="wendoo.com (opens in a new tab)"
               className="relative self-start rounded-sm outline-none transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background pointer-coarse:min-h-0 pointer-coarse:before:absolute pointer-coarse:before:-inset-x-1 pointer-coarse:before:-top-2 pointer-coarse:before:-bottom-4 sm:self-auto"
             >
-              <WendooLogotype className="block h-5 w-auto sm:h-7" />
+              <WendooLogo variant="on-dark" className="block h-4.5 w-auto sm:h-6" />
             </a>
             <h1
               ref={(element) => {

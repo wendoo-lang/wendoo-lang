@@ -158,13 +158,13 @@
         {
           "id": "wendoo.sessions",
           "name": "Wendoo",
-          "icon": "./assets/wendoo-mark.svg",
+          "icon": "./assets/wendoo-eye.svg",
           "when": "wendoo.enabled && wendoo.webHost"
         },
         {
           "id": "wendoo.projectActions",
           "name": "Wendoo",
-          "icon": "./assets/wendoo-mark.svg",
+          "icon": "./assets/wendoo-eye.svg",
           "when": "wendoo.enabled && !wendoo.webHost"
         }
       ]

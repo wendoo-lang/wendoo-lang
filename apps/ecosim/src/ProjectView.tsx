@@ -25,6 +25,7 @@ import {
   type KeptZoom,
   keyboardIsInSidePanel,
   type SurfaceOverEditor,
+  WendooLogo,
 } from "@wendoo/ui";
 import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -48,7 +49,6 @@ import {
 import { useMovableAssistant } from "./components/MovableAssistant";
 import { ProjectHeader } from "./components/ProjectHeader";
 import { Sidebar } from "./components/Sidebar";
-import { WendooLogotype } from "./components/WendooLogo";
 import { useEcosimEnvironment } from "./contexts/ecosim-environment";
 import type { Playground, SceneBrainState } from "./game/scenes/Playground";
 import { useWindowRoom } from "./hooks/use-editor-place";
@@ -687,7 +687,10 @@ export function ProjectView({
             problemCount={problemCount}
           />
         )}
-        <WendooLogotype className="pointer-events-none absolute bottom-3 left-3 z-30 h-7 w-auto text-foreground/30" />
+        <WendooLogo
+          variant="one-color"
+          className="pointer-events-none absolute bottom-3 left-3 z-30 h-6 w-auto text-foreground/30"
+        />
       </main>
 
       {isWorldDimmed && (

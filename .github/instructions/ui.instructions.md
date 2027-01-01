@@ -49,6 +49,8 @@ src/
     project-cards.tsx       The card, with a picture, a drawing of the host's or a block of color in its shape, and the grid of cards, with creation and a deletion that asks first
     example-cards.tsx       The grid of an app's examples: picture or drawing, title and description, in the order given
     ProjectGroups.tsx       A home screen's groups: the person's own projects, the app's examples, and projects that open as copies
+  wendoo-logo/              The Wendoo logo
+    WendooLogo.tsx          The logo as inline SVG, in color on dark or in the text color; its geometry follows branding/logo
   brain-editor/             Brain editor components
     index.ts                Barrel
     types.ts                TileVisual, TileColorDef
