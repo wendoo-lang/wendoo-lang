@@ -1,6 +1,6 @@
 {
   "name": "@wendoo/assistant-harness",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Assistant harness: the agent loop, system prompt, conversation and turn events of the Wendoo assistant, and the transport contract a model provider implements",
   "license": "MIT",
   "type": "module",
