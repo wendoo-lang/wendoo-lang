@@ -10,7 +10,6 @@ import { afterEach, before, describe, test } from "node:test";
 import type { BrainServices } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import { BrainCommandHistory, BrainDef, type BrainPageDef } from "@wendoo/core/brain/model";
-import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Dialog } from "../ui/dialog";
 import { type BrainEditorConfig, BrainEditorProvider } from "./BrainEditorContext";

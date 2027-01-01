@@ -1107,10 +1107,13 @@ a key, an address, a model of the person's own, what anyone wrote, or who the pe
 ## In the micro:bit app
 
 The panel stands under the board of the micro:bit shown, beside the brain editor, whose brain it
-works on. In a narrow window that column stands above the editor. The view of all micro:bits has no
-assistant, and going there stops a running turn.
+works on. The view of all micro:bits has no assistant, and going there stops a running turn.
 
-The panel has three sizes:
+In an upright window it stands beside the board, over the editor, in two sizes, folded and open. On a
+phone it is a view of its own, always open. The app's own spec has the layouts
+(`docs/specs/microbit-project-screen.md` in wendoo-mcu).
+
+Beside the editor the panel has three sizes:
 
 | Size | What stands in the column |
 | --- | --- |

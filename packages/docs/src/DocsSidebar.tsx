@@ -271,7 +271,7 @@ function TabBar({ activeTab, setTab, itemClassName = "py-2 text-xs" }: TabBarPro
 
   return (
     <div
-      className="flex border-b border-border shrink-0"
+      className="flex flex-wrap border-b border-border shrink-0"
       role="tablist"
       aria-label="Documentation sections"
       onKeyDown={handleKeyDown}
@@ -287,7 +287,7 @@ function TabBar({ activeTab, setTab, itemClassName = "py-2 text-xs" }: TabBarPro
             aria-selected={isActive}
             tabIndex={isActive ? 0 : -1}
             onClick={() => setTab(tab.id)}
-            className={`flex-1 font-medium transition-colors border-b-2 ${itemClassName} ${
+            className={`flex-1 px-1.5 font-medium transition-colors border-b-2 ${itemClassName} ${
               isActive
                 ? "text-foreground border-foreground"
                 : "text-muted-foreground border-transparent hover:text-foreground hover:border-border"
