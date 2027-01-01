@@ -38,7 +38,7 @@ Examples:
 ```
 WHEN gesture tilt-left toggle             // each tilt-left toggles a held on/off bit
 WHEN logo pressed latch                   // a press goes true and the latch holds it
-WHEN gesture shake once                   // fire once per shake (a single-tick pulse)
+WHEN gesture face-down once               // fire once each time it is laid down (a single-tick pulse)
 WHEN see carnivore invert                 // fires while NOT seeing a carnivore
 WHEN distance smoothed 500ms < 20         // the comparison reads the smoothed value
 WHEN distance < 20 sustained 1s           // the whole condition, held for a second
@@ -399,8 +399,8 @@ that is not a number gives false on that sample:
   seconds, so a number with no unit is seconds, and defaults to 1 second. Per-call-site
   state (the last-true timestamp). The state resets when the page activates.
   ```
-  WHEN gesture shake linger 3s DO walk   // walks while shaken and for 3s after the shake stops
-  WHEN gesture shake linger DO walk      // the same, for 1s after
+  WHEN gesture shake linger 3s DO walk   // walks for 3s after a shake
+  WHEN gesture shake linger DO walk      // the same, for 1s
   ```
 - **`cooldown [<duration>]`** - after passing a firing, **suppress for the duration** (a
   rate limit). A firing is a sample on which the input is true. A firing that passes
