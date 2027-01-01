@@ -4,6 +4,15 @@
   "description": "Command-line tools for Wendoo projects",
   "license": "MIT",
   "author": "wendoo-lang",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/wendoo-lang/wendoo-lang.git",
+    "directory": "packages/cli"
+  },
+  "bugs": {
+    "url": "https://github.com/wendoo-lang/wendoo-lang/issues"
+  },
+  "homepage": "https://github.com/wendoo-lang/wendoo-lang/tree/main/packages/cli#readme",
   "type": "module",
   "files": [
     "dist",

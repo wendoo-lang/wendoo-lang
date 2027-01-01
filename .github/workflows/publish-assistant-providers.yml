@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  id-token: write
 
 env:
   # Installs in this workflow skip Playwright's browser download; no step
@@ -31,12 +32,14 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
 
-      - name: "Rewrite public local file: deps to version ranges"
+      - name: Install packages
         working-directory: .
-        run: node scripts/rewrite-local-deps.js packages/assistant-providers
-
-      - name: Install dependencies
-        run: npm ci
+        run: |
+          set -euo pipefail
+          order="$(node scripts/build-packages.js --order packages/assistant-providers)"
+          for dir in $order; do
+            (cd "$dir" && npm ci)
+          done
 
       - name: Lint & format check
         run: npm run check:only
@@ -47,10 +50,6 @@ jobs:
       - name: Run tests
         run: npm test
 
-      - name: "Strip private local file: deps before publish"
-        working-directory: .
-        run: node scripts/strip-private-local-deps.js packages/assistant-providers
-
       - name: Verify package version matches tag
         run: |
           PACKAGE_VERSION="assistant-providers-v$(node -p "require('./package.json').version")"
@@ -59,10 +58,16 @@ jobs:
             exit 1
           fi
 
+      - name: "Rewrite public local file: deps to version ranges"
+        working-directory: .
+        run: node scripts/rewrite-local-deps.js packages/assistant-providers
+
+      - name: "Strip private local file: deps before publish"
+        working-directory: .
+        run: node scripts/strip-private-local-deps.js packages/assistant-providers
+
       - name: Publish to npm
         run: npm publish
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Create GitHub Release
         run: |

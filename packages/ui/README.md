@@ -1,5 +1,3 @@
-[![Publish @wendoo/ui](https://github.com/wendoo-lang/wendoo-lang/actions/workflows/publish-ui.yml/badge.svg)](https://github.com/wendoo-lang/wendoo-lang/actions/workflows/publish-ui.yml)
-
 # @wendoo/ui
 
 Shared React UI components for **Wendoo** web applications. This package provides shadcn/ui primitives and the full brain editor component tree, designed to be consumed by any webapp in the monorepo.

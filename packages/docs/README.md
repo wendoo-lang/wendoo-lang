@@ -1,5 +1,3 @@
-[![Publish @wendoo/docs](https://github.com/wendoo-lang/wendoo-lang/actions/workflows/publish-docs.yml/badge.svg)](https://github.com/wendoo-lang/wendoo-lang/actions/workflows/publish-docs.yml)
-
 # @wendoo/docs
 
 Shared documentation sidebar and rendering components for **Wendoo** web applications. This package provides a complete docs system -- sidebar, markdown rendering, brain-rule visualizations, and a standalone docs page -- designed to be consumed by any webapp in the monorepo.

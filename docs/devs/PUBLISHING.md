@@ -13,15 +13,12 @@ bridge-protocol   (no local deps)
 core              (no local deps)
 identity          (no local deps)
 service-api       -> core
-ui                -> core
 app-host          -> core, service-api
-docs              -> core, ui
 ts-compiler       -> core, service-api
 bridge-client     -> bridge-protocol, core, service-api
 assistant-bridge  -> app-host, core
 assistant-harness -> assistant-bridge, core
-assistant-providers -> assistant-harness, assistant-bridge (dev)
-assistant-panel   -> assistant-bridge, assistant-harness, assistant-providers, core, ui
+assistant-providers -> assistant-harness, identity, assistant-bridge (dev)
 bridge-app        -> app-host, bridge-client, bridge-protocol, core, ts-compiler
 wendoo            -> app-host, assistant-bridge, service-api
 ```
@@ -32,6 +29,9 @@ Private packages (not published to npm):
 join-codes        (no local deps)
 bridge-session    -> bridge-protocol, join-codes
 conformance       -> core
+ui                -> core
+docs              -> core, ui
+assistant-panel   -> assistant-bridge, assistant-harness, assistant-providers, core, ui, identity (dev)
 assistant-trials  -> assistant-bridge, assistant-harness, assistant-providers, core
 ```
 
@@ -50,9 +50,10 @@ below.
 
 ## How Publishing Works
 
-Each package has `release:patch`, `release:minor`, and `release:major` npm scripts that
-invoke `scripts/release.js`. The script automatically walks the `file:` dependency tree,
-releasing upstream packages first in topological order. For each package in the chain it:
+Each published package has `release:patch`, `release:minor`, and `release:major` npm
+scripts that invoke `scripts/release.js`. The script automatically walks the `file:`
+dependency tree, releasing upstream packages first in topological order. For each package
+in the chain it:
 
 1. Runs pre-release checks (build, lint) locally
 2. Bumps the version in `package.json`
@@ -67,8 +68,63 @@ If any workflow fails, the script aborts immediately -- no downstream packages a
 Private packages (`"private": true`) in the dependency chain are skipped.
 
 Pushing a tag triggers the corresponding GitHub Actions workflow
-(`.github/workflows/publish-*.yml` for npm packages, `deploy-*.yml` for private apps),
-which runs lint/build/tests and then publishes or deploys.
+(`.github/workflows/publish-*.yml` for npm packages, `deploy-vscode-bridge.yml` for
+`vscode-bridge`), which runs its checks and then publishes or deploys.
+
+An npm publish workflow:
+
+1. Installs the package and every local package it depends on with `npm ci`, dependencies
+   first
+2. Lints and builds the package, which builds its siblings from source first, and runs the
+   tests where the workflow has a test step
+3. Checks that the version in `package.json` matches the tag
+4. Replaces the local dependencies in `package.json` with version ranges
+5. Publishes to npm and creates a GitHub release
+
+## npm Authentication
+
+CI publishes with npm trusted publishing. A publish workflow has the `id-token: write`
+permission, and npm exchanges the run's OIDC token for a credential that is valid for that
+one publish. The repository holds no npm token. npm accepts the run only when the package
+names this repository and this workflow file as its trusted publisher.
+
+Set up a package once, from a terminal logged in to npm (`npm login`) with write access to
+the package. This needs npm 11.15 or later and two-factor authentication on the npm
+account.
+
+1. If the package is not on npm yet, publish a placeholder, because npm registers a
+   publisher only for a package that exists. From the repository root:
+
+   ```sh
+   node scripts/publish-placeholder.js packages/<name> --dry-run
+   node scripts/publish-placeholder.js packages/<name>
+   ```
+
+   The script publishes an empty version `0.0.0`. It refuses a private package and a name
+   that is already on npm.
+
+2. Register the workflow:
+
+   ```sh
+   npm trust github @wendoo/<name> --repo wendoo-lang/wendoo-lang \
+     --file publish-<name>.yml --allow-publish --yes
+   ```
+
+   For the `wendoo` package, the file is `publish-cli.yml`.
+
+3. Release the package within 2 days. A registration expires if its first successful
+   publish does not happen in that time.
+
+npm does not check a registration when it is saved, so a wrong repository or file name
+shows up only as a failed publish. The file name is case-sensitive.
+
+A package has one registration at a time. To replace a wrong or expired one, delete it and
+register again:
+
+```sh
+npm trust list @wendoo/<name>
+npm trust revoke @wendoo/<name> --id <id>
+```
 
 ## Local `file:` Dependencies
 
@@ -82,14 +138,17 @@ This ensures `npm install` on a fresh clone always creates the correct local sym
 regardless of whether a `package-lock.json` is present. See the note in
 `packages/package.json` for the install order.
 
-`file:` references are never committed to npm. Each publish workflow runs
-`scripts/rewrite-local-deps.js` on the CI runner, which rewrites every `file:`
-specifier naming a public sibling -- in `dependencies` and in `devDependencies` -- to a
-version range (e.g. `^0.1.10`) and re-resolves the lockfile against the registry. Later,
-after the build and tests, `scripts/strip-private-local-deps.js` removes the `file:`
-dependencies naming a private sibling, so the private package is available while the
-package is built and absent from what is published. Both run on the runner only; the
-source files in the repository are never modified.
+`file:` references never reach npm. A publish workflow builds and tests the package against
+its siblings' source at the tagged commit, through the `file:` links. Only then, just
+before `npm publish`, two scripts edit `package.json` on the runner:
+
+- `scripts/rewrite-local-deps.js` rewrites every `file:` specifier naming a public
+  sibling -- in `dependencies` and in `devDependencies` -- to a version range (e.g.
+  `^0.1.10`), and waits for the registry to resolve each range.
+- `scripts/strip-private-local-deps.js` removes the `file:` entries naming a private
+  sibling from `dependencies`.
+
+The source files in the repository are never modified.
 
 ## Running a Release
 
@@ -133,23 +192,29 @@ order, and exit without changing anything:
 npm run release:all:patch -- --dry-run
 ```
 
-### Bundled Apps
+### Apps
 
-Bundled apps are `"private": true` and deployed from their build output, not published to
-npm. Their tags trigger deploy workflows instead of publish workflows.
+Apps are `"private": true` and are not published to npm.
 
 #### ecosim
 
-`ecosim` uses `--skip-deps` so upstream packages are not published as a side effect:
+`ecosim` is released by the `release-ecosim.yml` workflow, which runs only when it is
+dispatched:
 
 ```sh
 cd apps/ecosim
-npm run release:patch
+npm run release                     # patch
+npm run release -- -f bump=minor    # or major
 ```
 
-This bumps `ecosim`'s version, commits, tags (`ecosim-v<version>`), and pushes. The tag
-triggers the `deploy-ecosim` GitHub Actions workflow which builds and deploys to
-S3/CloudFront.
+The command releases the current branch, which must be pushed to GitHub at the local HEAD
+commit, and watches the run. To release another ref, add `--ref <ref>`.
+
+The workflow builds ecosim and its local dependencies from source, runs the checks, bumps
+the version in `apps/ecosim/wendoo.json` and pushes that commit. It then publishes the
+target package to `wendoo-lang/trg-ecosim` as tag `v<version>` and deploys that version to
+S3/CloudFront through `deploy-ecosim.yml`. To release without deploying, add
+`-f deploy=false`.
 
 #### vscode-bridge
 
@@ -166,16 +231,19 @@ and deploys to EC2 via SSH.
 
 #### vscode-extension
 
-`vscode-extension` uses `--skip-deps` because esbuild bundles all local dependencies into
-`dist/extension.js` -- upstream packages do not need to be published to npm:
+`vscode-extension` is released by the `release-vscode-extension.yml` workflow, which runs
+only when it is dispatched:
 
 ```sh
 cd apps/vscode-extension
-npm run release:patch
+npm run release:patch   # or release:minor / release:major
 ```
 
-The tag triggers `deploy-vscode-extension`, which builds the extension and publishes it
-to the VS Code Marketplace via `vsce`.
+The command releases the default branch as it is on GitHub, and returns without waiting
+for the run. The workflow builds the extension and its local dependencies from source,
+runs the checks, bumps the version, and publishes to the VS Code Marketplace with the
+`VSCE_PAT` secret. It then pushes the version commit and the tag
+`wendoo-vscode-extension-v<version>`, and creates a GitHub release.
 
 ### Prerequisites
 
@@ -185,13 +253,34 @@ to the VS Code Marketplace via `vsce`.
 
 ### Failure Recovery
 
-If a CI workflow fails mid-chain, the script stops. The packages that already succeeded
-are published on npm with their new versions. Fix the issue and re-run.
+If a CI workflow fails mid-chain, the script stops. The packages before the failed one are
+on npm with their new versions. The failed package usually is not, but its version commit
+and tag are already pushed.
 
-`release-all.js` resumes correctly: the packages that already released match their new
-tags, so the next run leaves them out and picks up where it stopped. `release.js`
-releases the chain it is given and will bump an already-released package again; release
-the remaining packages individually to avoid a no-op bump.
+`release-all.js` treats a tagged package as released, so its next run can leave the failed
+package out. Get that package published first. What to do depends on the cause:
+
+- **The registry or authentication failed.** Fix the cause, then rerun the failed workflow
+  run with `gh run rerun <run-id> --failed`.
+- **The code or the workflow needs a fix.** A rerun uses the commit the tag names, so it
+  does not pick the fix up. Commit the fix, then release the package at a new version from
+  its directory:
+
+  ```sh
+  npm run release:patch -- --skip-deps
+  ```
+
+- **Only the GitHub release step failed.** The package is on npm, and a rerun would fail on
+  the version that exists. Create the release with
+  `gh release create <tag> --title <tag> --generate-notes`.
+
+Then run `release-all.js` again for the rest. Compare its `--dry-run` list with the
+packages that were still to be released. A package that was included only because of a
+dependency's bump is left out once that dependency is released; release it from its own
+directory with `--skip-deps`.
+
+Without `--skip-deps`, `release.js` releases the whole chain it is given and bumps
+already-released packages again.
 
 ## Versioning Policy
 

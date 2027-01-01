@@ -149,12 +149,12 @@ published; the rest are consumed from source.
 | [ui](packages/ui/) | | Brain editor and shared React components |
 | [docs](packages/docs/) | | Documentation sidebar, standalone page and Markdown renderer |
 | [app-host](packages/app-host/) | npm | Project management and storage, with an IndexedDB store |
-| [identity](packages/identity/) | | Identity provider contract and Hugging Face sign-in |
+| [identity](packages/identity/) | npm | Identity provider contract and Hugging Face sign-in |
 | **Assistant** | | |
 | [assistant-panel](packages/assistant-panel/) | | React conversation panel and provider setup |
-| [assistant-harness](packages/assistant-harness/) | | Agent loop, system prompt, turn events and transport contract |
+| [assistant-harness](packages/assistant-harness/) | npm | Agent loop, system prompt, turn events and transport contract |
 | [assistant-bridge](packages/assistant-bridge/) | npm | Tool contract, catalog digest and target adapter interface |
-| [assistant-providers](packages/assistant-providers/) | | Model provider contract and implementations, one entry point each |
+| [assistant-providers](packages/assistant-providers/) | npm | Model provider contract and implementations, one entry point each |
 | [assistant-trials](packages/assistant-trials/) | | Evaluation runner for an app's assistant requests, with a spending limit |
 | **VS Code bridge** | | |
 | [bridge-app](packages/bridge-app/) | npm | Environment host and app-side bridge client |
@@ -165,7 +165,7 @@ published; the rest are consumed from source.
 | **Tools and services** | | |
 | [wendoo](packages/cli/) | npm | CLI for publishing and versioning projects |
 | [service-api](packages/service-api/) | npm | Request and response schemas and serialization formats for backend services |
-| [api-contract](packages/api-contract/) | | Contract of the Wendoo API service: sessions, connection tickets and handoff |
+| [api-contract](packages/api-contract/) | npm | Contract of the Wendoo API service: sessions, connection tickets and handoff |
 
 ## Development
 
