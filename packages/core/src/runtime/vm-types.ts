@@ -308,6 +308,14 @@ export interface Fiber {
    */
   ruleFuncId?: number;
   /**
+   * On a fiber running the body of an asynchronous bytecode action, whether its
+   * next slice is new: the rule was new at the dispatch and the body has not run
+   * yet. Set at spawn, false from the first slice on, and absent on every other
+   * fiber. A fiber gets one slice per think, so the first slice is the whole
+   * first think of the body.
+   */
+  actionBodyNew?: boolean;
+  /**
    * Program counter of the async dispatch this fiber last parked on for want of
    * a free async handle, paired with {@link handleBackpressureRounds}. Absent
    * until the fiber first backpressures.

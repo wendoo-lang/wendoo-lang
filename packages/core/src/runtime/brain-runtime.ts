@@ -15,6 +15,7 @@ import {
   createProgramServices,
   createRuleCompletionServices,
   createRuleFiringServices,
+  createRuleNewnessServices,
   createRuleVariableServices,
   type RuleFiringStates,
   type RuleVariableStores,
@@ -241,6 +242,7 @@ export class BrainRuntime implements IBrainRuntime {
         brainVars: runtimeServices.brainVars,
         ruleVars: createRuleVariableServices(program, ruleVariableStores),
         ruleFiring: createRuleFiringServices(ruleFiringStates),
+        ruleNewness: createRuleNewnessServices(program.ruleAncestors),
         ruleCompletion: createRuleCompletionServices(ruleWatcherSlots, abandonedRuleFirings, (ruleFuncId: number) =>
           this.scheduler.hasLiveRuleSubtree(ruleFuncId)
         ),
@@ -882,7 +884,8 @@ export class BrainRuntime implements IBrainRuntime {
    * Cancel all active fibers for the current page: every root-rule fiber, then
    * every child-rule fiber spawned beneath them, then every fiber running the
    * body of an asynchronous bytecode action those rules dispatched, whose
-   * pending handle is cancelled with it.
+   * pending handle is cancelled with it. The newness of the rules is forgotten
+   * with them, so the page starts afresh when it is next entered or restarted.
    */
   private cancelActiveFibers(): void {
     for (let i = 0; i < this.activeRuleFiberIds.size(); i++) {
@@ -893,6 +896,7 @@ export class BrainRuntime implements IBrainRuntime {
     }
     this.scheduler.cancelChildRuleFibers();
     this.scheduler.cancelActionBodyFibers();
+    this.executionContext.services.brain.ruleNewness.reset();
   }
 
   /**

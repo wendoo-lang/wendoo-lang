@@ -185,6 +185,15 @@ export interface ExecutionContext {
   currentRuleFuncId?: number;
 
   /**
+   * In the body of an asynchronous bytecode action, whether the body is new:
+   * its rule was new in the think that dispatched it, and the body is in its
+   * first fiber slice. `undefined` in every other fiber. The VM binds it from
+   * the running fiber at the start of each fiber slice. Ask through
+   * {@link isCurrentRuleNew}.
+   */
+  currentActionBodyNew?: boolean;
+
+  /**
    * The time `think()` was given for the current think: the host's own clock,
    * in milliseconds. Stamped at the start of each think; `startup()` sets it
    * to 0.
@@ -278,6 +287,23 @@ export function getWhenResult(ctx: ExecutionContext): Value {
  */
 export function setWhenResult(ctx: ExecutionContext, value: Value): void {
   ctx.services.brain.ruleVars.setByName(ctx.currentRuleFuncId, "__whenResult", value);
+}
+
+/**
+ * Whether the rule currently being executed is new in this think: its WHEN
+ * passed and did not pass when last checked, or a rule that encloses it is new.
+ * A `then` rule is as new as the rule it follows. The body of an asynchronous
+ * bytecode action, which starts in a later think than its dispatch, is as new as
+ * its rule was at the dispatch. False outside any rule, and false again from the
+ * next think on, so in code that awaited across thinks.
+ *
+ * @param ctx - The execution context
+ */
+export function isCurrentRuleNew(ctx: ExecutionContext): boolean {
+  if (ctx.currentRuleFuncId !== undefined && ctx.currentActionBodyNew !== undefined) {
+    return ctx.currentActionBodyNew;
+  }
+  return ctx.services.brain.ruleNewness.isNew(ctx.currentRuleFuncId, ctx.currentTick);
 }
 
 // ============================================================================

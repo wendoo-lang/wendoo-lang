@@ -1,9 +1,15 @@
 import { Dict } from "../platform/dict";
 import type { ReadonlyList } from "../platform/list";
-import type { UniqueSet } from "../platform/uniqueset";
+import { UniqueSet } from "../platform/uniqueset";
 import type { PageMetadata } from "./host-bindings";
 import type { Program } from "./program";
-import type { IProgramServices, IRuleCompletionServices, IRuleFiringServices, IRuleVariableServices } from "./services";
+import type {
+  IProgramServices,
+  IRuleCompletionServices,
+  IRuleFiringServices,
+  IRuleNewnessServices,
+  IRuleVariableServices,
+} from "./services";
 import { type HandleId, NIL_VALUE, type Value } from "./value";
 
 /**
@@ -51,6 +57,55 @@ export function createRuleFiringServices(states: RuleFiringStates): IRuleFiringS
     set(ruleFuncId: number | undefined, state: RuleFiringState): void {
       if (ruleFuncId === undefined) return;
       states.set(ruleFuncId, state);
+    },
+  };
+}
+
+/**
+ * Build the {@link IRuleNewnessServices} accessor, which holds its own state:
+ * no rule has been checked yet.
+ *
+ * @param ancestors - The loaded program's `ruleAncestors`: child rule funcId to
+ *   parent rule funcId. Absent when no rule encloses another.
+ */
+export function createRuleNewnessServices(ancestors?: Dict<number, number>): IRuleNewnessServices {
+  /** The rules whose last completed check passed. */
+  const passing = new UniqueSet<number>();
+  /** The think in which each rule last became new. */
+  const newAtTick = new Dict<number, number>();
+
+  function becameNew(ruleFuncId: number | undefined, tick: number): boolean {
+    let cur = ruleFuncId;
+    while (cur !== undefined) {
+      if (newAtTick.get(cur) === tick) return true;
+      cur = ancestors !== undefined ? ancestors.get(cur) : undefined;
+    }
+    return false;
+  }
+
+  return {
+    recordCheck(ruleFuncId: number | undefined, passed: boolean, tick: number): void {
+      if (ruleFuncId === undefined) return;
+      if (!passed) {
+        passing.delete(ruleFuncId);
+      } else if (!passing.has(ruleFuncId)) {
+        passing.add(ruleFuncId);
+        newAtTick.set(ruleFuncId, tick);
+      }
+    },
+    followSubject(ruleFuncId: number, subjectFuncId: number, tick: number): void {
+      // Held as passing, so the check that follows does not make the rule new.
+      passing.add(ruleFuncId);
+      if (becameNew(subjectFuncId, tick)) {
+        newAtTick.set(ruleFuncId, tick);
+      }
+    },
+    isNew(ruleFuncId: number | undefined, tick: number): boolean {
+      return becameNew(ruleFuncId, tick);
+    },
+    reset(): void {
+      passing.clear();
+      newAtTick.clear();
     },
   };
 }

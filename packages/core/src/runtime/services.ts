@@ -1,5 +1,6 @@
 import type { IBrainTileDefBuilder, ITileCatalog } from "../brain/interfaces/catalog";
 import type { Localizer } from "../localization/localizer";
+import type { ExecutionContext } from "./context";
 import type { IConversionRegistry } from "./conversion-defs";
 import type { IFunctionRegistry } from "./function-defs";
 import type { IBrainActionRegistry } from "./host-bindings";
@@ -81,6 +82,43 @@ export interface IRuleFiringServices {
    * is not inside a rule) is a no-op.
    */
   set(ruleFuncId: number | undefined, state: RuleFiringState): void;
+}
+
+/**
+ * Which rules are new: a rule is new in the one think in which its WHEN passes
+ * after it did not pass when last checked, and in a think in which the rule
+ * above it in the rule tree is new. The first check after the page is entered
+ * or restarted counts as following one that did not pass. A host function asks
+ * through `isCurrentRuleNew`, which also answers for the body of an asynchronous
+ * action. Newness is runtime-internal: never a VM value, never serialized, never traced.
+ *
+ * Every `tick` is the {@link ExecutionContext.currentTick} of the think the call
+ * is made in.
+ */
+export interface IRuleNewnessServices {
+  /**
+   * Record that a WHEN check of `ruleFuncId` completed in think `tick`, and
+   * whether it passed. Do not call it for an `otherwise` rule whose expression
+   * was not evaluated because a rule above it in its ladder fired. A
+   * `ruleFuncId` of `undefined` is a no-op.
+   */
+  recordCheck(ruleFuncId: number | undefined, passed: boolean, tick: number): void;
+
+  /**
+   * Make a `then` rule exactly as new in think `tick` as `subjectFuncId`, the
+   * rule it follows. Call it each time the `then` rule starts to evaluate; the
+   * check that follows makes the rule no newer.
+   */
+  followSubject(ruleFuncId: number, subjectFuncId: number, tick: number): void;
+
+  /**
+   * True when `ruleFuncId`, or a rule that encloses it, is new in think `tick`.
+   * False for `undefined`: code outside every rule is never new.
+   */
+  isNew(ruleFuncId: number | undefined, tick: number): boolean;
+
+  /** Forget every rule's checks, so that the next one of each rule counts as its first. */
+  reset(): void;
 }
 
 /**
@@ -316,6 +354,9 @@ export interface BrainInstanceServices {
 
   /** Per-rule WHEN-evaluation outcome records by rule funcId. */
   ruleFiring: IRuleFiringServices;
+
+  /** Which rules are new in the current think, by rule funcId. */
+  ruleNewness: IRuleNewnessServices;
 
   /** Per-rule cluster liveness and pending trigger-handle slots by rule funcId. */
   ruleCompletion: IRuleCompletionServices;

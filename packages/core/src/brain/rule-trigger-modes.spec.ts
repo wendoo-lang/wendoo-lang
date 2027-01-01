@@ -1,5 +1,6 @@
 /**
- * End-to-end behavior of the `otherwise` and `then` trigger modes.
+ * End-to-end behavior of the `otherwise` and `then` trigger modes, and of which
+ * rules are new in a think, which depends on the mode.
  *
  * Each test builds a real BrainDef through the tile API, gives its rules trigger
  * modes, links it, and runs it on a `BrainRuntime` with VM event hooks attached.
@@ -35,11 +36,13 @@ import {
   BrainRuntime,
   CoreOpId,
   CoreTypeIds,
+  createRuleNewnessServices,
   ErrorCode,
   type ExecutionContext,
   FALSE_VALUE,
   type FiberFaultEvent,
   type HostActionBinding,
+  isCurrentRuleNew,
   mkCallDef,
   type PageMetadata,
   type Program,
@@ -84,12 +87,15 @@ function registerHost(def: HostSensorDefinition | HostActuatorDefinition): void 
 interface Marker {
   tile: BrainTileActuatorDef;
   ticks: number[];
+  /** The entries of {@link ticks} in which the rule that ran it was new. */
+  newTicks: number[];
 }
 
 /** Registers a marker actuator that records the tick it ran on. */
 function makeMarker(): Marker {
   hostIdCounter += 1;
   const ticks: number[] = [];
+  const newTicks: number[] = [];
   const def = createHostActuator({
     key: `trigger-mode-marker-${hostIdCounter}`,
     actionId: 8100 + hostIdCounter,
@@ -98,12 +104,13 @@ function makeMarker(): Marker {
     fn: {
       exec: (ctx: ExecutionContext) => {
         ticks.push(ctx.currentTick);
+        if (isCurrentRuleNew(ctx)) newTicks.push(ctx.currentTick);
         return VOID_VALUE;
       },
     },
   });
   registerHost(def);
-  return { tile: def.tile as BrainTileActuatorDef, ticks };
+  return { tile: def.tile as BrainTileActuatorDef, ticks, newTicks };
 }
 
 /** An actuator tile plus the WHEN results its rule carried on each run. */
@@ -848,5 +855,182 @@ describe("otherwise mode -- composed expressions", () => {
 
     const gates = gatesOf(run, run.roots[1]);
     assert.equal(gates.length, 2, "the unarmed rule still reaches its gate every think");
+  });
+});
+
+describe("rule newness", () => {
+  test("a rule is new when it passes its first check and each time it passes after failing one", () => {
+    const { brainDef, page } = newBrain();
+    const first = makeProbe(true);
+    const second = makeProbe(false);
+    const firstMarker = makeMarker();
+    const secondMarker = makeMarker();
+    fillRule(page.children().get(0)! as BrainRuleDef, [first.tile], [firstMarker.tile]);
+    addRootRule(page, RuleTriggerMode.When, [second.tile], [secondMarker.tile]);
+
+    const run = startBrain(brainDef);
+    run.think();
+    second.set(true);
+    run.think();
+    run.think();
+    first.set(false);
+    run.think();
+    first.set(true);
+    run.think();
+    run.think();
+
+    assert.deepEqual(firstMarker.ticks, [1, 2, 3, 5, 6]);
+    assert.deepEqual(firstMarker.newTicks, [1, 5]);
+    assert.deepEqual(secondMarker.ticks, [2, 3, 4, 5, 6]);
+    assert.deepEqual(secondMarker.newTicks, [2], "one rule's checks leave the other's alone");
+  });
+
+  test("a ladder rule that was not checked keeps what its last check said", () => {
+    const { brainDef, page } = newBrain();
+    const head = makeProbe(false);
+    const middle = makeProbe(true);
+    const headMarker = makeMarker();
+    const middleMarker = makeMarker();
+    const tailMarker = makeMarker();
+    fillRule(page.children().get(0)! as BrainRuleDef, [head.tile], [headMarker.tile]);
+    addRootRule(page, RuleTriggerMode.Otherwise, [middle.tile], [middleMarker.tile]);
+    addRootRule(page, RuleTriggerMode.Otherwise, [], [tailMarker.tile]);
+
+    const run = startBrain(brainDef);
+    run.think();
+    head.set(true);
+    run.think();
+    head.set(false);
+    run.think();
+    middle.set(false);
+    run.think();
+    middle.set(true);
+    run.think();
+    middle.set(false);
+    run.think();
+
+    assert.deepEqual(headMarker.newTicks, [2]);
+    assert.deepEqual(middleMarker.ticks, [1, 3, 5]);
+    // Think 2 skips the middle's expression, so think 3 is not new; think 4
+    // evaluates it and fails, so think 5 is.
+    assert.deepEqual(middleMarker.newTicks, [1, 5]);
+    assert.deepEqual(tailMarker.ticks, [4, 6]);
+    // An empty expression never fails a check: a turn that comes back is not new.
+    assert.deepEqual(tailMarker.newTicks, [4]);
+  });
+
+  test("a rule with an empty WHEN is new only through the rule above it in the tree", () => {
+    const { brainDef, page } = newBrain();
+    const root = makeMarker();
+    const parentProbe = makeProbe(false);
+    const ownProbe = makeProbe(false);
+    const child = makeMarker();
+    const grandchild = makeMarker();
+    const conditioned = makeMarker();
+    fillRule(page.children().get(0)! as BrainRuleDef, [], [root.tile]);
+    const parent = addRootRule(page, RuleTriggerMode.When, [parentProbe.tile], []);
+    const middle = addChildRule(parent, RuleTriggerMode.When, [], [child.tile]);
+    addChildRule(middle, RuleTriggerMode.When, [], [grandchild.tile]);
+    addChildRule(parent, RuleTriggerMode.When, [ownProbe.tile], [conditioned.tile]);
+
+    const run = startBrain(brainDef);
+    run.think();
+    parentProbe.set(true);
+    run.think();
+    run.think();
+    ownProbe.set(true);
+    run.think();
+    run.think();
+
+    assert.deepEqual(root.ticks, [1, 2, 3, 4, 5]);
+    assert.deepEqual(root.newTicks, []);
+    assert.deepEqual(child.ticks, [2, 3, 4, 5]);
+    assert.deepEqual(child.newTicks, [2]);
+    assert.deepEqual(grandchild.newTicks, [2]);
+    assert.deepEqual(conditioned.newTicks, [4], "a child's own WHEN makes it new under a parent that is not");
+  });
+
+  test("a then rule is as new as the rule it follows in the think that rule completes", () => {
+    const { brainDef, page } = newBrain();
+    const subject = makeProbe(true);
+    const filter = makeProbe(false);
+    const follower = makeMarker();
+    const filtered = makeMarker();
+    const afterAlways = makeMarker();
+    fillRule(page.children().get(0)! as BrainRuleDef, [subject.tile], []);
+    addRootRule(page, RuleTriggerMode.Then, [], [follower.tile]);
+    addRootRule(page, RuleTriggerMode.Then, [filter.tile], [filtered.tile]);
+    addRootRule(page, RuleTriggerMode.When, [], []);
+    addRootRule(page, RuleTriggerMode.Then, [], [afterAlways.tile]);
+
+    const run = startBrain(brainDef);
+    run.think();
+    filter.set(true);
+    run.think();
+    subject.set(false);
+    run.think();
+    subject.set(true);
+    run.think();
+    run.think();
+
+    assert.deepEqual(follower.ticks, [1, 2, 4, 5]);
+    assert.deepEqual(follower.newTicks, [1, 4]);
+    assert.deepEqual(filtered.ticks, [2, 4, 5]);
+    // Its own expression first holds in think 2, which does not make it new.
+    assert.deepEqual(filtered.newTicks, [4]);
+    assert.deepEqual(afterAlways.ticks, [1, 2, 3, 4, 5]);
+    assert.deepEqual(afterAlways.newTicks, []);
+  });
+
+  test("a then rule that waited into a later think is not new", () => {
+    const { brainDef, page } = newBrain();
+    const subject = makeProbe(true);
+    const park = makeParkingActuator();
+    const follower = makeMarker();
+    fillRule(page.children().get(0)! as BrainRuleDef, [subject.tile], [park.tile]);
+    addRootRule(page, RuleTriggerMode.Then, [], [follower.tile]);
+
+    const run = startBrain(brainDef);
+    run.think();
+    subject.set(false);
+    park.finish();
+    run.think();
+    run.think();
+
+    assert.equal(follower.ticks.length, 1);
+    assert.deepEqual(follower.newTicks, []);
+  });
+
+  test("code outside every rule is never new", () => {
+    const newness = createRuleNewnessServices();
+    newness.recordCheck(undefined, true, 1);
+    assert.equal(newness.isNew(undefined, 1), false);
+  });
+
+  test("entering a page again and restarting it count every rule's next check as its first", () => {
+    const brainDef = BrainDef.emptyBrainDef(services);
+    const page = brainDef.pages().get(0)! as BrainPageDef;
+    assert.ok(brainDef.appendNewPage().success, "the fixture needs a second page to switch to");
+    const first = makeMarker();
+    const second = makeMarker();
+    fillRule(page.children().get(0)! as BrainRuleDef, [boolLiteral(true)], [first.tile]);
+    addRootRule(page, RuleTriggerMode.When, [boolLiteral(true)], [second.tile]);
+
+    const run = startBrain(brainDef);
+    run.think();
+    run.think();
+    // Asking for the page the brain is on restarts it.
+    run.goToPage(0);
+    run.think();
+    run.think();
+    run.goToPage(1);
+    run.think();
+    run.goToPage(0);
+    run.think();
+    run.think();
+
+    assert.deepEqual(first.ticks, [1, 2, 3, 4, 6, 7]);
+    assert.deepEqual(first.newTicks, [1, 3, 6]);
+    assert.deepEqual(second.newTicks, [1, 3, 6]);
   });
 });

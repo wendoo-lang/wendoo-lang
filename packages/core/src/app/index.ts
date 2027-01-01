@@ -151,6 +151,7 @@ export {
   getCallSiteState,
   getRuleVariable,
   getWhenResult,
+  isCurrentRuleNew,
   setCallSiteState,
   setRuleVariable,
   setSensorOutput,

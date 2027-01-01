@@ -9,6 +9,7 @@ import { UniqueSet } from "../platform/uniqueset";
 import type { FunctionBytecode, Instr } from "./bytecode";
 import { callSiteCount, Op } from "./bytecode";
 import type { BytecodeExecutableAction, ExecutionContext, HostActionBinding } from "./context";
+import { isCurrentRuleNew } from "./context";
 import type { VmEvents } from "./events";
 import { HandleOutcome } from "./events";
 import type { Program, ProgramStructField } from "./program";
@@ -406,6 +407,10 @@ export class VM implements IVM {
 
     fiber.lastRunAt = Time.nowMs();
     this.syncExecutionContextFromTopFrame(fiber);
+    fiber.executionContext.currentActionBodyNew = fiber.actionBodyNew;
+    if (fiber.actionBodyNew) {
+      fiber.actionBodyNew = false;
+    }
 
     while (fiber.instrBudget > 0) {
       // If the fiber was cancelled mid-execution (e.g., by a HOST_CALL that
@@ -1467,9 +1472,10 @@ export class VM implements IVM {
   /**
    * Body shared by the four WHEN gates. Pops the WHEN result, captures it into
    * the rule's reserved `__whenResult` variable (every rule captures, whatever
-   * the gate decides), computes the fired outcome, writes the firing record, and
-   * advances the PC by one on a fire or by the signed `a` offset on a skip,
-   * which lands past the DO section and any nested boundaries.
+   * the gate decides), computes the fired outcome, writes the firing record,
+   * records the completed check for the rule's newness, and advances the PC by
+   * one on a fire or by the signed `a` offset on a skip, which lands past the DO
+   * section and any nested boundaries.
    *
    * @param presenceGated - Gate on the WHEN result being present (non-nil), so a
    *   present falsy value fires. Otherwise the gate is on truthiness.
@@ -1486,14 +1492,17 @@ export class VM implements IVM {
     const fired = presenceGated
       ? whenResult.t !== NativeType.Nil
       : isTruthy(whenResult, this.runtime.types, fiber.executionContext);
-    brain.ruleFiring.set(
-      ruleFuncId,
-      chained
-        ? this.chainedFiringState(brain, ruleFuncId, fired)
-        : fired
-          ? RuleFiringState.DID_FIRE
-          : RuleFiringState.DID_NOT_FIRE
-    );
+    const record = chained
+      ? this.chainedFiringState(brain, ruleFuncId, fired)
+      : fired
+        ? RuleFiringState.DID_FIRE
+        : RuleFiringState.DID_NOT_FIRE;
+    brain.ruleFiring.set(ruleFuncId, record);
+    // A rule that did not fire and carries its subject's record had its
+    // expression skipped: that is no completed check.
+    if (fired || record === RuleFiringState.DID_NOT_FIRE) {
+      brain.ruleNewness.recordCheck(ruleFuncId, fired, fiber.executionContext.currentTick);
+    }
     this.events?.onRuleWhenGate?.({ ruleFuncId, result: whenResult, fired });
 
     frame.pc += fired ? 1 : (ins.a ?? 0);
@@ -2202,7 +2211,8 @@ export class VM implements IVM {
   /**
    * Spawn the fiber that runs an asynchronous bytecode action's body. The body
    * runs on the dispatching fiber's execution context; its entry frame carries
-   * the dispatching rule and the call site of the dispatch.
+   * the dispatching rule and the call site of the dispatch, and the fiber
+   * whether that rule is new now.
    */
   private spawnBytecodeActionFiber(
     parentFiber: Fiber,
@@ -2218,6 +2228,7 @@ export class VM implements IVM {
 
     childFrame.ruleFuncId = ruleFuncId;
     childFiber.ruleFuncId = ruleFuncId;
+    childFiber.actionBodyNew = isCurrentRuleNew(executionContext);
     childFrame.actionBinding = {
       actionSlot,
       actionKey: action.descriptor.key,

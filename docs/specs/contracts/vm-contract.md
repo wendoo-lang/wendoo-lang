@@ -224,6 +224,10 @@ static-allocation, no-GC implementation.
   action body the running fiber runs, or `undefined`.
 - `currentRuleFuncId?: number` -- `undefined` means no active rule; `0` is
   a valid rule id.
+- `currentActionBodyNew?: boolean` -- in the body of an asynchronous bytecode
+  action, whether the body is new (see "Rule newness" under
+  [Section boundary markers](#section-boundary-markers)); `undefined` in every
+  other fiber.
 - `time`, `dt`, `currentTick` -- per-tick scalars stamped at the start of
   each think, before a pending page change is carried out.
 - `data?: unknown` -- opaque per-tick application payload. The
@@ -255,6 +259,11 @@ These id-keyed members live under `services.brain`:
   firing record written at the WHEN boundary opcodes (see
   [Section boundary markers](#section-boundary-markers)). An unwritten record
   reads `DidFire`; an `undefined` ruleFuncId write is a no-op.
+- `ruleNewness` -- `recordCheck(ruleFuncId, passed, tick)`,
+  `followSubject(ruleFuncId, subjectFuncId, tick)`, `isNew(ruleFuncId, tick)`,
+  `reset()`: which rules are new in a think (see "Rule newness" under
+  [Section boundary markers](#section-boundary-markers)). `tick` is
+  `currentTick`; an `undefined` ruleFuncId is never new.
 - `ruleCompletion` -- `hasLiveSubtree(ruleFuncId)`: true while any fiber in that
   rule's cluster is live (runnable or waiting), cluster membership being the
   static rule ancestry. `getWatcher(ruleFuncId)` / `setWatcher(ruleFuncId,
@@ -930,6 +939,10 @@ fiber; its pending trigger handle is settled by the cancelled subject
 cluster's settle walk, resolving `false` -- the ordinary skip -- so the
 handle never reports a distinct cancelled state and nothing leaks.
 
+Whatever it answers, the action first makes the calling rule exactly as
+new in the current think as its subject is; see "Rule newness" under
+[Section boundary markers](#section-boundary-markers).
+
 The trigger's binding declares `uncappedHandles`, so its handles are
 allocated outside the `maxHandles` accounting. A rule holds at most one
 watcher, so the live trigger-handle count is bounded by the program's rule
@@ -1024,6 +1037,30 @@ store is allocated with the brain instance and lives exactly as long as
 it; a brain re-initialization rebuilds it at that initial value. Records
 are runtime-internal: not serialized and not traced.
 
+**Rule newness.** A host function can ask whether the calling rule is
+new in the current think. A rule is new in the think in which a WHEN
+check of it passes after its last completed check did not, and in any
+think in which a rule that encloses it is new. Each gate records a
+completed check, passed or not, with one exception: an `otherwise` rule
+that did not fire while its subject's record is not `DidNotFire` had its
+expression skipped, and its last check stands. Cancelling the page's
+rules, as leaving and restarting the page do, forgets every check, so
+the first check after the page is entered counts as following one that
+did not pass. A `then` rule is as new as its subject was in the think its
+trigger ran in, and its own gate makes it no newer; one that waited into
+a later think is not new. A rule that emits no gate is new only through
+the rules that enclose it, and code outside every rule never is. The
+state is runtime-internal: not serialized and not traced.
+
+The body of an asynchronous bytecode action starts in a later think than
+the `ACTION_CALL_ASYNC` that dispatches it, so the dispatch takes the
+answer for the running code and the body's fiber carries it. In the
+body's first fiber slice, in every function it calls and for every
+asynchronous action it dispatches there, that answer stands for the
+rule's own; from the body's second slice on the answer is no. What the
+rule's own checks say meanwhile does not reach the body. The VM binds
+the answer at the start of each slice, as it does `currentRuleFuncId`.
+
 `WHEN_END` is the conditional gate. It pops the result of the
 WHEN expression block and writes it into the current rule's reserved
 `__whenResult` rule variable (every rule captures, before the gate
@@ -1031,8 +1068,9 @@ below), so a DO-side actuator that received no explicit argument can
 read it back. Then, if the result is truthy, execution continues into
 the DO block (PC advances by one); if falsy, PC advances by `endRel`,
 skipping the DO block and any nested boundaries. Either way it writes
-the rule's firing record with the gate outcome. The capture and the
-record write are side effects only; the stack effect is unchanged.
+the rule's firing record with the gate outcome and records the completed
+check. The capture and the record writes are side effects only; the stack
+effect is unchanged.
 
 `WHEN_END_PRESENT` is the presence-gated form of the WHEN boundary. It
 captures `__whenResult` identically to `WHEN_END` (every rule captures,

@@ -8,7 +8,12 @@ import { FunctionRegistry } from "./functions";
 import { OperatorOverloads, OperatorTable } from "./operators";
 import { createF64ProfileNumerics } from "./profile-numerics";
 import { Rng } from "./rng";
-import { createRuleCompletionServices, createRuleFiringServices, type RuleFiringState } from "./rule-services";
+import {
+  createRuleCompletionServices,
+  createRuleFiringServices,
+  createRuleNewnessServices,
+  type RuleFiringState,
+} from "./rule-services";
 import type {
   AppServices,
   IBrainPageServices,
@@ -17,6 +22,7 @@ import type {
   IProgramServices,
   IRuleCompletionServices,
   IRuleFiringServices,
+  IRuleNewnessServices,
   IRuleVariableServices,
   PlatformServices,
   RuntimeLangServices,
@@ -44,6 +50,8 @@ export interface __test__PlatformServicesOptions {
   ruleVars?: IRuleVariableServices;
   /** Override the per-rule WHEN-evaluation outcome records. */
   ruleFiring?: IRuleFiringServices;
+  /** Override the per-rule newness state. */
+  ruleNewness?: IRuleNewnessServices;
   /** Override the per-rule cluster liveness, watcher slots, and abandonment marks. */
   ruleCompletion?: IRuleCompletionServices;
   /** Override the brain-page lifecycle services. */
@@ -147,6 +155,7 @@ export function __test__createPlatformServices(options?: __test__PlatformService
       brainVars: options?.brainVars ?? __test__defaultBrainVars(),
       ruleVars: options?.ruleVars ?? __test__defaultRuleVars(),
       ruleFiring: options?.ruleFiring ?? createRuleFiringServices(new Dict<number, RuleFiringState>()),
+      ruleNewness: options?.ruleNewness ?? createRuleNewnessServices(),
       ruleCompletion:
         options?.ruleCompletion ??
         createRuleCompletionServices(new Dict<number, HandleId>(), new UniqueSet<number>(), () => false),

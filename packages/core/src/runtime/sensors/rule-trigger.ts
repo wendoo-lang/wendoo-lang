@@ -23,7 +23,8 @@ const descriptor: ActionDescriptor = {
 
 /**
  * Action body: answers whether the calling rule's subject -- the rule
- * immediately above it at its own nesting level -- has fired and completed.
+ * immediately above it at its own nesting level -- has fired and completed, and
+ * makes the calling rule as new in this think as its subject is.
  *
  * - The subject's cluster is in flight: the handle is left pending in the
  *   subject's watcher slot and the calling rule's own record is written
@@ -38,10 +39,12 @@ function fnRuleTrigger(ctx: ExecutionContext, _args: ReadonlyList<Value>, handle
   const brain = ctx.services.brain;
   const ruleFuncId = ctx.currentRuleFuncId;
   const subjectFuncId = ruleFuncId === undefined ? undefined : brain.program.getPrecedingSiblingRuleFuncId(ruleFuncId);
-  if (subjectFuncId === undefined) {
+  if (ruleFuncId === undefined || subjectFuncId === undefined) {
     handle.resolve(FALSE_VALUE);
     return;
   }
+
+  brain.ruleNewness.followSubject(ruleFuncId, subjectFuncId, ctx.currentTick);
 
   if (brain.ruleCompletion.hasLiveSubtree(subjectFuncId)) {
     brain.ruleFiring.set(ruleFuncId, RuleFiringState.DID_NOT_FIRE);
