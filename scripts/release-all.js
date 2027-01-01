@@ -6,24 +6,36 @@
 //
 // Run from any directory (cwd is not significant; paths are derived from the
 // script's own location). Discovers every publishable package in packages/,
-// resolves their full topological order from file: dependencies, derives which
-// of them the release includes, then releases each member in that order.
+// resolves their full topological order from file: dependencies, plans what the
+// release does with each of them, then carries the plan out in that order.
 //
-// A release includes a package when:
+// A package is bumped when:
 //
-//   - it has no release tag, having never been published;
-//   - its directory differs between its latest release tag and HEAD;
-//   - a dependency it declares is being released to a version the caret range
+//   - it has no release tag, having never been released;
+//   - its directory differs between its latest release tag and HEAD, in any file
+//     but its package-lock.json, which npm does not publish;
+//   - the release leaves a dependency it declares at a version the caret range
 //     published for it does not admit.
 //
-// The bump level applies to every member.
+// Any other package is at its latest release tag. When npm does not have the
+// tagged version, the publish workflow run of the tag decides:
+//
+//   - failed or cancelled: retried. The run is rerun, with no new version.
+//   - queued or running: waited for.
+//   - succeeded: held. npm is still processing the version.
+//
+// Everything else is held. The whole plan is made before anything is changed,
+// so running the script again after a failure resumes the release. A tag with no
+// workflow run, and a failed npm or GitHub lookup, stop the script.
+//
+// The bump level applies to every bumped package.
 //
 // Flags:
-//   --dry-run      Print the derived set, the reason for each member, and the
-//                  release order, then exit without changing anything.
+//   --dry-run      Print the plan, the reason for each package's part in it, and
+//                  the release order, then exit without changing anything.
 //   --skip-checks  Skip the pre-release build + lint step for each package.
 //
-// Per-package steps (same as release.js):
+// Steps for a bumped package (same as release.js):
 //   1. Optionally runs build and check:only
 //   2. Bumps the version in package.json
 //   3. Commits package.json and package-lock.json with message "<prefix><version>"
@@ -31,15 +43,19 @@
 //   5. Pushes the commit and tag to origin
 //   6. Waits for the GitHub Actions publish workflow to succeed
 
-const { execSync } = require("node:child_process");
+const { execFile, execSync } = require("node:child_process");
 const { readFileSync, existsSync, readdirSync } = require("node:fs");
-const { join, resolve, relative, dirname } = require("node:path");
+const { join, resolve, relative } = require("node:path");
+const { isPublished } = require("./npm-registry.js");
 
 const VALID_BUMPS = ["patch", "minor", "major"];
 const SCOPE = "@wendoo/";
 
 /** Prefix of a dependency specifier naming a package by its location on disk. */
 const localSpecifier = "file:";
+
+/** Fields of a GitHub Actions run the script reads. */
+const runFields = "databaseId,attempt,status,conclusion";
 
 /** Width the package-name column of the plan is padded to. */
 const nameColumn = 34;
@@ -85,7 +101,7 @@ function waitForWorkflow(tag, repoDir) {
   console.log(`[${tag}] Waiting for CI workflow...`);
 
   let runId;
-  for (let attempt = 0; attempt < 30; attempt++) {
+  for (let poll = 0; poll < 30; poll++) {
     try {
       runId = runQuiet(`gh run list --branch "${tag}" --limit 1 --json databaseId --jq ".[0].databaseId"`, repoDir);
       if (runId && runId !== "null") break;
@@ -101,13 +117,53 @@ function waitForWorkflow(tag, repoDir) {
     process.exit(1);
   }
 
-  try {
-    run(`gh run watch ${runId} --exit-status`, repoDir);
-  } catch {
-    console.error(`Error: CI workflow for ${tag} failed. Aborting.`);
-    process.exit(1);
+  waitForRun(runId, 1, tag, repoDir);
+}
+
+/**
+ * Wait for attempt `attempt` of the workflow run `runId`, or a later one, to
+ * complete. Exits the process when it does not succeed. An earlier attempt's
+ * result is never taken for it.
+ */
+function waitForRun(runId, attempt, tag, repoDir) {
+  for (let poll = 0; poll < 30; ) {
+    const current = JSON.parse(runQuiet(`gh run view ${runId} --json ${runFields}`, repoDir));
+    if (current.attempt < attempt) {
+      poll++;
+    } else if (current.status !== "completed") {
+      run(`gh run watch ${runId}`, repoDir);
+    } else if (current.conclusion === "success") {
+      console.log(`[${tag}] Workflow succeeded.`);
+      return;
+    } else {
+      console.error(`Error: CI workflow for ${tag} ended as ${current.conclusion}. Aborting.`);
+      process.exit(1);
+    }
+    execSync("sleep 5");
   }
-  console.log(`[${tag}] Workflow succeeded.`);
+  console.error(`Error: attempt ${attempt} of workflow run ${runId} for ${tag} did not start within 150s.`);
+  process.exit(1);
+}
+
+/** Rerun the workflow run `planned` names, and wait for the new attempt. */
+function retryPublish(planned, repoDir) {
+  const { databaseId, attempt } = planned.run;
+  run(`gh run rerun ${databaseId}`, repoDir);
+  waitForRun(databaseId, attempt + 1, planned.tag, repoDir);
+}
+
+/**
+ * The latest workflow run GitHub has for `tag`, or undefined when it has none.
+ * Rejects when GitHub cannot be asked.
+ */
+function findRun(tag, repoDir) {
+  const args = ["run", "list", "--branch", tag, "--limit", "1", "--json", runFields];
+  return new Promise((resolve, reject) => {
+    execFile("gh", args, { encoding: "utf8", cwd: repoDir }, (error, stdout) => {
+      if (error) reject(new Error(`the GitHub lookup of the workflow run for ${tag} failed: ${error.message.trim()}`));
+      else resolve(JSON.parse(stdout)[0]);
+    });
+  });
 }
 
 // Discover the publishable packages under packagesDir: every directory holding
@@ -237,10 +293,15 @@ function releaseTags(pkg, repoDir) {
   return found;
 }
 
-/** Whether the tracked content of `dir` differs between `tag` and HEAD. */
+/**
+ * Whether the tracked content of the package at `dir` differs between `tag` and
+ * HEAD, in any file but its package-lock.json.
+ */
 function changedSinceTag(tag, dir, repoDir) {
   const path = relative(repoDir, dir);
-  return runQuiet(`git diff --name-only ${tag} HEAD -- "${path}"`, repoDir).length > 0;
+  return (
+    runQuiet(`git diff --name-only ${tag} HEAD -- "${path}" ":(exclude)${path}/package-lock.json"`, repoDir).length > 0
+  );
 }
 
 /**
@@ -253,136 +314,108 @@ function versionPublishedAgainst(tag, depDir, repoDir) {
 }
 
 /**
- * Why the package at `dir`, published at `tag` and otherwise unchanged, must be
- * released anyway: a dependency in `members` is going to a version the range
- * published for it does not admit. Undefined when every released dependency
- * stays inside its range.
+ * Why the package at `dir`, unchanged since `tag`, must be released anyway: the
+ * release leaves a dependency at a version the range published for it does not
+ * admit. Undefined when every dependency stays inside its range. `versions` maps
+ * the directory of each package before it in the release order to the version
+ * the release leaves it at.
  */
-function escapingDependency(dir, pkg, tag, members, bump, repoDir) {
+function escapingDependency(dir, pkg, tag, versions, repoDir) {
   for (const dependency of localRuntimeDependencies(dir, pkg)) {
-    if (!members.has(dependency.dir)) continue;
+    const version = versions.get(dependency.dir);
+    if (!version) continue;
     const published = versionPublishedAgainst(tag, dependency.dir, repoDir);
-    const releasing = bumpedVersion(parseVersion(readPkgAt(dependency.dir).version), bump);
-    if (caretAdmits(published, releasing)) continue;
+    if (caretAdmits(published, version)) continue;
     return (
       `cascade-from ${dependency.name} ` +
-      `(${formatVersion(releasing)} outside its published ^${formatVersion(published)})`
+      `(${formatVersion(version)} outside its published ^${formatVersion(published)})`
     );
   }
   return undefined;
 }
 
 /**
- * Which of `order` the release includes and why. `order` must run dependencies
- * before dependents.
- *
- * Returns the members as a map from directory to the reason it is in, and the
- * latest release tag of every package that has one.
+ * What the release does with the package `name`, which needs no new version.
+ * `release` is its latest release tag, as `releaseTags` returns it.
  */
-function deriveReleaseSet(order, bump, repoDir) {
-  const members = new Map();
-  const latestTag = new Map();
+async function planTagged(name, release, lookups) {
+  const tag = release.name;
+  const spec = `${name}@${formatVersion(release.version)}`;
+  if (await lookups.isPublished(spec)) {
+    return { action: "hold", reason: `unchanged since ${tag}` };
+  }
+  const run = await lookups.findRun(tag);
+  if (!run) {
+    throw new Error(
+      `${spec} is not on npm, and GitHub has no workflow run for its tag ${tag}. ` +
+        "Release the package at a new version from its directory: npm run release:patch -- --skip-deps"
+    );
+  }
+  if (run.status !== "completed") {
+    return { action: "wait", reason: `publish of ${tag} is ${run.status} (run ${run.databaseId})`, tag, run };
+  }
+  if (run.conclusion === "success") {
+    return { action: "hold", reason: `unchanged since ${tag}, which npm is still processing` };
+  }
+  return { action: "retry", reason: `publish of ${tag} ended as ${run.conclusion} (run ${run.databaseId})`, tag, run };
+}
+
+/**
+ * Plan what the release does with each package of `order`, which must run
+ * dependencies before dependents. Rejects when a lookup fails, and when a tagged
+ * version is neither on npm nor has a workflow run.
+ *
+ * Resolves to a map from directory, in the order given, to `{ action, reason }`.
+ * The action is `bump`, `retry`, `wait` or `hold`; `retry` and `wait` also carry
+ * the `tag` and its workflow `run`.
+ *
+ * @param {string[]} order - Package directories
+ * @param {string} bump - Bump level
+ * @param {string} repoDir - Root of the repository
+ * @param {object} lookups - `isPublished(spec)` and `findRun(tag)`, each returning a promise
+ */
+async function planRelease(order, bump, repoDir, lookups) {
+  const versions = new Map();
+  const planned = [];
 
   for (const dir of order) {
     const pkg = readPkgAt(dir);
-    const tags = releaseTags(pkg, repoDir);
-    if (tags.length === 0) {
-      members.set(dir, "never-published");
-      continue;
-    }
-    const tag = tags[0].name;
-    latestTag.set(dir, tag);
-    if (changedSinceTag(tag, dir, repoDir)) {
-      members.set(dir, `changed-since ${tag}`);
-      continue;
-    }
-    const cascade = escapingDependency(dir, pkg, tag, members, bump, repoDir);
-    if (cascade) members.set(dir, cascade);
+    const current = parseVersion(pkg.version);
+    const release = releaseTags(pkg, repoDir)[0];
+    const tag = release?.name;
+
+    let reason;
+    if (!tag) reason = "never-released";
+    else if (changedSinceTag(tag, dir, repoDir)) reason = `changed-since ${tag}`;
+    else reason = escapingDependency(dir, pkg, tag, versions, repoDir);
+
+    versions.set(dir, reason ? bumpedVersion(current, bump) : current);
+    planned.push(reason ? { action: "bump", reason } : planTagged(pkg.name, release, lookups));
   }
 
-  return { members, latestTag };
+  const settled = await Promise.all(planned);
+  return new Map(order.map((dir, index) => [dir, settled[index]]));
 }
 
-/** Print every candidate package, whether the release includes it, and why. */
-function printPlan(order, members, latestTag, bump) {
+/** Print what the release does with every package, and why. */
+function printPlan(plan, bump) {
   console.log(`Bump: ${bump}`);
-  console.log("Membership: each package directory at its own latest release tag, compared with HEAD.\n");
-  for (const dir of order) {
-    const pkg = readPkgAt(dir);
-    const reason = members.get(dir);
-    const marker = reason ? "release" : "hold   ";
-    const detail = reason ?? `unchanged since ${latestTag.get(dir)}`;
-    console.log(`  ${marker}  ${pkg.name.padEnd(nameColumn)}${detail}`);
+  console.log("Each package directory at its own latest release tag, compared with HEAD and with npm.\n");
+  for (const [dir, { action, reason }] of plan) {
+    console.log(`  ${action.padEnd(5)}  ${readPkgAt(dir).name.padEnd(nameColumn)}${reason}`);
   }
 }
 
-// ---------------------------------------------------------------------------
-
-const args = process.argv.slice(2);
-const dryRun = args.includes("--dry-run");
-const skipChecks = args.includes("--skip-checks");
-const bump = args.find((a) => !a.startsWith("--"));
-
-if (!bump || !VALID_BUMPS.includes(bump)) {
-  console.error(`Usage: node scripts/release-all.js <${VALID_BUMPS.join("|")}> [--dry-run] [--skip-checks]`);
-  process.exit(1);
-}
-
-const scriptDir = dirname(resolve(process.argv[1]));
-const repoDir = resolve(scriptDir, "..");
-const packagesDir = join(repoDir, "packages");
-
-// Check for uncommitted changes
-if (!dryRun) {
-  try {
-    execSync("git diff --quiet && git diff --cached --quiet", { cwd: repoDir });
-  } catch {
-    console.error("Error: working tree has uncommitted changes. Commit or stash them first.");
-    process.exit(1);
-  }
-}
-
-const pkgDirs = discoverPackages(packagesDir);
-const order = topoSort(pkgDirs);
-
-if (dryRun && runQuiet("git status --porcelain", repoDir).length > 0) {
-  console.log("Note: the working tree has uncommitted changes. HEAD is the comparison point; they do not count.\n");
-}
-
-const { members, latestTag } = deriveReleaseSet(order, bump, repoDir);
-const releaseOrder = order.filter((dir) => members.has(dir));
-
-printPlan(order, members, latestTag, bump);
-
-if (releaseOrder.length === 0) {
-  console.log("\nNothing to release: every package matches its latest release tag.");
-  process.exit(0);
-}
-
-const names = releaseOrder.map((d) => shortNameOf(readPkgAt(d)));
-console.log(`\nRelease order: ${names.join(" -> ")}`);
-
-if (dryRun) {
-  process.exit(0);
-}
-
-const tags = [];
-
-for (const dir of releaseOrder) {
-  const pkg = readPkgAt(dir);
-  const name = shortNameOf(pkg);
-  const tagPrefix = `${name}-v`;
-
-  console.log(`\n--- ${pkg.name} ---`);
-
+/** Bump, commit, tag and push the package at `dir`, and wait for its publish. Returns the tag. */
+function releasePackage(dir, bump, skipChecks, repoDir) {
   if (!skipChecks) {
     preReleaseChecks(dir);
   }
 
   run(`npm version ${bump} --git-tag-version=false`, dir);
 
-  const newVersion = readPkgAt(dir).version;
-  const tag = `${tagPrefix}${newVersion}`;
+  const pkg = readPkgAt(dir);
+  const tag = `${shortNameOf(pkg)}-v${pkg.version}`;
 
   run("git add package.json package-lock.json", dir);
   run(`git commit -m "${tag}"`, dir);
@@ -390,9 +423,81 @@ for (const dir of releaseOrder) {
   run("git push", dir);
   run("git push --tags", dir);
 
-  tags.push(tag);
-
   waitForWorkflow(tag, repoDir);
+  return tag;
 }
 
-console.log(`\nReleased: ${tags.join(", ")}`);
+async function main(args) {
+  const dryRun = args.includes("--dry-run");
+  const skipChecks = args.includes("--skip-checks");
+  const bump = args.find((a) => !a.startsWith("--"));
+
+  if (!bump || !VALID_BUMPS.includes(bump)) {
+    console.error(`Usage: node scripts/release-all.js <${VALID_BUMPS.join("|")}> [--dry-run] [--skip-checks]`);
+    return 1;
+  }
+
+  const repoDir = resolve(__dirname, "..");
+
+  // Check for uncommitted changes
+  if (!dryRun) {
+    try {
+      execSync("git diff --quiet && git diff --cached --quiet", { cwd: repoDir });
+    } catch {
+      console.error("Error: working tree has uncommitted changes. Commit or stash them first.");
+      return 1;
+    }
+  }
+
+  const order = topoSort(discoverPackages(join(repoDir, "packages")));
+
+  if (dryRun && runQuiet("git status --porcelain", repoDir).length > 0) {
+    console.log("Note: the working tree has uncommitted changes. HEAD is the comparison point; they do not count.\n");
+  }
+
+  const plan = await planRelease(order, bump, repoDir, { isPublished, findRun: (tag) => findRun(tag, repoDir) });
+  printPlan(plan, bump);
+
+  const steps = [...plan].filter(([, { action }]) => action !== "hold");
+  if (steps.length === 0) {
+    console.log("\nNothing to release: every package matches its latest release tag.");
+    return 0;
+  }
+
+  const names = steps.map(([dir, { action }]) => {
+    const name = shortNameOf(readPkgAt(dir));
+    return action === "bump" ? name : `${name} (${action})`;
+  });
+  console.log(`\nRelease order: ${names.join(" -> ")}`);
+
+  if (dryRun) return 0;
+
+  const tags = [];
+  for (const [dir, planned] of steps) {
+    console.log(`\n--- ${readPkgAt(dir).name} ---`);
+    if (planned.action === "bump") {
+      tags.push(releasePackage(dir, bump, skipChecks, repoDir));
+      continue;
+    }
+    if (planned.action === "retry") retryPublish(planned, repoDir);
+    else waitForRun(planned.run.databaseId, planned.run.attempt, planned.tag, repoDir);
+    tags.push(planned.tag);
+  }
+
+  console.log(`\nReleased: ${tags.join(", ")}`);
+  return 0;
+}
+
+if (require.main === module) {
+  main(process.argv.slice(2)).then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (error) => {
+      console.error(`Error: ${error.message}`);
+      process.exitCode = 1;
+    }
+  );
+}
+
+module.exports = { planRelease };

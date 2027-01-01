@@ -18,6 +18,7 @@ const { spawnSync } = require("node:child_process");
 const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join, resolve } = require("node:path");
+const { isPublished } = require("./npm-registry.js");
 
 /** Version a placeholder is published under, below every release. */
 const placeholderVersion = "0.0.0";
@@ -46,36 +47,16 @@ function placeholderReadme(name) {
 }
 
 /**
- * Whether the package asked about is on the registry, from the result of
- * `npm view <name> version --json`. Throws when the lookup failed for any
- * reason other than the registry not having the package.
- *
- * @param {{ status: number | null, stdout: string }} result
- */
-function isPublished(result) {
-  if (result.status === 0) return true;
-  let error;
-  try {
-    error = JSON.parse(result.stdout).error;
-  } catch {
-    // Output that is not JSON carries no error code.
-  }
-  if (error?.code === "E404") return false;
-  throw new Error(`the registry lookup failed: ${error?.summary ?? "npm view gave no reason"}`);
-}
-
-/**
- * Publish the placeholder for the package at `dir`. Returns the exit code of
- * `npm publish`.
+ * Publish the placeholder for the package at `dir`. Resolves to the
+ * exit code of `npm publish`.
  *
  * @param {string} dir - Directory of the package
  * @param {boolean} dryRun - Whether to run `npm publish --dry-run`
  */
-function publishPlaceholder(dir, dryRun) {
+async function publishPlaceholder(dir, dryRun) {
   const manifest = placeholderManifest(JSON.parse(readFileSync(join(dir, "package.json"), "utf8")));
 
-  const lookup = spawnSync("npm", ["view", manifest.name, "version", "--json"], { encoding: "utf8" });
-  if (isPublished(lookup)) throw new Error(`${manifest.name} is already on the registry`);
+  if (await isPublished(manifest.name)) throw new Error(`${manifest.name} is already on the registry`);
 
   // Ctrl-C at an npm prompt ends npm; this process goes on to the cleanup.
   process.on("SIGINT", () => {});
@@ -90,20 +71,24 @@ function publishPlaceholder(dir, dryRun) {
   }
 }
 
-function main(argv) {
+async function main(argv) {
   const dirs = argv.filter((arg) => arg !== "--dry-run");
   if (dirs.length !== 1 || dirs[0].startsWith("-")) {
     console.error("Usage: node scripts/publish-placeholder.js <package-dir> [--dry-run]");
     return 1;
   }
   try {
-    return publishPlaceholder(resolve(dirs[0]), argv.includes("--dry-run"));
+    return await publishPlaceholder(resolve(dirs[0]), argv.includes("--dry-run"));
   } catch (error) {
     console.error(`Cannot publish a placeholder: ${error.message}`);
     return 1;
   }
 }
 
-if (require.main === module) process.exitCode = main(process.argv.slice(2));
+if (require.main === module) {
+  main(process.argv.slice(2)).then((code) => {
+    process.exitCode = code;
+  });
+}
 
-module.exports = { isPublished, placeholderManifest };
+module.exports = { placeholderManifest };

@@ -174,25 +174,34 @@ all of them. From `packages/`:
 npm run release:all:patch   # or release:all:minor / release:all:major
 ```
 
-Membership is derived from the repository:
+Membership is derived from the repository. A package is released at a new version when:
 
-- a package with no release tag has never been published, and is included;
-- a package whose directory differs between its latest release tag and HEAD is included;
-- a package is included when a dependency it declares is going to a version the caret
-  range published for it does not admit. A bump that range does admit needs no release
-  of the dependent, because npm resolves it at install time. Note that on a `0.x`
-  version a caret range is pinned to the minor component, so a `minor` bump of a `0.x`
-  dependency does cascade to its dependents.
+- it has no release tag;
+- its directory differs between its latest release tag and HEAD, in any file but its
+  `package-lock.json`, which npm does not publish;
+- the release leaves a dependency it declares at a version the caret range published for
+  it does not admit. A bump that range does admit needs no release of the dependent,
+  because npm resolves it at install time. Note that on a `0.x` version a caret range is
+  pinned to the minor component, so a `minor` bump of a `0.x` dependency does cascade to
+  its dependents.
 
-The bump level applies to every member and is the one part of a release that is chosen
-rather than derived.
+Any other package is checked on npm. If its tagged version is missing because the publish
+workflow failed or was cancelled, the script reruns that workflow, with no new version. If
+the workflow is still running, the script waits for it.
 
-Add `--dry-run` to print the derived set, the reason for each member and the release
-order, and exit without changing anything:
+The bump level applies to every package that gets a new version and is the one part of a
+release that is chosen rather than derived.
+
+Add `--dry-run` to print what happens to each package, the reason, and the release order,
+and exit without changing anything:
 
 ```sh
 npm run release:all:patch -- --dry-run
 ```
+
+A release leaves the old sibling versions in the lockfiles of the packages and apps that
+depend on a released package. Once the release is finished, run `npm run lockfiles:sync`
+from the repository root and commit the result.
 
 ### Apps
 
@@ -259,27 +268,26 @@ If a CI workflow fails mid-chain, the script stops. The packages before the fail
 on npm with their new versions. The failed package usually is not, but its version commit
 and tag are already pushed.
 
-`release-all.js` treats a tagged package as released, so its next run can leave the failed
-package out. Get that package published first. What to do depends on the cause:
+Fix the cause, then run `release-all.js` again with the same bump level. It reruns the
+failed publish at its place in the order and continues with the packages that are left.
+Use `--dry-run` first to see the plan.
 
-- **The registry or authentication failed.** Fix the cause, then rerun the failed workflow
-  run with `gh run rerun <run-id> --failed`.
-- **The code or the workflow needs a fix.** A rerun uses the commit the tag names, so it
-  does not pick the fix up. Commit the fix, then release the package at a new version from
-  its directory:
+Two cases need a step by hand before that:
+
+- **The fix is outside the package's directory**, in a workflow, a script or another
+  package. A rerun uses the commit the tag names, so it repeats the failure. Commit the
+  fix, then release the package at a new version from its directory:
 
   ```sh
   npm run release:patch -- --skip-deps
   ```
 
-- **Only the GitHub release step failed.** The package is on npm, and a rerun would fail on
-  the version that exists. Create the release with
-  `gh release create <tag> --title <tag> --generate-notes`.
+  A fix inside the package's directory needs no such step: `release-all.js` sees the
+  change and releases the package at a new version.
 
-Then run `release-all.js` again for the rest. Compare its `--dry-run` list with the
-packages that were still to be released. A package that was included only because of a
-dependency's bump is left out once that dependency is released; release it from its own
-directory with `--skip-deps`.
+- **Only the GitHub release step failed.** The package is on npm, so `release-all.js`
+  leaves it out. Create the release with
+  `gh release create <tag> --title <tag> --generate-notes`.
 
 Without `--skip-deps`, `release.js` releases the whole chain it is given and bumps
 already-released packages again.
