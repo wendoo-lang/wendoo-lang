@@ -1,6 +1,6 @@
 {
   "name": "@wendoo/api-contract",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "The open contract of the Wendoo API service: account session, connection tickets, the cross-site handoff, and their client-side support",
   "license": "MIT",
   "type": "module",
