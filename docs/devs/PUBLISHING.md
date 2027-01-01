@@ -144,7 +144,9 @@ before `npm publish`, two scripts edit `package.json` on the runner:
 
 - `scripts/rewrite-local-deps.js` rewrites every `file:` specifier naming a public
   sibling -- in `dependencies` and in `devDependencies` -- to a version range (e.g.
-  `^0.1.10`), and waits for the registry to resolve each range.
+  `^0.1.10`), and waits for the registry to resolve each range. npm can take several
+  minutes to make a published version available, so the workflow of the next package
+  waits up to 20 minutes for each range before it fails.
 - `scripts/strip-private-local-deps.js` removes the `file:` entries naming a private
   sibling from `dependencies`.
 
