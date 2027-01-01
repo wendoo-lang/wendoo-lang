@@ -1,6 +1,6 @@
 {
   "name": "@wendoo/ts-compiler",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "description": "TypeScript-to-Wendoo bytecode compiler for sensors and actuators implemented in TypeScript",
   "license": "MIT",
   "type": "module",
