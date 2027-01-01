@@ -48,7 +48,7 @@ export interface ProjectStore {
   updateProject(
     id: string,
     updates: Partial<
-      Pick<ProjectManifest, "name" | "version" | "description" | "thumbnailUrl" | "extensions" | "targets">
+      Pick<ProjectManifest, "name" | "version" | "identity" | "description" | "thumbnailUrl" | "extensions" | "targets">
     >
   ): Promise<void>;
   /** Create a copy of `id` (project files and app data) under `newName`. */

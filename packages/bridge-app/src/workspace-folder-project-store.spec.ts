@@ -365,6 +365,22 @@ describe("WorkspaceFolderProjectStore", () => {
     assert.strictEqual(project?.name, "Renamed");
   });
 
+  it("carries the declared identity through load, external edits and its own writes", async () => {
+    const host = new FakeFolderHost(manifestText({ identity: "acme/lib-pad" }));
+    const session = await connect(host);
+    session.onExternalChange(() => {});
+    assert.strictEqual((await session.store.getProject(PROJECT_ID))?.identity, "acme/lib-pad");
+
+    await session.store.updateProject(PROJECT_ID, { name: "Renamed" });
+    assert.strictEqual(parseDiskManifest(host).identity, "acme/lib-pad");
+
+    host.emitExternalWrite(MANIFEST_PATH, manifestText({ identity: "acme/lib-renamed" }));
+    assert.strictEqual((await session.store.getProject(PROJECT_ID))?.identity, "acme/lib-renamed");
+
+    await session.store.updateProject(PROJECT_ID, { identity: undefined });
+    assert.strictEqual("identity" in parseDiskManifest(host), false);
+  });
+
   it("forwards external changes with disk etags and updates its folder view", async () => {
     const host = new FakeFolderHost(manifestText());
     host.setFile("src/main.ts", "v1");

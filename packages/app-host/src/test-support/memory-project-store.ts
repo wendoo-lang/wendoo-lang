@@ -109,7 +109,7 @@ export class MemoryProjectStore implements ProjectStore {
   async updateProject(
     id: string,
     updates: Partial<
-      Pick<ProjectManifest, "name" | "version" | "description" | "thumbnailUrl" | "extensions" | "targets">
+      Pick<ProjectManifest, "name" | "version" | "identity" | "description" | "thumbnailUrl" | "extensions" | "targets">
     >
   ): Promise<void> {
     await this.requireLiveProject(id);
@@ -161,6 +161,7 @@ export class MemoryProjectStore implements ProjectStore {
       projectCollectionId: targetProjectCollectionId,
       name: newName,
       version: source.version,
+      ...(source.identity === undefined ? {} : { identity: source.identity }),
       description: source.description,
       ...(source.thumbnailUrl === undefined ? {} : { thumbnailUrl: source.thumbnailUrl }),
       ...(source.extensions === undefined ? {} : { extensions: source.extensions }),

@@ -281,7 +281,8 @@ export class ProjectManager {
     thumbnailUrl?: string,
     extensions?: Readonly<Record<string, string>>,
     version?: string,
-    targets?: Readonly<Record<string, ExtensionTarget>>
+    targets?: Readonly<Record<string, ExtensionTarget>>,
+    identity?: string
   ): Promise<ProjectManifest> {
     const collection = this.currentProjectCollection;
     if (!collection) {
@@ -295,6 +296,7 @@ export class ProjectManager {
         extensions,
         ...(version === undefined ? {} : { version }),
         ...(targets === undefined ? {} : { targets }),
+        ...(identity === undefined ? {} : { identity }),
       });
       await this.store.saveProjectFiles(manifest.id, snapshot);
       if (appData) {
@@ -442,7 +444,7 @@ export class ProjectManager {
 
   async updateActive(
     updates: Partial<
-      Pick<ProjectManifest, "name" | "version" | "description" | "thumbnailUrl" | "extensions" | "targets">
+      Pick<ProjectManifest, "name" | "version" | "identity" | "description" | "thumbnailUrl" | "extensions" | "targets">
     >
   ): Promise<void> {
     if (!this.currentActive) {

@@ -507,6 +507,7 @@ export class AppEnvironmentHost {
   }
 
   private async initCompiler(): Promise<void> {
+    const filesystem = this.projectFileSystem;
     // The installed-extensions tree regenerates from the stored snapshots;
     // loading a project never reaches the network.
     const stored = await this.readStoredExtensionRecordsForLoad();
@@ -524,8 +525,9 @@ export class AppEnvironmentHost {
     const { dependencies, dependencyMounts } = resolution;
     this._compiler = createProjectCompiler({
       environment: this.env,
-      filesystem: this.projectFileSystem,
+      filesystem,
       projectNamespace: this.openProject.manifest.id,
+      publishedNamespace: () => this.declaredIdentity(filesystem),
       mounts: this.mounts,
       dependencies,
       dependencyMounts,
@@ -556,15 +558,27 @@ export class AppEnvironmentHost {
         this.bumpBrainDiagnosticsRevision();
       },
     });
-    this._servedFileSystem = augmentProjectFileSystem(this.projectFileSystem, this._compiler.compiler, {
+    this._servedFileSystem = augmentProjectFileSystem(filesystem, this._compiler.compiler, {
       onCompilerControlledFilesChanged: (files) => {
         for (const listener of this._compilerControlledFilesListeners) {
           listener(files);
         }
       },
     });
-    syncManifestToWendooJson(this.projectFileSystem, this.openProject.manifest);
+    syncManifestToWendooJson(filesystem, this.openProject.manifest);
     this._compiler.initialize();
+  }
+
+  /**
+   * The `<owner>/<repo>` coordinate the `wendoo.json` of `filesystem`, the open
+   * project's files, declares as the project's identity: the manifest's, where
+   * the file is missing or does not parse.
+   */
+  private declaredIdentity(filesystem: ProjectFileSystem): string | undefined {
+    const entry = filesystem.exportSnapshot().get(WENDOO_JSON_PATH);
+    const text = entry?.kind === "file" ? fileContentText(entry.content) : undefined;
+    const parsed = text === undefined ? undefined : parseProjectContentManifest(text);
+    return parsed?.ok ? parsed.manifest.identity : this.projectManager.activeProject?.manifest.identity;
   }
 
   /**

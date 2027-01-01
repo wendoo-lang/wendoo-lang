@@ -10,6 +10,8 @@ export interface ProjectManifest {
   readonly name: string;
   /** Semver version of the project's own content, in package.json semantics. */
   readonly version: string;
+  /** The `<owner>/<repo>` coordinate the project publishes under. Absent when the project declares none. */
+  readonly identity?: string;
   /** Free-form description. */
   readonly description: string;
   /** Optional URL or data URI for a thumbnail image. */

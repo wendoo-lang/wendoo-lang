@@ -191,6 +191,8 @@ export interface ProjectDocumentContent {
   readonly name: string;
   readonly description: string;
   readonly version: string;
+  /** The `<owner>/<repo>` coordinate the project publishes under; undefined when the document names none. */
+  readonly identity?: string;
   readonly thumbnailUrl?: string;
   /** Extension references by coordinate; undefined when the document names none. */
   readonly extensions?: WendooProjectExtensions;
@@ -325,6 +327,7 @@ export function readProjectDocument(
       name: manifest.name.trim() || DEFAULT_PROJECT_NAME,
       description: manifest.description ?? "",
       version: manifest.version,
+      identity: manifest.identity,
       thumbnailUrl: manifest.thumbnailUrl,
       extensions: normalizeExtensions(manifest.extensions),
       targets: manifest.targets,
@@ -369,7 +372,8 @@ export async function createProjectFromDocument(
       content.thumbnailUrl,
       content.extensions,
       content.version,
-      content.targets
+      content.targets,
+      content.identity
     );
     return { success: true, projectId: created.id, diagnostics };
   } catch (error) {

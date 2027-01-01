@@ -170,6 +170,7 @@ export class WorkspaceFolderProjectStore implements ProjectStore {
       projectCollectionId: WORKSPACE_FOLDER_PROJECT_COLLECTION_ID,
       name: parsed.manifest.name,
       version: parsed.manifest.version,
+      ...(parsed.manifest.identity !== undefined ? { identity: parsed.manifest.identity } : {}),
       description: parsed.manifest.description ?? "",
       ...(parsed.manifest.thumbnailUrl !== undefined ? { thumbnailUrl: parsed.manifest.thumbnailUrl } : {}),
       ...(Object.keys(parsed.manifest.extensions).length > 0 ? { extensions: parsed.manifest.extensions } : {}),
@@ -203,6 +204,7 @@ export class WorkspaceFolderProjectStore implements ProjectStore {
           projectCollectionId: this.manifest.projectCollectionId,
           name: parsed.manifest.name,
           version: parsed.manifest.version,
+          ...(parsed.manifest.identity !== undefined ? { identity: parsed.manifest.identity } : {}),
           description: parsed.manifest.description ?? "",
           ...(parsed.manifest.thumbnailUrl !== undefined ? { thumbnailUrl: parsed.manifest.thumbnailUrl } : {}),
           ...(Object.keys(parsed.manifest.extensions).length > 0 ? { extensions: parsed.manifest.extensions } : {}),
@@ -252,7 +254,7 @@ export class WorkspaceFolderProjectStore implements ProjectStore {
   async updateProject(
     id: string,
     updates: Partial<
-      Pick<ProjectManifest, "name" | "version" | "description" | "thumbnailUrl" | "extensions" | "targets">
+      Pick<ProjectManifest, "name" | "version" | "identity" | "description" | "thumbnailUrl" | "extensions" | "targets">
     >
   ): Promise<void> {
     this.requireProject(id);
@@ -408,7 +410,7 @@ export class WorkspaceFolderProjectStore implements ProjectStore {
     const content: ProjectContentManifest = {
       name: this.manifest.name,
       version: this.manifest.version,
-      ...(this.base.identity !== undefined ? { identity: this.base.identity } : {}),
+      ...(this.manifest.identity !== undefined ? { identity: this.manifest.identity } : {}),
       description: this.manifest.description,
       ...(this.manifest.thumbnailUrl !== undefined ? { thumbnailUrl: this.manifest.thumbnailUrl } : {}),
       extensions: this.manifest.extensions ?? {},

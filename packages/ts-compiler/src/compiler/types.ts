@@ -137,6 +137,12 @@ export interface StdlibSourceFile {
 export interface CompileOptions {
   /** Namespace of the project being compiled (its store id, or an extension origin); prefixes every symbol key minted from the project's content. */
   projectNamespace: string;
+  /**
+   * The namespace this project's content is published under, read at each
+   * compile. A tile id under it in the project's docs becomes the id of the
+   * project's own tile. Undefined when the project is published under none.
+   */
+  publishedNamespace?: () => string | undefined;
   /** Ordered ambient declaration files available to the TypeScript compiler. */
   ambientFiles: readonly AmbientFile[];
   /** Compilable `.ts` stdlib source modules a target contributes, resolvable by user import. */

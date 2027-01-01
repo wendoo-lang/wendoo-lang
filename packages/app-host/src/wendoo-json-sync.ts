@@ -13,6 +13,7 @@ import { WENDOO_JSON_PATH } from "./wendoo-json.js";
 type SyncedManifestFields = {
   name: string;
   version: string;
+  identity?: string;
   description: string;
   thumbnailUrl?: string;
   extensions?: Readonly<Record<string, string>>;
@@ -60,6 +61,7 @@ export function contentManifestFromManifest(manifest: ProjectManifest): ProjectC
   return {
     name: manifest.name,
     version: manifest.version,
+    ...(manifest.identity !== undefined ? { identity: manifest.identity } : {}),
     description: manifest.description,
     ...(manifest.thumbnailUrl !== undefined ? { thumbnailUrl: manifest.thumbnailUrl } : {}),
     extensions: manifest.extensions ?? {},
@@ -71,6 +73,7 @@ function contentManifestsEqual(a: ProjectContentManifest, b: ProjectContentManif
   return (
     a.name === b.name &&
     a.version === b.version &&
+    a.identity === b.identity &&
     (a.description ?? "") === (b.description ?? "") &&
     a.thumbnailUrl === b.thumbnailUrl &&
     extensionsEqual(a.extensions, b.extensions) &&
@@ -129,6 +132,10 @@ export function diffWendooJsonToManifest(
   const explicitVersion = readExplicitContentManifestVersion(content);
   if (explicitVersion !== undefined && explicitVersion !== manifest.version) {
     patch.version = explicitVersion;
+    hasChanges = true;
+  }
+  if (incoming.identity !== manifest.identity) {
+    patch.identity = incoming.identity;
     hasChanges = true;
   }
   if (incoming.description !== undefined && incoming.description !== manifest.description) {

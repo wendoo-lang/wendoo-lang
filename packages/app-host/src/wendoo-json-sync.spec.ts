@@ -188,6 +188,14 @@ describe("syncManifestToWendooJson", () => {
     assert.deepStrictEqual(parseWritten(ws).extensions, {});
   });
 
+  it("writes, changes and removes the identity as the manifest does", () => {
+    const ws = makeProjectFileSystem();
+    for (const identity of ["acme/lib-pad", "acme/lib-renamed", undefined]) {
+      syncManifestToWendooJson(ws, makeManifest({ identity }));
+      assert.strictEqual(parseWritten(ws).identity, identity);
+    }
+  });
+
   it("does not write when extensions already match", () => {
     const extensions = { "example-org/wendoo-position": "gh:example-org/wendoo-position@v1.2.0" };
     const ws = projectFileSystemWithWendooJson({ name: "My Project", description: "A test project", extensions });
@@ -265,6 +273,21 @@ describe("diffWendooJsonToManifest", () => {
     const content = '{"name":"Same","description":"same","version":"not-semver"}';
 
     assert.strictEqual(diffWendooJsonToManifest(content, manifest), undefined);
+  });
+
+  it("returns an identity patch when the file adds, changes or removes the identity", () => {
+    const withIdentity = makeManifest({ identity: "acme/lib-pad" });
+    const file = (identity?: string) =>
+      JSON.stringify({ name: "My Project", version: "0.1.0", description: "A test project", identity });
+
+    assert.deepStrictEqual(diffWendooJsonToManifest(file("acme/lib-pad"), makeManifest()), {
+      identity: "acme/lib-pad",
+    });
+    assert.deepStrictEqual(diffWendooJsonToManifest(file("acme/lib-renamed"), withIdentity), {
+      identity: "acme/lib-renamed",
+    });
+    assert.deepStrictEqual(diffWendooJsonToManifest(file(), withIdentity), { identity: undefined });
+    assert.strictEqual(diffWendooJsonToManifest(file("acme/lib-pad"), withIdentity), undefined);
   });
 
   it("returns an extensions patch when the file adds extensions", () => {

@@ -305,6 +305,12 @@ export interface CreateProjectCompilerOptions {
   filesystem: ProjectFileSystem;
   /** Namespace of the project being compiled (its store id); prefixes every symbol key minted from the project's content. */
   projectNamespace: string;
+  /**
+   * The namespace this project's content is published under, read at each
+   * compile. A tile id under it in the project's docs becomes the id of the
+   * project's own tile. Undefined when the project is published under none.
+   */
+  publishedNamespace?: () => string | undefined;
   /** Read-only content mounts exposed to the compiler and remote VFS peers. */
   mounts: readonly Mount[];
   /** Extension dependencies of the project, each a `<owner>/<repo>` coordinate resolving its `@lib/<owner>/<repo>` imports. */
@@ -325,10 +331,12 @@ export interface ProjectCompilerHandle {
 
 /** Wrap a {@link ProjectFileSystem} as a TS workspace compiler over the live project files. */
 export function createProjectCompiler(options: CreateProjectCompilerOptions): ProjectCompilerHandle {
-  const { mounts, environment, filesystem, projectNamespace, dependencies, dependencyMounts } = options;
+  const { mounts, environment, filesystem, projectNamespace, publishedNamespace, dependencies, dependencyMounts } =
+    options;
 
   const compiler = createWorkspaceCompiler({
     projectNamespace,
+    publishedNamespace,
     mounts,
     environment,
     dependencies,

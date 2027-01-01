@@ -33,6 +33,7 @@ import { collectModifiers, collectParams } from "./arg-spec-utils.js";
 import { buildCallDef } from "./call-def-builder.js";
 import { extractDescriptor } from "./descriptor.js";
 import { CompileDiagCode } from "./diag-codes.js";
+import { renamespaceDocsTileIds } from "./docs-tile-ids.js";
 import { checkLoweredFunction, emitFunction } from "./emit.js";
 import {
   type DependencyMount,
@@ -89,6 +90,7 @@ import type {
   DebugSpan,
   ExtractedArgSpec,
   ExtractedDescriptor,
+  ExtractedOutput,
   ExtractedParam,
   ExtractedShaperParts,
   LocalInfo,
@@ -158,6 +160,7 @@ type UserTileProjectOptions =
   | CompileOptions
   | {
       projectNamespace: string;
+      publishedNamespace?: () => string | undefined;
       services: BrainServices;
       ambientFiles?: undefined;
       generateActionId?: () => string;
@@ -275,6 +278,9 @@ export class UserTileProject {
   private readonly _stdlibFiles: readonly StdlibSourceFile[];
   private readonly _services: BrainServices;
   private readonly _projectNamespace: string;
+  private readonly _readPublishedNamespace: () => string | undefined;
+  /** The published namespace read for the current compile. */
+  private _publishedNamespace: string | undefined;
   private readonly _generateActionId: () => string;
   private readonly _publishEntry: boolean;
   /** True when this project's source is read-only (an installed extension); a declaration missing a stable `id` is rejected. */
@@ -293,6 +299,7 @@ export class UserTileProject {
     this._stdlibFiles = ("stdlibFiles" in options ? options.stdlibFiles : undefined) ?? [];
     this._services = options.services;
     this._projectNamespace = options.projectNamespace;
+    this._readPublishedNamespace = options.publishedNamespace ?? (() => undefined);
     this._generateActionId = options.generateActionId ?? defaultActionId;
     this._publishEntry = options.publishEntry ?? false;
     this._readOnlySource = options.readOnlySource ?? false;
@@ -396,6 +403,7 @@ export class UserTileProject {
   }
 
   private _compile(sessionContext?: SharedTileSessionContext): ProjectCompileResult {
+    this._publishedNamespace = this._readPublishedNamespace();
     checkTypeScriptVersion();
 
     const compilerFiles = new Map<string, string>();
@@ -941,7 +949,7 @@ export class UserTileProject {
       sourceRewrites.set(vfsPath, `${text.slice(0, offset)}\n  id: ${JSON.stringify(actionId)},${text.slice(offset)}`);
     }
 
-    const { iconUrl, docsMarkdown, metaDiags } = this._resolveTileMedia(sourceFile, descriptor, actionTileId);
+    const { iconUrl, docsMarkdown, outputs, metaDiags } = this._resolveTileMedia(sourceFile, descriptor, actionTileId);
     const label = descriptor.label ?? descriptor.name;
     const tags = descriptor.tags;
 
@@ -977,7 +985,7 @@ export class UserTileProject {
       headOnly: descriptor.headOnly,
       presenceGated: descriptor.presenceGated,
       consumesWhenResult: consumesWhenResultType,
-      outputs: descriptor.outputs,
+      outputs,
       shaper: shaperSignature,
       canRepeat: descriptor.shaper?.canRepeat,
     };
@@ -1182,15 +1190,15 @@ export class UserTileProject {
 
   /**
    * Resolve the icon and docs references of a descriptor to served metadata,
-   * with a warning for each missing file. Returns the tile's own; fills
-   * `iconUrl` on each modifier, parameter and output of `descriptor` that
-   * declares an icon.
+   * with a warning for each missing file. Returns the tile's own, and the
+   * outputs with their docs resolved; fills `iconUrl` on each modifier,
+   * parameter and output of `descriptor` that declares an icon.
    */
   private _resolveTileMedia(
     sourceFile: ts.SourceFile,
     descriptor: ExtractedDescriptor,
     actionTileId: string
-  ): { iconUrl?: string; docsMarkdown?: string; metaDiags: CompileDiagnostic[] } {
+  ): { iconUrl?: string; docsMarkdown?: string; outputs?: ExtractedOutput[]; metaDiags: CompileDiagnostic[] } {
     const metaDiags: CompileDiagnostic[] = [];
     let iconUrl: string | undefined;
     let docsMarkdown: string | undefined;
@@ -1201,19 +1209,23 @@ export class UserTileProject {
       iconUrl = resolveIcon(descriptor.icon, descriptor.iconSpan);
     }
 
-    const { args, outputs = [] } = descriptor;
-    for (const part of [...collectModifiers(args), ...collectParams(args), ...outputs]) {
+    const { args } = descriptor;
+    for (const part of [...collectModifiers(args), ...collectParams(args), ...(descriptor.outputs ?? [])]) {
       if (part.icon) {
         part.iconUrl = resolveIcon(part.icon, part.iconSpan);
       }
     }
+
+    const outputs = descriptor.outputs?.map((output) =>
+      output.docs === undefined ? output : { ...output, docs: this._ownDocsTileIds(output.docs) }
+    );
 
     if (descriptor.docs) {
       const resolvedDocs = resolveRelativePath(sourceFile.fileName, descriptor.docs);
       const vfsDocs = toVfsPath(resolvedDocs);
       const docsContent = this._getProjectFile(vfsDocs);
       if (docsContent !== undefined) {
-        docsMarkdown = docsContent.split(DOCS_TILE_ID_PLACEHOLDER).join(actionTileId);
+        docsMarkdown = this._ownDocsTileIds(docsContent).split(DOCS_TILE_ID_PLACEHOLDER).join(actionTileId);
       } else {
         metaDiags.push({
           code: CompileDiagCode.MetadataFileNotFound,
@@ -1224,7 +1236,15 @@ export class UserTileProject {
       }
     }
 
-    return { iconUrl, docsMarkdown, metaDiags };
+    return { iconUrl, docsMarkdown, outputs, metaDiags };
+  }
+
+  /** `markdown` with the tile ids under the project's published namespace turned into the ids this compile gives the tiles. */
+  private _ownDocsTileIds(markdown: string): string {
+    const published = this._publishedNamespace;
+    return published === undefined || published === this._projectNamespace
+      ? markdown
+      : renamespaceDocsTileIds(markdown, published, this._projectNamespace);
   }
 
   /**
@@ -1270,7 +1290,7 @@ export class UserTileProject {
       outputType: surface.outputType,
       consumesWhenResult: surface.consumesWhenResultType,
       args: descriptor.args,
-      outputs: descriptor.outputs,
+      outputs: media.outputs,
       label: descriptor.label ?? descriptor.name,
       iconUrl: media.iconUrl,
       docsMarkdown: media.docsMarkdown,

@@ -168,6 +168,7 @@ describe("createIdbProjectStore project collection membership", () => {
     await store.saveAppData(project.id, "brains", '{"source":true}');
     await store.updateProject(project.id, {
       description: "source description",
+      identity: "acme/source",
       thumbnailUrl: "data:image/png;base64,source",
       targets: { "wendoo-lang/trg-microbit-v2": { packageVersion: "^0.8.0" } },
     });
@@ -176,6 +177,7 @@ describe("createIdbProjectStore project collection membership", () => {
 
     assert.strictEqual(copy.projectCollectionId, collection.projectCollectionId);
     assert.strictEqual(copy.description, "source description");
+    assert.strictEqual(copy.identity, "acme/source");
     assert.strictEqual(copy.thumbnailUrl, "data:image/png;base64,source");
     assert.deepStrictEqual(copy.targets, { "wendoo-lang/trg-microbit-v2": { packageVersion: "^0.8.0" } });
     assert.strictEqual((await store.loadProjectFiles(copy.id))?.get("src/main.ts")?.kind, "file");
@@ -189,6 +191,7 @@ describe("createIdbProjectStore project collection membership", () => {
     const project = await store.createProject(sourceCollection.projectCollectionId, "Source");
     await store.updateProject(project.id, {
       description: "source description",
+      identity: "acme/source",
       thumbnailUrl: "data:image/png;base64,source",
       targets: { "wendoo-lang/trg-microbit-v2": { packageVersion: "^0.8.0" } },
     });
@@ -205,6 +208,7 @@ describe("createIdbProjectStore project collection membership", () => {
     assert.strictEqual(copy.deleted, undefined);
     assert.strictEqual(copy.name, "Copy");
     assert.strictEqual(copy.description, "source description");
+    assert.strictEqual(copy.identity, "acme/source");
     assert.strictEqual(copy.thumbnailUrl, "data:image/png;base64,source");
     assert.deepStrictEqual(copy.targets, { "wendoo-lang/trg-microbit-v2": { packageVersion: "^0.8.0" } });
     assert.strictEqual((await store.loadProjectFiles(copy.id))?.get("src/main.ts")?.kind, "file");

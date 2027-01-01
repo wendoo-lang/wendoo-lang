@@ -66,7 +66,8 @@ src/
   `flush`. Implemented by `createInMemoryProjectFileSystem`.
 - `ProjectFileChange` -- discriminated union (write, delete, rename, mkdir, rmdir,
   import) describing a single filesystem mutation.
-- `ProjectManifest` -- id, name, description and timestamps.
+- `ProjectManifest` -- id, collection, timestamps, and the fields kept in sync with
+  `wendoo.json`: name, version, identity, description, thumbnail, extensions and targets.
 - `followProjectCollection` -- keeps the manager on the collection an app names, which may
   change at any time, and says what became of the open project.
 - `profileProjectCollectionId` -- the id of the collection of one signed-in person,

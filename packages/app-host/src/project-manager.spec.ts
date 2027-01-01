@@ -225,6 +225,7 @@ describe("ProjectManager", () => {
       const source = await pm.create("Source");
       await memStore.updateProject(source.id, {
         description: "source description",
+        identity: "acme/source",
         thumbnailUrl: "data:image/png;base64,source",
       });
       await memStore.saveProjectFiles(
@@ -236,6 +237,7 @@ describe("ProjectManager", () => {
 
       assert.strictEqual(copy.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
       assert.strictEqual(copy.description, "source description");
+      assert.strictEqual(copy.identity, "acme/source");
       assert.strictEqual(copy.thumbnailUrl, "data:image/png;base64,source");
       assert.strictEqual((await memStore.loadProjectFiles(copy.id))?.get("src/main.ts")?.kind, "file");
       assert.strictEqual(await memStore.loadAppData(copy.id, "brains"), '{"source":true}');
@@ -259,6 +261,7 @@ describe("ProjectManager", () => {
       const source = await pm.create("Source");
       await memStore.updateProject(source.id, {
         description: "source description",
+        identity: "acme/source",
         thumbnailUrl: "data:image/png;base64,source",
       });
       await memStore.saveProjectFiles(
@@ -273,6 +276,7 @@ describe("ProjectManager", () => {
 
       assert.strictEqual(copy.name, "Remix");
       assert.strictEqual(copy.description, "source description");
+      assert.strictEqual(copy.identity, "acme/source");
       assert.strictEqual(copy.thumbnailUrl, "data:image/png;base64,source");
       assert.strictEqual(copy.projectCollectionId, targetCollection.projectCollectionId);
       assert.strictEqual(copy.deleted, undefined);

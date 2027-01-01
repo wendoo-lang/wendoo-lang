@@ -105,6 +105,12 @@ export interface CreateWorkspaceCompilerOptions {
   /** Namespace of the project being compiled (its store id, or an extension origin); prefixes every symbol key minted from the project's content. */
   projectNamespace: string;
   /**
+   * The namespace this project's content is published under, read at each
+   * compile. A tile id under it in the project's docs becomes the id of the
+   * project's own tile. Undefined when the project is published under none.
+   */
+  publishedNamespace?: () => string | undefined;
+  /**
    * Read-only content mounts available to the TypeScript compiler and remote
    * VFS peers. Declaration mounts are always in scope; source mounts are
    * resolvable by user import.
@@ -219,6 +225,7 @@ class WorkspaceCompilerController implements WorkspaceCompiler {
     this._dependencyMounts = options.dependencyMounts ?? [];
     this.project = new UserTileProject({
       projectNamespace: options.projectNamespace,
+      publishedNamespace: options.publishedNamespace,
       ambientFiles: mountedFiles(declarationMounts(options.mounts)),
       stdlibFiles: mountedFiles(sourceMounts(options.mounts)),
       services: options.environment.brainServices,

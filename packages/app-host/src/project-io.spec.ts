@@ -886,6 +886,40 @@ describe("project targets interchange", () => {
   });
 });
 
+describe("project identity interchange", () => {
+  let store: MemoryProjectStore;
+  let pm: ProjectManager;
+
+  beforeEach(async () => {
+    store = new MemoryProjectStore();
+    pm = new ProjectManager(store);
+    await pm.init();
+  });
+
+  afterEach(async () => {
+    await pm.close();
+  });
+
+  it("imports the identity into the project manifest and exports it again", async () => {
+    const imported = await importProjectDocument(makeFile(makeDocument({ identity: "acme/lib-pad" })), "test-app", pm);
+    assert.strictEqual(imported.success, true);
+    assert.strictEqual((await store.getProject(imported.projectId!))?.identity, "acme/lib-pad");
+
+    await pm.open(imported.projectId!);
+    assert.strictEqual((await buildActiveProjectExportDocument(pm)).manifest.identity, "acme/lib-pad");
+  });
+
+  it("leaves the field out of a project whose document has none", async () => {
+    const imported = await importProjectDocument(makeFile(makeDocument()), "test-app", pm);
+    const manifest = await store.getProject(imported.projectId!);
+    assert.ok(manifest);
+    assert.strictEqual("identity" in manifest, false);
+
+    await pm.open(manifest.id);
+    assert.strictEqual("identity" in (await buildActiveProjectExportDocument(pm)).manifest, false);
+  });
+});
+
 describe("ProjectManager.createFromSnapshot", () => {
   it("leaves no project when a later write fails, and passes its error on even if the deletion fails too", async (t) => {
     const store = new MemoryProjectStore();

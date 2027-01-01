@@ -193,7 +193,7 @@ class IdbProjectStore implements ProjectStore {
   async updateProject(
     id: string,
     updates: Partial<
-      Pick<ProjectManifest, "name" | "version" | "description" | "thumbnailUrl" | "extensions" | "targets">
+      Pick<ProjectManifest, "name" | "version" | "identity" | "description" | "thumbnailUrl" | "extensions" | "targets">
     >
   ): Promise<void> {
     const tx = this.db.transaction(["projects"], "readwrite");
@@ -247,6 +247,7 @@ class IdbProjectStore implements ProjectStore {
       projectCollectionId,
       name: newName,
       version: source.version,
+      ...(source.identity === undefined ? {} : { identity: source.identity }),
       description: source.description,
       ...(source.thumbnailUrl === undefined ? {} : { thumbnailUrl: source.thumbnailUrl }),
       ...(source.extensions === undefined ? {} : { extensions: source.extensions }),
