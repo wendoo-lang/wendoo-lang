@@ -75,8 +75,8 @@ An npm publish workflow:
 
 1. Installs the package and every local package it depends on with `npm ci`, dependencies
    first
-2. Lints and builds the package, which builds its siblings from source first, and runs the
-   tests where the workflow has a test step
+2. Lints the package, builds its siblings and then the package from source, and runs the
+   package's tests, if it has any
 3. Checks that the version in `package.json` matches the tag
 4. Replaces the local dependencies in `package.json` with version ranges
 5. Publishes to npm and creates a GitHub release
