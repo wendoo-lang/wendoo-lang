@@ -353,32 +353,29 @@ export default Actuator({
     assert.equal(bundle.actions.get(`${TEST_PROJECT_NAMESPACE}:user.actuator.acdeep0000000001`), undefined);
   });
 
-  // Re-anchored for definition presence: a conflicting declaration keeps its
-  // compiled program and its tile; the conflict diagnostic stands and the
-  // shared modifier keeps its first-declared label.
+  // A conflicting declaration keeps its compiled program and its tile; the
+  // conflict diagnostic stands and the shared parameter keeps its
+  // first-declared type.
   test("a shared-tile reconcile conflict diagnoses without pulling the conflicting tile", () => {
-    const modifierSensor = (
-      id: string,
-      label: string
-    ) => `import { Sensor, modifier, optional, type Context } from "wendoo";
+    const paramSensor = (id: string, type: string) => `import { Sensor, param, optional, type Context } from "wendoo";
 
 export default Sensor({
   id: "${id}",
   name: "sensor ${id}",
-  args: [optional(modifier("modifier.robo.boost", { label: "${label}" }))],
+  args: [optional(param("parameter.robo.boost", { type: "${type}" }))],
   onExecute(ctx: Context): number {
     return 1;
   },
 });
 `;
     const result = compileProject({
-      "a.ts": modifierSensor("snfirst000000001", "boost"),
-      "b.ts": modifierSensor("snsecond00000001", "turbo"),
+      "a.ts": paramSensor("snfirst000000001", "number"),
+      "b.ts": paramSensor("snsecond00000001", "string"),
     });
 
     const conflicted = result.results.get("b.ts");
     assert.ok(conflicted?.program, "the reconcile leaves the compiled program on the result");
-    assert.ok(conflicted.diagnostics.some((diag) => diag.code === CompileDiagCode.SharedModifierLabelConflict));
+    assert.ok(conflicted.diagnostics.some((diag) => diag.code === CompileDiagCode.SharedParameterTypeConflict));
 
     const bundle = buildCompiledActionBundle(result, { resolveTypeId: resolveCoreTypeId, services });
     assert.ok(bundle);
@@ -390,9 +387,9 @@ export default Sensor({
     );
     assert.ok(bundle.actions.get(`${TEST_PROJECT_NAMESPACE}:user.sensor.snsecond00000001`));
     assert.equal(
-      bundle.tiles.filter((tile) => tile.tileId === mkModifierTileId("modifier.robo.boost")).length,
+      bundle.tiles.filter((tile) => tile.tileId === mkParameterTileId("parameter.robo.boost")).length,
       1,
-      "the shared modifier registers once"
+      "the shared parameter registers once"
     );
   });
 });

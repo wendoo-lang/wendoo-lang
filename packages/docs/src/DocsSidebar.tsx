@@ -1,5 +1,6 @@
 import type { IBrainTileDef, ITileCatalog } from "@wendoo/core/brain";
 import { groupTilesByLibrary, type LibraryTileGroups } from "@wendoo/ui/brain-editor/tile-library-groups";
+import { resolvedTileIconUrl } from "@wendoo/ui/brain-editor/tile-visual-utils";
 import type { TileVisual } from "@wendoo/ui/brain-editor/types";
 import { kDocsPanelInsetVar, publishInset, withdrawInset } from "@wendoo/ui/ui/surface-insets";
 import { BookOpen, ChevronLeft, ChevronRight, ExternalLink, GripVertical, Printer, Search, X } from "lucide-react";
@@ -146,7 +147,7 @@ export interface TileEntryVisual {
 /**
  * The label and icon the docs show for the tile entry under `tileId`. While
  * `tileCatalog` holds a tile under the id, they are that tile's, as
- * `resolveTileVisual` resolves it; while it holds none, they are the
+ * `resolveTileVisual` and `dataTypeIcons` resolve it; while it holds none, they are the
  * `label` and `iconUrl` `entry` carries. A label neither gives is the id's
  * last segment after `->`.
  *
@@ -154,20 +155,24 @@ export interface TileEntryVisual {
  * @param resolveTileVisual - Resolves a held tile's label and icon.
  * @param tileId - The entry's tile id.
  * @param entry - The entry registered under `tileId`, or undefined when there is none.
+ * @param dataTypeIcons - Type id to icon, for a held tile drawn with its type's icon.
  */
 export function tileEntryVisual(
   tileCatalog: ITileCatalog | undefined,
   resolveTileVisual: (tileDef: IBrainTileDef) => TileVisual | undefined,
   tileId: string,
-  entry: DocsTileEntry | undefined
+  entry: DocsTileEntry | undefined,
+  dataTypeIcons?: ReadonlyMap<string, string>
 ): TileEntryVisual {
   const tileDef = tileCatalog?.get(tileId);
-  const visual = tileDef ? resolveTileVisual(tileDef) : { label: entry?.label, iconUrl: entry?.iconUrl };
-  if (visual?.label) {
-    return { label: visual.label, iconUrl: visual.iconUrl };
+  const visual = tileDef ? resolveTileVisual(tileDef) : undefined;
+  const label = tileDef ? visual?.label : entry?.label;
+  const iconUrl = tileDef ? resolvedTileIconUrl(dataTypeIcons, tileDef, visual) : entry?.iconUrl;
+  if (label) {
+    return { label, iconUrl };
   }
   const arrow = tileId.indexOf("->");
-  return { label: arrow >= 0 ? tileId.slice(arrow + 2) : tileId, iconUrl: visual?.iconUrl };
+  return { label: arrow >= 0 ? tileId.slice(arrow + 2) : tileId, iconUrl };
 }
 
 /**
@@ -370,9 +375,9 @@ interface TileCardProps {
 }
 
 function TileCard({ entry, onClick }: TileCardProps) {
-  const { tileCatalog } = useDocsSidebar();
+  const { tileCatalog, dataTypeIcons } = useDocsSidebar();
   const resolveTileVisual = useDocsResolveTileVisual();
-  const { label, iconUrl } = tileEntryVisual(tileCatalog, resolveTileVisual, entry.tileId, entry);
+  const { label, iconUrl } = tileEntryVisual(tileCatalog, resolveTileVisual, entry.tileId, entry, dataTypeIcons);
 
   return (
     <DocsEntryLink href={`/docs/tiles/${encodeURIComponent(entry.tileId)}`} onOpen={onClick}>

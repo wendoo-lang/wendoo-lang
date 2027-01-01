@@ -68,7 +68,7 @@ import {
 import { isMountedPath, type Mount } from "./mounts.js";
 import { ENTRY_MODULE_COMPILER_PATH, publishEntryModule, registerEntryModuleDeclarations } from "./publication.js";
 import { checkSubset } from "./subset.js";
-import { userActionKey } from "./symbol-keys.js";
+import { parseDeclarationIdentity, userActionKey } from "./symbol-keys.js";
 import {
   type NamedType,
   qualifyDescriptorType,
@@ -79,6 +79,7 @@ import {
 } from "./type-ref.js";
 import type {
   AmbientFile,
+  ArtifactStructTypeInfo,
   CallSiteInfo,
   CompileDiagnostic,
   CompileOptions,
@@ -92,6 +93,7 @@ import type {
   ExtractedShaperParts,
   LocalInfo,
   ScopeInfo,
+  SourceSpan,
   StdlibSourceFile,
   SuspendSiteInfo,
   UserAuthoredProgram,
@@ -117,6 +119,8 @@ export interface CompileResult {
   diagnostics: CompileDiagnostic[];
   /** The compiled program: fresh when the file compiled, or the file's last successfully compiled program when this compile failed. */
   program?: UserAuthoredProgram;
+  /** True when `program` is the file's last successfully compiled program, attached because this compile failed. */
+  lastGood?: true;
   /** The tile's surface definition, present when the file's program did not compile but its definition extracted and resolved. */
   definition?: UserTileDefinition;
   descriptor?: ExtractedDescriptor;
@@ -217,6 +221,11 @@ function toCompilerPath(vfsPath: string): string {
 function toVfsPath(compilerPath: string): string {
   if (compilerPath.startsWith("/")) return compilerPath.slice(1);
   return compilerPath;
+}
+
+/** Whether `files` holds `vfsPath`, under a key with or without a leading slash. */
+function hasFile(files: ReadonlyMap<string, FileContent>, vfsPath: string): boolean {
+  return files.has(vfsPath) || files.has(`/${vfsPath}`);
 }
 
 function resolveRelativePath(sourceFilePath: string, relativePath: string): string {
@@ -365,11 +374,6 @@ export class UserTileProject {
   private _getProjectFile(vfsPath: string): string | undefined {
     const content = this._files.get(vfsPath) ?? this._files.get(`/${vfsPath}`);
     return content === undefined ? undefined : fileContentText(content);
-  }
-
-  /** True when {@link _getProjectFile} would resolve `vfsPath` to content. */
-  private _hasProjectFile(vfsPath: string): boolean {
-    return this._files.has(vfsPath) || this._files.has(`/${vfsPath}`);
   }
 
   /**
@@ -715,6 +719,10 @@ export class UserTileProject {
         })
       : undefined;
 
+    // Before last good programs attach: the icons of theirs are resolved.
+    const structTypes = [...results.values()].flatMap((result) => result.program?.structTypes ?? []);
+    this._resolveStructTileIcons([...structTypes, ...(entryRegistration?.registration.structTypes ?? [])], results);
+
     this._attachLastGoodPrograms(results, lastGoodCandidates, services, removedThisPass);
 
     reconcileSharedUserTiles(results, services, sessionContext);
@@ -738,12 +746,7 @@ export class UserTileProject {
         entryRegistration
       );
       for (const [path, diagnostics] of publication.diagnosticsByFile) {
-        const existing = results.get(path);
-        if (existing) {
-          existing.diagnostics.push(...diagnostics);
-        } else {
-          results.set(path, { diagnostics });
-        }
+        addFileDiagnostics(results, path, diagnostics);
       }
       publishedTypes = publication.publishedTypes;
     }
@@ -1121,7 +1124,68 @@ export class UserTileProject {
     return { signature: { reads: "value", inputType, produces: "value", outputType: outputTypeId } };
   }
 
-  /** Resolve a descriptor's icon and docs references to served metadata, with a warning for each missing file. */
+  /**
+   * The URL the icon file `icon` names serves from, its path relative to the
+   * file at `fileName`, a path within the project or mounted dependency
+   * `namespace`. Undefined when the file does not exist, which adds a warning
+   * at `span` to `diagnostics`.
+   */
+  private _resolveIconUrl(
+    namespace: string,
+    fileName: string,
+    icon: string,
+    span: SourceSpan | undefined,
+    diagnostics: CompileDiagnostic[]
+  ): string | undefined {
+    const vfsIcon = toVfsPath(resolveRelativePath(fileName, icon));
+    if (namespace === this._projectNamespace) {
+      if (hasFile(this._files, vfsIcon)) return `/vfs/${this._assetVfsPath(vfsIcon)}`;
+    } else {
+      const mount = this._dependencyMounts.find((candidate) => candidate.namespace === namespace);
+      if (mount && hasFile(mount.files, vfsIcon)) return `/vfs/${extensionWorkspacePath(namespace, vfsIcon)}`;
+    }
+    diagnostics.push({
+      code: CompileDiagCode.MetadataFileNotFound,
+      message: `Icon file not found: "${icon}"`,
+      severity: "warning",
+      ...span,
+    });
+    return undefined;
+  }
+
+  /**
+   * Fill `iconUrl` on each accessor and variable tile of `structTypes` that
+   * declares an icon. A missing file of this project adds a warning to the
+   * result of the file that declares the struct, once for each struct however
+   * often `structTypes` holds it; the compile of a dependency reports the
+   * dependency's own.
+   */
+  private _resolveStructTileIcons(
+    structTypes: readonly ArtifactStructTypeInfo[],
+    results: Map<string, CompileResult>
+  ): void {
+    const reported = new Set<string>();
+    for (const { identity, fields, variableDisplay } of structTypes) {
+      const { namespace, fileName } = parseDeclarationIdentity(identity);
+      const missing: CompileDiagnostic[] = [];
+      for (const tile of [...fields, variableDisplay]) {
+        if (tile?.icon) {
+          tile.iconUrl = this._resolveIconUrl(namespace, fileName, tile.icon, tile.iconSpan, missing);
+        }
+      }
+      if (missing.length > 0 && namespace === this._projectNamespace && !reported.has(identity)) {
+        reported.add(identity);
+        addFileDiagnostics(results, toVfsPath(fileName), missing);
+      }
+    }
+  }
+
+  /**
+   * Resolve the icon and docs references of a descriptor to served metadata,
+   * with a warning for each missing file. Returns the tile's own; fills
+   * `iconUrl` on each modifier, parameter and output of `descriptor` that
+   * declares an icon.
+   */
   private _resolveTileMedia(
     sourceFile: ts.SourceFile,
     descriptor: ExtractedDescriptor,
@@ -1130,19 +1194,17 @@ export class UserTileProject {
     const metaDiags: CompileDiagnostic[] = [];
     let iconUrl: string | undefined;
     let docsMarkdown: string | undefined;
+    const resolveIcon = (icon: string, span: SourceSpan | undefined): string | undefined =>
+      this._resolveIconUrl(this._projectNamespace, sourceFile.fileName, icon, span, metaDiags);
 
     if (descriptor.icon) {
-      const resolvedIcon = resolveRelativePath(sourceFile.fileName, descriptor.icon);
-      const vfsIcon = toVfsPath(resolvedIcon);
-      if (this._hasProjectFile(vfsIcon)) {
-        iconUrl = `/vfs/${this._assetVfsPath(vfsIcon)}`;
-      } else {
-        metaDiags.push({
-          code: CompileDiagCode.MetadataFileNotFound,
-          message: `Icon file not found: "${descriptor.icon}"`,
-          severity: "warning",
-          ...descriptor.iconSpan,
-        });
+      iconUrl = resolveIcon(descriptor.icon, descriptor.iconSpan);
+    }
+
+    const { args, outputs = [] } = descriptor;
+    for (const part of [...collectModifiers(args), ...collectParams(args), ...outputs]) {
+      if (part.icon) {
+        part.iconUrl = resolveIcon(part.icon, part.iconSpan);
       }
     }
 
@@ -1263,9 +1325,10 @@ export class UserTileProject {
       const entry = results.get(candidate.vfsPath);
       if (entry) {
         entry.program = lastGood;
+        entry.lastGood = true;
         entry.definition = undefined;
       } else {
-        results.set(candidate.vfsPath, { diagnostics: [], program: lastGood });
+        results.set(candidate.vfsPath, { diagnostics: [], program: lastGood, lastGood: true });
       }
     }
   }
@@ -1386,6 +1449,20 @@ export class UserTileProject {
     };
 
     return { diagnostics: [...lowerWarnings], program, descriptor, functionDebugInfo };
+  }
+}
+
+/** Add `diagnostics` to the result of the file at `path`, which gets a result of them alone when it has none. */
+function addFileDiagnostics(
+  results: Map<string, CompileResult>,
+  path: string,
+  diagnostics: readonly CompileDiagnostic[]
+): void {
+  const existing = results.get(path);
+  if (existing) {
+    existing.diagnostics.push(...diagnostics);
+  } else {
+    results.set(path, { diagnostics: [...diagnostics] });
   }
 }
 
@@ -1867,15 +1944,6 @@ function gatherEntryNamedDeclarations(
 }
 
 /**
- * A shared `modifier.` declaration visible to the shared-tile reconcile: the
- * label it carries and the action key of the program that declared it.
- */
-export interface SharedModifierDeclaration {
-  readonly label: string;
-  readonly declaredBy: string;
-}
-
-/**
  * A shared `parameter.` declaration visible to the shared-tile reconcile: its
  * resolved type and the action key of the program that declared it.
  */
@@ -1892,8 +1960,8 @@ export interface SharedParameterDeclaration {
  * across roots and disagreements diagnose in the later root.
  */
 export interface SharedTileSessionContext {
-  /** Shared `modifier.` id -> the declaration that claimed it. */
-  readonly sharedModifiers: ReadonlyMap<string, SharedModifierDeclaration>;
+  /** The shared `modifier.` ids declared with a label, which a bare reference may name. */
+  readonly declaredModifiers: ReadonlySet<string>;
   /** Shared `parameter.` id -> the declaration that claimed it. */
   readonly sharedParameters: ReadonlyMap<string, SharedParameterDeclaration>;
   /** Conversion pair key (see {@link conversionPairKey}) -> the claiming program's action key. */
@@ -1904,7 +1972,7 @@ export interface SharedTileSessionContext {
 
 /** Mutable accumulator for a session's {@link SharedTileSessionContext}. */
 export interface SharedTileSessionContextDraft {
-  sharedModifiers: Map<string, SharedModifierDeclaration>;
+  declaredModifiers: Set<string>;
   sharedParameters: Map<string, SharedParameterDeclaration>;
   conversionPairs: Map<string, string>;
   publishedTypeIds: Set<TypeId>;
@@ -1913,7 +1981,7 @@ export interface SharedTileSessionContextDraft {
 /** An empty {@link SharedTileSessionContextDraft}. */
 export function emptySharedTileSessionContext(): SharedTileSessionContextDraft {
   return {
-    sharedModifiers: new Map(),
+    declaredModifiers: new Set(),
     sharedParameters: new Map(),
     conversionPairs: new Map(),
     publishedTypeIds: new Set(),
@@ -1925,11 +1993,13 @@ export function conversionPairKey(fromType: TypeId, toType: TypeId): string {
   return `${fromType}|${toType}`;
 }
 
-/**
- * Fold the shared-tile declarations of one root's compiled programs into
- * `draft`, first declaration (in program `key` order) winning. Call after the
- * root compiles so later roots' reconciles see its declarations.
- */
+/** The ids of the shared `modifier.` modifiers `args` declares with a label. */
+function sharedModifiersDeclaredIn(args: readonly ExtractedArgSpec[]): string[] {
+  return collectModifiers(args)
+    .filter(({ id, label }) => id.startsWith("modifier.") && label !== "")
+    .map(({ id }) => id);
+}
+
 /** Fold one root's entry-published type ids into `draft` so later roots' closure checks see them. */
 export function addPublishedTypeIds(draft: SharedTileSessionContextDraft, result: ProjectCompileResult): void {
   for (const typeId of result.publishedTypes?.values() ?? []) {
@@ -1937,24 +2007,35 @@ export function addPublishedTypeIds(draft: SharedTileSessionContextDraft, result
   }
 }
 
+/** One file's compiled program or tile definition. */
+interface FileSurface {
+  path: string;
+  program: UserAuthoredProgram | UserTileDefinition;
+}
+
+/** The program or else the definition of each file of `results` that has one, in `key` order. */
+function surfacesByKey(results: ReadonlyMap<string, CompileResult>): FileSurface[] {
+  const surfaces: FileSurface[] = [];
+  for (const [path, { program, definition }] of results) {
+    const surface = program ?? definition;
+    if (surface) surfaces.push({ path, program: surface });
+  }
+  return surfaces.sort((left, right) => left.program.key.localeCompare(right.program.key));
+}
+
+/**
+ * Fold the shared-tile declarations of one root's compiled programs into
+ * `draft`, first declaration (in program `key` order) winning. Call after the
+ * root compiles so later roots' reconciles see its declarations.
+ */
 export function addSharedTileDeclarations(
   draft: SharedTileSessionContextDraft,
   results: ReadonlyMap<string, CompileResult>,
   services: BrainServices
 ): void {
-  const surfaces: (UserAuthoredProgram | UserTileDefinition)[] = [];
-  for (const result of results.values()) {
-    const surface = result.program ?? result.definition;
-    if (surface) surfaces.push(surface);
-  }
-  surfaces.sort((left, right) => left.key.localeCompare(right.key));
-
-  for (const surface of surfaces) {
-    for (const modifier of collectModifiers(surface.args)) {
-      if (!modifier.id.startsWith("modifier.") || modifier.label === "") continue;
-      if (!draft.sharedModifiers.has(modifier.id)) {
-        draft.sharedModifiers.set(modifier.id, { label: modifier.label, declaredBy: surface.key });
-      }
+  for (const { program: surface } of surfacesByKey(results)) {
+    for (const id of sharedModifiersDeclaredIn(surface.args)) {
+      draft.declaredModifiers.add(id);
     }
     for (const param of collectParams(surface.args)) {
       if (!isSharedParam(param)) continue;
@@ -1979,12 +2060,11 @@ export function addSharedTileDeclarations(
 /**
  * Cross-program reconciliation of the shared (unscoped-prefix) user tile ids,
  * each of which names one tile shared across every declaring sensor. Walks every
- * compiled program to surface disagreements the register-if-absent dedup would
+ * compiled program to surface disagreements that one tile for each id would
  * otherwise hide, as per-file diagnostics: a `parameter.` id declared with
- * conflicting types, a `parameter.` id whose type does not resolve, a
- * `modifier.` id declared with conflicting labels, and a bare `modifier.`
- * reference that names no declared or registered modifier. Programs are
- * visited in `key` order, matching the bundle's `key`-sorted registration.
+ * conflicting types, a `parameter.` id whose type does not resolve, and a bare
+ * `modifier.` reference that names no declared or registered modifier. Programs
+ * are visited in `key` order, matching the bundle's `key`-sorted registration.
  * `sessionContext`, when present, contributes the declarations other roots of
  * a multi-root session already made.
  */
@@ -1993,36 +2073,12 @@ function reconcileSharedUserTiles(
   services: BrainServices,
   sessionContext?: SharedTileSessionContext
 ): void {
-  const entries: { path: string; program: UserAuthoredProgram | UserTileDefinition }[] = [];
-  for (const [path, result] of results) {
-    const surface = result.program ?? result.definition;
-    if (surface) entries.push({ path, program: surface });
-  }
-  entries.sort((left, right) => left.program.key.localeCompare(right.program.key));
+  const entries = surfacesByKey(results);
 
-  const declaredSharedModifiers = new Map<string, SharedModifierDeclaration>(sessionContext?.sharedModifiers ?? []);
-  for (const { path, program } of entries) {
-    const diagnostics = results.get(path)!.diagnostics;
-    for (const modifier of collectModifiers(program.args)) {
-      if (!modifier.id.startsWith("modifier.") || modifier.label === "") continue;
-      const prior = declaredSharedModifiers.get(modifier.id);
-      if (prior !== undefined) {
-        if (prior.label !== modifier.label) {
-          diagnostics.push(sharedModifierLabelConflictDiagnostic(modifier.id, modifier.label, prior));
-        }
-        continue;
-      }
-      const registered = services.edit.tiles.get(mkModifierTileId(modifier.id));
-      const registeredLabel = registered?.kind === "modifier" ? registered.metadata?.label : undefined;
-      if (registeredLabel !== undefined) {
-        const registeredDecl: SharedModifierDeclaration = { label: registeredLabel, declaredBy: "a registered tile" };
-        declaredSharedModifiers.set(modifier.id, registeredDecl);
-        if (registeredLabel !== modifier.label) {
-          diagnostics.push(sharedModifierLabelConflictDiagnostic(modifier.id, modifier.label, registeredDecl));
-        }
-        continue;
-      }
-      declaredSharedModifiers.set(modifier.id, { label: modifier.label, declaredBy: program.key });
+  const declaredModifiers = new Set(sessionContext?.declaredModifiers);
+  for (const { program } of entries) {
+    for (const id of sharedModifiersDeclaredIn(program.args)) {
+      declaredModifiers.add(id);
     }
   }
 
@@ -2036,7 +2092,7 @@ function reconcileSharedUserTiles(
 
     for (const modifier of collectModifiers(program.args)) {
       if (!modifier.id.startsWith("modifier.") || modifier.label !== "") continue;
-      if (declaredSharedModifiers.has(modifier.id)) continue;
+      if (declaredModifiers.has(modifier.id)) continue;
       if (services.edit.tiles.has(mkModifierTileId(modifier.id))) continue;
       diagnostics.push({
         code: CompileDiagCode.UnregisteredModifierReference,
@@ -2165,18 +2221,6 @@ function sharedParamConflictDiagnostic(paramId: string, thisType: string, priorT
   return {
     code: CompileDiagCode.SharedParameterTypeConflict,
     message: `Shared parameter "${paramId}" is declared here as "${thisType}" but was already declared as "${priorType}". A shared parameter id must have one type.`,
-    severity: "error",
-  };
-}
-
-function sharedModifierLabelConflictDiagnostic(
-  modifierId: string,
-  thisLabel: string,
-  prior: SharedModifierDeclaration
-): CompileDiagnostic {
-  return {
-    code: CompileDiagCode.SharedModifierLabelConflict,
-    message: `Shared modifier "${modifierId}" is declared here with label "${thisLabel}" but was already declared with label "${prior.label}" (by ${prior.declaredBy}). A shared modifier id must have one label.`,
     severity: "error",
   };
 }

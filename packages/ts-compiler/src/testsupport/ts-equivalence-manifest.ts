@@ -148,7 +148,6 @@ export const BLOCKED: Readonly<Record<string, number>> = {
   "sensor-returns-imported-struct-instance-alias": CompileDiagCode.UnknownOutputType,
   "conversion-from-enum-ref": CompileDiagCode.TypeScriptError,
   "struct-field-typed-by-enum-binding": CompileDiagCode.TypeScriptError,
-  "shared-modifier-label-conflict": CompileDiagCode.SharedModifierLabelConflict,
   "entry-duplicate-export-name": CompileDiagCode.TypeScriptError,
   "entry-publishes-declaration-under-two-aliases": CompileDiagCode.MultiplePublishedNames,
   "published-type-references-unpublished-type": CompileDiagCode.UnpublishedTypeReference,

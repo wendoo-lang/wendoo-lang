@@ -57,7 +57,22 @@ export interface QualifiedClassNameParts {
  * structs, which carry delimiter characters a key never contains).
  */
 export function parseQualifiedClassName(name: string): QualifiedClassNameParts | undefined {
-  if (/[<>{},&|()?\s]/.test(name)) return undefined;
+  return /[<>{},&|()?\s]/.test(name) ? undefined : splitQualifiedClassName(name);
+}
+
+/**
+ * The parts of the identity of a declaration, a name {@link qualifiedClassName}
+ * made, whatever characters its file path holds. Throws for a name of another form.
+ */
+export function parseDeclarationIdentity(identity: string): QualifiedClassNameParts {
+  const parts = splitQualifiedClassName(identity);
+  if (!parts) {
+    throw new Error(`"${identity}" is not a <namespace>:<file>::<binding> name`);
+  }
+  return parts;
+}
+
+function splitQualifiedClassName(name: string): QualifiedClassNameParts | undefined {
   const fileStart = name.indexOf(":/");
   if (fileStart < 0) return undefined;
   const bindingStart = name.lastIndexOf("::");

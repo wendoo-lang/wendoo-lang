@@ -231,14 +231,16 @@ export enum DescriptorDiagCode {
   ShaperTypeMustBeNameOrRef = 2078,
   /** an arg spec call is written with type arguments */
   ArgSpecTypeArguments = 2079,
-  /** Free slot -- available for reuse. */
-  Unused2080 = 2080,
+  /** param() label property must be a string literal */
+  ParamLabelMustBeStringLiteral = 2080,
   /** an output's writableResult is not a boolean literal */
   OutputWritableResultMustBeBoolean = 2081,
   /** a choice() of an action has the name of an earlier choice() of the same action */
   DuplicateChoiceName = 2082,
   /** a param() or modifier() of an action is read by the same `args` property as an earlier one of the same action */
   DuplicateArgName = 2083,
+  /** param() icon property must be a string literal */
+  ParamIconMustBeStringLiteral = 2084,
 }
 
 /**
@@ -527,7 +529,7 @@ export enum LoweringDiagCode {
 
   /** A `StructType({...})` config `name` is missing or not a string literal */
   StructTypeNameNotStringLiteral = 3195,
-  /** A `StructType({...})` config member is malformed: written other than as `name: value` or shorthand, `fields` missing, empty, or not `name: type` entries, or `accessors`/`variables` not boolean literals */
+  /** A `StructType({...})` config member is malformed: written other than as `name: value` or shorthand, `fields` missing, empty, or not `name: type` entries, `accessors`/`variables` neither a boolean literal nor an object literal of labels and icons, or an `accessors` key that names no field */
   StructTypeMemberInvalid = 3196,
   /** A `StructType({...})` field's type does not name a known type */
   StructTypeFieldTypeUnresolvable = 3197,
@@ -617,8 +619,8 @@ export enum CompileDiagCode {
   ConsumesWhenResultIsAny = 5016,
   /** A param's `type` is not registered, or is a string that names no type the host registers */
   ParameterUnresolvedType = 5017,
-  /** A shared `modifier.` id is declared with a label that conflicts with an earlier declaration or a registered tile */
-  SharedModifierLabelConflict = 5018,
+  /** Free slot -- available for reuse. */
+  Unused5018 = 5018,
   /** An `@lib/<owner>/<repo>/...` import names a module inside an extension; only the entry surface `@lib/<owner>/<repo>` is importable */
   ExtensionDeepImport = 5019,
   /** The entry module exports one declaration under two or more names; a declaration is published under exactly one name */

@@ -2332,34 +2332,6 @@ export default Sensor({
     entry: "b.ts",
   },
   {
-    name: "shared-modifier-label-conflict",
-    files: {
-      "a.ts": `import { Sensor, modifier, optional, type Context } from "wendoo";
-
-export default Sensor({
-  name: "first label",
-  id: "modLabelA0000001",
-  args: [optional(modifier("modifier.corpus.gear", { label: "fast" }))],
-  onExecute(ctx: Context): number {
-    return 1;
-  },
-});
-`,
-      "b.ts": `import { Sensor, modifier, optional, type Context } from "wendoo";
-
-export default Sensor({
-  name: "second label",
-  id: "modLabelB0000001",
-  args: [optional(modifier("modifier.corpus.gear", { label: "slow" }))],
-  onExecute(ctx: Context): number {
-    return 2;
-  },
-});
-`,
-    },
-    entry: "b.ts",
-  },
-  {
     name: "entry-duplicate-export-name",
     files: {
       "a.ts": `export const Widget = 1;\n`,

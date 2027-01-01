@@ -32,7 +32,7 @@ import { TEST_PROJECT_NAMESPACE } from "../testing/index.js";
 import { declaredArgSlot } from "../testsupport/declared-arg-slot.js";
 import { buildCallDef } from "./call-def-builder.js";
 import { compileUserTile } from "./compile.js";
-import { DescriptorDiagCode } from "./diag-codes.js";
+import { CompileDiagCode, DescriptorDiagCode } from "./diag-codes.js";
 import type {
   ExtractedChoice,
   ExtractedConditional,
@@ -69,7 +69,11 @@ export default Actuator({
 });
 `;
     const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
-    assert.deepStrictEqual(result.diagnostics, []);
+    // The compile holds no icon file, so the icon's path names a missing one.
+    assert.deepStrictEqual(
+      result.diagnostics.map((diag) => diag.code),
+      [CompileDiagCode.MetadataFileNotFound]
+    );
     assert.ok(result.descriptor);
     assert.equal(result.descriptor.args.length, 1);
     const mod = result.descriptor.args[0] as ExtractedModifier;

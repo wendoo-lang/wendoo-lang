@@ -2,7 +2,7 @@ import { assertUnreachable } from "@wendoo/core";
 import { type IBrainTileDef, RuleSide, RuleTriggerMode, type Span } from "@wendoo/core/brain";
 import type { BrainTileAccessorDef, BrainTileLiteralDef, BrainTileVariableDef } from "@wendoo/core/brain/tiles";
 import { createDefaultLocalizer } from "@wendoo/core/localization";
-import { adjustColor, cn, formatValue, readableInk, staticAssetUrl } from "@wendoo/ui";
+import { adjustColor, cn, formatValue, readableInk } from "@wendoo/ui";
 import type { CustomLiteralType } from "@wendoo/ui/brain-editor/BrainEditorContext";
 import { SideTiles } from "@wendoo/ui/brain-editor/SideTiles";
 import { customLiteralValueNode } from "@wendoo/ui/brain-editor/TileValue";
@@ -15,9 +15,11 @@ import {
 } from "@wendoo/ui/brain-editor/tile-size";
 import {
   kDefaultTileHue,
+  resolvedTileIconUrl,
   tileBorderColor,
+  tileCornerIconUrl,
   tileFaceKind,
-  valueTileCornerIconUrl,
+  tileIconUrl,
 } from "@wendoo/ui/brain-editor/tile-visual-utils";
 import { triggerModeLabel } from "@wendoo/ui/brain-editor/trigger-mode";
 import type { TileVisual } from "@wendoo/ui/brain-editor/types";
@@ -86,12 +88,14 @@ export function DocsTileChip({ tileDef, side }: DocsTileChipProps) {
   const { dataTypeIcons, customLiteralTypes } = useDocsSidebar();
   const visual = resolveTileVisual(tileDef);
   const label = visual?.label || tileDef.tileId.split(".").pop() || tileDef.tileId;
-  const iconUrl = visual?.iconUrl || staticAssetUrl("assets/brain/icons/question_mark.svg");
+  const iconUrl = tileIconUrl(dataTypeIcons, tileDef, visual);
   const baseColor = (side === RuleSide.When ? visual?.colorDef?.when : visual?.colorDef?.do) || kDefaultTileHue;
 
   const isValueArt = tileFaceKind(tileDef, visual) === "value-art";
   const value = isValueArt ? undefined : docsTileValue(tileDef, customLiteralTypes);
   const isValueTile = value !== undefined;
+  const cornerIconUrl =
+    isValueTile || isValueArt ? tileCornerIconUrl(dataTypeIcons, tileDef, iconUrl, isValueTile) : undefined;
   const size = placedTileSize(tileDef);
 
   const valueFill = value?.node === undefined ? adjustColor(baseColor, 0.4) : "var(--color-panel)";
@@ -129,9 +133,9 @@ export function DocsTileChip({ tileDef, side }: DocsTileChipProps) {
         ...(labelBasedWidth !== undefined ? { minWidth: labelBasedWidth } : {}),
       }}
     >
-      {(isValueTile || isValueArt) && (
+      {cornerIconUrl && (
         <img
-          src={valueTileCornerIconUrl(dataTypeIcons, tileDef, iconUrl)}
+          src={cornerIconUrl}
           alt=""
           className="absolute top-1 left-1 w-4 h-4 object-contain pointer-events-none"
           aria-hidden="true"
@@ -193,11 +197,19 @@ interface InlineTileIconProps {
 /** Compact tile rendering used inline in prose for `tile:xxx` references. */
 export function InlineTileIcon({ tileDef, className }: InlineTileIconProps) {
   const resolveTileVisual = useDocsResolveTileVisual();
+  const { dataTypeIcons } = useDocsSidebar();
   const visual = resolveTileVisual(tileDef);
   const label = visual?.label || tileDef.tileId.split(".").pop() || tileDef.tileId;
   const baseColor = visual?.colorDef?.when || visual?.colorDef?.do || kDefaultTileHue;
 
-  return <InlineTileChip label={label} iconUrl={visual?.iconUrl} baseColor={baseColor} className={className} />;
+  return (
+    <InlineTileChip
+      label={label}
+      iconUrl={resolvedTileIconUrl(dataTypeIcons, tileDef, visual)}
+      baseColor={baseColor}
+      className={className}
+    />
+  );
 }
 
 interface InlineTileChipProps {

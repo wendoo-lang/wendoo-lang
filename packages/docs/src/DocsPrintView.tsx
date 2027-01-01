@@ -2,7 +2,7 @@ import { type IBrainTileDef, type ITileCatalog, RuleSide, type RuleTriggerMode }
 import type { TileCatalog } from "@wendoo/core/brain/tiles";
 import { createDefaultLocalizer } from "@wendoo/core/localization";
 import { kActionTileSize, placedTileSize, tileScaleStyle } from "@wendoo/ui/brain-editor/tile-size";
-import { kDefaultTileHue } from "@wendoo/ui/brain-editor/tile-visual-utils";
+import { kDefaultTileHue, resolvedTileIconUrl } from "@wendoo/ui/brain-editor/tile-visual-utils";
 import { triggerModeLabel } from "@wendoo/ui/brain-editor/trigger-mode";
 import type { TileVisual } from "@wendoo/ui/brain-editor/types";
 import type { Element } from "hast";
@@ -36,9 +36,10 @@ interface PrintTileChipProps {
 
 function PrintTileChip({ tileDef, side }: PrintTileChipProps) {
   const resolveTileVisual = useDocsResolveTileVisual();
+  const { dataTypeIcons } = useDocsSidebar();
   const visual = resolveTileVisual(tileDef);
   const label = visual?.label || tileDef.tileId.split(".").pop() || tileDef.tileId;
-  const iconUrl = visual?.iconUrl;
+  const iconUrl = resolvedTileIconUrl(dataTypeIcons, tileDef, visual);
   const baseColor = (side === RuleSide.When ? visual?.colorDef?.when : visual?.colorDef?.do) || kDefaultTileHue;
 
   return (
@@ -191,15 +192,30 @@ function PrintTagPill({ label }: { label: string }) {
 
 function PrintInlineTileIcon({ tileDef }: { tileDef: IBrainTileDef }) {
   const resolveTileVisual = useDocsResolveTileVisual();
+  const { dataTypeIcons } = useDocsSidebar();
   const visual = resolveTileVisual(tileDef);
   const label = visual?.label || tileDef.tileId.split(".").pop() || tileDef.tileId;
   const baseColor = visual?.colorDef?.when || visual?.colorDef?.do || kDefaultTileHue;
 
-  return <PrintInlineTileChip label={label} iconUrl={visual?.iconUrl} baseColor={baseColor} />;
+  return (
+    <PrintInlineTileChip
+      label={label}
+      iconUrl={resolvedTileIconUrl(dataTypeIcons, tileDef, visual)}
+      baseColor={baseColor}
+    />
+  );
 }
 
 /** The printed chip of an inline `tile:xxx` reference, from a label, an icon and a border color already resolved. */
-function PrintInlineTileChip({ label, iconUrl, baseColor }: { label: string; iconUrl?: string; baseColor: string }) {
+function PrintInlineTileChip({
+  label,
+  iconUrl,
+  baseColor,
+}: {
+  label: string;
+  iconUrl: string | undefined;
+  baseColor: string;
+}) {
   return (
     <span className="docs-print-inline-tile" style={{ borderColor: baseColor }}>
       {iconUrl && <img src={iconUrl} alt="" className="docs-print-inline-tile-icon" aria-hidden="true" />}

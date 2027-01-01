@@ -360,7 +360,7 @@ The brain editor UI (`@wendoo/ui`) is decoupled from app-specific data via a con
 - `dataTypeNames`: maps type IDs to display names ("boolean", "number", "text", "vec2", "actor", "sound")
 - `isAppVariableFactoryTileId`: predicate identifying app-specific variable factory tiles
 - `customLiteralTypes`: array containing the Vector2 custom literal type (X/Y number inputs, validation, parsing)
-- `resolveTileVisual`: each tile's label, icon and colors. It has a Sound literal, and an output with one of the app's own icons, drawn as their own picture with the type's icon in the corner, where other values stand in a frame, and leaves the clock badge of asynchronous actions off Play Sound
+- `resolveTileVisual`: each tile's label, icon and colors. It has a Sound literal, and an output with an icon, drawn as their own picture with the type's icon in the corner, where other values stand in a frame, and leaves the clock badge of asynchronous actions off Play Sound
 
 ---
 

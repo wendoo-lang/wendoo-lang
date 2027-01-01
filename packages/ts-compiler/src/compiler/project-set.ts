@@ -196,7 +196,7 @@ export class MultiRootSession {
 
 function contextView(draft: SharedTileSessionContextDraft): SharedTileSessionContext {
   return {
-    sharedModifiers: draft.sharedModifiers,
+    declaredModifiers: draft.declaredModifiers,
     sharedParameters: draft.sharedParameters,
     conversionPairs: draft.conversionPairs,
     publishedTypeIds: draft.publishedTypeIds,

@@ -1,7 +1,7 @@
 import type { RuleSideName } from "@wendoo/assistant-bridge";
 import type { IBrainTileDef, ITileCatalog } from "@wendoo/core/brain";
 import type { BrainEditorConfig } from "@wendoo/ui/brain-editor/BrainEditorContext";
-import { kDefaultTileHue, resolveTileVisualFrom } from "@wendoo/ui/brain-editor/tile-visual-utils";
+import { kDefaultTileHue, resolvedTileIconUrl, resolveTileVisualFrom } from "@wendoo/ui/brain-editor/tile-visual-utils";
 import type { TileVisual } from "@wendoo/ui/brain-editor/types";
 import { createContext, type ReactNode, useCallback, useContext } from "react";
 
@@ -15,6 +15,8 @@ export interface BrainSurface {
   readonly tileCatalogs: readonly ITileCatalog[];
   /** The host's own reading of a tile's word, icon and colours; absent where the host has none. */
   readonly resolveTileVisual?: ((tileDef: IBrainTileDef) => TileVisual | undefined) | undefined;
+  /** Type id to icon, for a tile drawn with its type's icon; absent where the host maps none. */
+  readonly dataTypeIcons?: ReadonlyMap<string, string> | undefined;
 }
 
 /**
@@ -29,14 +31,14 @@ export function brainSurfaceOf(
   if (config === undefined) return undefined;
   const tileCatalogs = [...(config.tileCatalogs ?? [])];
   if (ownCatalog) tileCatalogs.push(ownCatalog);
-  return { tileCatalogs, resolveTileVisual: config.resolveTileVisual };
+  return { tileCatalogs, resolveTileVisual: config.resolveTileVisual, dataTypeIcons: config.dataTypeIcons };
 }
 
 /** How one tile of the document reads on screen. */
 export interface TileLook {
   /** The word the tile reads by. */
   readonly label: string;
-  /** The tile's icon; absent where the host resolves none for it. */
+  /** The tile's icon, or its type's; absent where the host resolves neither. */
   readonly iconUrl?: string;
   /** The hue the tile is filled in; {@link kDefaultTileHue} where its definition names none. */
   readonly hue: string;
@@ -57,13 +59,14 @@ export function unresolvedTileLook(label: string): TileLook {
 /** How `tileDef` reads on `side` of a rule, and in prose when given no side, against `surface`. */
 function lookOf(surface: BrainSurface | undefined, tileDef: IBrainTileDef, side: RuleSideName | undefined): TileLook {
   const visual = resolveTileVisualFrom(surface?.resolveTileVisual, tileDef);
+  const iconUrl = resolvedTileIconUrl(surface?.dataTypeIcons, tileDef, visual);
   const colorDef = visual.colorDef;
   // A tile on a side reads in that side's hue alone; one standing in prose
   // reads in the WHEN hue, falling to the DO hue where it names only that.
   const sided = side === undefined ? colorDef?.when || colorDef?.do : side === "when" ? colorDef?.when : colorDef?.do;
   return {
     label: visual.label || tileDef.tileId,
-    ...(visual.iconUrl === undefined ? {} : { iconUrl: visual.iconUrl }),
+    ...(iconUrl === undefined ? {} : { iconUrl }),
     hue: sided || kDefaultTileHue,
   };
 }

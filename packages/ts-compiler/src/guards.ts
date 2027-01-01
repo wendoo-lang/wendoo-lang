@@ -44,7 +44,10 @@ export function isExtractedParam(value: unknown): value is ExtractedParam {
     typeof value.name === "string" &&
     typeof value.type === "string" &&
     typeof value.anonymous === "boolean" &&
-    isDefaultValue(value.defaultValue)
+    isDefaultValue(value.defaultValue) &&
+    isOptionalString(value.label) &&
+    isOptionalString(value.icon) &&
+    isOptionalString(value.iconUrl)
   );
 }
 

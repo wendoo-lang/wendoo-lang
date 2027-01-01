@@ -1,11 +1,15 @@
 import type { BrainTileKind, IBrainTileDef } from "@wendoo/core/brain";
 import {
+  type BrainTileAccessorDef,
+  type BrainTileFactoryDef,
   type BrainTileLiteralDef,
   type BrainTileOutputDef,
+  type BrainTileParameterDef,
   type BrainTileVariableDef,
   getCatalogFallbackLabel,
   tileDefaultLabel,
 } from "@wendoo/core/brain/tiles";
+import { staticAssetUrl } from "../asset-url";
 import { adjustColor, saturateColor } from "../lib/color";
 import type { BrainEditorConfig } from "./BrainEditorContext";
 import type { TileVisual } from "./types";
@@ -34,7 +38,7 @@ export function tileBorderColor(baseColor: string): string {
  *   visual says so (`TileVisual.drawsArt`) (literal, variable, output)
  * - "accessor" -- an icon whose corner carries its result data type's icon (accessor)
  * - "action" -- an icon that may carry the async-completion badge (sensor, actuator, shaper)
- * - "parameter" -- an icon with a data-type badge (parameter)
+ * - "parameter" -- an icon (parameter)
  * - "factory" -- an icon drawn at reduced scale (factory)
  * - "generic" -- a plain icon (all other kinds)
  */
@@ -74,6 +78,43 @@ export function tileFaceKind(tileDef: IBrainTileDef, visual: TileVisual | undefi
   return visual?.drawsArt === true ? "value-art" : "value";
 }
 
+/** The type whose icon stands in for `tileDef`'s own: a parameter's, an accessor's field's, the one a factory makes. */
+function iconTypeId(tileDef: IBrainTileDef): string | undefined {
+  switch (tileDef.kind) {
+    case "parameter":
+      return (tileDef as BrainTileParameterDef).dataType;
+    case "accessor":
+      return (tileDef as BrainTileAccessorDef).fieldTypeId;
+    case "factory":
+      return (tileDef as BrainTileFactoryDef).producedDataType;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The icon resolved for `tileDef`, whose visual is `visual`: the one its visual
+ * names, else, for a parameter, an accessor or a factory, the one
+ * `dataTypeIcons` maps its type to. Undefined where there is neither.
+ */
+export function resolvedTileIconUrl(
+  dataTypeIcons: ReadonlyMap<string, string> | undefined,
+  tileDef: IBrainTileDef,
+  visual: TileVisual | undefined
+): string | undefined {
+  const typeId = iconTypeId(tileDef);
+  return visual?.iconUrl || (typeId === undefined ? undefined : dataTypeIcons?.get(typeId));
+}
+
+/** The icon a tile drawn whole shows: its {@link resolvedTileIconUrl}, else the question mark. */
+export function tileIconUrl(
+  dataTypeIcons: ReadonlyMap<string, string> | undefined,
+  tileDef: IBrainTileDef,
+  visual: TileVisual | undefined
+): string {
+  return resolvedTileIconUrl(dataTypeIcons, tileDef, visual) || staticAssetUrl("assets/brain/icons/question_mark.svg");
+}
+
 /** The type of the value a value tile stands for: a literal's value type, a variable's type, an output's type. */
 function valueTileTypeId(tileDef: IBrainTileDef): string | undefined {
   switch (tileDef.kind) {
@@ -89,17 +130,26 @@ function valueTileTypeId(tileDef: IBrainTileDef): string | undefined {
 }
 
 /**
- * The icon a value tile draws in its top-left corner: the icon `dataTypeIcons`
- * maps the type of its value to, else `iconUrl`, the icon the tile's own
- * visual resolves to. A tile of a kind standing for no value draws `iconUrl`.
+ * The icon `tileDef` draws in its top-left corner, or undefined for none.
+ * `iconUrl` is the tile's {@link tileIconUrl}, and `showsValue` whether the tile
+ * is drawn with a framed value in place of that icon. A framed value's corner is
+ * the icon of the value's type, else `iconUrl`. A tile drawn as its icon has a
+ * corner only where it stands for a value or is an accessor, and its type's icon
+ * is not the one it is drawn as.
  */
-export function valueTileCornerIconUrl(
+export function tileCornerIconUrl(
   dataTypeIcons: ReadonlyMap<string, string> | undefined,
   tileDef: IBrainTileDef,
-  iconUrl: string
-): string {
-  const typeId = valueTileTypeId(tileDef);
-  return (typeId === undefined ? undefined : dataTypeIcons?.get(typeId)) ?? iconUrl;
+  iconUrl: string,
+  showsValue: boolean
+): string | undefined {
+  const typeId =
+    tileDef.kind === "accessor" && !showsValue
+      ? (tileDef as BrainTileAccessorDef).fieldTypeId
+      : valueTileTypeId(tileDef);
+  const typeIconUrl = typeId === undefined ? undefined : dataTypeIcons?.get(typeId);
+  if (showsValue) return typeIconUrl ?? iconUrl;
+  return typeIconUrl === iconUrl ? undefined : typeIconUrl;
 }
 
 /**

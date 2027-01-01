@@ -384,12 +384,12 @@ export default Conversion({
       new Map([
         [
           "a.ts",
-          `import { Sensor, modifier, optional, type Context } from "wendoo";
+          `import { Sensor, param, optional, type Context } from "wendoo";
 
 export default Sensor({
   id: "sharedid00000001",
   name: "first",
-  args: [optional(modifier("modifier.robo.boost", { label: "boost" }))],
+  args: [optional(param("parameter.robo.boost", { type: "number" }))],
   onExecute(ctx: Context): number {
     return 1;
   },
@@ -398,12 +398,12 @@ export default Sensor({
         ],
         [
           "b.ts",
-          `import { Actuator, modifier, optional, type Context } from "wendoo";
+          `import { Actuator, param, optional, type Context } from "wendoo";
 
 export default Actuator({
   id: "sharedid00000001",
   name: "second",
-  args: [optional(modifier("modifier.robo.boost", { label: "turbo" }))],
+  args: [optional(param("parameter.robo.boost", { type: "string" }))],
   onExecute(ctx: Context): void {
     const wrong: string = 1;
   },
@@ -421,13 +421,13 @@ export default Actuator({
       conflicted.diagnostics.some((diag) => diag.code === CompileDiagCode.DuplicateActionId),
       `the definition's duplicate id diagnoses, got ${JSON.stringify(conflicted.diagnostics)}`
     );
-    // The shared-modifier reconcile walks declarations in action-key order;
+    // The shared-parameter reconcile walks declarations in action-key order;
     // the definition's declaration participates and the disagreement
     // diagnoses on the later key (the sensor).
     const aDiags = result.results.get("a.ts")?.diagnostics ?? [];
     assert.ok(
-      aDiags.some((diag) => diag.code === CompileDiagCode.SharedModifierLabelConflict),
-      `the shared-modifier label conflict diagnoses against the definition's declaration, got ${JSON.stringify(aDiags)}`
+      aDiags.some((diag) => diag.code === CompileDiagCode.SharedParameterTypeConflict),
+      `the shared-parameter type conflict diagnoses against the definition's declaration, got ${JSON.stringify(aDiags)}`
     );
   });
 });

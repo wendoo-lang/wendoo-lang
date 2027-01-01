@@ -1,7 +1,5 @@
 import { type IBrainTileDef, RuleSide } from "@wendoo/core/brain";
-import type { BrainTileAccessorDef } from "@wendoo/core/brain/tiles";
 import type { CSSProperties, RefObject } from "react";
-import { staticAssetUrl } from "../asset-url";
 import { adjustColor, mixColor, readableInk } from "../lib/color";
 import type { BrainEditorConfig } from "./BrainEditorContext";
 import { customLiteralValueNode, TileValue } from "./TileValue";
@@ -9,9 +7,10 @@ import {
   kDefaultTileHue,
   resolveTileVisual,
   tileBorderColor,
+  tileCornerIconUrl,
   tileFaceKind,
+  tileIconUrl,
   tileVisualCategory,
-  valueTileCornerIconUrl,
 } from "./tile-visual-utils";
 
 /**
@@ -34,11 +33,7 @@ export interface TileFace {
   readonly label: string;
   /** The art of a tile that shows no framed value. */
   readonly iconUrl: string;
-  /**
-   * The icon in the tile's top-left corner: a value tile's data type's icon,
-   * else its own icon, or an accessor's result data type's icon where it
-   * differs from the face. Undefined draws no corner.
-   */
+  /** The icon in the tile's top-left corner, as {@link tileCornerIconUrl} gives it. Undefined draws no corner. */
   readonly cornerIconUrl: string | undefined;
   /** Whether the tile shows a framed value in place of art. */
   readonly showsValue: boolean;
@@ -58,30 +53,21 @@ export interface TileFace {
  */
 export function tileFace(config: BrainEditorConfig, tileDef: IBrainTileDef, side: RuleSide, lit = false): TileFace {
   const visual = resolveTileVisual(config, tileDef);
-  const iconUrl = visual.iconUrl || staticAssetUrl("assets/brain/icons/question_mark.svg");
+  const iconUrl = tileIconUrl(config.dataTypeIcons, tileDef, visual);
   const baseColor =
     (side === RuleSide.When ? visual.colorDef?.when : side === RuleSide.Do ? visual.colorDef?.do : undefined) ||
     kDefaultTileHue;
   const ground = lit ? mixColor(baseColor, "#ffffff", kLitShare) : baseColor;
 
-  const category = tileVisualCategory(tileDef);
-  const kind = tileFaceKind(tileDef, visual);
-  const showsValue = kind === "value";
+  const showsValue = tileFaceKind(tileDef, visual) === "value";
   const drawsOwnValue = showsValue && customLiteralValueNode(tileDef, config.customLiteralTypes) !== undefined;
-  const resultTypeIconUrl =
-    category === "accessor" ? config.dataTypeIcons.get((tileDef as BrainTileAccessorDef).fieldTypeId) : undefined;
 
   return {
     label: visual.label,
     iconUrl,
-    cornerIconUrl:
-      kind !== "icon"
-        ? valueTileCornerIconUrl(config.dataTypeIcons, tileDef, iconUrl)
-        : resultTypeIconUrl !== iconUrl
-          ? resultTypeIconUrl
-          : undefined,
+    cornerIconUrl: tileCornerIconUrl(config.dataTypeIcons, tileDef, iconUrl, showsValue),
     showsValue,
-    isFactory: category === "factory",
+    isFactory: tileVisualCategory(tileDef) === "factory",
     surface: { background: ground, borderColor: tileBorderColor(baseColor) },
     labelInk: readableInk(ground),
     valueFill: drawsOwnValue ? "var(--color-panel)" : adjustColor(baseColor, 0.4),

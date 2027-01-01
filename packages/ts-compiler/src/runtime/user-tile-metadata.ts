@@ -1,5 +1,12 @@
 import { assertUnreachable, List } from "@wendoo/core";
-import { type BrainServices, CoreCapabilityBits, type IBrainTileDef, type ITileMetadata } from "@wendoo/core/brain";
+import {
+  type BrainServices,
+  CoreCapabilityBits,
+  type IBrainTileDef,
+  type ITileMetadata,
+  mkAccessorTileId,
+  mkVariableFactoryTileId,
+} from "@wendoo/core/brain";
 import {
   BrainTileActuatorDef,
   BrainTileModifierDef,
@@ -22,14 +29,62 @@ import {
 } from "@wendoo/core/runtime";
 import { BitSet } from "@wendoo/core/util";
 import { collectModifiers, collectParams } from "../compiler/arg-spec-utils.js";
-import { parseQualifiedClassName, privateArgTileId } from "../compiler/symbol-keys.js";
-import type { ExtractedModifier, ExtractedParam, UserAuthoredProgram, UserTileDefinition } from "../compiler/types.js";
+import { parseDeclarationIdentity, privateArgTileId } from "../compiler/symbol-keys.js";
+import type {
+  AuthoredTileDisplay,
+  ExtractedModifier,
+  ExtractedParam,
+  UserAuthoredProgram,
+  UserTileDefinition,
+} from "../compiler/types.js";
 
 /** Resolve a parameter type name to a runtime `TypeId`, or `undefined` when the type is not registered. */
 export type UserTileTypeResolver = (typeName: string) => TypeId | undefined;
 
 /** A tile surface a bundle registers: a compiled program or a program-less tile definition. */
 export type UserTileSurface = UserAuthoredProgram | UserTileDefinition;
+
+/** What a tile shows: a label, where an empty one is none, and the served URL of an icon. */
+export type TileDisplay = Pick<AuthoredTileDisplay, "label" | "iconUrl">;
+
+/** One declaration of a tile by a compiled surface. Several may declare one tile id; see {@link mergeTileDeclarations}. */
+export interface TileDeclaration<T extends IBrainTileDef = IBrainTileDef> {
+  tileId: string;
+  /** The project namespace that owns the declaration. */
+  namespace: string;
+  /** What this declaration says the tile shows. Empty for a tile whose display `build` holds. */
+  shows: TileDisplay;
+  /** Build the tile, showing `display`. */
+  build(display: TileDisplay): T;
+}
+
+/**
+ * One declaration for each tile id of `declarations`: the first, showing the
+ * first label and the first icon that the declarations of the id give.
+ */
+export function mergeTileDeclarations<T extends IBrainTileDef>(
+  declarations: readonly TileDeclaration<T>[]
+): Map<string, TileDeclaration<T>> {
+  const merged = new Map<string, TileDeclaration<T>>();
+  for (const declaration of declarations) {
+    const first = merged.get(declaration.tileId);
+    const shows = {
+      label: first?.shows.label || declaration.shows.label,
+      iconUrl: first?.shows.iconUrl ?? declaration.shows.iconUrl,
+    };
+    merged.set(declaration.tileId, { ...(first ?? declaration), shows });
+  }
+  return merged;
+}
+
+/**
+ * The metadata of a tile that shows `display`. An empty label makes it read by
+ * its default one (see `tileLabel`). Undefined where there is neither a label
+ * nor an icon.
+ */
+function displayMetadata({ label, iconUrl }: TileDisplay): ITileMetadata | undefined {
+  return label || iconUrl ? { label: label ?? "", iconUrl } : undefined;
+}
 
 /** One struct-derived tile paired with the namespace of the library declaring the struct. */
 export interface OwnedStructTypeTile {
@@ -39,47 +94,48 @@ export interface OwnedStructTypeTile {
 }
 
 /**
- * Accessor tiles and variable-factory tiles derived from a program's declared
- * or imported struct types: one accessor per field for `accessors: true`
- * declarations, one variable factory for `variables: true` declarations. Each
- * tile is paired with the namespace of the struct's declaring root, taken from
- * the struct's cross-module identity, so an importing program derives the same
- * tile under the same owner. Tile ids derive from the struct's registered type
- * id, so every program collecting one declared type derives the identical tile
- * set (register-if-absent by tile id). Throws when a struct's identity is not a
- * `<namespace>:<file>::<binding>` name.
+ * The accessor and variable-factory tiles of a program's declared or imported
+ * struct types: one accessor per field for a declaration with `accessors`, one
+ * variable factory for one with `variables`. The struct's declaring root, taken
+ * from its cross-module identity, owns them, and their ids derive from its
+ * registered type id, so every program collecting one declared type declares
+ * the same tiles under the same owner.
  */
-export function buildStructTypeTiles(
-  program: UserAuthoredProgram,
-  services: BrainServices
-): readonly OwnedStructTypeTile[] {
-  const tiles: OwnedStructTypeTile[] = [];
-  for (const structType of program.structTypes ?? []) {
-    const parsed = parseQualifiedClassName(structType.identity);
-    if (!parsed) {
-      throw new Error(
-        `Struct type "${structType.name}" has identity "${structType.identity}", which is not a <namespace>:<file>::<binding> name`
-      );
-    }
-    const namespace = parsed.namespace;
-    if (structType.accessors) {
-      for (const field of structType.fields) {
-        tiles.push({ tile: createAccessorTileDef(structType.typeId, field.name, field.typeId), namespace });
-      }
-    }
-    if (structType.variables) {
+export function declareStructTiles(program: UserAuthoredProgram, services: BrainServices): TileDeclaration[] {
+  const tiles: TileDeclaration[] = [];
+  for (const { identity, name, typeId, fields, accessors, variables, variableDisplay } of program.structTypes ?? []) {
+    const { namespace } = parseDeclarationIdentity(identity);
+    for (const field of accessors ? fields : []) {
       tiles.push({
-        tile: createVariableFactoryTileDef(
-          structType.typeId,
-          structType.typeId,
-          { metadata: { label: structType.name } },
-          services
-        ),
+        tileId: mkAccessorTileId(typeId, field.name),
         namespace,
+        shows: field,
+        build: (display) =>
+          createAccessorTileDef(typeId, field.name, field.typeId, { metadata: displayMetadata(display) }),
+      });
+    }
+    if (variables) {
+      tiles.push({
+        tileId: mkVariableFactoryTileId(typeId),
+        namespace,
+        shows: variableDisplay ?? {},
+        build: ({ label, iconUrl }) =>
+          createVariableFactoryTileDef(typeId, typeId, { metadata: { label: label || name, iconUrl } }, services),
       });
     }
   }
   return tiles;
+}
+
+/** Build the tiles {@link declareStructTiles} gives for `program` alone, each with the namespace that owns it. */
+export function buildStructTypeTiles(
+  program: UserAuthoredProgram,
+  services: BrainServices
+): readonly OwnedStructTypeTile[] {
+  return declareStructTiles(program, services).map(({ namespace, shows, build }) => ({
+    tile: build(shows),
+    namespace,
+  }));
 }
 
 /** Output of {@link buildUserTileMetadata}: the tile metadata pieces a brain needs to register a user tile. */
@@ -129,58 +185,58 @@ function getModifierId(program: UserTileSurface, modifier: ExtractedModifier): s
   return privateArgTileId(program.projectNamespace, program.id, modifier.id);
 }
 
-function buildParameterTiles(
+/** The parameter tiles the call spec of `program` places. Undefined when a parameter's type cannot be resolved. */
+function declareParameterTiles(
   program: UserTileSurface,
   resolveTypeId: UserTileTypeResolver
-): readonly BrainTileParameterDef[] | undefined {
-  const parameterTiles = new Map<string, BrainTileParameterDef>();
-
+): TileDeclaration<BrainTileParameterDef>[] | undefined {
+  const tiles: TileDeclaration<BrainTileParameterDef>[] = [];
   for (const param of collectParams(program.args)) {
-    const parameterId = getParameterId(program, param);
-    const tileId = mkParameterTileId(parameterId);
-    if (parameterTiles.has(tileId)) {
-      continue;
-    }
-
     const typeId = resolveTypeId(param.type);
     if (!typeId) {
       return undefined;
     }
-
-    parameterTiles.set(tileId, new BrainTileParameterDef(parameterId, typeId, getParameterIdentity(program, param)));
+    const parameterId = getParameterId(program, param);
+    tiles.push({
+      tileId: mkParameterTileId(parameterId),
+      namespace: program.projectNamespace,
+      shows: param.anonymous ? {} : param,
+      build: (display) =>
+        new BrainTileParameterDef(parameterId, typeId, {
+          ...getParameterIdentity(program, param),
+          metadata: displayMetadata(display),
+        }),
+    });
   }
-
-  return Array.from(parameterTiles.values());
+  return tiles;
 }
 
 /**
- * Build the modifier tiles a user tile's call spec places. Materializes private
- * modifiers (keyed `<namespace>:user.<id>.<modifier>`) and shared modifiers declared with a
- * label (keyed by their unscoped `modifier.` id). A bare shared reference (a
- * `modifier.` id with no label) references a modifier declared or registered
- * elsewhere and materializes nothing.
+ * The modifier tiles the call spec of `program` places: private modifiers (keyed
+ * `<namespace>:user.<id>.<modifier>`) and shared modifiers declared with a label
+ * (keyed by their unscoped `modifier.` id). A bare shared reference (a
+ * `modifier.` id with no label) names a modifier declared or registered
+ * elsewhere and declares nothing.
  */
-function buildModifierTiles(program: UserTileSurface): readonly BrainTileModifierDef[] {
-  const modifierTiles = new Map<string, BrainTileModifierDef>();
-
+function declareModifierTiles(program: UserTileSurface): TileDeclaration<BrainTileModifierDef>[] {
+  const tiles: TileDeclaration<BrainTileModifierDef>[] = [];
   for (const modifier of collectModifiers(program.args)) {
-    const isSharedReference = modifier.id.startsWith("modifier.") && modifier.label === "";
-    if (isSharedReference) {
+    const isShared = modifier.id.startsWith("modifier.");
+    if (isShared && modifier.label === "") {
       continue;
     }
     const modifierId = getModifierId(program, modifier);
-    const tileId = mkModifierTileId(modifierId);
-    if (modifierTiles.has(tileId)) {
-      continue;
-    }
-    const metadata: ITileMetadata = { label: modifier.label, iconUrl: modifier.icon };
-    const userArg = modifier.id.startsWith("modifier.")
+    const userArg = isShared
       ? undefined
       : { namespace: program.projectNamespace, actionId: program.id, argName: modifier.id };
-    modifierTiles.set(tileId, new BrainTileModifierDef(modifierId, { metadata, userArg }));
+    tiles.push({
+      tileId: mkModifierTileId(modifierId),
+      namespace: program.projectNamespace,
+      shows: modifier,
+      build: (display) => new BrainTileModifierDef(modifierId, { metadata: displayMetadata(display), userArg }),
+    });
   }
-
-  return Array.from(modifierTiles.values());
+  return tiles;
 }
 
 /**
@@ -201,7 +257,7 @@ function buildOutputTiles(
     }
     const metadata: ITileMetadata = {
       label: output.label ?? output.name,
-      iconUrl: output.icon,
+      iconUrl: output.iconUrl,
       docsMarkdown: output.docs,
       tags: output.tags,
     };
@@ -216,6 +272,23 @@ function buildOutputTiles(
   return outputTiles;
 }
 
+/** What a user tile's surface registers, its parameter and modifier tiles as declarations to merge with other surfaces'. */
+export interface DeclaredUserTile
+  extends Pick<BuiltUserTileMetadata, "actionDescriptor" | "actionTile" | "outputTiles"> {
+  parameters: readonly TileDeclaration<BrainTileParameterDef>[];
+  modifiers: readonly TileDeclaration<BrainTileModifierDef>[];
+}
+
+/** Every tile of `declared`, its action and output tiles, which show what their own surface says, included. */
+export function tileDeclarationsOf(declared: DeclaredUserTile, namespace: string): TileDeclaration[] {
+  const own = [...declared.outputTiles, declared.actionTile];
+  return [
+    ...declared.parameters,
+    ...declared.modifiers,
+    ...own.map((tile) => ({ tileId: tile.tileId, namespace, shows: {}, build: () => tile })),
+  ];
+}
+
 /**
  * Build the action descriptor, action tile, parameter tiles, and output tiles for
  * a compiled user tile. The action tile of a program has the program's
@@ -226,15 +299,36 @@ export function buildUserTileMetadata(
   program: UserTileSurface,
   resolveTypeId: UserTileTypeResolver
 ): BuiltUserTileMetadata | undefined {
+  const declared = declareUserTile(program, resolveTypeId);
+  if (!declared) {
+    return undefined;
+  }
+  const { actionDescriptor, actionTile, parameters, modifiers, outputTiles } = declared;
+  const build = <T extends IBrainTileDef>(tiles: readonly TileDeclaration<T>[]): T[] =>
+    Array.from(mergeTileDeclarations(tiles).values(), (tile) => tile.build(tile.shows));
+  return {
+    actionDescriptor,
+    actionTile,
+    parameterTiles: build(parameters),
+    modifierTiles: build(modifiers),
+    outputTiles,
+  };
+}
+
+/** The tiles of the surface `program`, as {@link buildUserTileMetadata} describes them. */
+export function declareUserTile(
+  program: UserTileSurface,
+  resolveTypeId: UserTileTypeResolver
+): DeclaredUserTile | undefined {
   if (program.kind === "conversion") {
     throw new Error(`Conversion "${program.key}" has no tile metadata`);
   }
-  const actionDescriptor = buildActionDescriptor(program);
-  const parameterTiles = buildParameterTiles(program, resolveTypeId);
-  if (!parameterTiles) {
+  const parameters = declareParameterTiles(program, resolveTypeId);
+  const outputTiles = program.kind === "sensor" ? buildOutputTiles(program, resolveTypeId) : [];
+  if (!parameters || !outputTiles) {
     return undefined;
   }
-  const modifierTiles = buildModifierTiles(program);
+  const actionDescriptor = buildActionDescriptor(program);
 
   const metadata: ITileMetadata = {
     label: program.label ?? program.name,
@@ -247,15 +341,6 @@ export function buildUserTileMetadata(
   const userTileCaps = new BitSet(hostCaps).set(CoreCapabilityBits.UserTile);
   if (program.presenceGated) {
     userTileCaps.set(CoreCapabilityBits.PresenceGated);
-  }
-
-  let outputTiles: readonly BrainTileOutputDef[] = [];
-  if (program.kind === "sensor") {
-    const built = buildOutputTiles(program, resolveTypeId);
-    if (!built) {
-      return undefined;
-    }
-    outputTiles = built;
   }
 
   const providedOutputs = List.from(outputTiles.map((tile) => tile.outputKey));
@@ -296,8 +381,8 @@ export function buildUserTileMetadata(
   return {
     actionDescriptor,
     actionTile,
-    parameterTiles,
-    modifierTiles,
+    parameters,
+    modifiers: declareModifierTiles(program),
     outputTiles,
   };
 }

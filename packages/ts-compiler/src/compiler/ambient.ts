@@ -410,10 +410,13 @@ const AMBIENT_MODULE_END = `
     id: N,
     opts?: { label: string; icon?: string }
   ): ModifierSpec<{ [K in ArgName<N>]: number | undefined }>;
-  /** Declares a typed parameter of an action, which its body reads as \`args.<name>\`, or for a dotted name as \`args\` of its last segment (\`parameter.count\` is \`args.count\`). */
+  /** Declares a typed parameter of an action, which its body reads as \`args.<name>\`, or for a dotted name as \`args\` of its last segment (\`parameter.count\` is \`args.count\`). \`label\` and \`icon\` set what its tile shows. */
   export function param<N extends string, T extends WendooType | TypeRef<unknown> | EnumTypeRef>(
     name: N,
-    opts: { type: T; default?: unknown; anonymous?: boolean }
+    opts: { type: T; default?: unknown } & (
+      | { anonymous?: false; label?: string; icon?: string }
+      | { anonymous: true; label?: undefined; icon?: undefined }
+    )
   ): ParamSpec<{ [K in ArgName<N>]: ArgValue<T> | undefined }>;
   /**
    * Declares a named choice: a call takes one of \`items\`. \`conditional()\`
@@ -581,16 +584,24 @@ const AMBIENT_MODULE_END = `
   /** Token for the core \`buffer\` type. */
   export const BufferType: TypeRef<Buffer>;
 
+  /** What a derived tile shows. */
+  interface TileDisplay {
+    /** Replaces the tile's default name. */
+    label?: string;
+    /** Path of an image file, relative to the file that declares the struct. */
+    icon?: string;
+  }
+
   /** Configuration for a {@link StructType} declaration. */
   export interface StructTypeConfig<F> {
     /** Display name (tiles, picker). */
     name: string;
     /** Field name -> field type, in declaration order; declaration order is storage order. */
     fields: F;
-    /** When true, derive one accessor tile per field. */
-    accessors?: boolean;
-    /** When true, derive a "create variable" factory tile for the type. */
-    variables?: boolean;
+    /** Derives one accessor tile per field; an object also gives the fields it names a label or an icon. */
+    accessors?: boolean | { [K in keyof NoInfer<F>]?: TileDisplay };
+    /** Derives a "create variable" factory tile for the type; an object also gives it a label or an icon. */
+    variables?: boolean | TileDisplay;
   }
 
   /** The TS value type a struct field type spec names. */

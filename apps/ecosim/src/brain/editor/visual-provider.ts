@@ -3,10 +3,12 @@ import type {
   BrainTileAccessorDef,
   BrainTileKind,
   BrainTileLiteralDef,
+  BrainTileParameterDef,
   BrainTileVariableDef,
   IBrainTileDef,
 } from "@wendoo/core/app";
 import { getCatalogFallbackLabel } from "@wendoo/core/app";
+import type { BrainTileFactoryDef, BrainTileOutputDef } from "@wendoo/core/brain/tiles";
 import { ICON_BASE } from "../icon-base";
 import { EcosimTypeIds } from "../type-system";
 import { dataTypeIconMap } from "./data-type-icons";
@@ -46,36 +48,51 @@ function stripGenericCatalogLabel(tileDef: IBrainTileDef, visual: TileVisual | u
   return rest;
 }
 
+/** What a compiler-minted reference to a file of the project or of a library starts with. */
+const kVfsUrlPrefix = "/vfs/";
+
 const warnedMissingIcons = new Set<string>();
 
 /**
- * Builds a tile visual resolver that generates each tile's visual via
- * {@link genVisualForTile} and passes its icon URL through
- * `resolveVfsAssetUrl`, replacing compiler-minted `/vfs/<path>` references
- * with loadable asset URLs.
+ * Builds a tile visual resolver that reads each tile as {@link genVisualForTile}
+ * does, its own icon URL passed through `resolveVfsAssetUrl`, which replaces
+ * compiler-minted `/vfs/<path>` references with loadable asset URLs. A
+ * reference it returns unchanged names no file, and the tile is read as one with
+ * no icon of its own.
  */
 export function createVfsAwareVisualProvider(
   resolveVfsAssetUrl: (url: string) => string
 ): (tileDef: IBrainTileDef) => TileVisual {
-  return (tileDef) => {
-    const visual = genVisualForTile(tileDef);
-    if (visual.iconUrl) {
-      const iconUrl = resolveVfsAssetUrl(visual.iconUrl);
-      if (iconUrl !== visual.iconUrl) {
-        return { ...visual, iconUrl };
-      }
-    }
-    return visual;
-  };
+  return (tileDef) =>
+    visualForTile(tileDef, (iconUrl) => {
+      const resolved = resolveVfsAssetUrl(iconUrl);
+      return resolved.startsWith(kVfsUrlPrefix) ? undefined : resolved;
+    });
 }
 
+/**
+ * The app's label, icon and colors for `tileDef`. A tile with no icon of its own
+ * gets its type's icon or the question mark, with a console warning where its
+ * kind is meant to have one. A parameter or a factory whose type has an icon in
+ * `dataTypeIconMap` gets no `iconUrl`, for which the shared surfaces draw the
+ * type's icon.
+ */
 export function genVisualForTile(tileDef: IBrainTileDef): TileVisual {
+  return visualForTile(tileDef, (iconUrl) => iconUrl);
+}
+
+/** {@link genVisualForTile}, with the tile's own icon URL read through `resolveIconUrl`, which answers undefined for none. */
+function visualForTile(tileDef: IBrainTileDef, resolveIconUrl: (iconUrl: string) => string | undefined): TileVisual {
   const intrinsicVisual = stripGenericCatalogLabel(tileDef, tileDef.metadata as TileVisual | undefined);
   const mappedVisual = tileVisuals.get(tileDef.tileId);
   const vis: Partial<TileVisual> = {
     ...(intrinsicVisual ?? {}),
     ...(mappedVisual ?? {}),
   };
+
+  if (vis.iconUrl) {
+    vis.iconUrl = resolveIconUrl(vis.iconUrl);
+  }
 
   if (!vis.colorDef) {
     vis.colorDef = tileColorMap[tileDef.kind];
@@ -107,9 +124,12 @@ export function genVisualForTile(tileDef: IBrainTileDef): TileVisual {
       break;
     }
     case "output":
-      // An output of user code carries its icon as the author wrote it, which is no address the page can load.
-      if (vis.iconUrl?.startsWith(`${ICON_BASE}/`)) {
+      if (vis.iconUrl) {
         vis.drawsArt = true;
+      } else {
+        // An output with no icon of its own shows its framed value.
+        vis.iconUrl =
+          dataTypeIconMap.get((tileDef as BrainTileOutputDef).outputType) ?? `${ICON_BASE}/question_mark.svg`;
       }
       break;
     case "page":
@@ -123,13 +143,21 @@ export function genVisualForTile(tileDef: IBrainTileDef): TileVisual {
         vis.iconUrl = `${ICON_BASE}/question_mark.svg`;
       }
       break;
+    case "parameter":
+      if (!vis.iconUrl && dataTypeIconMap.has((tileDef as BrainTileParameterDef).dataType)) {
+        return vis as TileVisual;
+      }
+      break;
+    case "factory":
+      if (!vis.iconUrl && dataTypeIconMap.has((tileDef as BrainTileFactoryDef).producedDataType)) {
+        return vis as TileVisual;
+      }
+      break;
     case "undefined":
     case "sensor":
     case "actuator":
     case "shaper":
-    case "parameter":
     case "operator":
-    case "factory":
     case "controlFlow":
     case "modifier":
       break;

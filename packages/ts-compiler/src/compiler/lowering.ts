@@ -28,6 +28,7 @@ import {
 import ts from "typescript";
 import { argPropertyName, collectArgSlots } from "./arg-spec-utils.js";
 import { firstDeclaredSlotId } from "./call-def-builder.js";
+import { spanOf } from "./descriptor.js";
 import { CompileDiagCode, LoweringDiagCode } from "./diag-codes.js";
 import { qualifiedDeclarationName } from "./extension-mounts.js";
 import type { IrNode, IrSourceSpan } from "./ir.js";
@@ -42,7 +43,7 @@ import {
   structTypeConfigObject,
   tileOutputType,
 } from "./type-ref.js";
-import type { ArtifactStructTypeInfo, CompileDiagnostic, ExtractedDescriptor } from "./types.js";
+import type { ArtifactStructTypeInfo, AuthoredTileDisplay, CompileDiagnostic, ExtractedDescriptor } from "./types.js";
 
 const TRUE_VALUE: Value = { t: 2, v: true };
 const FALSE_VALUE: Value = { t: 2, v: false };
@@ -2505,13 +2506,92 @@ interface StructTypeConfigParts {
   accessors: boolean;
   variables: boolean;
   fields: { name: string; typeName: string; typeExpr: ts.Expression }[];
+  /** What `accessors` declares the tiles of the fields it names show, by field name. */
+  accessorDisplays: ReadonlyMap<string, AuthoredTileDisplay>;
+  /** What `variables` declares its tile shows; absent when it is a boolean. */
+  variableDisplay?: AuthoredTileDisplay;
+}
+
+/**
+ * The members of the object literal `value` of a `StructType` config, by name,
+ * each written as `name: value` or as a shorthand. `where` names the object in
+ * a message. Anything else pushes a diagnostic; returns undefined when one was
+ * pushed.
+ */
+function readStructTypeObject(
+  where: string,
+  value: ts.Expression,
+  checker: ts.TypeChecker,
+  diagnostics: CompileDiagnostic[]
+): Map<string, { nameNode: ts.Node; value: ts.Expression }> | undefined {
+  const reject = (message: string, node: ts.Node): undefined => {
+    diagnostics.push(makeDiag(LoweringDiagCode.StructTypeMemberInvalid, `\`StructType\` ${where} ${message}`, node));
+    return undefined;
+  };
+  if (!ts.isObjectLiteralExpression(value)) return reject("must be an object literal.", value);
+  const members = new Map<string, { nameNode: ts.Node; value: ts.Expression }>();
+  let failed = false;
+  for (const prop of value.properties) {
+    const name = prop.name && propertyNameText(prop.name);
+    let member: ts.Expression | undefined;
+    if (ts.isPropertyAssignment(prop)) member = prop.initializer;
+    else if (ts.isShorthandPropertyAssignment(prop)) member = shorthandValueExpression(prop, checker);
+    if (name === undefined || member === undefined) {
+      reject("members must be written as `name: value`, or as the name of a variable declared with a value.", prop);
+      failed = true;
+      continue;
+    }
+    members.set(name, { nameNode: prop.name!, value: member });
+  }
+  return failed ? undefined : members;
+}
+
+/**
+ * Read a `{ label, icon }` object of the `StructType` config `config`, each
+ * member an optional string literal. `where` names the object in a message.
+ * The icon's span is that of `config` where a shorthand took its literal from
+ * another file. Returns undefined when a diagnostic was pushed.
+ */
+function readTileDisplay(
+  where: string,
+  value: ts.Expression,
+  config: ts.ObjectLiteralExpression,
+  checker: ts.TypeChecker,
+  diagnostics: CompileDiagnostic[]
+): AuthoredTileDisplay | undefined {
+  const members = readStructTypeObject(where, value, checker, diagnostics);
+  if (!members) return undefined;
+  const display: AuthoredTileDisplay = {};
+  let failed = false;
+  for (const [name, member] of members) {
+    if ((name === "label" || name === "icon") && ts.isStringLiteral(member.value)) {
+      display[name] = member.value.text;
+      if (name === "icon") {
+        display.iconSpan = spanOf(member.value.getSourceFile() === config.getSourceFile() ? member.value : config);
+      }
+      continue;
+    }
+    const known = name === "label" || name === "icon";
+    diagnostics.push(
+      makeDiag(
+        LoweringDiagCode.StructTypeMemberInvalid,
+        known
+          ? `\`StructType\` ${where} \`${name}\` must be a string literal.`
+          : `\`StructType\` ${where} takes \`label\` and \`icon\`, not \`${name}\`.`,
+        known ? member.value : member.nameNode
+      )
+    );
+    failed = true;
+  }
+  return failed ? undefined : display;
 }
 
 /**
  * Extract and validate a `StructType({...})` config: a string `name`, a
  * non-empty `fields` object of `name: type` entries (types normalized to
  * canonical registry names through the type-name expression forms), and
- * optional boolean-literal `accessors` and `variables`. Each malformed member
+ * optional `accessors` and `variables`, each a boolean literal or an object
+ * literal of the labels and icons of the tiles it derives. Each malformed member
  * pushes its own diagnostic; returns undefined when any member fails.
  */
 export function extractStructTypeConfig(
@@ -2526,6 +2606,9 @@ export function extractStructTypeConfig(
   let fieldsNode: ts.ObjectLiteralExpression | undefined;
   let sawFields = false;
   let failed = false;
+  let accessorMembers: ReturnType<typeof readStructTypeObject>;
+  const accessorDisplays = new Map<string, AuthoredTileDisplay>();
+  let variableDisplay: AuthoredTileDisplay | undefined;
 
   const readBooleanMember = (memberName: string, value: ts.Expression): boolean => {
     if (value.kind === ts.SyntaxKind.TrueKeyword) return true;
@@ -2533,7 +2616,7 @@ export function extractStructTypeConfig(
     diagnostics.push(
       makeDiag(
         LoweringDiagCode.StructTypeMemberInvalid,
-        `\`StructType\` \`${memberName}\` must be a boolean literal.`,
+        `\`StructType\` \`${memberName}\` must be a boolean literal or an object literal.`,
         value
       )
     );
@@ -2620,10 +2703,22 @@ export function extractStructTypeConfig(
         }
         break;
       case "accessors":
-        accessors = readBooleanMember("accessors", value);
+        if (ts.isObjectLiteralExpression(value)) {
+          accessors = true;
+          accessorMembers = readStructTypeObject("`accessors`", value, checker, diagnostics);
+          if (!accessorMembers) failed = true;
+        } else {
+          accessors = readBooleanMember("accessors", value);
+        }
         break;
       case "variables":
-        variables = readBooleanMember("variables", value);
+        if (ts.isObjectLiteralExpression(value)) {
+          variables = true;
+          variableDisplay = readTileDisplay("`variables`", value, config, checker, diagnostics);
+          if (!variableDisplay) failed = true;
+        } else {
+          variables = readBooleanMember("variables", value);
+        }
         break;
     }
   }
@@ -2642,6 +2737,7 @@ export function extractStructTypeConfig(
   }
 
   const fields: { name: string; typeName: string; typeExpr: ts.Expression }[] = [];
+  const declaredFieldNames = new Set<string>();
   if (fieldsNode) {
     for (const prop of fieldsNode.properties) {
       let fieldName: string | undefined;
@@ -2664,6 +2760,7 @@ export function extractStructTypeConfig(
         failed = true;
         continue;
       }
+      declaredFieldNames.add(fieldName);
       if (typeExpr === undefined) {
         diagnostics.push(
           makeDiag(
@@ -2701,6 +2798,25 @@ export function extractStructTypeConfig(
       fields.push({ name: fieldName, typeName: resolved.name, typeExpr });
     }
 
+    for (const [fieldName, member] of accessorMembers ?? []) {
+      const display = readTileDisplay(`\`accessors\` '${fieldName}'`, member.value, config, checker, diagnostics);
+      if (display) {
+        accessorDisplays.set(fieldName, display);
+      } else {
+        failed = true;
+      }
+      if (!declaredFieldNames.has(fieldName)) {
+        diagnostics.push(
+          makeDiag(
+            LoweringDiagCode.StructTypeMemberInvalid,
+            `\`StructType\` \`accessors\` names '${fieldName}', which is not one of its \`fields\`.`,
+            member.nameNode
+          )
+        );
+        failed = true;
+      }
+    }
+
     if (fields.length === 0 && !failed) {
       diagnostics.push(
         makeDiag(
@@ -2716,7 +2832,7 @@ export function extractStructTypeConfig(
   if (failed || name === undefined) {
     return undefined;
   }
-  return { name, accessors, variables, fields };
+  return { name, accessors, variables, fields, accessorDisplays, variableDisplay };
 }
 
 /** A `const X = StructType({...})` declaration gathered during collection, awaiting resolution and registration. */
@@ -2805,7 +2921,8 @@ function registerCollectedStructTypes(
       typeId,
       accessors: entry.parts.accessors,
       variables: entry.parts.variables,
-      fields,
+      fields: fields.map((field) => ({ ...field, ...entry.parts.accessorDisplays.get(field.name) })),
+      ...(entry.parts.variableDisplay && { variableDisplay: entry.parts.variableDisplay }),
     });
   };
 
@@ -2868,6 +2985,8 @@ export interface GatheredNamedDeclarations {
 export interface GatheredRegistrationResult {
   /** Each gathered System config's registered state struct type. */
   systemStateTypes: Map<ts.ObjectLiteralExpression, TypeId>;
+  /** Each gathered `StructType` declaration that registered. */
+  structTypes: ArtifactStructTypeInfo[];
 }
 
 /**
@@ -2919,7 +3038,7 @@ function registerGatheredNamedDeclarationsBody(
     seenIdentities.add(identity);
     pending.push({ identity, declName: decl.nameNode.text, config });
   }
-  registerCollectedStructTypes(pending, checker, services, projectNamespace, diagnostics);
+  const structTypes = registerCollectedStructTypes(pending, checker, services, projectNamespace, diagnostics);
 
   registerUserEnumTypes([], gathered.enums, checker, diagnostics, services, projectNamespace);
 
@@ -2962,7 +3081,7 @@ function registerGatheredNamedDeclarationsBody(
       systemStateTypes.set(config, stateDef.typeId);
     }
   }
-  return { systemStateTypes };
+  return { systemStateTypes, structTypes };
 }
 
 /** True when `node` carries an `export` modifier. */

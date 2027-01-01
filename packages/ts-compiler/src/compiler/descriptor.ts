@@ -630,6 +630,7 @@ function extractOutput(node: ts.Expression, checker: ts.TypeChecker, addDiag: Ad
   let typeNode: ts.Expression | undefined;
   let label: string | undefined;
   let icon: string | undefined;
+  let iconSpan: SourceSpan | undefined;
   let docs: string | undefined;
   let tags: string[] | undefined;
   let writableResult: boolean | undefined;
@@ -683,6 +684,7 @@ function extractOutput(node: ts.Expression, checker: ts.TypeChecker, addDiag: Ad
       case "icon":
         if (ts.isStringLiteral(value)) {
           icon = value.text;
+          iconSpan = spanOf(value);
         } else {
           addDiag(DescriptorDiagCode.OutputIconMustBeStringLiteral, value, "Output `icon` must be a string literal.");
         }
@@ -726,6 +728,9 @@ function extractOutput(node: ts.Expression, checker: ts.TypeChecker, addDiag: Ad
   const result: ExtractedOutput = { name, type, label, icon, docs, tags };
   if (typeNode) {
     result.typeNode = typeNode;
+  }
+  if (iconSpan) {
+    result.iconSpan = iconSpan;
   }
   if (writableResult !== undefined) {
     result.writableResult = writableResult;
@@ -826,7 +831,7 @@ const ARG_SPEC_BUILDERS: ReadonlySet<string> = new Set([
 ]);
 
 /** The 1-based source span of `node`. */
-function spanOf(node: ts.Node): SourceSpan {
+export function spanOf(node: ts.Node): SourceSpan {
   const sourceFile = node.getSourceFile();
   const start = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
   const end = sourceFile.getLineAndCharacterOfPosition(node.getEnd());
@@ -932,6 +937,7 @@ function extractModifierSpec(
 
   let label: string | undefined;
   let icon: string | undefined;
+  let iconSpan: SourceSpan | undefined;
 
   for (const prop of args[1].properties) {
     const member = configMember(prop, checker, addDiag);
@@ -950,6 +956,7 @@ function extractModifierSpec(
     } else if (member.name === "icon") {
       if (ts.isStringLiteral(value)) {
         icon = value.text;
+        iconSpan = spanOf(value);
       } else {
         addDiag(
           DescriptorDiagCode.ModifierIconMustBeStringLiteral,
@@ -966,6 +973,9 @@ function extractModifierSpec(
   }
 
   const result: ExtractedModifier = { kind: "modifier", id, label, icon };
+  if (iconSpan) {
+    result.iconSpan = iconSpan;
+  }
   claimArgName(result, args[0], names, addDiag);
   return result;
 }
@@ -1002,6 +1012,9 @@ function extractParamSpec(
   let defaultValue: number | string | boolean | null | undefined;
   let hasDefault = false;
   let anonymous = false;
+  let label: string | undefined;
+  let icon: string | undefined;
+  let iconSpan: SourceSpan | undefined;
 
   for (const prop of args[1].properties) {
     const member = configMember(prop, checker, addDiag);
@@ -1036,6 +1049,19 @@ function extractParamSpec(
       } else {
         addDiag(DescriptorDiagCode.ParamAnonymousMustBeBoolean, value, "Param `anonymous` must be a boolean literal.");
       }
+    } else if (member.name === "label") {
+      if (ts.isStringLiteral(value)) {
+        label = value.text;
+      } else {
+        addDiag(DescriptorDiagCode.ParamLabelMustBeStringLiteral, value, "`param()` label must be a string literal.");
+      }
+    } else if (member.name === "icon") {
+      if (ts.isStringLiteral(value)) {
+        icon = value.text;
+        iconSpan = spanOf(value);
+      } else {
+        addDiag(DescriptorDiagCode.ParamIconMustBeStringLiteral, value, "`param()` icon must be a string literal.");
+      }
     }
   }
 
@@ -1050,6 +1076,13 @@ function extractParamSpec(
   }
   if (hasDefault) {
     result.defaultValue = defaultValue;
+  }
+  if (label !== undefined) {
+    result.label = label;
+  }
+  if (icon !== undefined) {
+    result.icon = icon;
+    result.iconSpan = iconSpan;
   }
   claimArgName(result, args[0], names, addDiag);
   return result;

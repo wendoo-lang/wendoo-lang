@@ -1090,10 +1090,10 @@ These are wired up by the host app (see `apps/ecosim/src/ProjectView.tsx` `DocsB
 ## Consuming This Package
 
 A consuming app must serve three icons under `assets/brain/icons/` of its public root, because
-this package loads them by fixed name through `staticAssetUrl`: `question_mark.svg`, the icon for
-a tile whose visual names none (`TileFace.tsx`, `BrainPrintView.tsx`,
-and `DocsRule.tsx` in `packages/docs`), and `page.svg` and `brain2.svg`, the editor's own chrome
-(`BrainEditorDialog.tsx`).
+this package loads them by fixed name through `staticAssetUrl`: `question_mark.svg`, the icon
+`tileIconUrl` (`tile-visual-utils.ts`) gives a tile whose visual names none and whose type, for a
+parameter, an accessor or a factory, has none in `dataTypeIcons`, and `page.svg` and `brain2.svg`,
+the editor's own chrome (`BrainEditorDialog.tsx`).
 
 In a new webapp, add these configurations:
 

@@ -4,7 +4,7 @@ status: Accepted
 # Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
 # Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
 created: 2026-12-04
-updated: 2026-12-26
+updated: 2026-12-31
 ---
 
 # Spec: user-code argument types
@@ -62,6 +62,10 @@ in declaration order:
   not say that at most one alternative is placed.
 - The presence slot of a parameter `<name>` that declares `optionalValue` is
   `<name>Placed`.
+
+The optional `label` and `icon` of a parameter or a modifier set what its tile shows, and
+change neither the property name nor the tile id. A parameter that declares
+`anonymous: true` has no tile of its own and takes neither.
 
 Two slots with one property name, such as a parameter `fast` and a modifier whose id
 ends in `.fast`, are a descriptor diagnostic with a stable code, beside the descriptor

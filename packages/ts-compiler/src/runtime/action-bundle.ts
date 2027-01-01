@@ -1,8 +1,15 @@
-import { assertUnreachable, type CompiledActionBundle, type CompiledRoot, Dict } from "@wendoo/core";
-import type { BrainServices, IBrainTileDef } from "@wendoo/core/brain";
+import { type CompiledActionBundle, type CompiledRoot, Dict } from "@wendoo/core";
+import type { BrainServices } from "@wendoo/core/brain";
 import type { CompileResult, ProjectCompileResult } from "../compiler/compile.js";
 import type { UserAuthoredProgram, UserTileDefinition } from "../compiler/types.js";
-import { buildStructTypeTiles, buildUserTileMetadata, type UserTileTypeResolver } from "./user-tile-metadata.js";
+import {
+  declareStructTiles,
+  declareUserTile,
+  mergeTileDeclarations,
+  type TileDeclaration,
+  tileDeclarationsOf,
+  type UserTileTypeResolver,
+} from "./user-tile-metadata.js";
 
 /** Options for {@link buildCompiledActionBundle}. */
 export interface BuildCompiledActionBundleOptions {
@@ -53,33 +60,34 @@ function rootHasBlockedTileFile(result: ProjectCompileResult): boolean {
   return false;
 }
 
-/** The per-root contributions, each sorted by action key. */
+/** What the files of every root contribute, each list sorted by action key. */
 interface BundleContributions {
-  programs: readonly UserAuthoredProgram[];
+  /** Each program, and whether its file failed and kept it from an earlier compile. */
+  programs: readonly { program: UserAuthoredProgram; lastGood: boolean }[];
   definitions: readonly UserTileDefinition[];
 }
 
 function collectContributions(results: readonly ProjectCompileResult[]): BundleContributions {
-  const programs: UserAuthoredProgram[] = [];
+  const programs: { program: UserAuthoredProgram; lastGood: boolean }[] = [];
   const definitions: UserTileDefinition[] = [];
 
   for (const result of results) {
-    for (const compileResult of result.results.values()) {
-      if (compileResult.program) {
-        programs.push(compileResult.program);
-      } else if (compileResult.definition) {
-        definitions.push(compileResult.definition);
+    for (const { program, definition, lastGood = false } of result.results.values()) {
+      if (program) {
+        programs.push({ program, lastGood });
+      } else if (definition) {
+        definitions.push(definition);
       }
     }
   }
 
-  programs.sort((left, right) => left.key.localeCompare(right.key));
+  programs.sort((left, right) => left.program.key.localeCompare(right.program.key));
   definitions.sort((left, right) => left.key.localeCompare(right.key));
   return { programs, definitions };
 }
 
 function buildRevision(contributions: BundleContributions): string {
-  const surfaces = [...contributions.programs, ...contributions.definitions];
+  const surfaces = [...contributions.programs.map(({ program }) => program), ...contributions.definitions];
   if (surfaces.length === 0) {
     return "bundle-empty";
   }
@@ -88,49 +96,13 @@ function buildRevision(contributions: BundleContributions): string {
   return `bundle-${hashText(signature)}`;
 }
 
-/**
- * Every contribution of a tile, recorded before dedup: which namespaces own
- * each tile id.
- */
-class ContributionLedger {
-  private readonly ownersByTile = new Map<string, Set<string>>();
-
-  record(tile: IBrainTileDef, namespace: string): void {
-    let owners = this.ownersByTile.get(tile.tileId);
-    if (!owners) {
-      owners = new Set<string>();
-      this.ownersByTile.set(tile.tileId, owners);
-    }
-    owners.add(namespace);
+/** The namespaces that declare each tile id of `declarations`. */
+function ownersByTile(declarations: readonly TileDeclaration[]): Map<string, Set<string>> {
+  const owners = new Map<string, Set<string>>();
+  for (const { tileId, namespace } of declarations) {
+    owners.set(tileId, (owners.get(tileId) ?? new Set()).add(namespace));
   }
-
-  /** The namespaces that contributed the tile id, sorted; empty for a tile id nothing contributed. */
-  owners(tileId: string): readonly string[] {
-    return [...(this.ownersByTile.get(tileId) ?? [])].sort();
-  }
-}
-
-function addTile(
-  target: Map<string, IBrainTileDef>,
-  ledger: ContributionLedger,
-  tile: IBrainTileDef,
-  namespace: string
-): void {
-  ledger.record(tile, namespace);
-  if (!target.has(tile.tileId)) {
-    target.set(tile.tileId, tile);
-  }
-}
-
-function addTiles(
-  target: Map<string, IBrainTileDef>,
-  ledger: ContributionLedger,
-  tiles: readonly IBrainTileDef[],
-  namespace: string
-): void {
-  for (const tile of tiles) {
-    addTile(target, ledger, tile, namespace);
-  }
+  return owners;
 }
 
 /**
@@ -183,8 +155,12 @@ export function buildCompiledActionBundle(
 
 /**
  * Build one {@link CompiledActionBundle} from the per-root compile results of
- * a multi-root session, registering each tile if-absent across roots in
- * action-key order.
+ * a multi-root session, one tile for each tile id, built from the first
+ * contribution across roots: fresh programs, then definitions, then last-good
+ * programs, each in action-key order. A modifier, named parameter, accessor or
+ * variable-factory tile shows the first label and the first resolved icon its
+ * declarations give, those of last-good programs only where no other contribution
+ * declares the tile.
  *
  * Contribution is definition presence, per file: a file carrying a program
  * (fresh or last-good) contributes its executable action and its tiles; a
@@ -221,55 +197,34 @@ export function buildMultiRootActionBundle(
     return undefined;
   }
   const actions = new Dict<string, UserAuthoredProgram>();
-  const tileMap = new Map<string, IBrainTileDef>();
-  const ledger = new ContributionLedger();
+  const fresh: TileDeclaration[] = [];
+  const kept: TileDeclaration[] = [];
 
-  for (const program of contributions.programs) {
-    for (const owned of buildStructTypeTiles(program, options.services)) {
-      addTile(tileMap, ledger, owned.tile, owned.namespace);
+  for (const { program, lastGood } of contributions.programs) {
+    const tiles = lastGood ? kept : fresh;
+    tiles.push(...declareStructTiles(program, options.services));
+    // A conversion has no tile surface of its own; its artifact rides the
+    // bundle's action table and registers via its conversion metadata.
+    if (program.kind !== "conversion") {
+      const declared = declareUserTile(program, resolveTypeId);
+      if (!declared) continue;
+      tiles.push(...tileDeclarationsOf(declared, program.projectNamespace));
     }
-
-    switch (program.kind) {
-      case "conversion":
-        // A conversion has no tile surface of its own; its artifact rides the
-        // bundle's action table and registers via its conversion metadata.
-        actions.set(program.key, program);
-        continue;
-      case "sensor":
-      case "actuator":
-      case "shaper":
-        break;
-      default:
-        assertUnreachable(program.kind);
-    }
-
-    const metadata = buildUserTileMetadata(program, resolveTypeId);
-    if (!metadata) {
-      continue;
-    }
-
     actions.set(program.key, program);
-    addTiles(tileMap, ledger, metadata.parameterTiles, program.projectNamespace);
-    addTiles(tileMap, ledger, metadata.modifierTiles, program.projectNamespace);
-    addTiles(tileMap, ledger, metadata.outputTiles, program.projectNamespace);
-    addTiles(tileMap, ledger, [metadata.actionTile], program.projectNamespace);
   }
-
   for (const definition of contributions.definitions) {
-    const metadata = buildUserTileMetadata(definition, resolveTypeId);
-    if (!metadata) {
-      continue;
-    }
-    addTiles(tileMap, ledger, metadata.parameterTiles, definition.projectNamespace);
-    addTiles(tileMap, ledger, metadata.modifierTiles, definition.projectNamespace);
-    addTiles(tileMap, ledger, metadata.outputTiles, definition.projectNamespace);
-    addTiles(tileMap, ledger, [metadata.actionTile], definition.projectNamespace);
+    const declared = declareUserTile(definition, resolveTypeId);
+    if (declared) fresh.push(...tileDeclarationsOf(declared, definition.projectNamespace));
   }
 
-  const tiles = Array.from(tileMap.values()).sort((left, right) => left.tileId.localeCompare(right.tileId));
-  for (const tile of tiles) {
-    tile.provenance = { owners: ledger.owners(tile.tileId) };
-  }
+  // The fresh declarations of a tile id replace the kept ones.
+  const merged = new Map([...mergeTileDeclarations(kept), ...mergeTileDeclarations(fresh)]);
+  const owners = ownersByTile([...fresh, ...kept]);
+  const tiles = Array.from(merged.values(), ({ tileId, shows, build }) => {
+    const tile = build(shows);
+    tile.provenance = { owners: [...(owners.get(tileId) ?? [])].sort() };
+    return tile;
+  }).sort((left, right) => left.tileId.localeCompare(right.tileId));
 
   return {
     revision: options.revision ?? buildRevision(contributions),

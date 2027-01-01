@@ -102,8 +102,10 @@ export interface ArtifactStructTypeInfo {
   accessors: boolean;
   /** When true, a "create variable" factory tile derives at registration. */
   variables: boolean;
-  /** Declared fields in storage order. */
-  fields: { name: string; typeId: string }[];
+  /** Declared fields in storage order, each with the label and icon declared for its accessor tile. */
+  fields: ({ name: string; typeId: string } & AuthoredTileDisplay)[];
+  /** The label and icon declared for the variable-factory tile; absent when the config declares neither. */
+  variableDisplay?: AuthoredTileDisplay;
 }
 
 /** Ambient declaration file supplied to the user-tile compiler. */
@@ -239,18 +241,28 @@ export interface ExtractedConversionParts {
   cost: number;
 }
 
+/** The label and icon a declaration in source gives a tile. */
+export interface AuthoredTileDisplay {
+  /** Absent when no label is declared. */
+  label?: string;
+  /** Path of the icon file as authored, relative to the declaring source file. */
+  icon?: string;
+  /** Place of the `icon` value; absent when no icon is declared. */
+  iconSpan?: SourceSpan;
+  /** Served URL of the `icon` file, filled during compilation; absent when no icon is declared or its file is missing. */
+  iconUrl?: string;
+}
+
 /**
  * One entry of a sensor's `outputs` config: a named, typed value the sensor
  * exposes as an inline output tile. The `(type, name)` pair is the output
  * identity; `type` is a declared type name resolved to a TypeId at registration.
  */
-export interface ExtractedOutput {
+export interface ExtractedOutput extends AuthoredTileDisplay {
   name: string;
   type: string;
   /** Unresolved `type` config reference; resolves to `type` during compilation. */
   typeNode?: ts.Expression;
-  label?: string;
-  icon?: string;
   docs?: string;
   tags?: string[];
   /**
@@ -262,15 +274,15 @@ export interface ExtractedOutput {
 }
 
 /** Modifier arg spec extracted from a `modifier(...)` call. */
-export interface ExtractedModifier {
+export interface ExtractedModifier extends AuthoredTileDisplay {
   kind: "modifier";
   id: string;
+  /** Empty for a reference to a shared modifier that declares no label. */
   label: string;
-  icon?: string;
 }
 
 /** Parameter arg spec extracted from a `param(...)` call or a top-level `params` object. */
-export interface ExtractedParam {
+export interface ExtractedParam extends AuthoredTileDisplay {
   kind: "param";
   name: string;
   type: string;

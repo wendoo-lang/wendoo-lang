@@ -42,7 +42,6 @@ export {
   sourceMounts,
 } from "./compiler/mounts.js";
 export type {
-  SharedModifierDeclaration,
   SharedParameterDeclaration,
   SharedTileSessionContext,
 } from "./compiler/project.js";

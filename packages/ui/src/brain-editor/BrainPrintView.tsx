@@ -1,6 +1,5 @@
 import { type IBrainTileDef, RuleSide } from "@wendoo/core/brain";
 import type { BrainDef, BrainPageDef } from "@wendoo/core/brain/model";
-import { staticAssetUrl } from "../asset-url";
 import { useBrainEditorConfig, useLocalizer } from "./BrainEditorContext";
 import { type FlattenedRule, printedRules } from "./flatten-rules";
 import { TileValue } from "./TileValue";
@@ -8,9 +7,10 @@ import { kActionTileSize, placedTileSize, tileScaleStyle } from "./tile-size";
 import {
   kDefaultTileHue,
   resolveTileVisual,
+  tileCornerIconUrl,
   tileFaceKind,
+  tileIconUrl,
   tileVisualCategory,
-  valueTileCornerIconUrl,
 } from "./tile-visual-utils";
 import { triggerModeLabel } from "./trigger-mode";
 
@@ -26,22 +26,20 @@ function PrintTile({ tileDef, side }: PrintTileProps) {
 
   const visual = resolveTileVisual(editorConfig, tileDef);
   const label = visual.label;
-  const iconUrl = visual.iconUrl || staticAssetUrl("assets/brain/icons/question_mark.svg");
+  const iconUrl = tileIconUrl(editorConfig.dataTypeIcons, tileDef, visual);
   const baseColor =
     (side === RuleSide.When ? visual?.colorDef?.when : side === RuleSide.Do ? visual?.colorDef?.do : undefined) ||
     kDefaultTileHue;
 
   const category = tileVisualCategory(tileDef);
   // A printed accessor reads its field name in a value box, its own icon in the corner.
-  const kind = tileFaceKind(tileDef, visual);
-  const isValueTile = kind === "value" || category === "accessor";
-  const hasCornerIcon = isValueTile || kind === "value-art";
+  const isValueTile = tileFaceKind(tileDef, visual) === "value" || category === "accessor";
   const isFactoryTile = category === "factory";
-  const cornerIconUrl = valueTileCornerIconUrl(editorConfig.dataTypeIcons, tileDef, iconUrl);
+  const cornerIconUrl = tileCornerIconUrl(editorConfig.dataTypeIcons, tileDef, iconUrl, isValueTile);
 
   return (
     <div className="brain-print-tile" style={{ ...tileScaleStyle(placedTileSize(tileDef)), borderColor: baseColor }}>
-      {hasCornerIcon && <img src={cornerIconUrl} alt="" className="brain-print-tile-icon-small" aria-hidden="true" />}
+      {cornerIconUrl && <img src={cornerIconUrl} alt="" className="brain-print-tile-icon-small" aria-hidden="true" />}
       <div className="brain-print-tile-content">
         {isValueTile ? (
           <div className="brain-print-tile-value">

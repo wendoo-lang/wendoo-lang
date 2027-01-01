@@ -61,8 +61,8 @@ const PART_OF_FIELD: Readonly<Record<keyof UserAuthoredProgram, ProgramPart>> = 
   tags: "none",
 };
 
-/** The display fields of an argument or an output, which belong to no part. */
-const DISPLAY_FIELDS: readonly string[] = ["label", "icon", "docs", "tags"];
+/** The display fields of an argument, an output or a struct type, which belong to no part. */
+const DISPLAY_FIELDS: readonly string[] = ["label", "icon", "iconSpan", "iconUrl", "variableDisplay", "docs", "tags"];
 
 /** The part of `field`. A build can have a field the table does not name; it counts as `surface`. */
 function partOf(field: string): ProgramPart {

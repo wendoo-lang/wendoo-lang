@@ -1,13 +1,18 @@
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
-import type { BrainServices } from "@wendoo/core/brain";
+import type { BrainServices, IBrainTileDef } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
+import { BrainTileOutputDef } from "@wendoo/core/brain/tiles";
+import { mkModifierTileId } from "@wendoo/core/runtime";
 import type { FileContent } from "@wendoo/service-api";
+import { buildCompiledActionBundle } from "../runtime/action-bundle.js";
 import { TEST_PROJECT_NAMESPACE } from "../testing/index.js";
 import { buildAmbientDeclarations } from "./ambient.js";
+import type { ProjectCompileResult } from "./compile.js";
 import { CompileDiagCode, DescriptorDiagCode } from "./diag-codes.js";
 import type { DependencyMount } from "./extension-mounts.js";
 import { UserTileProject } from "./project.js";
+import type { SourceSpan } from "./types.js";
 
 let services: BrainServices;
 
@@ -328,5 +333,196 @@ export default Sensor({
     assert.ok(entry, "expected compile result");
     const diag = entry.diagnostics.find((d) => d.code === DescriptorDiagCode.TagElementMustBeStringLiteral);
     assert.ok(diag, "expected TagElementMustBeStringLiteral diagnostic");
+  });
+});
+
+/** The tiles `result` registers, by tile id. */
+function registeredTiles(result: ProjectCompileResult): ReadonlyMap<string, IBrainTileDef> {
+  const bundle = buildCompiledActionBundle(result, { services });
+  assert.ok(bundle, "expected a bundle");
+  return new Map(bundle.tiles.map((tile) => [tile.tileId, tile]));
+}
+
+/** The icon URL of the registered tile of the shared modifier `modifierId`. */
+function modifierIconUrl(result: ProjectCompileResult, modifierId: string): string | undefined {
+  const tile = registeredTiles(result).get(mkModifierTileId(modifierId));
+  assert.ok(tile, `expected a registered tile for ${modifierId}`);
+  return tile.metadata?.iconUrl;
+}
+
+/** The icon URL of the registered tile of the output `outputName`. */
+function outputIconUrl(result: ProjectCompileResult, outputName: string): string | undefined {
+  const tile = [...registeredTiles(result).values()].find(
+    (candidate) => candidate instanceof BrainTileOutputDef && candidate.outputName === outputName
+  );
+  assert.ok(tile, `expected a registered tile for output ${outputName}`);
+  return tile.metadata?.iconUrl;
+}
+
+/** The missing-file warnings of the file at `path`. */
+function missingFileDiags(result: ProjectCompileResult, path: string) {
+  const entry = result.results.get(path);
+  assert.ok(entry, `expected a compile result for ${path}`);
+  return entry.diagnostics.filter((diag) => diag.code === CompileDiagCode.MetadataFileNotFound);
+}
+
+/** The 1-based span of `text`, which stands once in `source` and on one line. */
+function spanOfText(source: string, text: string): SourceSpan {
+  const before = source.slice(0, source.indexOf(text)).split("\n");
+  const line = before.length;
+  const column = before[line - 1].length + 1;
+  return { line, column, endLine: line, endColumn: column + text.length };
+}
+
+/** A sensor with the given `args` and `outputs` array texts; `body` is the statements before its return. */
+function iconSensor(args: string, outputs: string, body = ""): string {
+  return `
+import { Sensor, choice, modifier, optional, repeated, type Context } from "wendoo";
+
+export default Sensor({
+  id: "iconSensor000001",
+  name: "icon-sensor",
+  args: [${args}],
+  outputs: [${outputs}],
+  onExecute(ctx: Context): boolean {
+    ${body}
+    return true;
+  },
+});
+`;
+}
+
+describe("modifier and output icons", () => {
+  before(() => {
+    services = __test__createBrainServices();
+  });
+
+  test("a modifier icon resolves relative to its source file, at the top level and nested", () => {
+    const source = iconSensor(
+      `
+    modifier("modifier.size.big", { label: "big", icon: "./icons/big.svg" }),
+    optional(modifier("modifier.color.red", { label: "red", icon: "./icons/red.svg" })),
+    choice(
+      modifier("modifier.turn.left", { label: "left", icon: "../shared/left.svg" }),
+      modifier("modifier.turn.right", { label: "right", icon: "./icons/right.svg" })
+    ),
+    repeated(modifier("modifier.speed.fast", { label: "fast", icon: "./icons/fast.svg" })),
+  `,
+      ""
+    );
+    const result = compileProject({
+      "tiles/icon-sensor.ts": source,
+      "tiles/icons/big.svg": "<svg></svg>",
+      "tiles/icons/red.svg": "<svg></svg>",
+      "shared/left.svg": "<svg></svg>",
+      "tiles/icons/right.svg": "<svg></svg>",
+      "tiles/icons/fast.svg": "<svg></svg>",
+    });
+
+    assert.ok(result.results.get("tiles/icon-sensor.ts")?.program, "expected a compiled program");
+    assert.equal(modifierIconUrl(result, "modifier.size.big"), "/vfs/tiles/icons/big.svg");
+    assert.equal(modifierIconUrl(result, "modifier.color.red"), "/vfs/tiles/icons/red.svg");
+    assert.equal(modifierIconUrl(result, "modifier.turn.left"), "/vfs/shared/left.svg");
+    assert.equal(modifierIconUrl(result, "modifier.turn.right"), "/vfs/tiles/icons/right.svg");
+    assert.equal(modifierIconUrl(result, "modifier.speed.fast"), "/vfs/tiles/icons/fast.svg");
+    assert.deepEqual(missingFileDiags(result, "tiles/icon-sensor.ts"), []);
+  });
+
+  test("modifier and output icons of a read-only library resolve to their workspace paths", () => {
+    const project = new UserTileProject({
+      projectNamespace: "acme/widget",
+      ambientFiles: [{ path: "ambient.d.ts", content: buildAmbientDeclarations(services.runtime.types) }],
+      services,
+      publishEntry: true,
+      readOnlySource: true,
+    });
+    project.setFiles(
+      new Map([
+        [
+          "/icon-sensor.ts",
+          iconSensor(
+            `optional(modifier("modifier.color.red", { label: "red", icon: "./icons/red.svg" }))`,
+            `{ name: "level", type: "number", icon: "./icons/level.svg" }`
+          ),
+        ],
+        ["/icons/red.svg", "<svg></svg>"],
+        ["/icons/level.svg", "<svg></svg>"],
+      ])
+    );
+    const result = project.compileAll();
+
+    assert.equal(modifierIconUrl(result, "modifier.color.red"), "/vfs/.libraries/acme/widget/icons/red.svg");
+    assert.equal(outputIconUrl(result, "level"), "/vfs/.libraries/acme/widget/icons/level.svg");
+    assert.deepEqual(missingFileDiags(result, "icon-sensor.ts"), []);
+  });
+
+  test("a missing modifier icon file warns on the icon value and leaves the tile without an icon", () => {
+    const source = iconSensor(
+      `optional(modifier("modifier.color.red", { label: "red", icon: "./icons/gone.svg" }))`,
+      ""
+    );
+    const result = compileProject({ "icon-sensor.ts": source });
+
+    assert.ok(result.results.get("icon-sensor.ts")?.program, "expected a compiled program despite the warning");
+    const diags = missingFileDiags(result, "icon-sensor.ts");
+    assert.equal(diags.length, 1);
+    const { severity, line, column, endLine, endColumn } = diags[0];
+    assert.equal(severity, "warning");
+    assert.deepEqual({ line, column, endLine, endColumn }, spanOfText(source, `"./icons/gone.svg"`));
+    assert.equal(modifierIconUrl(result, "modifier.color.red"), undefined);
+  });
+
+  test("an output icon resolves", () => {
+    const result = compileProject({
+      "tiles/icon-sensor.ts": iconSensor("", `{ name: "level", type: "number", icon: "./level.svg" }`),
+      "tiles/level.svg": "<svg></svg>",
+    });
+
+    assert.equal(outputIconUrl(result, "level"), "/vfs/tiles/level.svg");
+    assert.deepEqual(missingFileDiags(result, "tiles/icon-sensor.ts"), []);
+  });
+
+  test("a missing output icon file warns on the icon value and leaves the tile without an icon", () => {
+    const source = iconSensor("", `{ name: "level", type: "number", icon: "./gone.svg" }`);
+    const result = compileProject({ "icon-sensor.ts": source });
+
+    assert.ok(result.results.get("icon-sensor.ts")?.program, "expected a compiled program despite the warning");
+    const diags = missingFileDiags(result, "icon-sensor.ts");
+    assert.equal(diags.length, 1);
+    const { severity, line, column, endLine, endColumn } = diags[0];
+    assert.equal(severity, "warning");
+    assert.deepEqual({ line, column, endLine, endColumn }, spanOfText(source, `"./gone.svg"`));
+    assert.equal(outputIconUrl(result, "level"), undefined);
+  });
+
+  test("a file that contributes only its tile definition resolves modifier and output icons", () => {
+    const result = compileProject({
+      "tiles/icon-sensor.ts": iconSensor(
+        `optional(modifier("modifier.color.red", { label: "red", icon: "./red.svg" }))`,
+        `{ name: "level", type: "number", icon: "./level.svg" }`,
+        "const wrong: string = 1;"
+      ),
+      "tiles/red.svg": "<svg></svg>",
+      "tiles/level.svg": "<svg></svg>",
+    });
+
+    const entry = result.results.get("tiles/icon-sensor.ts");
+    assert.equal(entry?.program, undefined, "the type error leaves no program");
+    assert.ok(entry?.definition, "expected a tile definition");
+    assert.equal(modifierIconUrl(result, "modifier.color.red"), "/vfs/tiles/red.svg");
+    assert.equal(outputIconUrl(result, "level"), "/vfs/tiles/level.svg");
+  });
+
+  test("a modifier and an output with no icon have no icon URL and no warning", () => {
+    const result = compileProject({
+      "icon-sensor.ts": iconSensor(
+        `modifier("modifier.color.red", { label: "red" })`,
+        `{ name: "level", type: "number" }`
+      ),
+    });
+
+    assert.equal(modifierIconUrl(result, "modifier.color.red"), undefined);
+    assert.equal(outputIconUrl(result, "level"), undefined);
+    assert.deepEqual(missingFileDiags(result, "icon-sensor.ts"), []);
   });
 });

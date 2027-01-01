@@ -17,6 +17,7 @@ import {
   mkModifierTileId,
   mkOutputTileId,
   mkOutputVarKey,
+  mkParameterTileId,
   NativeType,
   type StructTypeDef,
 } from "@wendoo/core/runtime";
@@ -442,21 +443,44 @@ export default Sensor({
     assert.equal(bundle.tiles.filter((tile) => tile.tileId === mkModifierTileId("modifier.robo.boost")).length, 1);
   });
 
-  test("mismatched shared-modifier labels across roots diagnose in the later root, naming both", () => {
-    const { session } = newSession();
-    session.setRoots([
-      { namespace: EXT_A_NS, files: files({ "main.ts": modifierSensor("modSensorA00001", "boost") }) },
-      { namespace: EXT_B_NS, files: files({ "main.ts": modifierSensor("modSensorB00001", "turbo") }) },
-    ]);
-    const { roots } = session.compile();
-    assertClean(roots.get(EXT_A_NS)!, EXT_A_NS);
+  const sharedKinds = {
+    modifier: {
+      tileId: mkModifierTileId("modifier.robo.boost"),
+      source: (id: string, label: string) => modifierSensor(id, label),
+    },
+    parameter: {
+      tileId: mkParameterTileId("parameter.robo.size"),
+      source: (id: string, label: string) => `import { Sensor, param, optional, type Context } from "wendoo";
 
-    const diags = allDiagnostics(roots.get(EXT_B_NS)!);
-    assert.equal(diags.length, 1, JSON.stringify(diags));
-    assert.equal(diags[0].code, CompileDiagCode.SharedModifierLabelConflict);
-    assert.match(diags[0].message, /"turbo"/);
-    assert.match(diags[0].message, /"boost"/);
-  });
+export default Sensor({
+  name: "sensor ${id}",
+  id: "${id}",
+  args: [optional(param("parameter.robo.size", { type: "number", label: ${JSON.stringify(label)} }))],
+  onExecute(ctx: Context): number {
+    return 1;
+  },
+});
+`,
+    },
+  };
+  for (const [kind, { tileId, source }] of Object.entries(sharedKinds)) {
+    test(`different labels of a shared ${kind} across roots give no diagnostics, and its one tile shows the first`, () => {
+      const { services, session } = newSession();
+      session.setRoots([
+        { namespace: EXT_A_NS, files: files({ "main.ts": source("labelSensorA0001", "boost") }) },
+        { namespace: EXT_B_NS, files: files({ "main.ts": source("labelSensorB0001", "turbo") }) },
+      ]);
+      const { roots } = session.compile();
+      assertClean(roots.get(EXT_A_NS)!, EXT_A_NS);
+      assertClean(roots.get(EXT_B_NS)!, EXT_B_NS);
+
+      const bundle = buildMultiRootActionBundle(roots.values(), { services });
+      assert.deepEqual(
+        bundle?.tiles.filter((tile) => tile.tileId === tileId).map((tile) => tile.metadata?.label),
+        ["boost"]
+      );
+    });
+  }
 
   test("a bare shared-modifier reference resolves against another root's declaration", () => {
     const { session } = newSession();
