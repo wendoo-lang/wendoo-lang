@@ -1,6 +1,6 @@
 {
   "name": "@wendoo/assistant-providers",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Assistant providers: what a model provider of the Wendoo assistant is, and the providers themselves, each under its own entry",
   "license": "MIT",
   "type": "module",
