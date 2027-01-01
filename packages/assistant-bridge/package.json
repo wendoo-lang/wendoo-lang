@@ -1,6 +1,6 @@
 {
   "name": "@wendoo/assistant-bridge",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Assistant bridge: the open tool contract, catalog digest, trace summarizer, target adapter interface, and the rehearsal adapter kit",
   "license": "MIT",
   "type": "module",
