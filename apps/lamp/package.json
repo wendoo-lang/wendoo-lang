@@ -1,0 +1,43 @@
+{
+  "name": "@wendoo/lamp",
+  "description": "Minimal host application: the sample of the Integration Guide",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "author": "wendoo-lang",
+  "license": "MIT",
+  "scripts": {
+    "build:deps": "node ../../scripts/build-packages.js .",
+    "predev": "npm run build:deps",
+    "dev": "vite",
+    "prebuild": "npm run build:deps",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test src/*.spec.ts",
+    "clean": "rm -rf dist",
+    "check:only": "biome check .",
+    "check": "biome check . --write"
+  },
+  "dependencies": {
+    "@wendoo/app-host": "file:../../packages/app-host",
+    "@wendoo/bridge-app": "file:../../packages/bridge-app",
+    "@wendoo/core": "file:../../packages/core",
+    "@wendoo/docs": "file:../../packages/docs",
+    "@wendoo/ts-compiler": "file:../../packages/ts-compiler",
+    "@wendoo/ui": "file:../../packages/ui",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.3.15",
+    "@tailwindcss/postcss": "^4.1.18",
+    "@types/node": "^25.3.0",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tailwindcss": "^4.1.18",
+    "tsx": "^4.21.0",
+    "typescript": "~5.9.3",
+    "vite": "^6.3.1"
+  }
+}

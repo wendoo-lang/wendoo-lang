@@ -5,7 +5,7 @@
 **Wendoo** is a tile-based programming language for creative coding applications. Programs are built by arranging **tiles** -- typed, composable tokens -- into **rules**. A collection of rules forms a **brain**, which drives the behavior of systems ranging from video game characters to physical devices like robots.
 
 <div align="center">
-  <img src="https://raw.githubusercontent.com/wendoo-lang/wendoo-lang/main/assets/rule.png" alt="Brain Rule" width="80%">
+  <img src="https://raw.githubusercontent.com/wendoo-lang/wendoo-lang/main/assets/rule.png" alt="A rule: when I see a carnivore nearby, move away from it quickly" width="80%">
 </div>
 
 ## What This Extension Does

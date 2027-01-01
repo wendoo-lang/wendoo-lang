@@ -40,6 +40,7 @@ Private apps (not published to npm):
 ```
 ecosim            -> app-host, assistant-bridge, assistant-panel, assistant-providers, bridge-app, core, docs, identity, ts-compiler, ui, wendoo (dev), assistant-harness (dev), assistant-trials (dev)
 ecosim-rbx        -> core
+lamp              -> app-host, bridge-app, core, docs, ts-compiler, ui
 vscode-bridge     -> bridge-protocol, bridge-session
 vscode-extension  -> app-host, bridge-app, bridge-client, bridge-protocol, service-api (all dev)
 ```

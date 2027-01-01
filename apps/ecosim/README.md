@@ -1,4 +1,4 @@
-[![Deploy wendoo-sim](https://github.com/wendoo-lang/wendoo-lang/actions/workflows/deploy-sim.yml/badge.svg)](https://github.com/wendoo-lang/wendoo-lang/actions/workflows/deploy-sim.yml)
+[![Release ecosim](https://github.com/wendoo-lang/wendoo-lang/actions/workflows/release-ecosim.yml/badge.svg)](https://github.com/wendoo-lang/wendoo-lang/actions/workflows/release-ecosim.yml)
 
 # Ecosystem Sim
 

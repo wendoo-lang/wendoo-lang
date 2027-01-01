@@ -1,3 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 491.161 693.154">
-  <path d="M238 164Q223 164 218.5 166.5Q214 169 213 177Q210 210 215.5 234.0Q221 258 237.5 276.0Q254 294 272.5 305.5Q291 317 324 332Q363 350 385.0 374.0Q407 398 402 437Q396 477 360.5 496.5Q325 516 277 516Q228 516 196.0 493.5Q164 471 164 433Q164 414 169 398Q173 374 168 371Q145 357 67 337Q37 328 35 432V450Q35 506 67.0 542.5Q99 579 156 608Q205 631 283 631Q370 631 428.5 602.5Q487 574 506 526Q531 463 525.0 412.5Q519 362 498.0 329.5Q477 297 444 281Q353 236 353 190Q353 171 342.0 167.0Q331 163 282 164Q255 164 238 164ZM288 -62Q249 -64 224.5 -40.0Q200 -16 200 21Q200 101 285 101Q325 101 347.5 81.5Q370 62 370 33Q370 -4 349.5 -32.0Q329 -60 288 -62Z" transform="translate(-35 631) scale(1 -1)" fill="currentColor"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <g transform="rotate(-6 50 50)">
+    <rect x="15" y="15" width="70" height="70" rx="13" stroke="#fff" stroke-width="14"/>
+    <rect x="15" y="15" width="70" height="70" rx="13" fill="#e3e8f3" stroke="#fff" stroke-width="5"/>
+    <rect x="15" y="15" width="70" height="70" rx="13" stroke="#393939" stroke-width="5" stroke-dasharray="9.5 11.967" stroke-dashoffset="-6.5"/>
+    <path d="M37.5 38.5a12.5 12.5 0 1 1 19 10.6c-4.7 3 -6.5 5.2 -6.5 9.9M50 70.5v.01" stroke="#393939" stroke-width="16"/>
+    <path d="M37.5 38.5a12.5 12.5 0 1 1 19 10.6c-4.7 3 -6.5 5.2 -6.5 9.9M50 70.5v.01" stroke="#ffc53d" stroke-width="8.5"/>
+  </g>
 </svg>

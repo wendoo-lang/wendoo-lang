@@ -1,0 +1,73 @@
+@import "tailwindcss";
+@import "../../../packages/ui/src/ui.css";
+@source "../../../packages/ui/src";
+@source "../../../packages/docs/src";
+
+/* The design tokens that @wendoo/ui and @wendoo/docs reference. Every one must be defined. */
+@theme {
+  --color-background: oklch(9% 0.022 262);
+  --color-foreground: oklch(96% 0.008 262);
+  --color-card: oklch(30% 0.055 262);
+  --color-card-foreground: oklch(96% 0.008 262);
+  --color-popover: oklch(24% 0.055 262);
+  --color-popover-foreground: oklch(96% 0.008 262);
+  --color-panel: oklch(24% 0.055 262);
+  --color-panel-foreground: oklch(96% 0.008 262);
+  --color-primary: oklch(62% 0.15 258);
+  --color-primary-foreground: oklch(98% 0 0);
+  --color-secondary: oklch(31% 0.052 262);
+  --color-secondary-foreground: oklch(96% 0.008 262);
+  --color-muted: oklch(25% 0.038 262);
+  --color-muted-foreground: oklch(73% 0.025 262);
+  --color-accent: oklch(29% 0.048 262);
+  --color-accent-foreground: oklch(96% 0.008 262);
+  --color-destructive: oklch(64% 0.19 25);
+  --color-destructive-foreground: oklch(98% 0 0);
+  --color-success: oklch(72% 0.16 150);
+  --color-success-foreground: oklch(18% 0.03 262);
+  --color-warning: oklch(80% 0.14 85);
+  --color-warning-foreground: oklch(18% 0.03 262);
+  --color-border: oklch(34% 0.05 262);
+  --color-input: oklch(36% 0.05 262);
+  --color-ring: oklch(65% 0.14 258);
+
+  /* Brain editor */
+  --color-brain-desk-from: oklch(10% 0.028 262);
+  --color-brain-desk-to: oklch(10% 0.028 262);
+  --color-brain-desk-glow: transparent;
+  --color-brain-rule-from: oklch(19% 0.045 262);
+  --color-brain-rule-to: oklch(19% 0.045 262);
+  --color-brain-rule-lit-from: oklch(38% 0.075 262);
+  --color-brain-rule-lit-to: oklch(38% 0.075 262);
+  --color-brain-rule-half-lit-from: oklch(29% 0.055 262);
+  --color-brain-rule-half-lit-to: oklch(29% 0.055 262);
+  --color-brain-panel: oklch(32% 0.05 262);
+  --color-brain-association-when: rgba(128, 70, 255, 0.27);
+  --color-brain-association-do: rgba(38, 104, 255, 0.27);
+  --color-brain-armed: oklch(97% 0.008 262);
+  --color-brain-accent: oklch(76% 0.15 258);
+  --color-brain-on-accent: #000;
+  --color-brain-ink: #fff;
+  --color-brain-recess: #000;
+  --color-brain-inline-ink: #e2e8f0;
+  --color-brain-amber: oklch(82.8% 0.189 84.429);
+  --color-brain-amber-ink: oklch(87.9% 0.169 91.605);
+  --color-brain-warn: oklch(82.8% 0.189 84.429);
+  --color-brain-warn-edge: oklch(76.9% 0.188 70.08);
+  --color-brain-warn-ink: oklch(41.4% 0.112 45.904);
+  --color-brain-timed: oklch(92.9% 0.013 255.508);
+  --color-brain-timed-ink: oklch(44.6% 0.043 257.281);
+  --color-brain-capsule: oklch(20.8% 0.042 265.755);
+  --color-brain-capsule-edge: oklch(55.4% 0.046 257.417);
+  --color-brain-capsule-ink: #fff;
+  --color-brain-capsule-otherwise: oklch(22% 0.19 350);
+  --color-brain-capsule-otherwise-edge: oklch(62% 0.19 350);
+  --color-brain-capsule-otherwise-ink: #fff;
+  --color-brain-capsule-then: oklch(34% 0.13 195);
+  --color-brain-capsule-then-edge: oklch(64% 0.13 195);
+  --color-brain-capsule-then-ink: #fff;
+  --color-brain-pill: oklch(96.8% 0.007 247.896);
+  --color-brain-pill-hover: oklch(92.9% 0.013 255.508);
+  --color-brain-pill-edge: oklch(86.9% 0.022 252.894);
+  --color-brain-pill-ink: oklch(37.2% 0.044 257.287);
+}

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="rotate(-9 50 50)">
+        <path d="M50 11L85 30V69L50 89L15 69V30Z" stroke="#fff" stroke-width="14"/>
+        <path d="M50 11L85 30V69L50 89L15 69V30Z" fill="#fff" stroke="rgb(57,57,57)" stroke-width="6"/>
+        <path d="M15 30L50 49V89L15 69Z" fill="#dfe4f0"/>
+        <path d="M85 30L50 49V89L85 69Z" fill="#c3cadb"/>
+        <path d="M50 11L85 30L50 49L15 30Z" fill="#fff"/>
+        <path d="M15 30L50 49L85 30M50 49V88" stroke="rgb(57,57,57)" stroke-width="4"/>
+        <path d="M50 11L85 30V69L50 89L15 69V30Z" stroke="rgb(57,57,57)" stroke-width="5"/>
+        <circle cx="0.27" cy="0.25" r="0.135" transform="matrix(35 19 0 39.5 15 30)" fill="rgb(57,57,57)"/>
+        <circle cx="0.5" cy="0.5" r="0.135" transform="matrix(35 19 0 39.5 15 30)" fill="rgb(57,57,57)"/>
+        <circle cx="0.73" cy="0.75" r="0.135" transform="matrix(35 19 0 39.5 15 30)" fill="rgb(57,57,57)"/>
+        <circle cx="0.3" cy="0.3" r="0.14" transform="matrix(35 -19 0 39.5 50 49)" fill="rgb(57,57,57)"/>
+        <circle cx="0.7" cy="0.7" r="0.14" transform="matrix(35 -19 0 39.5 50 49)" fill="rgb(57,57,57)"/>
+        <circle cx="0.5" cy="0.5" r="0.16" transform="matrix(35 -19 35 19 15 30)" fill="rgb(57,57,57)"/>
+    </g>
+</svg>
