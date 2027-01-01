@@ -125,6 +125,22 @@ describe("arming a side's end", () => {
   test("marks nothing on an empty side", () => {
     assert.equal(new Picker().armEnd().mark(), undefined);
   });
+
+  test("leaves the middle of the same side for its end", () => {
+    assert.deepEqual(new Picker(1, 2, 3).armAt(0, "replace").armEnd().mark(), [3, "after"]);
+  });
+
+  test("goes to the other side, where a placement then lands", () => {
+    const picker = new Picker(1, 2).armAt(0, "replace");
+    armRuleSideEnd(picker.arming, RuleSide.Do);
+    assert.equal(picker.armed?.side, RuleSide.Do);
+    assert.equal(picker.armed?.mode, "append");
+    assert.equal(markedTile(picker.armed ?? null), undefined);
+    picker.choose(literal(7));
+    assert.deepEqual(picker.values(), [1, 2]);
+    assert.equal(picker.rule.side(RuleSide.Do).tiles().size(), 1);
+    assert.deepEqual(markedTile(picker.armed ?? null), { side: RuleSide.Do, tileIndex: 0 });
+  });
 });
 
 describe("a placement leaves the picker armed on the tile placed", () => {

@@ -87,6 +87,20 @@ describe("placing", () => {
   });
 });
 
+describe("going to the other side", () => {
+  test("Space on the dial goes there, once for a held key", () => {
+    assert.deepEqual(effectOf(" "), { kind: "other-side" });
+    assert.deepEqual(effectOf(" ", fullDial, { isRepeat: true }), nothing);
+  });
+
+  test("Space is text in the search box and presses the button it is on, held or not", () => {
+    for (const isRepeat of [false, true]) {
+      assert.equal(effectOf(" ", matches, { isRepeat }), undefined);
+      assert.equal(effectOf(" ", fullDial, { on: "button", isRepeat }), undefined);
+    }
+  });
+});
+
 describe("searching", () => {
   test("a character opens the search from the dial and from a button, a symbol and a composed one included", () => {
     for (const key of ["s", "7", "<", "$", "Dead", "Process"]) {

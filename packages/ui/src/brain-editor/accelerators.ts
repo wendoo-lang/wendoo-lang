@@ -315,10 +315,18 @@ export const kAcceleratorContributions: readonly AcceleratorContribution[] = [
     claims: [key("Enter")],
   },
   {
+    id: "picker-other-side",
+    when: ["picker-armed"],
+    label: "Go to the rule's other side",
+    note: "From the dial, to the end of WHEN or of DO.",
+    bindings: [{ kind: "chord", keys: [" "] }],
+    claims: [key(" ")],
+  },
+  {
     id: "picker-search",
     when: armedModes,
     label: "Search tiles",
-    note: "Any character opens the search box.",
+    note: "Any character but a space opens the search box.",
     bindings: [
       { kind: "gesture", chip: "Type" },
       { kind: "gesture", chip: "Search button" },

@@ -9,6 +9,7 @@ are built. The design, with its sizes and its keys, is
 | Part | Home |
 | --- | --- |
 | The picker: bar, search, keyboard, announcements, room among the rules | `TilePicker.tsx` |
+| The side switch, in the row of group names | `SideSwitch` in `TilePicker.tsx` |
 | The dial: arc, tiles, track, group names | `TileDial.tsx`, geometry in `tile-dial-geometry.ts` |
 | What the armed position offers, and the search over it | `useTileOffering` in `hooks/` |
 | Ranking, suggestion order, grouping, matching | `tile-offering-model.ts` |
@@ -59,7 +60,8 @@ tile, the marked tile (`anchorTileIndex` on the target, read through
 position and no marked tile.
 
 - A tap on a placed tile marks it at Replace.
-- A side's add-tile button marks the side's last tile at After. A rule an
+- A side's add-tile button marks the side's last tile at After, and so do its half of
+  the side switch and, from the other side, Space on the dial (`armRuleSideEnd`). A rule an
   insertion makes is armed at the end of its WHEN side, as that button arms it.
 - A placement marks the tile placed: at Replace where it took another's place,
   at After everywhere else.
@@ -162,7 +164,7 @@ it. Blank text narrows nothing. Any other text narrows the dial to one part, the
 tiles whose label or alias it matches, best match first. An operator is also
 found by its symbol, and the locale's accents and case are folded.
 
-The box stands only while a search is open. A character pressed on the dial or on
+The box stands only while a search is open. A character but a space pressed on the dial or on
 one of the picker's buttons opens it: the box is rendered and given the keyboard
 while the key is still being handled, so the browser types that character into it.
 A dead key and a key an input method takes open it the same way. While text is
@@ -195,6 +197,7 @@ the history taken from the toolbar leaves it on the toolbar's button.
 ## For a Screen Reader
 
 - The bar's controls name the marked tile.
+- The side switch is a group of two buttons, the armed side's pressed.
 - The status line tells the armed position, or the tile just placed, with the
   number of tiles offered; while a search is open it tells the number that match.
   Where no tile fits, or none by the name searched for, it tells the line the

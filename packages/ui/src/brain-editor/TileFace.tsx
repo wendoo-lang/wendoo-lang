@@ -1,11 +1,11 @@
-import { type IBrainTileDef, RuleSide } from "@wendoo/core/brain";
+import type { IBrainTileDef, RuleSide } from "@wendoo/core/brain";
 import type { CSSProperties, RefObject } from "react";
 import { adjustColor, mixColor, readableInk } from "../lib/color";
 import type { BrainEditorConfig } from "./BrainEditorContext";
 import { customLiteralValueNode, TileValue } from "./TileValue";
 import {
-  kDefaultTileHue,
   resolveTileVisual,
+  tileBaseColor,
   tileBorderColor,
   tileCornerIconUrl,
   tileFaceKind,
@@ -54,9 +54,7 @@ export interface TileFace {
 export function tileFace(config: BrainEditorConfig, tileDef: IBrainTileDef, side: RuleSide, lit = false): TileFace {
   const visual = resolveTileVisual(config, tileDef);
   const iconUrl = tileIconUrl(config.dataTypeIcons, tileDef, visual);
-  const baseColor =
-    (side === RuleSide.When ? visual.colorDef?.when : side === RuleSide.Do ? visual.colorDef?.do : undefined) ||
-    kDefaultTileHue;
+  const baseColor = tileBaseColor(visual, side);
   const ground = lit ? mixColor(baseColor, "#ffffff", kLitShare) : baseColor;
 
   const showsValue = tileFaceKind(tileDef, visual) === "value";

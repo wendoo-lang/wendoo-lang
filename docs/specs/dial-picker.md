@@ -4,7 +4,7 @@ status: In-Progress
 # Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
 # Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
 created: 2026-12-28
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # Spec: Dial picker
@@ -21,9 +21,9 @@ BAR.
 Terms:
 
 - ARMED POSITION: the place in a rule the next chosen tile goes, with its side
-  (WHEN or DO). A side's add button arms the end of that side; a tap on a placed
-  tile arms Replace on it; a rule the user inserts is armed at the end of its
-  WHEN side.
+  (WHEN or DO). A side's add button arms the end of that side, and so does its half
+  of the side switch; a tap on a placed tile arms Replace on it; a rule the user
+  inserts is armed at the end of its WHEN side.
 - MARKED TILE: the placed tile the bar acts on, lit in its rule, which is lit too.
 - MARKED RULE: the rule the rule bar acts on, lit among the rules, with a white line
   around its number. One thing is marked at a time, a tile or a rule.
@@ -253,6 +253,27 @@ Where the names overflow, the row scrolls sideways and its edge fades. The row
 follows the dial only when the groups in view change, so it otherwise stays
 where a finger left it.
 
+The names stand in the middle of the row where there is room, between the search
+button at its left end and the side switch at its right.
+
+### The side switch
+
+One pill of two words in the rule's order, its trigger word (WHEN, ELSE or THEN) and
+DO, takes the armed position from one side of the rule to the other. On a phone the
+other side is often scrolled out of sight.
+
+- Pressing a half arms the end of that side, as the side's add button does, and the
+  rules scroll to show it. The half of the armed side does the same, which leads from
+  the middle of a side back to its end.
+- It works as well where nothing more fits at that end and the add button is away. The
+  picker then says so.
+- The armed side's half is filled in the color of that side's tiles. The other is
+  plain. In forced colors the armed half has the system's highlight.
+- Each half takes a finger's 44 px of height, and at least that of width. The pill is
+  drawn lower.
+- It is there at every width from 320 px, and away with the rest of the row while a
+  search is open.
+
 ## The bar
 
 Above the arc, from left to right: Delete; Before / Replace / After; the tile's
@@ -411,7 +432,7 @@ where Enter and Space press the control.
 ## Search
 
 - A button beside the group names opens search, and so does typing any
-  character. The search box takes the place of the group names.
+  character but a space. The search box takes the place of the group names.
 - The dial narrows to the matches, best first. Matching reads
   labels, aliases and operator symbols, with accents and case folded.
 - The keyboard ring starts on the first match. Left and right move it, and
@@ -435,8 +456,8 @@ leaves the picker open at the same position.
 ## Keyboard
 
 The picker's keys act only while the keyboard is in the picker. Tab goes through
-the bar, the dial (one stop), the search button and the group names. The keys of
-a marked rule are listed under The rule bar.
+the bar, the dial (one stop), the search button, the group names and the side
+switch. The keys of a marked rule are listed under The rule bar.
 
 The keyboard ring shows as "How selection looks" describes. Where it stands, and
 what Enter does, are the same whether it shows or not.
@@ -452,10 +473,14 @@ the ringed tile. Enter therefore never places a tile that is out of view.
 | Up, Down | step to the previous or next group and ring its first tile; the suggestions count as one group |
 | Enter | places the ringed tile; with no ring, rings the first whole tile in view |
 | Delete, Backspace | removes the marked tile, while no search box is shown |
-| any character | opens search with that character |
+| Space | on the dial, arms the end of the other side; holding it does nothing more |
+| any other character | opens search with that character |
 | Escape | closes search, then the picker |
 | Cmd/Ctrl+arrow | moves the armed rule |
 | Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z, Cmd/Ctrl+Y | undo and redo, which arm the end of the same side |
+
+Space leaves the keyboard on the dial. In the search box it is text, and on a button
+it presses the button.
 
 While the search box is shown, Delete and Backspace edit its text, and Up and
 Down do nothing, since the matches stand in no groups. While it holds text, undo
@@ -470,6 +495,8 @@ field, in the editor or beside it, keeps undo and redo for itself, empty or not.
 - The status region reads the number of tiles offered or matched, each
   placement, and the line shown where no tile fits.
 - Delete, Before / Replace / After and the menu name the tile they act on.
+- The side switch is a named group of two buttons, the armed side's pressed. Each name
+  says that it goes to the end of its side.
 - The rule bar's controls name the rule they act on by its number. The page
   announces where the rule stands as it is marked and after each step.
 
@@ -520,7 +547,8 @@ unless they start with `packages/`.
 | The arc, the track and the group names | `TileDial.tsx` |
 | The fade behind the picker and the rule bar | `packages/ui/src/ui.css`, `.brain-dock-fade` |
 | A tile's face, shared by a placed tile and the dial | `TileFace.tsx` |
-| The bar, the search box and the dial in the editor | `TilePicker.tsx` |
+| The bar, the search box, the side switch and the dial in the editor | `TilePicker.tsx` |
+| The color that stands for a side | `sideColor` in `tile-visual-utils.ts` |
 
 The rule bar is a component of its own in the same dock. It stands on what the
 editor has for a rule:
@@ -566,7 +594,7 @@ marked rule. The assistant is a separate surface with its own spec
 
 ## Rulings
 
-All 2026-12-28.
+All 2026-12-28, but where a date is given.
 
 - SHALLOW ARC, not a half circle. A half circle shows no more tiles and costs
   72 to 92 px of height.
@@ -588,6 +616,8 @@ All 2026-12-28.
   same.
 - THE RULE'S FURTHER ACTIONS are in "...", not on the dial. A dial would cover
   the rules a rule moves past.
+- THE SIDE SWITCH stands in the bottom row (2027-01-01). Under the arc there is no
+  room on a phone, and the bar is full at 320 px.
 
 ## Deferred
 

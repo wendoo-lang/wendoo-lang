@@ -6,8 +6,9 @@
 
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
-import { type BrainServices, RuleSide } from "@wendoo/core/brain";
+import { type BrainServices, RuleSide, RuleTriggerMode } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
+import { createDefaultLocalizer } from "@wendoo/core/localization";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ArmedTileTarget } from "./ArmedTargetContext";
 import { BrainEditorProvider } from "./BrainEditorContext";
@@ -15,6 +16,7 @@ import type { TileOfferingState } from "./hooks/useTileOffering";
 import { dialOptionId } from "./TileDial";
 import { makeBrain, makeSensor, PickerSurface } from "./test-only-rule-fixtures";
 import { type CandidateEntry, tileCandidateGroup } from "./tile-offering-model";
+import { triggerModeLabel } from "./trigger-mode";
 
 let services: BrainServices;
 let offered: CandidateEntry[];
@@ -28,12 +30,20 @@ before(() => {
   });
 });
 
-/** The picker armed on the first of the offered tiles, placed on a WHEN side, at `mode`. */
-function render(mode: ArmedTileTarget["mode"], state: Partial<TileOfferingState> = {}): string {
+/**
+ * The picker armed on the first of the offered tiles, placed on a WHEN side, at
+ * `mode`, or on the empty DO side where `rule` names that one.
+ */
+function render(
+  mode: ArmedTileTarget["mode"],
+  state: Partial<TileOfferingState> = {},
+  rule: { side?: RuleSide; trigger?: RuleTriggerMode } = {}
+): string {
   const { ruleDef } = makeBrain(services, [offered[0].candidate.tileDef], []);
+  ruleDef.setTrigger(rule.trigger ?? RuleTriggerMode.When);
   const target: ArmedTileTarget = {
     ruleDef,
-    side: RuleSide.When,
+    side: rule.side ?? RuleSide.When,
     mode,
     tileIndex: mode === "append" ? undefined : 0,
     anchorTileIndex: 0,
@@ -92,6 +102,40 @@ describe("the search", () => {
     assert.equal(attribute(box, "aria-invalid"), "true");
     assert.equal(attribute(box, "aria-expanded"), "false");
     assert.equal(attribute(box, "aria-activedescendant"), undefined);
+  });
+});
+
+describe("the side switch", () => {
+  const halves = (markup: string) => tags(markup, "data-picker-side=");
+
+  test("has a half for each side in the rule's order, the armed side's pressed", () => {
+    const expected = [RuleSide.When, RuleSide.Do].map(String);
+    for (const side of [RuleSide.When, RuleSide.Do]) {
+      const switched = halves(render("append", {}, { side }));
+      assert.deepEqual(
+        switched.map((tag) => attribute(tag, "data-picker-side")),
+        expected
+      );
+      assert.deepEqual(
+        switched
+          .filter((tag) => attribute(tag, "aria-pressed") === "true")
+          .map((tag) => attribute(tag, "data-picker-side")),
+        [String(side)]
+      );
+    }
+  });
+
+  test("names its first half by the rule's trigger word", () => {
+    for (const trigger of [RuleTriggerMode.When, RuleTriggerMode.Otherwise, RuleTriggerMode.Then]) {
+      const markup = render("append", {}, { trigger });
+      const word = triggerModeLabel(trigger, createDefaultLocalizer());
+      assert.ok(attribute(halves(markup)[0], "aria-label")?.includes(word), word);
+      assert.ok(markup.includes(`>${word}</span>`), word);
+    }
+  });
+
+  test("is away while a search is open", () => {
+    assert.equal(halves(render("append", { search: "" })).length, 0);
   });
 });
 

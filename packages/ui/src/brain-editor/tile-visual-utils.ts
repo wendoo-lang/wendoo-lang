@@ -1,4 +1,4 @@
-import type { BrainTileKind, IBrainTileDef } from "@wendoo/core/brain";
+import { type BrainTileKind, type IBrainTileDef, mkOperatorTileId, RuleSide } from "@wendoo/core/brain";
 import {
   type BrainTileAccessorDef,
   type BrainTileFactoryDef,
@@ -9,6 +9,7 @@ import {
   getCatalogFallbackLabel,
   tileDefaultLabel,
 } from "@wendoo/core/brain/tiles";
+import { CoreOpId } from "@wendoo/core/runtime";
 import { staticAssetUrl } from "../asset-url";
 import { adjustColor, saturateColor } from "../lib/color";
 import type { BrainEditorConfig } from "./BrainEditorContext";
@@ -16,6 +17,12 @@ import type { TileVisual } from "./types";
 
 /** The hue a tile is read in when its visual names no color for the side it sits on. */
 export const kDefaultTileHue = "#475569";
+
+/** The fill, as a hex color, of a tile on `side` whose visual is `visual`. */
+export function tileBaseColor(visual: TileVisual | undefined, side: RuleSide): string {
+  const { when: whenColor, do: doColor } = visual?.colorDef ?? {};
+  return (side === RuleSide.When ? whenColor : side === RuleSide.Do ? doColor : undefined) || kDefaultTileHue;
+}
 
 /** The edge color a tile's own fill yields: `baseColor` saturated and darkened. */
 export function tileEdgeColor(baseColor: string): string {
@@ -187,6 +194,15 @@ export function resolveTileVisualFrom(
  */
 export function resolveTileVisual(config: BrainEditorConfig, tileDef: IBrainTileDef): TileVisual {
   return resolveTileVisualFrom(config.resolveTileVisual, tileDef);
+}
+
+/**
+ * The color that stands for `side` as a whole, as a hex color: the fill of the
+ * core AND tile there, whatever tiles the side holds.
+ */
+export function sideColor(config: BrainEditorConfig, side: RuleSide): string {
+  const tileDef = config.brainServices?.edit.tiles.get(mkOperatorTileId(CoreOpId.And));
+  return tileBaseColor(tileDef && resolveTileVisual(config, tileDef), side);
 }
 
 /** How a tile reads to assistive technology: the kind of tile it is, and the label it shows. */

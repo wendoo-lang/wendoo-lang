@@ -108,9 +108,11 @@ interface TileDialProps {
   ringedIndex?: number;
   /** Shown in place of the tiles where there are none. */
   emptyLine?: ReactNode;
-  /** Stands before the group names. */
-  besideNames?: ReactNode;
-  /** Stands in place of the group names and of what is beside them. */
+  /** Stands at the left end of the row of group names. */
+  beforeNames?: ReactNode;
+  /** Stands at the right end of the row of group names. */
+  afterNames?: ReactNode;
+  /** Stands in place of the group names and of what is at either end of them. */
   inPlaceOfNames?: ReactNode;
   /**
    * Called with the tile the user taps, or activates by assistive technology,
@@ -303,7 +305,8 @@ export function TileDial({
   markedTileId,
   ringedIndex,
   emptyLine,
-  besideNames,
+  beforeNames,
+  afterNames,
   inPlaceOfNames,
   onChoose,
   onTurnedByHand,
@@ -531,19 +534,28 @@ export function TileDial({
     return () => root.removeEventListener("wheel", handleWheel);
   }, [layout, list, moveTo, stopGlide, glideTo, onTurnedByHand]);
 
-  // The names follow the dial only as the parts in view change.
+  const showsNames = inPlaceOfNames === undefined;
+
+  // The names follow the dial only as the parts in view change, and stand anew after a search.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: showsNames is an intentional trigger signal
   useLayoutEffect(() => {
     const names = namesRef.current;
     const first = names?.children[shownParts[0]] as HTMLElement | undefined;
     const last = names?.children[shownParts[shownParts.length - 1]] as HTMLElement | undefined;
     if (!names || !first || !last) return;
     names.scrollLeft = (first.offsetLeft + last.offsetLeft + last.offsetWidth - names.clientWidth) / 2;
-  }, [shownParts]);
+  }, [shownParts, showsNames]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the names and the width they stand in decide what overflows
+  // What overflows changes with the width of the row and of each name. An
+  // observer also reports the sizes it starts from, before they are painted.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: parts and showsNames decide which names stand
   useLayoutEffect(() => {
-    if (namesRef.current) fadeOverflowingEnds(namesRef.current);
-  }, [parts, layout]);
+    const names = namesRef.current;
+    if (names === null) return;
+    const observer = new ResizeObserver(() => fadeOverflowingEnds(names));
+    for (const element of [names, ...names.children]) observer.observe(element);
+    return () => observer.disconnect();
+  }, [parts, showsNames]);
 
   const bandGradientId = useId();
   const { centerX, centerY, trackRadius } = layout;
@@ -664,15 +676,16 @@ export function TileDial({
         )}
       </div>
       <div
-        className="@container pointer-events-auto absolute inset-x-0 bottom-0"
+        className="pointer-events-auto absolute inset-x-0 bottom-0"
         style={{ height: kDialNameRowHeight, background: kPickerWellFill }}
       >
         {inPlaceOfNames ?? (
-          <div className={`mx-auto flex max-w-215 items-center ${besideNames ? "@2xl:pr-11" : ""}`}>
-            {besideNames}
+          // The two ends are equally wide where there is room, which centers the names in the row.
+          <div className="mx-auto grid max-w-215 grid-cols-[1fr_minmax(0,auto)_1fr] items-center">
+            <div>{beforeNames}</div>
             <div
               ref={namesRef}
-              className="relative flex min-w-0 flex-1 touch-pan-x justify-center-safe gap-0.5 overflow-x-auto overscroll-x-contain [scrollbar-width:none]!"
+              className="relative flex min-w-0 touch-pan-x justify-center-safe gap-0.5 overflow-x-auto overscroll-x-contain [scrollbar-width:none]!"
               onScroll={(event) => fadeOverflowingEnds(event.currentTarget)}
             >
               {parts.map((part, index) => (
@@ -691,6 +704,7 @@ export function TileDial({
                 </button>
               ))}
             </div>
+            <div className="justify-self-end">{afterNames}</div>
           </div>
         )}
       </div>

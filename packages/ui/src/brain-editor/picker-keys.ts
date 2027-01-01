@@ -30,12 +30,14 @@ export interface PickerFacts {
 
 /**
  * What a key asks of the picker. `ring` stands the keyboard ring on a tile, and
- * with a `part` turns the dial so that part starts at the left. `none` is a key
- * of the picker's own that has nothing to do where it is pressed.
+ * with a `part` turns the dial so that part starts at the left. `other-side` arms
+ * the end of the rule's other side. `none` is a key of the picker's own that has
+ * nothing to do where it is pressed.
  */
 export type PickerEffect =
   | { readonly kind: "ring"; readonly index: number; readonly part?: number }
   | { readonly kind: "place"; readonly index: number }
+  | { readonly kind: "other-side" }
   | { readonly kind: "open-search" }
   | { readonly kind: "close-search" }
   | { readonly kind: "delete-tile" }
@@ -95,6 +97,9 @@ export function pickerKeyEffect(press: PickerPress, facts: PickerFacts): PickerE
     case "Enter":
       if (press.isRepeat) return none;
       return facts.ringed === undefined ? ring(facts.firstWholeTile) : { kind: "place", index: facts.ringed };
+    case " ":
+      if (on === "search") return undefined;
+      return press.isRepeat ? none : { kind: "other-side" };
     case "Escape":
       return { kind: facts.searchIsOpen ? "close-search" : "close" };
     case "Delete":

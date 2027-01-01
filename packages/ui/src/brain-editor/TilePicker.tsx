@@ -1,8 +1,10 @@
+import { RuleSide } from "@wendoo/core/brain";
 import { tileLabel } from "@wendoo/core/brain/tiles";
 import type { Localizer } from "@wendoo/core/localization";
 import { type LucideIcon, Search, Trash2, X } from "lucide-react";
 import {
   type ButtonHTMLAttributes,
+  type CSSProperties,
   type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
@@ -15,9 +17,10 @@ import {
   useState,
 } from "react";
 import { createPortal, flushSync } from "react-dom";
+import { readableInk } from "../lib/color";
 import { type ArmedTileTarget, markedTile } from "./ArmedTargetContext";
 import { BarButton, kBarShadow } from "./BarButton";
-import { useLocalizer } from "./BrainEditorContext";
+import { useBrainEditorConfig, useLocalizer } from "./BrainEditorContext";
 import { kPickerWellFill } from "./brain-desk";
 import { type EditPointPosition, editPointPositionOf, kEditPointPositions } from "./edit-point";
 import { deriveEditorMode, type EditorMode } from "./editor-mode";
@@ -32,6 +35,8 @@ import { kBrainRulesAttribute } from "./rules-region";
 import { type DialPart, dialOptionId, dialParts, TileDial, type TileDialHandle } from "./TileDial";
 import { dialLayout } from "./tile-dial-geometry";
 import type { TileCandidate } from "./tile-offering-model";
+import { sideColor } from "./tile-visual-utils";
+import { triggerModeLabel } from "./trigger-mode";
 
 /** Attribute marking the tile picker, valued empty. */
 const kTilePickerAttribute = "data-tile-picker";
@@ -181,6 +186,65 @@ function FlatButton({ icon: Icon, name, ...props }: FlatButtonProps) {
   );
 }
 
+interface SideSwitchProps {
+  target: ArmedTileTarget;
+  onSideEnd?: (side: RuleSide) => void;
+}
+
+/**
+ * The switch between the two sides of the armed rule: one pill of two buttons,
+ * each reporting its side through `onSideEnd`. The armed side's is filled.
+ */
+function SideSwitch({ target, onSideEnd }: SideSwitchProps) {
+  const config = useBrainEditorConfig();
+  const localizer = useLocalizer();
+  const words = [
+    { side: RuleSide.When, word: triggerModeLabel(target.ruleDef.trigger(), localizer) },
+    { side: RuleSide.Do, word: localizer.tr("Do", undefined, kPickerPhraseContext) },
+  ];
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset would add form semantics
+    <div
+      role="group"
+      aria-label={localizer.tr("Side of the rule", undefined, kPickerPhraseContext)}
+      className="relative mr-1.5 flex"
+    >
+      <span
+        className="absolute inset-x-0 inset-y-1 rounded-full border-2 border-brain-accent/40"
+        style={{ background: kPickerWellFill }}
+        aria-hidden="true"
+      />
+      {words.map(({ side, word }) => {
+        const isArmed = side === target.side;
+        const fill = sideColor(config, side);
+        return (
+          <button
+            key={side}
+            type="button"
+            aria-pressed={isArmed}
+            aria-label={localizer.tr("Go to the end of {word}", { word }, kPickerPhraseContext)}
+            data-picker-side={side}
+            onClick={() => onSideEnd?.(side)}
+            // The button is a finger high and the pill drawn in it lower.
+            className="group relative flex h-11 min-w-11 cursor-pointer items-center rounded-full p-0.5 -outline-offset-2"
+          >
+            <span
+              style={{ "--side-fill": fill, "--side-ink": readableInk(fill) } as CSSProperties}
+              className={`flex h-8 flex-1 items-center justify-center rounded-full px-2.5 text-xs font-semibold tracking-wide whitespace-nowrap uppercase ${
+                isArmed
+                  ? "bg-(--side-fill) text-(--side-ink) forced-colors:bg-[Highlight] forced-colors:text-[HighlightText] forced-colors:forced-color-adjust-none"
+                  : "text-brain-ink/80 group-hover:bg-brain-ink/10 group-hover:text-brain-ink"
+              }`}
+            >
+              {word}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 interface TilePickerProps {
   /** DOM id of the picker, for the controls that open it to name. */
   id: string;
@@ -190,6 +254,8 @@ interface TilePickerProps {
   onClose: () => void;
   /** Arm `position` of the marked tile. */
   onPositionChange?: (position: EditPointPosition) => void;
+  /** Arm the end of `side` of the armed rule. */
+  onSideEnd?: (side: RuleSide) => void;
   /** Take the marked tile out of the rule. */
   onDelete?: () => void;
   /** Take the armed rule one step in `direction`. */
@@ -214,6 +280,7 @@ export function TilePicker({
   target,
   onClose,
   onPositionChange,
+  onSideEnd,
   onDelete,
   onMoveRule,
   reportMode,
@@ -361,6 +428,9 @@ export function TilePicker({
         break;
       case "place":
         commit(entries[effect.index].candidate);
+        break;
+      case "other-side":
+        onSideEnd?.(target.side === RuleSide.When ? RuleSide.Do : RuleSide.When);
         break;
       case "open-search":
         changeSearch(search ?? "");
@@ -514,9 +584,10 @@ export function TilePicker({
             {emptyLine}
           </p>
         }
-        besideNames={
+        beforeNames={
           <FlatButton name={searchName} icon={Search} data-picker-search="" onClick={() => changeSearch("")} />
         }
+        afterNames={<SideSwitch target={target} onSideEnd={onSideEnd} />}
         inPlaceOfNames={searchBox || undefined}
         onChoose={commit}
         onTurnedByHand={dropRing}

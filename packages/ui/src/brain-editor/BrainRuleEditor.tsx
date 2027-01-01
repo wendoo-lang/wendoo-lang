@@ -763,6 +763,7 @@ function BrainRuleEditorCard({
             onPositionChange={(position) =>
               marked && armRuleSide(arming, marked.side, { tileIndex: marked.tileIndex, position })
             }
+            onSideEnd={(side) => armRuleSideEnd(arming, side)}
             onDelete={deleteMarkedTile}
             onMoveRule={(direction) => pageGrid?.moveRule(ruleId, direction)}
             reportMode={armedTarget.reportMode}
