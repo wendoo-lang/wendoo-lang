@@ -184,7 +184,7 @@ To indent a rule, select its number, then the right arrow.
 
 ## Actions That Take Time
 
-Most actions finish at once. Some take a while, such as playing a sound and waiting for it to end. The rule is not evaluated again until its action and its child rules have finished. The other rules carry on in the meantime.
+Most actions finish at once. Some take a while, such as playing a sound and waiting for it to end. Usually the rule is not evaluated again until its action and its child rules have finished. The other rules carry on in the meantime.
 
 ## See Also
 
@@ -195,7 +195,7 @@ Most actions finish at once. Some take a while, such as playing a sound and wait
 
 ```assistant
 - Each think evaluates the rules of the active page once, top to bottom, and every rule is evaluated, not only the rules until one fires; any number may fire. A rule lower on the page reads the values the rules above it set on the same think.
-- Not evaluated on every think: a rule still busy (its action takes more than a think, or a child rule it started has not finished); a child rule; and the rules below a rule that goes to another page or restarts the page, on that think.
+- Not evaluated on every think: a rule still busy (its action takes more than a think, unless the action's own note says the rule does not hold, or a child rule it started has not finished); a child rule; and the rules below a rule that goes to another page or restarts the page, on that think.
 - A child rule is evaluated only when its parent fires, after the parent's DO has finished: on the same think when the action takes no time, top to bottom, before the rule below the parent; once the action has finished when it takes time. Sibling child rules do not wait for each other. The parent is not evaluated again until all its child rules have finished.
 - A WHEN side whose value is not a Boolean counts as true when it is a number other than 0, a string other than the empty one, or any other value except an empty list and a value standing for an object that no longer exists. Nothing counts as false. A WHEN side that is a single sensor returning a value only when it finds something fires whenever it finds something, even a 0.
 - A child rule with an empty WHEN side fires every time its parent fires. A rule with an empty DO side fires without doing anything, and its child rules are evaluated.

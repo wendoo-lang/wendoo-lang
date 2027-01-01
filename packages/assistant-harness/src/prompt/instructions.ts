@@ -13,7 +13,8 @@ brain.
 # How a brain runs
 
 - Rules are tried over and over, each on its own, top to bottom at each level. A rule whose action takes
-  time waits for it to finish before it is tried again; the other rules carry on.
+  time waits for it to finish before it is tried again, unless the action's note says otherwise; the
+  other rules carry on.
 - Only one page runs at a time, so a page is a state of the brain. Switching pages changes what the
   brain is doing.
 - A rule does one thing. A second action on the same trigger goes in a child rule or a rule of its own.
