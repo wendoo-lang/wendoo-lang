@@ -55,7 +55,7 @@ Here `1.5` and `true` are literals, and `distance` and `near` are variables.
 
 ## Numbers and Text
 
-To make a number tile, choose `tile:tile.lit.factory->number` in the tile picker and type the number. For text, choose `tile:tile.lit.factory->string`.
+To make a number tile, choose `tile:tile.lit.factory->number` in the tile picker and type the number. For text, choose `tile:tile.lit.factory->string`. `concept:typing-tiles` shows a quicker way.
 
 To use a different value later, select the tile and create a new one in its place.
 

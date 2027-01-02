@@ -117,7 +117,8 @@ src/
     edit-mark-display.ts     Starts and ends the marks that fade where an edit placed or removed something
     rule-elements.ts         Finds a rule's card, a tile's box and the place of a gap among the page's elements
     tile-offering.ts         Whether the oracle offers a tile at a side's end or at a position
-    tile-offering-model.ts   The tiles offered at a position: grouping, matching, ranking and suggestion order
+    tile-offering-model.ts   The tiles offered at a position: grouping, matching, ranking, suggestion order, and what typed text offers
+    typed-tile-text.ts       What text typed in the picker's search reads as: a number, a text value, a variable or a word
     picker-keys.ts           The picker's keyboard: what a key does
     hooks/
       useKeyboardUse.ts        Whether the last input was a key, for the keyboard ring

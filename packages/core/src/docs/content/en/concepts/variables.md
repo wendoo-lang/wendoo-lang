@@ -100,6 +100,8 @@ In the tile picker, choose the tile for the kind of value you want, then type a 
 
 The variable then has its own tile, which you can place in any rule of the brain.
 
+`concept:typing-tiles` shows a quicker way to create one.
+
 ## Using a Variable
 
 To read a variable, place its tile wherever a value can go. To change it, place its tile on the **DO** side, then `tile:tile.op->assign`, then the new value.

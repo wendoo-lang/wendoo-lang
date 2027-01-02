@@ -12,7 +12,8 @@ are built. The design, with its sizes and its keys, is
 | The side switch, in the row of group names | `SideSwitch` in `TilePicker.tsx` |
 | The dial: arc, tiles, track, group names | `TileDial.tsx`, geometry in `tile-dial-geometry.ts` |
 | What the armed position offers, and the search over it | `useTileOffering` in `hooks/` |
-| Ranking, suggestion order, grouping, matching | `tile-offering-model.ts` |
+| Ranking, suggestion order, grouping, matching, the tiles typed text offers | `tile-offering-model.ts` |
+| What typed text reads as | `readTypedTileText` in `typed-tile-text.ts` |
 | What a key does | `pickerKeyEffect` in `picker-keys.ts` |
 | Every arming, and what a placement or another edit leaves armed | `rule-arming.ts` |
 | The marked tile's menu | `BrainTileMenu.tsx`, its entries in `tile-menu-model.ts` |
@@ -145,8 +146,9 @@ these the tiles that fit directly come before those that fit by conversion.
 
 ## Literals, Variables and Duplicates
 
-Numbers, text values, variables and the host's own literal types are made by choosing
-their factory tile, which opens the create dialog. Nothing is placed until the
+Numbers, text values and variables are made by typing them in the search (see The
+Search), or, as the host's own literal types are, by choosing their factory tile, which
+opens the create dialog. Nothing is placed until the
 dialog is submitted, and the tile made there is placed at the armed position as a
 chosen one is. A dialog abandoned places nothing and leaves the picker, a search
 included, as it was. Either way the keyboard goes back to the picker as the
@@ -160,9 +162,18 @@ the armed position, with the literal's value for the dialog to open on
 
 `search` is the text of the search box, undefined while no search is open. It
 belongs to the target it was opened at, so a placement and any other arming end
-it. Blank text narrows nothing. Any other text narrows the dial to one part, the
-tiles whose label or alias it matches, best match first. An operator is also
-found by its symbol, and the locale's accents and case are folded.
+it. Blank text narrows nothing. Any other text narrows the dial to one part, which
+`offerTypedTiles` fills: the tiles whose label or alias the text matches, best match
+first, and the finished tiles it reads as. An operator is also found by its symbol, and
+the locale's accents and case are folded.
+
+A finished tile that no catalog holds is a candidate with `making`, which says what its
+factory is to make. Its `tileDef` is a preview to draw: registered nowhere, and for a
+variable built without the factory, which would draw a new document id. Its key is the
+factory's, so the dial keeps the tile's element while the text changes. `commit` passes a
+chosen one through `makeCandidateTile`, which calls the functions the create dialogs
+call (`manufactureLiteralTile`, `manufactureVariableTile`), and then places the tile as
+any other.
 
 The box stands only while a search is open. A character but a space pressed on the dial or on
 one of the picker's buttons opens it: the box is rendered and given the keyboard

@@ -5,16 +5,21 @@ import {
   type ITileCatalog,
   isLiteralFactoryTileId,
   isVariableFactoryTileId,
+  type LiteralDisplayFormat,
   mkOperatorTileId,
+  mkVariableTileId,
   RuleSide,
 } from "@wendoo/core/brain";
 import type { TileSuggestion, TileSuggestionResult } from "@wendoo/core/brain/language-service";
-import type {
-  BrainTileAccessorDef,
-  BrainTileFactoryDef,
-  BrainTileLiteralDef,
-  BrainTileOperatorDef,
+import {
+  type BrainTileAccessorDef,
+  type BrainTileFactoryDef,
+  type BrainTileLiteralDef,
+  type BrainTileOperatorDef,
   BrainTileVariableDef,
+  findVariableNamed,
+  manufactureLiteralTile,
+  manufactureVariableTile,
 } from "@wendoo/core/brain/tiles";
 import {
   CoreHostActions,
@@ -27,6 +32,7 @@ import {
 } from "@wendoo/core/runtime";
 import type { ArmedTileTarget } from "./ArmedTargetContext";
 import { groupTilesByLibrary, type TileSourceLibrary, tileSourceNamespace } from "./tile-library-groups";
+import { readTypedTileText } from "./typed-tile-text";
 
 /** The group a candidate is filed under in the picker. */
 export type TileCandidateGroup =
@@ -141,17 +147,54 @@ export function shouldOrderPagesFirst(
   return existingTiles[precedingIndex]?.tileId === mkActuatorTileId(CoreHostActions.SwitchPage.key);
 }
 
+/** How the tile of a candidate read from typed text is made once the candidate is chosen. */
+export type TileMaking =
+  | {
+      readonly kind: "literal";
+      readonly factory: BrainTileFactoryDef;
+      readonly value: unknown;
+      readonly displayFormat?: LiteralDisplayFormat;
+    }
+  | {
+      readonly kind: "variable";
+      readonly factory: BrainTileFactoryDef;
+      readonly name: string;
+      /** The word for the variable's type. */
+      readonly typeName: string;
+    };
+
 /** One tile offered at the armed position. */
 export interface TileCandidate {
   /** Stable identity within one offering; unique across the candidate list. */
   readonly key: string;
-  /** The tile placed when this candidate commits. */
+  /** The tile placed when this candidate commits, or with `making` a preview of it. */
   readonly tileDef: IBrainTileDef;
-  /** The tile's label, resolved by the caller from its visual. */
+  /** The tile's label, resolved by the caller from its visual. A new variable's names its type. */
   readonly label: string;
   readonly group: TileCandidateGroup;
   /** True when the tile fits the position only through a conversion. */
   readonly viaConversion: boolean;
+  /** Set where no catalog holds the tile yet: {@link makeCandidateTile} then makes the one to place. */
+  readonly making?: TileMaking;
+}
+
+/**
+ * The tile to place for `candidate`: its own, or the one its `making` describes,
+ * made and registered in `catalog` as submitting a create dialog does. Undefined
+ * where the factory makes nothing.
+ */
+export function makeCandidateTile(
+  { tileDef, making }: TileCandidate,
+  catalog: ITileCatalog | undefined
+): IBrainTileDef | undefined {
+  switch (making?.kind) {
+    case undefined:
+      return tileDef;
+    case "literal":
+      return manufactureLiteralTile(making.factory, catalog, making.value, making.displayFormat);
+    case "variable":
+      return manufactureVariableTile(making.factory, catalog, making.name);
+  }
 }
 
 /**
@@ -365,6 +408,20 @@ function classifyCandidateMatch(
   return classifyTileMatch(search, candidate.label, aliases, foldText);
 }
 
+/** The candidates `search` matches, each with its quality, best first and otherwise in input order. */
+function matchTileCandidates(
+  candidates: readonly TileCandidate[],
+  search: string,
+  foldText: (text: string) => string
+): { candidate: TileCandidate; quality: TileMatchQuality }[] {
+  return candidates
+    .flatMap((candidate) => {
+      const quality = classifyCandidateMatch(search, candidate, foldText);
+      return quality === undefined ? [] : [{ candidate, quality }];
+    })
+    .sort((a, b) => tileMatchRank[a.quality] - tileMatchRank[b.quality]);
+}
+
 /**
  * The candidates matching `search` on their label or on an alias their tile
  * carries, best {@link TileMatchQuality} first, with candidates of equal quality
@@ -377,16 +434,166 @@ export function searchTileCandidates(
   search: string,
   foldText: (text: string) => string
 ): TileCandidate[] {
-  const trimmed = search.trim();
-  if (trimmed.length === 0) return [...candidates];
-  const matched: { candidate: TileCandidate; rank: number; index: number }[] = [];
-  for (let i = 0; i < candidates.length; i++) {
-    const quality = classifyCandidateMatch(trimmed, candidates[i], foldText);
-    if (quality === undefined) continue;
-    matched.push({ candidate: candidates[i], rank: tileMatchRank[quality], index: i });
+  if (search.trim().length === 0) return [...candidates];
+  return matchTileCandidates(candidates, search, foldText).map(({ candidate }) => candidate);
+}
+
+/** What {@link offerTypedTiles} reads besides the offering and the typed text. */
+export interface TypedTileContext {
+  /** The catalog of the brain being edited, whose variable names are taken. */
+  readonly brainCatalog: ITileCatalog | undefined;
+  foldText(text: string): string;
+  labelOf(tileDef: IBrainTileDef): string;
+  /** The word for the type `factory` makes variables of. */
+  typeNameOf(factory: BrainTileFactoryDef): string;
+  /** The label of a new variable of the type `typeName` names. */
+  newVariableLabel(typeName: string): string;
+}
+
+/**
+ * The tiles the dial shows for the text `search`, which is not blank: the
+ * finished number, text or variable tiles it reads as, each only where
+ * `candidates` holds the factory of its type, and the tiles it matches. Nothing
+ * is made or registered here; {@link makeCandidateTile} does that for a chosen
+ * one. The rules are set out in `docs/specs/dial-picker.md`, "Search".
+ */
+export function offerTypedTiles(
+  candidates: readonly TileCandidate[],
+  search: string,
+  context: TypedTileContext
+): TileCandidate[] {
+  const matches = matchTileCandidates(candidates, search, context.foldText);
+  const matched = matches.map(({ candidate }) => candidate);
+  const typed = readTypedTileText(search);
+  switch (typed?.kind) {
+    case undefined:
+      return matched;
+    case "number": {
+      const { value, displayFormat } = typed;
+      // A set keeps a tile that is both typed and matched once, in its first place.
+      return [...new Set([...literalOf(candidates, CoreTypeIds.Number, value, displayFormat, context), ...matched])];
+    }
+    case "text":
+      return literalOf(candidates, CoreTypeIds.String, typed.value, undefined, context);
+    case "quote":
+      return literalFactoriesOf(candidates, CoreTypeIds.String);
+    case "variable":
+      if (typed.name === "") return [...candidates.filter(isVariable), ...variableFactories(candidates)];
+      return [
+        ...variablesStarting(candidates, [typed.name, search.trim()], context.foldText),
+        ...newVariables(candidates, typed.name, context),
+      ];
+    case "word":
+      if (matches.length > 0 && matches[0].quality !== "fuzzy") return matched;
+      return [
+        ...new Set([
+          ...newVariables(candidates, typed.text, context),
+          ...literalOf(candidates, CoreTypeIds.String, typed.text, undefined, context),
+          ...matched,
+        ]),
+      ];
   }
-  matched.sort((a, b) => (a.rank !== b.rank ? a.rank - b.rank : a.index - b.index));
-  return matched.map((entry) => entry.candidate);
+}
+
+function isVariable(candidate: TileCandidate): boolean {
+  return candidate.tileDef.kind === "variable";
+}
+
+/** The offered literal factory of `dataType`, as a list of one, or of none where the position offers none. */
+function literalFactoriesOf(candidates: readonly TileCandidate[], dataType: TypeId): TileCandidate[] {
+  return candidates
+    .filter(
+      ({ tileDef }) =>
+        isLiteralFactoryTileId(tileDef.tileId) && (tileDef as BrainTileFactoryDef).producedDataType === dataType
+    )
+    .slice(0, 1);
+}
+
+/**
+ * The literal of `dataType` holding `value`, as a list of one: the offered tile
+ * where there is one, else a preview. Empty where the position offers no factory
+ * of that type.
+ */
+function literalOf(
+  candidates: readonly TileCandidate[],
+  dataType: TypeId,
+  value: unknown,
+  displayFormat: LiteralDisplayFormat | undefined,
+  { labelOf }: TypedTileContext
+): TileCandidate[] {
+  return literalFactoriesOf(candidates, dataType).flatMap(({ tileDef, viaConversion }) => {
+    const factory = tileDef as BrainTileFactoryDef;
+    const preview = factory.manufacture(factory, { value, displayFormat });
+    if (preview === undefined) return [];
+    const offered = candidates.find((candidate) => candidate.tileDef.tileId === preview.tileId);
+    if (offered !== undefined) return [offered];
+    return [
+      {
+        key: `typed:${factory.tileId}`,
+        tileDef: preview,
+        label: labelOf(preview),
+        group: tileCandidateGroup(preview),
+        viaConversion,
+        making: { kind: "literal", factory, value, displayFormat },
+      },
+    ];
+  });
+}
+
+/** The types whose new variables come first, in order. */
+const leadingVariableTypes: readonly TypeId[] = [CoreTypeIds.Number, CoreTypeIds.String, CoreTypeIds.Boolean];
+
+/** The offered variable factories, one for each type: number, text, boolean, then the rest in input order. */
+function variableFactories(candidates: readonly TileCandidate[]): TileCandidate[] {
+  const byType = new Map<TypeId, TileCandidate>();
+  for (const candidate of candidates) {
+    if (!isVariableFactoryTileId(candidate.tileDef.tileId)) continue;
+    const { producedDataType } = candidate.tileDef as BrainTileFactoryDef;
+    if (!byType.has(producedDataType)) byType.set(producedDataType, candidate);
+  }
+  const leading = leadingVariableTypes.flatMap((type) => byType.get(type) ?? []);
+  return [...new Set([...leading, ...byType.values()])];
+}
+
+/** The offered variables whose names start with one of `starts`: an exact one first, then one that differs in case or accents. */
+function variablesStarting(
+  candidates: readonly TileCandidate[],
+  starts: readonly string[],
+  foldText: (text: string) => string
+): TileCandidate[] {
+  const folded = starts.map(foldText);
+  const nameOf = ({ tileDef }: TileCandidate) => (tileDef as BrainTileVariableDef).varName;
+  const rank = (candidate: TileCandidate) =>
+    starts.includes(nameOf(candidate)) ? 0 : folded.includes(foldText(nameOf(candidate))) ? 1 : 2;
+  return candidates
+    .filter(
+      (candidate) => isVariable(candidate) && folded.some((start) => foldText(nameOf(candidate)).startsWith(start))
+    )
+    .sort((a, b) => rank(a) - rank(b));
+}
+
+/** A new variable called `name` for each offered variable factory, or none where the brain has a variable of that name. */
+function newVariables(
+  candidates: readonly TileCandidate[],
+  name: string,
+  { brainCatalog, typeNameOf, newVariableLabel }: TypedTileContext
+): TileCandidate[] {
+  if (brainCatalog !== undefined && findVariableNamed(brainCatalog, name) !== undefined) return [];
+  return variableFactories(candidates).map(({ tileDef, viaConversion }) => {
+    const factory = tileDef as BrainTileFactoryDef;
+    const typeName = typeNameOf(factory);
+    // The factory would draw a new document id, so the preview is built with a fixed one.
+    const previewId = `preview:${factory.factoryId}`;
+    const preview = new BrainTileVariableDef(mkVariableTileId(previewId), name, factory.producedDataType, previewId);
+    return {
+      key: `typed:${factory.tileId}`,
+      tileDef: preview,
+      label: newVariableLabel(typeName),
+      group: tileCandidateGroup(preview),
+      viaConversion,
+      making: { kind: "variable", factory, name, typeName },
+    };
+  });
 }
 
 /**
@@ -691,9 +898,9 @@ export function toCandidateEntries(candidates: readonly TileCandidate[]): Candid
 }
 
 /**
- * How an offered tile reads to assistive technology: its kind and label, the
- * library it comes from where `libraries` names one, and whether it fits by
- * converting the value.
+ * How an offered tile reads to assistive technology: its kind and label, or for
+ * a new variable that it is new, its name and its type; the library it comes
+ * from where `libraries` names one; and whether it fits by converting the value.
  */
 export function candidateAccessibleName(
   candidate: TileCandidate,
@@ -701,8 +908,11 @@ export function candidateAccessibleName(
 ): string {
   const namespace = tileSourceNamespace(candidate.tileDef);
   const library = libraries?.find(({ coordinate }) => coordinate === namespace);
+  const { making } = candidate;
   return [
-    `${candidate.tileDef.kind} tile: ${candidate.label}`,
+    making?.kind === "variable"
+      ? `new variable tile: ${making.name}, ${making.typeName}`
+      : `${candidate.tileDef.kind} tile: ${candidate.label}`,
     ...(library ? [`from ${library.name}`] : []),
     ...(candidate.viaConversion ? ["fits by converting the value"] : []),
   ].join(", ");

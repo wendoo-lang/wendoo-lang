@@ -435,23 +435,57 @@ where Enter and Space press the control.
   character but a space. The search box takes the place of the group names.
 - The dial narrows to the matches, best first. Matching reads
   labels, aliases and operator symbols, with accents and case folded.
-- The keyboard ring starts on the first match. Left and right move it, and
+- Text that reads as a number, a text value or a variable offers that tile finished
+  (see Typed values).
+- The keyboard ring starts on the first tile. Left and right move it, and
   Enter places the ringed tile. Turning the matches by hand drops the ring, as
   on the full dial (see Keyboard).
-- Text that matches no tile shows a line saying so, and Enter does nothing.
+- Text that offers no tile shows a line saying so, and Enter does nothing.
 - Escape, or the box's close button, restores the full dial. Escape again
   closes the picker.
 - Placing a tile ends the search, and so does arming another position.
 
-Typed text only searches. It never makes a value or a variable.
+Typing offers, and only choosing makes: no value or variable joins the brain until its
+tile is chosen.
+
+### Typed values
+
+| Typed | Offered, in order |
+| --- | --- |
+| a number: `5`, `-5`, `.5`, `2.25` | that number, then the matches |
+| a number with a unit: `50%`, `2s`, `500ms` | that number in the percent format or the format for seconds or milliseconds, then the matches |
+| `"hello` or `"hello"` | the text value; `""` is the empty text |
+| `"` | the tile that creates a text value |
+| `$score` | the variables whose names start with `score` or `$score`, an exact one first, then a new variable of that name for each type |
+| `$` | the variables, then the tiles that create one |
+| a word that matches no tile, or only letter by letter | a new variable of that name for each type, the text value, then the matches |
+| any other text | the matches |
+
+- No typed digit is rounded away. A number with a unit takes the unit's plain format,
+  as in the create dialog, and one with a count of decimals only where the plain one
+  would round it, as for `0.125s`. Zeros at the end are not kept: `7.50%` shows as 7.5%.
+  A space may stand before the unit.
+- A double quote may be straight or curly.
+- New variables come as number, text and boolean, then the other types in the order
+  the position offers them. There is none where the brain has a variable of exactly
+  that name, whatever its type.
+- A finished tile is offered only where the position offers the tile that creates its
+  type, and fits as that one does, directly or by conversion.
+- A value the position already offers is that same tile, in first place.
 
 ## New values and variables
 
-A number, a text value, a variable or a host's own literal type is made from its
-factory tile on the dial, which opens the create dialog. Submitting the dialog
-places the new tile at the armed position, and the picker carries on as after
-any placement. Closing the dialog without submitting it places nothing and
-leaves the picker open at the same position.
+A number, a text value or a variable is made by typing it, or from its factory tile on
+the dial, which opens the create dialog. A host's own literal type is made from its
+factory tile. Choosing a typed tile and submitting the dialog do the same: the new tile
+is placed at the armed position in one undo step, and the picker carries on as after
+any placement. Closing the dialog without submitting it places nothing and leaves the
+picker open at the same position.
+
+On the dial a new variable shows its name in the value frame and its type's mark in the
+corner, as a placed one does. Its label names the type, such as "new number", and a
+small white round plus stands a little over its top right corner. A typed value looks as
+any literal does.
 
 ## Keyboard
 
@@ -490,7 +524,8 @@ field, in the editor or beside it, keeps undo and redo for itself, empty or not.
 ## Screen reader
 
 - The dial is a listbox. Its options are named by kind, label, library where
-  there is one, and "fits by converting the value" where that applies.
+  there is one, and "fits by converting the value" where that applies. A new
+  variable's name says that it is new, and gives its name and type.
 - The suggestions and each group are named option groups.
 - The status region reads the number of tiles offered or matched, each
   placement, and the line shown where no tile fits.
@@ -530,7 +565,8 @@ unless they start with `packages/`.
 | --- | --- |
 | Which tiles fit a position | `suggestTiles`, `packages/core/src/brain/language-service/tile-suggestions.ts` |
 | Querying the oracle, search text, placing | `hooks/useTileOffering.ts` |
-| Grouping, suggestion order, matching | `tile-offering-model.ts` |
+| Grouping, suggestion order, matching, the finished tiles typed text offers | `tile-offering-model.ts` |
+| What typed text reads as | `typed-tile-text.ts` |
 | Keys to effects | `picker-keys.ts` |
 | The armed position | `ArmedTargetContext.tsx` |
 | What a placement, an undo or another edit leaves armed | `rule-arming.ts` |
@@ -585,8 +621,8 @@ marked rule. The assistant is a separate surface with its own spec
 - BEHAVIOR: a tile is offered or not offered; what a placement, a Replace, a
   Delete, a Duplicate and an abandoned dialog leave marked and armed; a drag
   never places; what each key does, and that Enter after a turn by hand rings
-  before it places; what opens, narrows and ends a search; what closes the
-  picker and what leaves it open.
+  before it places; what opens, narrows and ends a search; what typed text offers,
+  and that only choosing makes it; what closes the picker and what leaves it open.
 - RULE BAR: which steps are offered where a rule stands; what each action leaves
   marked; that the steps of one marking undo as one; that Escape puts the rule
   back, and that letting it go any other way keeps its steps.
@@ -618,6 +654,8 @@ All 2026-12-28, but where a date is given.
   the rules a rule moves past.
 - THE SIDE SWITCH stands in the bottom row (2027-01-01). Under the arc there is no
   room on a phone, and the bar is full at 320 px.
+- TYPED VALUES (2027-01-01): typing offers finished tiles; choosing one is what makes
+  it.
 
 ## Deferred
 

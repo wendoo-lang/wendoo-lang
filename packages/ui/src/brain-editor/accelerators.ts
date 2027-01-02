@@ -334,6 +334,18 @@ export const kAcceleratorContributions: readonly AcceleratorContribution[] = [
     claims: [{ kind: "typing" }, { kind: "pointer" }],
   },
   {
+    id: "picker-type-value",
+    when: armedModes,
+    label: "Make a number, text or variable",
+    note: "Type the number, a quote and the text, or $ and the variable's name.",
+    bindings: [
+      { kind: "gesture", chip: "50%" },
+      { kind: "gesture", chip: '"hello' },
+      { kind: "gesture", chip: "$score" },
+    ],
+    claims: [{ kind: "typing" }],
+  },
+  {
     id: "picker-close-search",
     when: ["picker-searching"],
     label: "Close search",

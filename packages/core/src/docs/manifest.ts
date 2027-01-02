@@ -420,6 +420,12 @@ export const coreConceptDocs: readonly CoreConceptDocMeta[] = [
     contentKey: "literals",
   },
   {
+    id: "typing-tiles",
+    title: "Typing Tiles",
+    tags: ["typing", "search", "keyboard", "numbers", "text", "variables"],
+    contentKey: "typing-tiles",
+  },
+  {
     id: "operators",
     title: "Operators",
     tags: ["operators", "math", "comparison", "logic", "order", "parentheses", "fundamentals"],

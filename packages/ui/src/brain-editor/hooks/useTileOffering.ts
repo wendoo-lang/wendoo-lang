@@ -5,6 +5,7 @@ import type { BrainRuleDef } from "@wendoo/core/brain/model";
 import type { TypeId } from "@wendoo/core/runtime";
 import { useCallback, useMemo, useState } from "react";
 import type { ArmedTileTarget } from "../ArmedTargetContext";
+import { resolveTypeDisplayName } from "../action-arg-tiles";
 import { useBrainEditorConfig, useLocalizer } from "../BrainEditorContext";
 import { literalForkSeed, takenLiteralNamesAround } from "../literal-naming";
 import { literalValueEditor } from "../tile-menu-model";
@@ -15,9 +16,10 @@ import {
   type CandidateSection,
   categoryPriorityCandidateRanker,
   groupTileCandidates,
+  makeCandidateTile,
+  offerTypedTiles,
   orderBestNext,
   positionTakesLiteralOfType,
-  searchTileCandidates,
   shouldOrderPagesFirst,
   type TileCandidate,
   toCandidateEntries,
@@ -57,7 +59,7 @@ export interface TileOfferingState {
    * belongs to the position it was opened at, so arming another ends it.
    */
   readonly search: string | undefined;
-  /** The offered tiles the search text matches, best match first; undefined while no text narrows the offering. */
+  /** The tiles {@link offerTypedTiles} gives for the search text; undefined while no text narrows the offering. */
   readonly matches: readonly CandidateEntry[] | undefined;
   /**
    * True while the armed position offers at least one tile, whatever is searched
@@ -74,7 +76,10 @@ export interface TileOfferingState {
   readonly duplicateMarked: (() => void) | undefined;
   /** Open the search or change its text, or close it with undefined. */
   setSearch(text: string | undefined): void;
-  /** Place `candidate` at the armed position through the target's selection callback. */
+  /**
+   * Place `candidate` at the armed position through the target's selection
+   * callback, making its tile first where it is one typed text offers.
+   */
   commit(candidate: TileCandidate): void;
 }
 
@@ -85,7 +90,7 @@ export interface TileOfferingState {
  */
 export function useTileOffering({ ruleDef, target, catalogs, revision }: UseTileOfferingOptions): TileOfferingState {
   const editorConfig = useBrainEditorConfig();
-  const { brainServices, projectNamespace, libraries } = editorConfig;
+  const { brainServices, projectNamespace, libraries, dataTypeNames } = editorConfig;
 
   const [opened, setOpened] = useState<{ target: ArmedTileTarget | null; text: string } | undefined>(undefined);
   const search = opened?.target === target ? opened?.text : undefined;
@@ -153,13 +158,23 @@ export function useTileOffering({ ruleDef, target, catalogs, revision }: UseTile
       })),
     [ranked, pagesFirst, projectNamespace, libraries]
   );
-  const matches = useMemo(
-    () =>
-      search === undefined || search.trim() === ""
-        ? undefined
-        : toCandidateEntries(searchTileCandidates(ranked, search, foldText)),
-    [ranked, search, foldText]
-  );
+  const matches = useMemo(() => {
+    if (search === undefined || search.trim() === "") return undefined;
+    return toCandidateEntries(
+      offerTypedTiles(ranked, search, {
+        brainCatalog: ruleDef.brain()?.catalog(),
+        foldText,
+        labelOf,
+        typeNameOf: (factory) =>
+          resolveTypeDisplayName(factory.producedDataType, {
+            dataTypeNames,
+            getTileDef: (tileId) => (tileId === factory.tileId ? factory : undefined),
+            getTypeName: (typeId) => brainServices?.runtime.types.get(typeId)?.name,
+          }),
+        newVariableLabel: (type) => localizer.tr("new {type}", { type }, "tile-offering"),
+      })
+    );
+  }, [ranked, search, ruleDef, foldText, labelOf, dataTypeNames, brainServices, localizer]);
 
   const markedIndex = target?.anchorTileIndex;
   const markedTileDef =
@@ -182,7 +197,14 @@ export function useTileOffering({ ruleDef, target, catalogs, revision }: UseTile
     };
   }, [target, markedTileDef, candidates, ruleDef, brainServices, editorConfig]);
 
-  const commit = useCallback((candidate: TileCandidate) => target?.onTileSelected(candidate.tileDef), [target]);
+  const commit = useCallback(
+    (candidate: TileCandidate) => {
+      if (target === null) return;
+      const tileDef = makeCandidateTile(candidate, ruleDef.brain()?.catalog());
+      if (tileDef !== undefined) target.onTileSelected(tileDef);
+    },
+    [target, ruleDef]
+  );
 
   return { bestNext, sections, search, matches, positionOffersTile, duplicateMarked, setSearch, commit };
 }

@@ -1,4 +1,5 @@
 import type { RuleSide } from "@wendoo/core/brain";
+import { Plus } from "lucide-react";
 import {
   type MouseEvent,
   memo,
@@ -206,6 +207,8 @@ const DialTile = memo(function DialTile({
   const editorConfig = useBrainEditorConfig();
   const { tileDef } = candidate;
   const face = tileFace(editorConfig, tileDef, side, isMarked);
+  const isNewVariable = candidate.making?.kind === "variable";
+  const label = isNewVariable ? candidate.label : face.label;
   // What a placed tile draws at its own size, brought down to this one's.
   const artScale = Math.min(0.83, tileHeight / 96);
   const place = useCallback((element: HTMLElement | null) => bind(index, element), [bind, index]);
@@ -242,7 +245,7 @@ const DialTile = memo(function DialTile({
         width: tileWidth,
         height: tileHeight,
       }}
-      className={`absolute top-0 left-0 flex cursor-pointer flex-col items-center overflow-hidden rounded-lg border-2 px-px pt-1 pb-0.75 shadow-sm select-none hover:brightness-110`}
+      className={`absolute top-0 left-0 flex cursor-pointer flex-col items-center rounded-lg border-2 px-px pt-1 pb-0.75 shadow-sm select-none hover:brightness-110 ${isNewVariable ? "" : "overflow-hidden"}`}
     >
       <TileCornerIcon face={face} style={{ zoom: tileWidth / 96 }} />
       {face.showsValue ? (
@@ -262,12 +265,22 @@ const DialTile = memo(function DialTile({
         className="w-full shrink-0 text-center font-mono font-semibold tracking-[-0.02em] wrap-anywhere"
         style={{
           color: face.labelInk,
-          fontSize: labelFontSize(face.label, tileWidth, tileHeight),
+          fontSize: labelFontSize(label, tileWidth, tileHeight),
           lineHeight: kLabelLineHeight,
         }}
       >
-        {face.label}
+        {label}
       </span>
+      {isNewVariable && (
+        // It reaches 4 px past the tile's side, which is the room an edge tile has on a phone.
+        <span
+          data-new-variable=""
+          className="pointer-events-none absolute -top-2 -right-1.5 flex h-4.5 w-4.5 items-center justify-center rounded-full bg-white text-slate-900 shadow-sm forced-colors:border"
+          aria-hidden="true"
+        >
+          <Plus className="h-3 w-3" strokeWidth={3.5} />
+        </span>
+      )}
     </button>
   );
 });
