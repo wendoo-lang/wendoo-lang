@@ -115,7 +115,7 @@ export function HomeBand({ assistant, onCreate, isBusy, isPageReady }: HomeBandP
               }}
               className={LINK_CLASSES}
             >
-              How it works
+              About this app
             </button>
             <a
               href="https://microbit.playwendoo.com"

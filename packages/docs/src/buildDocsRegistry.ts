@@ -8,7 +8,7 @@
 
 import { coreConceptDocs, coreTileDocs } from "@wendoo/core/docs";
 import { conceptContent as coreConceptContent, tileContent as coreTileContent } from "@wendoo/core/docs/en";
-import type { DocsEntries } from "./DocsRegistry";
+import type { DocsConceptEntry, DocsEntries } from "./DocsRegistry";
 import { DocsRegistry } from "./DocsRegistry";
 
 // ---------------------------------------------------------------------------
@@ -39,6 +39,8 @@ export interface AppPatternDocMeta {
 // ---------------------------------------------------------------------------
 
 export interface BuildDocsRegistryOptions {
+  /** Concept entries listed before the core concepts, in the given order. */
+  leadingConcepts?: readonly DocsConceptEntry[];
   /** App-specific tile documentation metadata and content. */
   appTiles?: {
     meta: readonly AppTileDocMeta[];
@@ -57,10 +59,14 @@ export interface BuildDocsRegistryOptions {
 
 /**
  * Build a {@link DocsRegistry} that contains the core docs and any
- * app-specific tile and pattern entries supplied in `options`.
+ * app-specific entries supplied in `options`.
  */
 export function buildDocsRegistry(options?: BuildDocsRegistryOptions): DocsRegistry {
   const registry = new DocsRegistry();
+
+  if (options?.leadingConcepts) {
+    registry.register({ concepts: [...options.leadingConcepts] });
+  }
 
   // -- Core entries ---------------------------------------------------------
 

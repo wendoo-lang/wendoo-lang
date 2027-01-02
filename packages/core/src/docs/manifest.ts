@@ -363,13 +363,52 @@ export interface CoreConceptDocMeta {
   contentKey: string;
 }
 
-/** Documentation manifest for core conceptual articles (not tied to a specific tile). */
+/**
+ * Documentation manifest for core conceptual articles (not tied to a specific tile).
+ * Listed in reading order: the basics first, each page after the ones it builds on.
+ */
 export const coreConceptDocs: readonly CoreConceptDocMeta[] = [
   {
     id: "rule-evaluation",
     title: "How Rules Work",
     tags: ["rules", "frames", "order", "child rules", "fundamentals"],
     contentKey: "rule-evaluation",
+  },
+  {
+    id: "pages",
+    title: "Pages",
+    tags: ["pages", "navigation", "control flow", "fundamentals"],
+    contentKey: "pages",
+  },
+  {
+    id: "literals",
+    title: "Literals",
+    tags: ["literals", "values", "numbers", "fundamentals"],
+    contentKey: "literals",
+  },
+  {
+    id: "variables",
+    title: "Variables",
+    tags: ["variables", "state", "storage", "fundamentals"],
+    contentKey: "variables",
+  },
+  {
+    id: "typing-tiles",
+    title: "Typing Tiles",
+    tags: ["typing", "search", "keyboard", "numbers", "text", "variables"],
+    contentKey: "typing-tiles",
+  },
+  {
+    id: "operators",
+    title: "Operators",
+    tags: ["operators", "math", "comparison", "logic", "order", "parentheses", "fundamentals"],
+    contentKey: "operators",
+  },
+  {
+    id: "data-types",
+    title: "Data Types",
+    tags: ["types", "variables", "literals", "fundamentals"],
+    contentKey: "data-types",
   },
   {
     id: "trigger-modes",
@@ -394,42 +433,6 @@ export const coreConceptDocs: readonly CoreConceptDocMeta[] = [
     title: "Combining Shapers",
     tags: ["rules", "shapers", "combinations", "examples"],
     contentKey: "combining-shapers",
-  },
-  {
-    id: "pages",
-    title: "Pages",
-    tags: ["pages", "navigation", "control flow", "fundamentals"],
-    contentKey: "pages",
-  },
-  {
-    id: "data-types",
-    title: "Data Types",
-    tags: ["types", "variables", "literals", "fundamentals"],
-    contentKey: "data-types",
-  },
-  {
-    id: "variables",
-    title: "Variables",
-    tags: ["variables", "state", "storage", "fundamentals"],
-    contentKey: "variables",
-  },
-  {
-    id: "literals",
-    title: "Literals",
-    tags: ["literals", "values", "numbers", "fundamentals"],
-    contentKey: "literals",
-  },
-  {
-    id: "typing-tiles",
-    title: "Typing Tiles",
-    tags: ["typing", "search", "keyboard", "numbers", "text", "variables"],
-    contentKey: "typing-tiles",
-  },
-  {
-    id: "operators",
-    title: "Operators",
-    tags: ["operators", "math", "comparison", "logic", "order", "parentheses", "fundamentals"],
-    contentKey: "operators",
   },
   {
     id: "nothing",

@@ -4,7 +4,7 @@
 // ---------------------------------------------------------------------------
 
 import type { TileDocContent } from "@wendoo/assistant-bridge";
-import type { DocsTileEntry } from "@wendoo/docs";
+import type { DocsConceptEntry, DocsTileEntry } from "@wendoo/docs";
 import { buildDocsRegistry } from "@wendoo/docs";
 import { appPatternDocs, appTileDocs } from "./manifest";
 
@@ -56,7 +56,7 @@ export const appTileDocContent: TileDocContent = buildContentMap(appTileModules)
 
 const APP_CONCEPT_TITLES: Record<string, string> = {
   vscode: "Connect VS Code",
-  about: "How It Works",
+  about: "About This App",
   assistant: "The AI Assistant",
   "world-details": "World Details",
 };
@@ -68,10 +68,26 @@ const APP_CONCEPT_TAGS: Record<string, string[]> = {
   "world-details": ["energy", "population", "liveliness", "score", "obstacle", "wall", "debug draw"],
 };
 
-const APP_CONCEPT_ORDER = ["vscode", "about", "assistant", "world-details"];
+/** The app concepts listed before the core concepts, in order. */
+const LEADING_CONCEPTS = ["about", "assistant"];
+
+/** The order of the app concepts listed after the core concepts; any other id follows them. */
+const APP_CONCEPT_ORDER = ["world-details", "vscode"];
+
+const appConceptContent = buildContentMap(appConceptModules);
+
+function conceptEntry(id: string): DocsConceptEntry {
+  return {
+    id,
+    title: APP_CONCEPT_TITLES[id] ?? id,
+    tags: APP_CONCEPT_TAGS[id] ?? [],
+    content: appConceptContent[id],
+  };
+}
 
 export function createDocsRegistry(userTileDocEntries: readonly DocsTileEntry[]) {
   const registry = buildDocsRegistry({
+    leadingConcepts: LEADING_CONCEPTS.map(conceptEntry),
     appTiles: {
       meta: appTileDocs,
       content: appTileDocContent,
@@ -82,18 +98,10 @@ export function createDocsRegistry(userTileDocEntries: readonly DocsTileEntry[])
     },
   });
 
-  const conceptContent = buildContentMap(appConceptModules);
-  const orderedConcepts = APP_CONCEPT_ORDER.filter((id) => id in conceptContent).concat(
-    Object.keys(conceptContent).filter((id) => !APP_CONCEPT_ORDER.includes(id))
+  const otherConcepts = Object.keys(appConceptContent).filter(
+    (id) => !LEADING_CONCEPTS.includes(id) && !APP_CONCEPT_ORDER.includes(id)
   );
-  registry.register({
-    concepts: orderedConcepts.map((id) => ({
-      id,
-      title: APP_CONCEPT_TITLES[id] ?? id,
-      tags: APP_CONCEPT_TAGS[id] ?? [],
-      content: conceptContent[id],
-    })),
-  });
+  registry.register({ concepts: [...APP_CONCEPT_ORDER, ...otherConcepts].map(conceptEntry) });
 
   const userTileDocs = userTileDocEntries;
   if (userTileDocs.length > 0) {

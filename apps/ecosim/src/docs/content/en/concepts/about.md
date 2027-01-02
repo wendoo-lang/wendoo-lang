@@ -1,4 +1,4 @@
-# How It Works
+# About This App
 
 This is a small world to play with. **Carnivores**, **herbivores** and **plants** live in it, and each kind follows a brain that you can change. A brain is a list of rules like this one:
 
