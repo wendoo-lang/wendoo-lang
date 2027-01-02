@@ -252,9 +252,18 @@ npm run release:patch   # or release:minor / release:major
 
 The command releases the default branch as it is on GitHub, and returns without waiting
 for the run. The workflow builds the extension and its local dependencies from source,
-runs the checks, bumps the version, and publishes to the VS Code Marketplace with the
-`VSCE_PAT` secret. It then pushes the version commit and the tag
-`wendoo-vscode-extension-v<version>`, and creates a GitHub release.
+runs the checks, bumps the version, and publishes to the VS Code Marketplace. It then
+pushes the version commit and the tag `wendoo-vscode-extension-v<version>`, and creates a
+GitHub release.
+
+The workflow publishes with Marketplace trusted publishing: `vsce publish --oidc` exchanges
+the run's OIDC token for a short-lived Marketplace credential, and the repository holds no
+Marketplace token. The Marketplace accepts the run only when a policy on the `wendoo`
+publisher names:
+
+- the repository `wendoo-lang/wendoo-lang`
+- the workflow file `release-vscode-extension.yml`
+- no environment
 
 ### Prerequisites
 

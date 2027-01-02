@@ -51,11 +51,16 @@ npm test           # node:test over src/**/*.spec.ts via tsx
 Releases run entirely in GitHub Actions: the `release-vscode-extension.yml`
 workflow (workflow_dispatch, `bump` input) builds the local `@wendoo` deps
 from source via `scripts/build-packages.js`, runs lint/typecheck/tests,
-bumps the version, publishes to the Marketplace with the `VSCE_PAT` secret,
-then pushes the version commit and the tag
+bumps the version, publishes to the Marketplace with trusted publishing
+(`vsce publish --oidc`), then pushes the version commit and the tag
 `wendoo-vscode-extension-v<version>`, and creates a GitHub release. Trigger it
 with `npm run release:patch` (or from the Actions tab). Nothing is published to
 npm for an extension release.
+
+Trusted publishing needs the workflow's `id-token: write` permission and a
+policy on the `wendoo` Marketplace publisher that names the repository
+`wendoo-lang/wendoo-lang` and the workflow file `release-vscode-extension.yml`,
+with no environment. Renaming the workflow file means updating the policy.
 
 ## Source Layout
 
