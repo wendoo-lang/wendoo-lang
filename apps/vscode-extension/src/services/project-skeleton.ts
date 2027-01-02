@@ -15,7 +15,7 @@ export const SKELETON_PROJECT_VERSION = "0.1.0";
 export interface FolderTargetDescriptor {
   /** Absolute path of the target app's built (dist) directory, when hosting a local build. */
   readonly appPath?: string;
-  /** Pinned `<owner>/<repo>@<ref>` reference of the target app's published bundle, when hosting a published build. */
+  /** Pinned `gh:<owner>/<repo>@<ref>` reference of the target app's published bundle, when hosting a published build. */
   readonly appRef?: string;
   /** Extension dependencies seeded into a new project, keyed by coordinate. */
   readonly extensions?: Readonly<Record<string, string>>;

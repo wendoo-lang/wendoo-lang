@@ -38,7 +38,7 @@
   "pricing": "Free",
   "icon": "./assets/wendoo_256.png",
   "galleryBanner": {
-    "color": "#12161d",
+    "color": "#1C0F42",
     "theme": "dark"
   },
   "browser": "./dist/extension.js",
@@ -180,7 +180,7 @@
         "wendoo.devTarget": {
           "type": "object",
           "default": null,
-          "description": "Desktop only: author override of the target app hosted for a project folder (normally resolved from the project's own wendoo.json targets) -- { appPath: <built app directory> } to host a local build, or { appRef: <owner>/<repo>@<ref> } to host a published build; optional extensions?: { <owner>/<repo>: <reference> } and targets?: { <owner>/<repo>: { packageVersion: <range> } } seeded into a new project. Has no effect in the web editor.",
+          "description": "Desktop only: author override of the target app hosted for a project folder (normally resolved from the project's own wendoo.json targets) -- { appPath: <built app directory> } to host a local build, or { appRef: gh:<owner>/<repo>@<ref> } to host a published build; optional extensions?: { <owner>/<repo>: <reference> } and targets?: { <owner>/<repo>: { packageVersion: <range> } } seeded into a new project. Has no effect in the web editor.",
           "properties": {
             "appPath": {
               "type": "string",
@@ -188,7 +188,7 @@
             },
             "appRef": {
               "type": "string",
-              "description": "Pinned <owner>/<repo>@<ref> reference of the target app's published bundle to host a published build"
+              "description": "Pinned gh:<owner>/<repo>@<ref> reference of the target app's published bundle to host a published build"
             },
             "extensions": {
               "type": "object",
