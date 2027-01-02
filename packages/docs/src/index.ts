@@ -15,3 +15,5 @@ export type { DocsPanelContentProps } from "./DocsSidebar";
 export { DocsPanelContent, DocsSidebar } from "./DocsSidebar";
 export type { DocTab } from "./DocsSidebarContext";
 export { DocsSidebarProvider, useDocsSidebar } from "./DocsSidebarContext";
+export type { DocsSite } from "./page-head";
+export { setCanonicalUrl } from "./page-head";

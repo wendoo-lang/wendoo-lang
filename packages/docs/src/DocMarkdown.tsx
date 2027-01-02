@@ -5,8 +5,10 @@ import { useState } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { BrainCodeBlock } from "./BrainCodeBlock";
+import { DocsLink } from "./DocsLink";
 import { InlineTileChip, InlineTileIcon } from "./DocsRule";
 import { useDocsResolveTileVisual, useDocsSidebar } from "./DocsSidebarContext";
+import { docsPagePath } from "./docs-path";
 
 // ---------------------------------------------------------------------------
 // Tag pill helpers
@@ -59,7 +61,7 @@ function InlineTagPill({ label, color }: TagSpec) {
   );
 }
 
-/** Keeps a button in running text at the size of the text under a coarse pointer, below the floor `ui.css` gives. */
+/** Keeps a link in running text at the size of the text under a coarse pointer, below the floor `ui.css` gives. */
 const kInlineLinkSize = "pointer-coarse:min-h-0 pointer-coarse:min-w-0";
 
 // ---------------------------------------------------------------------------
@@ -74,14 +76,14 @@ function InlineTileLink({ tileId, tileDef }: { tileId: string; tileDef: IBrainTi
   const label = resolveTileVisual(tileDef)?.label ?? tileId;
 
   return (
-    <button
-      type="button"
-      onClick={() => navigateToEntry("tiles", tileId)}
+    <DocsLink
+      href={hasDocPage ? docsPagePath("tiles", tileId) : undefined}
+      onOpen={() => navigateToEntry("tiles", tileId)}
       className={`inline-flex shrink-0 cursor-pointer hover:brightness-125 transition-[filter] ${kInlineLinkSize}`}
       aria-label={`View docs for ${label}`}
     >
       <InlineTileIcon tileDef={tileDef} />
-    </button>
+    </DocsLink>
   );
 }
 
@@ -94,14 +96,14 @@ function InlineEntryLink({ tileId, label, iconUrl }: { tileId: string; label: st
   const { navigateToEntry } = useDocsSidebar();
 
   return (
-    <button
-      type="button"
-      onClick={() => navigateToEntry("tiles", tileId)}
+    <DocsLink
+      href={docsPagePath("tiles", tileId)}
+      onOpen={() => navigateToEntry("tiles", tileId)}
       className={`inline-flex shrink-0 cursor-pointer hover:brightness-125 transition-[filter] ${kInlineLinkSize}`}
       aria-label={`View docs for ${label}`}
     >
       <InlineTileChip label={label} iconUrl={iconUrl} />
-    </button>
+    </DocsLink>
   );
 }
 
@@ -114,14 +116,14 @@ function InlineConceptLink({ conceptId, title }: { conceptId: string; title: str
   const { navigateToEntry } = useDocsSidebar();
 
   return (
-    <button
-      type="button"
+    <DocsLink
       data-concept-id={conceptId}
-      onClick={() => navigateToEntry("concepts", conceptId)}
+      href={docsPagePath("concepts", conceptId)}
+      onOpen={() => navigateToEntry("concepts", conceptId)}
       className={`text-foreground underline hover:text-foreground/80 transition-colors ${kInlineLinkSize}`}
     >
       {title}
-    </button>
+    </DocsLink>
   );
 }
 

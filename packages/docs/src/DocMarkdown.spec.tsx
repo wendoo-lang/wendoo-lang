@@ -4,7 +4,7 @@
  * a block wrapper. Also pins that an assistant section opens closed, holding
  * none of its text until a reader opens it, how a concept reference resolves
  * against the registry, how a tile reference no catalog tile stands for
- * resolves against the registry entry it names, and that a button in running
+ * resolves against the registry entry it names, and that a link in running
  * text keeps the size of the text.
  */
 
@@ -85,14 +85,17 @@ describe("a concept reference", () => {
   test("renders, for a concept the registry holds, a control carrying the concept's id", () => {
     const html = render(reference("concept", REGISTERED_CONCEPT_ID), conceptRegistry());
 
-    assert.match(html, new RegExp(`<button type="button" data-concept-id="${REGISTERED_CONCEPT_ID}"`));
+    assert.match(
+      html,
+      new RegExp(`<a data-concept-id="${REGISTERED_CONCEPT_ID}"[^>]* href="/docs/concepts/${REGISTERED_CONCEPT_ID}"`)
+    );
     assert.doesNotMatch(html, /<code[\s>]/);
   });
 
   test("reads as the title the registry holds for that concept", () => {
     const registry = conceptRegistry();
     const html = render(reference("concept", REGISTERED_CONCEPT_ID), registry);
-    const label = /<button[^>]*>([^<]*)<\/button>/.exec(html)?.[1];
+    const label = /<a[^>]*>([^<]*)<\/a>/.exec(html)?.[1];
 
     assert.equal(label, registry.concepts.get(REGISTERED_CONCEPT_ID)?.title);
   });
@@ -101,7 +104,7 @@ describe("a concept reference", () => {
     const html = render(reference("concept", UNREGISTERED_CONCEPT_ID), conceptRegistry());
 
     assert.match(html, new RegExp(`<code class="[^"]*text-warning[^"]*">${UNREGISTERED_CONCEPT_ID}</code>`));
-    assert.doesNotMatch(html, /<button[\s>]/);
+    assert.doesNotMatch(html, /<(a|button)[\s>]/);
   });
 
   test("degrades for an unknown id exactly as a tile reference does", () => {
@@ -133,11 +136,11 @@ function entryRegistry(): DocsRegistry {
   return registry;
 }
 
-describe("a reference drawn as a button in running text", () => {
-  // `ui.css` of `@wendoo/ui` gives every button a 44px minimum under a coarse
+describe("a reference drawn as a link in running text", () => {
+  // `ui.css` of `@wendoo/ui` gives every control a 44px minimum under a coarse
   // pointer, which would hold the line of text it stands in apart from the rest.
   function assertOutsideSizeFloor(html: string): void {
-    const classes = /<button[^>]*class="([^"]*)"/.exec(html)?.[1].split(" ") ?? [];
+    const classes = /<a[^>]*class="([^"]*)"/.exec(html)?.[1].split(" ") ?? [];
     assert.ok(classes.includes("pointer-coarse:min-h-0"), "the height floor is lifted");
     assert.ok(classes.includes("pointer-coarse:min-w-0"), "the width floor is lifted");
   }
@@ -155,7 +158,7 @@ describe("a tile reference no catalog tile stands for", () => {
   test("renders, for an entry carrying a label, a control reading as that label and no code", () => {
     const registry = entryRegistry();
     const html = render(reference("tile", LABELLED_ENTRY_ID), registry);
-    const label = /<button[^>]*><span[^>]*>([^<]*)<\/span><\/button>/.exec(html)?.[1];
+    const label = /<a[^>]*><span[^>]*>([^<]*)<\/span><\/a>/.exec(html)?.[1];
 
     assert.equal(label, registry.tiles.get(LABELLED_ENTRY_ID)?.label);
     assert.doesNotMatch(html, /<code[\s>]/);
@@ -165,6 +168,6 @@ describe("a tile reference no catalog tile stands for", () => {
     const html = render(reference("tile", BARE_ENTRY_ID), entryRegistry());
 
     assert.match(html, /<code class="[^"]*text-warning[^"]*">/);
-    assert.doesNotMatch(html, /<button[\s>]/);
+    assert.doesNotMatch(html, /<(a|button)[\s>]/);
   });
 });

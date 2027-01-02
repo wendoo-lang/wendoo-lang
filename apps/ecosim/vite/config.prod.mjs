@@ -4,7 +4,7 @@ import path from "path";
 import { defineConfig } from "vite";
 import { uiPlugin } from "../../../packages/ui/src/vite-plugin.ts";
 import { embeddedExtensions } from "./embedded-extensions.mjs";
-import { sitemapPlugin } from "./sitemap-plugin.mjs";
+import { sitemap } from "./sitemap.mjs";
 
 const appDir = path.resolve(__dirname, "..");
 
@@ -22,13 +22,7 @@ const phasermsg = () => {
 
 export default defineConfig({
   base: "./",
-  plugins: [
-    react(),
-    uiPlugin({ pagesWithoutFont: ["/sign-in.html"] }),
-    sitemapPlugin(),
-    phasermsg(),
-    embeddedExtensions(),
-  ],
+  plugins: [react(), uiPlugin({ pagesWithoutFont: ["/sign-in.html"] }), sitemap(), phasermsg(), embeddedExtensions()],
   resolve: {
     dedupe: ["sonner"],
     alias: {

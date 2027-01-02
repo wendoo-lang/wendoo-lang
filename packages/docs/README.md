@@ -8,7 +8,8 @@ Shared documentation sidebar and rendering components for **Wendoo** web applica
 - **Brain code blocks** (`BrainCodeBlock`, `DocsRule`) -- render brain rules and tiles inline in markdown docs
 - **Markdown renderer** (`DocMarkdown`) -- renders markdown content with brain fence support
 - **Print view** (`DocsPrintView`) -- printable documentation layout
-- **Standalone docs page** (`DocsPage`) -- full-page documentation view with URL sync
+- **Standalone docs page** (`DocsPage`) -- full-page documentation view with URL sync. Pass `site` to give each page its own title, description and canonical address
+- **Sitemap** (`docsSitemap` in `src/sitemap.ts`) -- Vite plugin that lists every docs page in `sitemap.xml`
 - **Registry & factory** (`DocsRegistry`, `buildDocsRegistry`) -- central data store for tile, pattern, and concept entries with a generic factory for merging core and app-specific docs
 
 ## Usage

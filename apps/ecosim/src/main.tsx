@@ -5,11 +5,13 @@ import DocsPage from "./DocsPage.tsx";
 import "./globals.css";
 
 import { LogLevel, logger } from "@wendoo/core/app";
+import { setCanonicalUrl } from "@wendoo/docs";
 import { enableClipboardLogging } from "@wendoo/ui";
 import { createUmamiTelemetryProvider, trackAccountActs, trackFirstInteraction } from "./analytics";
 import { EcosimEnvironmentProvider } from "./contexts/ecosim-environment";
 import { EcosimEnvironmentStore } from "./services/ecosim-environment-store";
 import { pageIdentity } from "./services/page-identity";
+import { SITE_URL } from "./site";
 
 enableClipboardLogging(true);
 logger.level = LogLevel.DEBUG;
@@ -49,7 +51,10 @@ if (import.meta.env.DEV) {
   import.meta.hot?.dispose(disposeSimStore);
 
   const isDocsPage = window.location.pathname.startsWith("/docs");
-  if (!isDocsPage) await ecosimStore.initialize();
+  if (!isDocsPage) {
+    setCanonicalUrl(`${SITE_URL}/`);
+    await ecosimStore.initialize();
+  }
 
   const root = document.getElementById("root");
   if (!root) throw new Error("Failed to find the root element");

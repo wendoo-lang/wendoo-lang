@@ -9,10 +9,12 @@ import { createPortal } from "react-dom";
 import { AcceleratorHelp } from "./AcceleratorHelp";
 import { DocMarkdown } from "./DocMarkdown";
 import { DocsEntryLink } from "./DocsEntryLink";
+import { DocsLink } from "./DocsLink";
 import { DocsPrintView } from "./DocsPrintView";
 import type { DocsConceptEntry, DocsPatternEntry, DocsRegistry, DocsTileEntry } from "./DocsRegistry";
 import { type DocTab, useDocsResolveTileVisual, useDocsSidebar } from "./DocsSidebarContext";
 import { DocsTileArgsSection } from "./DocsTileArgs";
+import { docsPagePath } from "./docs-path";
 import { useDocsPrint } from "./useDocsPrint";
 
 // ---------------------------------------------------------------------------
@@ -284,22 +286,22 @@ function TabBar({ activeTab, setTab, itemClassName = "py-2 text-xs" }: TabBarPro
       {tabs.map((tab) => {
         const isActive = activeTab === tab.id;
         return (
-          <button
+          <DocsLink
             key={tab.id}
             id={`docs-tab-${tab.id}`}
-            type="button"
+            href={tab.id === "keyboard" ? undefined : docsPagePath(tab.id)}
             role="tab"
             aria-selected={isActive}
             tabIndex={isActive ? 0 : -1}
-            onClick={() => setTab(tab.id)}
-            className={`flex-1 px-1.5 font-medium transition-colors border-b-2 ${itemClassName} ${
+            onOpen={() => setTab(tab.id)}
+            className={`flex flex-1 items-center justify-center px-1.5 font-medium transition-colors border-b-2 ${itemClassName} ${
               isActive
                 ? "text-foreground border-foreground"
                 : "text-muted-foreground border-transparent hover:text-foreground hover:border-border"
             }`}
           >
             {tab.label}
-          </button>
+          </DocsLink>
         );
       })}
     </div>
@@ -380,7 +382,7 @@ function TileCard({ entry, onClick }: TileCardProps) {
   const { label, iconUrl } = tileEntryVisual(tileCatalog, resolveTileVisual, entry.tileId, entry, dataTypeIcons);
 
   return (
-    <DocsEntryLink href={`/docs/tiles/${encodeURIComponent(entry.tileId)}`} onOpen={onClick}>
+    <DocsEntryLink href={docsPagePath("tiles", entry.tileId)} onOpen={onClick}>
       {iconUrl ? (
         <img src={iconUrl} alt="" className="w-6 h-6 shrink-0" aria-hidden="true" />
       ) : (
@@ -401,7 +403,7 @@ interface PatternCardProps {
 
 function PatternCard({ entry, onClick }: PatternCardProps) {
   return (
-    <DocsEntryLink href={`/docs/patterns/${encodeURIComponent(entry.id)}`} onOpen={onClick}>
+    <DocsEntryLink href={docsPagePath("patterns", entry.id)} onOpen={onClick}>
       <div className="flex-1 min-w-0">
         <div className="text-sm font-medium text-foreground truncate">{entry.title}</div>
         <div className="text-xs text-muted-foreground truncate">{entry.tags.join(", ")}</div>
@@ -418,7 +420,7 @@ interface ConceptCardProps {
 
 function ConceptCard({ entry, onClick }: ConceptCardProps) {
   return (
-    <DocsEntryLink href={`/docs/concepts/${encodeURIComponent(entry.id)}`} onOpen={onClick}>
+    <DocsEntryLink href={docsPagePath("concepts", entry.id)} onOpen={onClick}>
       <div className="flex-1 min-w-0">
         <div className="text-sm font-medium text-foreground truncate">{entry.title}</div>
         <div className="text-xs text-muted-foreground truncate">{entry.tags.join(", ")}</div>
@@ -428,18 +430,18 @@ function ConceptCard({ entry, onClick }: ConceptCardProps) {
   );
 }
 
-/** The bar above an entry, whose button calls `onOpen` to return to the list. */
-function ListLinkBar({ onOpen }: { onOpen: () => void }) {
+/** The bar above an entry, whose link leads back to the list at `href`, calling `onOpen` to show it. */
+function ListLinkBar({ href, onOpen }: { href: string | undefined; onOpen: () => void }) {
   return (
     <div className="flex items-center gap-1 px-3 py-2 border-b border-border shrink-0">
-      <button
-        type="button"
-        onClick={onOpen}
+      <DocsLink
+        href={href}
+        onOpen={onOpen}
         className="flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors text-sm"
       >
         <ChevronLeft className="w-4 h-4" aria-hidden="true" />
         All docs
-      </button>
+      </DocsLink>
     </div>
   );
 }
@@ -553,11 +555,13 @@ export function DocsPanelContent({ tabBarClassName, scrollClassName = "p-3", sea
     return null;
   }, [navKey, navTab, registry]);
 
+  const listHref = activeTab === "keyboard" ? undefined : docsPagePath(activeTab);
+
   // Detail view
   if (navKey && detailContent) {
     return (
       <>
-        <ListLinkBar onOpen={navigateBack} />
+        <ListLinkBar href={listHref} onOpen={navigateBack} />
         <article
           className={`flex-1 min-h-0 overflow-y-auto ${scrollClassName}`}
           onWheel={(e) => e.nativeEvent.stopPropagation()}
@@ -574,7 +578,7 @@ export function DocsPanelContent({ tabBarClassName, scrollClassName = "p-3", sea
     const tileLabel = tileEntryVisual(tileCatalog, resolveTileVisual, navKey, registry.tiles.get(navKey)).label;
     return (
       <>
-        <ListLinkBar onOpen={navigateBack} />
+        <ListLinkBar href={listHref} onOpen={navigateBack} />
         <div className={`flex-1 min-h-0 overflow-y-auto ${scrollClassName}`}>
           <div className="flex flex-col items-center justify-center py-12 text-center">
             <div className="w-12 h-12 rounded-full bg-muted border border-border flex items-center justify-center mb-3">
@@ -689,11 +693,11 @@ function PanelContent({ searchRef }: { searchRef?: React.Ref<HTMLInputElement> }
 
   // Build URL for the corresponding /docs page so it can be opened in a new tab.
   const docsPageUrl = useMemo(() => {
-    if (navKey && navTab) return `/docs/${navTab}/${encodeURIComponent(navKey)}`;
-    return `/docs/${activeTab}`;
+    const tab = navTab ?? activeTab;
+    return tab === "keyboard" ? undefined : docsPagePath(tab, navKey);
   }, [navKey, navTab, activeTab]);
   /** Whether the standalone docs page stands a route to what the panel is showing. */
-  const hasDocsPage = showDocsPageLinks && activeTab !== "keyboard";
+  const hasDocsPage = showDocsPageLinks && docsPageUrl !== undefined;
 
   return (
     <>

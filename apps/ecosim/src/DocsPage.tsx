@@ -6,6 +6,10 @@ import { dataTypeIconMap, dataTypeNameMap } from "./brain/editor/data-type-icons
 import { genVisualForTile } from "./brain/editor/visual-provider";
 import { useEcosimEnvironment } from "./contexts/ecosim-environment";
 import { createDocsRegistry } from "./docs/docs-registry";
+import { SITE_URL } from "./site";
+
+/** The site the documentation page is served from, and the name that ends its page titles. */
+const DOCS_SITE = { url: SITE_URL, name: "Wendoo Ecosystem docs" };
 
 /** The standalone documentation page: the app's own documentation, with no project. */
 export default function DocsPage() {
@@ -33,6 +37,7 @@ export default function DocsPage() {
       resolveTileVisual={genVisualForTile}
       backLabel="Sim"
       backHref="/"
+      site={DOCS_SITE}
     >
       <Toaster />
     </SharedDocsPage>

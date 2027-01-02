@@ -7,8 +7,10 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { DocsPrintView } from "./DocsPrintView";
 import type { DocsRegistry } from "./DocsRegistry";
-import { DocsPanelContent } from "./DocsSidebar";
+import { DocsPanelContent, tileEntryVisual } from "./DocsSidebar";
 import { DocsSidebarProvider, type DocTab, useDocsSidebar } from "./DocsSidebarContext";
+import { type DocsPageTab, docsPagePath } from "./docs-path";
+import { type DocsSite, docsPageSummary, setCanonicalUrl } from "./page-head";
 import { useDocsPrint } from "./useDocsPrint";
 
 // ---------------------------------------------------------------------------
@@ -21,19 +23,17 @@ import { useDocsPrint } from "./useDocsPrint";
  */
 const VALID_TABS = new Set<string>(["tiles", "patterns", "concepts"]);
 
-function parseDocsUrl(pathname: string): { tab: DocTab; key: string | null } {
+function parseDocsUrl(pathname: string): { tab: DocsPageTab; key: string | null } {
   const stripped = pathname.replace(/^\/docs\/?/, "");
   const parts = stripped.split("/").filter(Boolean);
-  const tab = (VALID_TABS.has(parts[0]) ? parts[0] : "tiles") as DocTab;
+  const tab = (VALID_TABS.has(parts[0]) ? parts[0] : "tiles") as DocsPageTab;
   const key = parts[1] ? decodeURIComponent(parts[1]) : null;
   return { tab, key };
 }
 
-function buildDocsPath(tab: DocTab, navKey: string | null, navTab: DocTab | null): string {
-  if (navKey && navTab) {
-    return `/docs/${navTab}/${encodeURIComponent(navKey)}`;
-  }
-  return `/docs/${tab}`;
+/** The page tab `tab` stands for on this route, where the keyboard tab is never shown. */
+function pageTab(tab: DocTab): DocsPageTab {
+  return tab === "keyboard" ? "tiles" : tab;
 }
 
 // ---------------------------------------------------------------------------
@@ -46,7 +46,7 @@ function useDocsUrlSync(): void {
 
   // Push URL when docs state changes
   useEffect(() => {
-    const path = buildDocsPath(activeTab, navKey, navTab);
+    const path = docsPagePath(pageTab(navTab ?? activeTab), navKey);
     if (path !== prevPath.current) {
       prevPath.current = path;
       history.pushState(null, "", path);
@@ -72,6 +72,39 @@ function useDocsUrlSync(): void {
 }
 
 // ---------------------------------------------------------------------------
+// Document head -- title, description and canonical address of the open page
+// ---------------------------------------------------------------------------
+
+/**
+ * Keeps the document's title, description and canonical address those of the
+ * page shown, and does nothing without a `site`. A page with no description of
+ * its own shows the one the document loaded with, and an address naming no
+ * entry of the registry counts as the list it falls under.
+ */
+function useDocsPageHead(site: DocsSite | undefined): void {
+  const { activeTab, navKey, navTab, registry, tileCatalog, resolveTileVisual } = useDocsSidebar();
+  const siteUrl = site?.url;
+  const siteName = site?.name;
+  const loadedDescription = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (siteUrl === undefined || siteName === undefined) return;
+    const tab = pageTab(navTab ?? activeTab);
+    const key = navKey !== null && registry[tab].has(navKey) ? navKey : null;
+    const tileLabel = (tileId: string) =>
+      tileEntryVisual(tileCatalog, resolveTileVisual, tileId, registry.tiles.get(tileId)).label;
+    const { title, description } = docsPageSummary(registry, tab, key, tileLabel);
+    document.title = `${title} | ${siteName}`;
+    setCanonicalUrl(new URL(docsPagePath(tab, key), siteUrl).href);
+    const meta = document.head.querySelector<HTMLMetaElement>('meta[name="description"]');
+    if (meta) {
+      loadedDescription.current ??= meta.content;
+      meta.content = description ?? loadedDescription.current;
+    }
+  }, [siteUrl, siteName, activeTab, navKey, navTab, registry, tileCatalog, resolveTileVisual]);
+}
+
+// ---------------------------------------------------------------------------
 // Layout -- full-page docs view
 // ---------------------------------------------------------------------------
 
@@ -80,10 +113,13 @@ export interface DocsPageLayoutProps {
   backLabel?: string;
   /** URL the back link navigates to. Defaults to "/". */
   backHref?: string;
+  /** The site this page is served from. Without one, the document's title and canonical address are left alone. */
+  site?: DocsSite;
 }
 
-function DocsPageLayout({ backLabel = "Home", backHref = "/" }: DocsPageLayoutProps) {
+function DocsPageLayout({ backLabel = "Home", backHref = "/", site }: DocsPageLayoutProps) {
   useDocsUrlSync();
+  useDocsPageHead(site);
   const searchRef = useRef<HTMLInputElement>(null);
   const { navKey, navTab, registry } = useDocsSidebar();
   const { printContent, triggerPrint, getPrintRoot } = useDocsPrint();
@@ -161,6 +197,8 @@ export interface DocsPageProps {
   backLabel?: string;
   /** URL the back link navigates to. Defaults to "/". */
   backHref?: string;
+  /** The site this page is served from. Without one, the document's title and canonical address are left alone. */
+  site?: DocsSite;
   /** Optional extra children rendered alongside the layout (e.g. a Toaster). */
   children?: React.ReactNode;
 }
@@ -176,6 +214,7 @@ export function DocsPage({
   resolveTileVisual,
   backLabel,
   backHref,
+  site,
   children,
 }: DocsPageProps) {
   const { tab, key } = useMemo(() => parseDocsUrl(window.location.pathname), []);
@@ -194,7 +233,7 @@ export function DocsPage({
       initialNavKey={key}
       initialNavTab={key ? tab : null}
     >
-      <DocsPageLayout backLabel={backLabel} backHref={backHref} />
+      <DocsPageLayout backLabel={backLabel} backHref={backHref} site={site} />
       {children}
     </DocsSidebarProvider>
   );
